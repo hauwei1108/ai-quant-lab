@@ -272,26 +272,18 @@ portfolio_exchange_date() {
 
 
 paper_night_stage() {
-  # Diagnostics are best-effort and contain no raw Tool output. The uploader
-  # admits only fixed stages and known error codes before writing its spool.
-  local payload="${4:-}" uploader_version source_mode="${6:-current}"
+  # Diagnostics are best-effort and contain no raw Tool output. The recorder
+  # admits only fixed stages and known error codes; a failed stage of the
+  # current day goes into the Runtime operation log through the container and
+  # every stage into this unit's journal (stderr). It never stops the service.
+  local payload="${4:-}" source_mode="${6:-current}"
   if test "$2" = failed; then
     printf '{"status":"error","error":{"stage":"%s","code":"tool_failed"}}\n' "$1"
   fi
   test -n "$payload" || payload='{}'
-  test -x /usr/local/bin/aiql-agent-paper-log-uploader || return 0
-  uploader_version=""
-  if test -n "${5:-}" || test "$source_mode" = historical-rehearsal; then
-    uploader_version=$(timeout --signal=KILL 0.2s cat /var/lib/aiql-host/agent-paper-log-version 2>/dev/null || true)
-  fi
-  if test "$uploader_version" = sqlite-v2; then
-    printf '%s' "$payload" | timeout --signal=KILL 2s /usr/local/bin/aiql-agent-paper-log-uploader \
-      stage "$1" "$2" "$3" "${5:-}" "$source_mode" >/dev/null 2>&1 || true
-  else
-    # The previously installed uploader accepts only three stage arguments.
-    printf '%s' "$payload" | timeout --signal=KILL 2s /usr/local/bin/aiql-agent-paper-log-uploader \
-      stage "$1" "$2" "$3" >/dev/null 2>&1 || true
-  fi
+  test -f /usr/local/bin/market_input_diagnostics.py || return 0
+  printf '%s' "$payload" | AIQL_PAPER_CONTAINER="${PAPER_CONTAINER:-aiql-operational}" timeout --signal=KILL 10s python3 -B /usr/local/bin/market_input_diagnostics.py \
+    stage "$1" "$2" "$3" "${5:-}" "$source_mode" >/dev/null || true
 }
 
 
@@ -564,7 +556,7 @@ paper_market_stage() {
   test -f /usr/local/bin/market_input_diagnostics.py || return 0
   printf '%s' "$payload" | timeout --signal=KILL 2s python3 -B /usr/local/bin/market_input_diagnostics.py \
     "${market_input_phase:-premarket}" "$1" "$2" "${market_input_day:-$(TZ=Asia/Taipei date +%F)}" \
-    "$3" "$4" "$state" "$6" "${market_input_source_mode:-current}" >/dev/null 2>&1 || true
+    "$3" "$4" "$state" "$6" "${market_input_source_mode:-current}" >/dev/null || true
   return 0
 }
 

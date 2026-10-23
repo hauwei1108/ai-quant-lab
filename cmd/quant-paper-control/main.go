@@ -132,7 +132,7 @@ func emitResult(out io.Writer, value any, err error) int {
 // runConfigured is shared by the fixed production configuration and isolated
 // CLI integration tests. It adds no production flags or alternate host roots.
 func runConfigured(ctx context.Context, args []string, cfg papercontrol.Config, out io.Writer) int {
-	sink := configureEvents(&cfg, out)
+	configureEvents(&cfg, out)
 	controller, err := papercontrol.NewController(cfg)
 	if err != nil {
 		return emitResult(out, nil, err)
@@ -140,15 +140,14 @@ func runConfigured(ctx context.Context, args []string, cfg papercontrol.Config, 
 	value, err := controller.Execute(ctx, args)
 	code := emitResult(out, value, err)
 	if code != 0 && err == nil {
+		// The result could not be written to the caller's output. Under systemd
+		// both streams are the unit's journal, so the failure is kept on stderr.
 		err = &papercontrol.Failure{Code: "control_output_unavailable"}
-	}
-	if err != nil {
-		failure := papercontrol.PublicError(err, value)
 		now := time.Now()
 		if cfg.Now != nil {
 			now = cfg.Now()
 		}
-		sink(papercontrol.Event{Stage: "host.control", Status: "failed", ErrorCode: failure.Code, At: now, Details: failure.Details})
+		_ = json.NewEncoder(terminalDiagnostics).Encode(papercontrol.Event{Stage: "host.control", Status: "failed", ErrorCode: "control_output_unavailable", At: now})
 	}
 	controller.NotifyCommandResult(args, value, err)
 	if len(args) > 0 {
@@ -157,13 +156,15 @@ func runConfigured(ctx context.Context, args []string, cfg papercontrol.Config, 
 	return code
 }
 
-// configureEvents streams every control event to the diagnostic sink and the
-// caller's output. It returns the sink for terminal failure records.
-func configureEvents(cfg *papercontrol.Config, out io.Writer) func(papercontrol.Event) {
-	sink := papercontrol.DiagnosticSink(*cfg)
-	cfg.Emit = func(event papercontrol.Event) { sink(event); _ = json.NewEncoder(out).Encode(event) }
-	return sink
+// configureEvents streams every control event to the caller's output; under
+// systemd that output is the unit's journal, the host's diagnostic record.
+func configureEvents(cfg *papercontrol.Config, out io.Writer) {
+	cfg.Emit = func(event papercontrol.Event) { _ = json.NewEncoder(out).Encode(event) }
 }
+
+// terminalDiagnostics receives the one event main emits itself: a control
+// failure whose result could not be written to the caller's output.
+var terminalDiagnostics io.Writer = os.Stderr
 
 func validRevision(value string) bool {
 	if len(value) != 64 {

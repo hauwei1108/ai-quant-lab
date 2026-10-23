@@ -247,11 +247,6 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 			_, err := c.capability(ctx, "prepare-input", 4*time.Minute, values[0], "/var/lib/aiql/agent-paper-runtime-context.json", filepath.Join(c.cfg.Root, "paper/workspace/automation/agent-paper-inbox"))
 			return c.outcome(action, "completed", "", Binding{}), err
 		}
-	case "upload-logs":
-		if count(0) {
-			_, err := c.capability(ctx, "upload-logs", 25*time.Second)
-			return c.outcome(action, "completed", "", Binding{}), err
-		}
 	case "notify":
 		if count(2) {
 			return c.Notify(ctx, values[0], values[1])

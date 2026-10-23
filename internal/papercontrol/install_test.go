@@ -293,7 +293,7 @@ func TestInstallUnitsDeriveOneNormalTimerAndRetainIndependentSafety(t *testing.T
 		t.Fatal(normal, trialTimers)
 	}
 	for name, unit := range units {
-		if unit.Remove || !strings.HasSuffix(name, ".service") || strings.Contains(name, "regime-shadow") || strings.Contains(name, "log-uploader") {
+		if unit.Remove || !strings.HasSuffix(name, ".service") || strings.Contains(name, "regime-shadow") {
 			continue
 		}
 		raw := string(unit.Content)
@@ -341,11 +341,6 @@ func TestInstallBundleAtomicallyReplacesBinaryAndRetiresControlEntrypoints(t *te
 	}
 	if recoveryExists(p.i.pending) {
 		t.Fatal("pending remains")
-	}
-	marker, _ := p.i.target("/var/lib/aiql-host/agent-paper-log-version")
-	raw, _ = os.ReadFile(marker)
-	if string(raw) != "sqlite-v2\n" {
-		t.Fatal("log version absent")
 	}
 	if p.states[repairReview]["ActiveState"] != "inactive" || p.states["aiql-watchdog.timer"]["ActiveState"] != "active" {
 		t.Fatal(p.states)
@@ -503,9 +498,9 @@ func TestInstallFirstBootSecretsUnitIsEnabledOnceAndDisabledBeforeRemovalOnRollb
 // A bundle install enables and starts the infrastructure units it ships. When
 // a later step fails, the units that did not exist before the install have been
 // enabled and started by it: the watchdog timer here is absent before and
-// running by the time the log uploader path unit fails to start. The rollback
-// must stop and disable them while their files still exist, remove the files,
-// and leave nothing of the install behind.
+// running by the time the review timer, restored after it, fails to start. The
+// rollback must stop and disable them while their files still exist, remove the
+// files, and leave nothing of the install behind.
 func TestInstallRollbackStopsTheUnitsThisInstallStarted(t *testing.T) {
 	p := newInstallFixture(t)
 	watchdog, _ := p.i.target("/etc/systemd/system/aiql-watchdog.timer")
@@ -513,28 +508,25 @@ func TestInstallRollbackStopsTheUnitsThisInstallStarted(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(p.states, "aiql-watchdog.timer")
-	uploader, _ := p.i.target("/etc/systemd/system/aiql-agent-paper-log-uploader.path")
-	if recoveryExists(uploader) {
-		t.Fatal("the fixture host must not carry the log uploader unit before the install")
-	}
+	// The review timer existed and was running before the install: it is paused
+	// for the install and restarted after the watchdog timer when it finishes.
+	p.states[repairReview] = map[string]string{"UnitFileState": "enabled", "ActiveState": "active"}
 	before := p.snapshot()
-	p.startFailure = "aiql-agent-paper-log-uploader.path"
+	p.startFailure = repairReview
 	result, err := p.i.InstallBundle(context.Background(), p.bundle, p.config)
 	recoveryWantCode(t, err, "install_timer_restore_failed")
 	if result.Status != "install_failed" || !result.OriginalRestored || result.RecoveryRequired {
 		t.Fatalf("result=%+v", result)
 	}
 	p.assertRestored(before)
-	for unit, target := range map[string]string{"aiql-watchdog.timer": watchdog, "aiql-agent-paper-log-uploader.path": uploader} {
-		calls := strings.Join(p.systemctlCalls(unit), ",")
-		if calls != "enable,start,disable,stop" || recoveryExists(target) {
-			t.Fatalf("%s: calls=%q exists=%v", unit, calls, recoveryExists(target))
-		}
-		if state := p.states[unit]; state["UnitFileState"] != "disabled" || state["ActiveState"] != "inactive" {
-			t.Fatalf("%s left %v after the rollback", unit, state)
-		}
+	calls := strings.Join(p.systemctlCalls("aiql-watchdog.timer"), ",")
+	if calls != "enable,start,disable,stop" || recoveryExists(watchdog) {
+		t.Fatalf("watchdog timer: calls=%q exists=%v", calls, recoveryExists(watchdog))
 	}
-	if p.states[repairReview]["UnitFileState"] != "disabled" || p.states[repairReview]["ActiveState"] != "inactive" {
+	if state := p.states["aiql-watchdog.timer"]; state["UnitFileState"] != "disabled" || state["ActiveState"] != "inactive" {
+		t.Fatalf("watchdog timer left %v after the rollback", state)
+	}
+	if p.states[repairReview]["UnitFileState"] != "enabled" || p.states[repairReview]["ActiveState"] != "active" {
 		t.Fatalf("review timer not restored: %v", p.states[repairReview])
 	}
 	// Units that existed before the install (a paused trading timer among them)
@@ -557,7 +549,8 @@ func TestInstallRollbackFailsClosedWhenARemovedUnitIsStillActive(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(p.states, "aiql-watchdog.timer")
-	p.startFailure = "aiql-agent-paper-log-uploader.path"
+	p.states[repairReview] = map[string]string{"UnitFileState": "enabled", "ActiveState": "active"}
+	p.startFailure = repairReview
 	p.stopIgnored = "aiql-watchdog.timer"
 	result, err := p.i.InstallBundle(context.Background(), p.bundle, p.config)
 	if err == nil || result.Status != "install_failed" || result.OriginalRestored || !result.RecoveryRequired {

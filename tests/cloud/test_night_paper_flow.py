@@ -1,19 +1,13 @@
-"""Run the data-only night adapter and durable diagnostic spool in isolation."""
+"""Run the data-only night adapter and its diagnostic recorder in isolation."""
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
-import hashlib
-import io
-import sqlite3
-import sys
-from types import ModuleType, SimpleNamespace
-from unittest.mock import patch
-
-from tests.cloud.test_agent_paper_operational_day import agent_paper_log_uploader_source
 
 ROOT = Path(__file__).resolve().parents[2]
 BASH = shutil.which("bash") if os.name != "nt" else r"C:\Program Files\Git\bin\bash.exe"
@@ -249,7 +243,7 @@ historical_night_exchange_date() { printf '2026-09-29'; }
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);capture=root/"captured.json"
             script=r'''set -euo pipefail
-test() { if [[ "$1" = -x ]]; then return 0; fi; builtin test "$@"; }
+test() { if [[ "$1" = -f ]]; then return 0; fi; builtin test "$@"; }
 timeout() { cat >"$CAPTURE"; return 73; }
 ''' + function + '\npaper_night_stage night_signal failed 2026-09-29 "$PAYLOAD"\nprintf continued\n'
             scenario=root/"diagnostic.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
@@ -260,23 +254,56 @@ timeout() { cat >"$CAPTURE"; return 73; }
             self.assertEqual(json.loads(result.stdout.splitlines()[0])["error"],{"stage":"night_signal","code":"tool_failed"})
             self.assertEqual(json.loads(capture.read_text()),json.loads(payload))
 
-    def test_host_update_keeps_old_uploader_argv_until_v2_installed(self):
+
+    @unittest.skipUnless(os.name == "posix", "the container fake is a PATH executable")
+    def test_failed_night_stage_is_recorded_in_the_runtime_operation_log_and_the_journal(self):
         source=(ROOT/"deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
         function=source[source.index("paper_night_stage() {"):source.index("paper_host_tool_json() {")]
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder)
-            script=r'''set -euo pipefail
-test() { if [[ "$1" = -x ]]; then return 0; fi; builtin test "$@"; }
-cat() { if [[ "${1:-}" = /var/lib/aiql-host/agent-paper-log-version ]]; then printf '%s' "$VERSION"; else command cat "$@"; fi; }
-timeout() { if [[ "$*" = *'0.2s cat '* ]]; then if [[ "$VERSION" = stalled ]]; then return 124; fi; printf '%s' "$VERSION"; return 0; fi; printf '%s\n' "$*" >"$TRACE"; command cat >"$CAPTURE"; }
-''' + function + '\npaper_night_stage night_session_evidence failed 2026-10-01 \'{"error":{"code":"day_session_incomplete"}}\' 4\n'
-            scenario=root/"compat.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
-            for version,expected in (("sqlite-v1",'stage night_session_evidence failed 2026-10-01'),("sqlite-v2",'stage night_session_evidence failed 2026-10-01 4 current'),("stalled",'stage night_session_evidence failed 2026-10-01')):
-                trace=root/"trace";capture=root/"capture"
-                result=subprocess.run([BASH,scenario.as_posix()],env=dict(os.environ,VERSION=version,TRACE=str(trace),CAPTURE=str(capture)),capture_output=True,text=True,timeout=5)
+        function=function.replace("/usr/local/bin/market_input_diagnostics.py",shlex.quote((ROOT/"deploy/host/market_input_diagnostics.py").as_posix()))
+        payload=json.dumps({"error":{"code":"day_session_incomplete","message":"PRIVATE_SECRET","details":{"failure_stage":"kbars_validation","exception_type":"ValueError","token":"PRIVATE_SECRET"}}})
+        cases=(("current",0,True,"recorded"),("current",1,True,"unavailable"),("historical-rehearsal",0,False,"not_applicable"))
+        for mode,runtime_status,expect_container,expect_log in cases:
+            with self.subTest(mode=mode,runtime_status=runtime_status), tempfile.TemporaryDirectory() as folder:
+                root=Path(folder);capture=root/"docker-stdin.json";calls=root/"docker-calls"
+                # The recorder is a child process, so the container command must be a
+                # PATH executable rather than a shell function.
+                (root/"bin").mkdir()
+                docker=root/"bin/docker"
+                docker.write_text(r'''#!/bin/bash
+set -euo pipefail
+printf '%s\n' "$*" >>"$CALLS"
+cat >"$CAPTURE"
+if test "$RUNTIME_STATUS" -ne 0; then exit "$RUNTIME_STATUS"; fi
+printf '{"status":"diagnostic_recorded","event_id":"%s"}\n' "$("$TEST_PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1]))["batch_id"])' "$CAPTURE")"
+''',encoding="utf-8",newline="\n")
+                docker.chmod(0o755)
+                script=r'''set -euo pipefail
+PAPER_CONTAINER=aiql-operational
+python3() { command "$TEST_PYTHON" "$@"; }
+timeout() { shift 2; "$@"; }
+''' + function + f'\npaper_night_stage night_session_evidence failed 2026-10-01 "$PAYLOAD" 4 {mode}\nprintf continued\n'
+                scenario=root/"record.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
+                env=dict(os.environ,PATH=str(root/"bin")+os.pathsep+os.environ["PATH"],TEST_PYTHON=Path(sys.executable).as_posix(),CAPTURE=str(capture),CALLS=str(calls),PAYLOAD=payload,RUNTIME_STATUS=str(runtime_status))
+                result=subprocess.run([BASH,scenario.as_posix()],env=env,capture_output=True,text=True,timeout=20)
                 self.assertEqual(result.returncode,0,result.stderr)
-                self.assertTrue(trace.read_text().strip().endswith(expected),trace.read_text())
-                self.assertEqual(json.loads(capture.read_text())["error"]["code"],"day_session_incomplete")
+                self.assertTrue(result.stdout.endswith("continued"),result.stdout)
+                self.assertEqual(json.loads(result.stdout.splitlines()[0])["error"],{"stage":"night_session_evidence","code":"tool_failed"})
+                journal=[json.loads(line[len("aiql-diagnostic "):]) for line in result.stderr.splitlines() if line.startswith("aiql-diagnostic ")]
+                self.assertEqual(len(journal),1,result.stderr)
+                event=journal[0]
+                self.assertEqual((event["event_type"],event["component"],event["stage"],event["status"]),("agent_paper_stage_result","portfolio-tick","night_session_evidence","failed"))
+                self.assertEqual(event["error_code"],"day_session_incomplete")
+                self.assertEqual(event["details"],{"response_kind":"structured_error","tool_exit_code":4,"failure_stage":"kbars_validation","exception_type":"ValueError"})
+                self.assertEqual(event["operation_log"],expect_log)
+                self.assertEqual(event.get("replay"),True if mode=="historical-rehearsal" else None)
+                self.assertNotIn("PRIVATE_SECRET",result.stdout+result.stderr)
+                self.assertEqual(calls.exists(),expect_container)
+                if expect_container:
+                    self.assertEqual(calls.read_text().splitlines(),["exec -i aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-portfolio record-night-diagnostic --environment paper --operation-log-db /var/lib/aiql/operation-log.sqlite3"])
+                    sent=json.loads(capture.read_text())
+                    self.assertEqual(sent["batch_id"],event["batch_id"])
+                    self.assertNotIn("operation_log",sent)
+                    self.assertNotIn("PRIVATE_SECRET",capture.read_text())
 
     def test_historical_night_exchange_date_uses_the_versioned_calendar(self):
         source=(ROOT/"deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
@@ -344,180 +371,3 @@ docker() { printf 'docker:%s\n' "$*" >>"$TRACE"; printf '%s' "$PAYLOAD"; }
             retried=subprocess.run([BASH,scenario.as_posix()],env=dict(os.environ,TRACE=str(root/"trace2"),PAYLOAD=json.dumps(unavailable),CONTEXT=str(context)),capture_output=True,text=True,timeout=5)
             self.assertEqual(retried.returncode,0,retried.stderr)
             self.assertIn("Off-session selector replay evidence",retried.stdout)
-
-
-
-class NightDiagnosticTests(unittest.TestCase):
-    def setUp(self):
-        temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
-        self.root=Path(temporary.name)
-        self.uploader=ModuleType("night_uploader_test")
-        locking=SimpleNamespace(LOCK_EX=1,LOCK_NB=4,LOCK_UN=2,flock=lambda *args: None)
-        with patch.dict(sys.modules,{"fcntl":locking}):
-            exec(compile(agent_paper_log_uploader_source(),"uploader","exec"),self.uploader.__dict__)
-        self.uploader.SAFE_SPOOL_DIR=self.root/"spool"
-        self.uploader.DIAGNOSTIC_SPOOL_DIR=self.root/"diagnostics"
-
-    def test_portfolio_components_are_captured_without_raw_output(self):
-        with patch.object(self.uploader,"sqlite_events",return_value=[]):
-            for component in ("portfolio-tick","portfolio-safety"):
-                self.assertEqual(self.uploader.capture("batch-"+component,component,"1"),0)
-        events=[json.loads(json.loads(p.read_text())[0]["message"]) for p in self.uploader.SAFE_SPOOL_DIR.glob("*.json")]
-        self.assertEqual({e["component"] for e in events},{"portfolio-tick","portfolio-safety"})
-        self.assertTrue(all(e["service_status"]==1 for e in events))
-
-    def test_transport_failure_classification_survives_retry_wrapper(self):
-        payload={"error":{"code":"day_session_evidence_unavailable","details":{
-            "last_error_code":"market_data_service_error","last_error_details":{
-                "failure_stage":"kbars_request","exception_type":"TimeoutError","message":"PRIVATE_SECRET"}}}}
-        with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):
-            self.assertEqual(self.uploader.record_stage("night_session_evidence","failed","2026-10-07","6"),0)
-        event=json.loads(next(self.uploader.DIAGNOSTIC_SPOOL_DIR.glob("*.json")).read_text())
-        self.assertEqual(event["details"]["failure_stage"],"kbars_request")
-        self.assertEqual(event["details"]["exception_type"],"TimeoutError")
-        self.assertNotIn("PRIVATE_SECRET",json.dumps(event))
-
-    def test_unknown_exception_detail_is_discarded(self):
-        payload={"error":{"code":"internal_error","details":{"failure_stage":"PRIVATE_SECRET","exception_type":"PRIVATE_SECRET"}}}
-        with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):
-            self.assertEqual(self.uploader.record_stage("night_session_evidence","failed","2026-10-07","6"),0)
-        event=json.loads(next(self.uploader.DIAGNOSTIC_SPOOL_DIR.glob("*.json")).read_text())
-        self.assertNotIn("exception_type",event["details"])
-        self.assertNotIn("PRIVATE_SECRET",json.dumps(event))
-
-    def test_stage_errors_allow_only_fixed_codes_and_never_store_raw_secrets(self):
-        diagnostic={"error":{"code":"day_session_evidence_unavailable","details":{"last_error_code":"day_session_timestamp_mapping_invalid","last_error_details":{"candidate_coverage":{"taipei_wall_clock_epoch_repaired_bar_end":{"bar_count":299,"missing_count":1,"unexpected_count":0,"duplicate":False,"missing_index":0,"before_window":False,"after_window":True},"PRIVATE_SECRET":{"bar_count":300,"missing_count":0,"unexpected_count":0,"duplicate":False}}},"private":"PRIVATE_SECRET"}}}
-        for payload,expected in (({"error":{"code":"secret_unavailable","message":"PRIVATE_SECRET"}},"secret_unavailable"),(diagnostic,"day_session_timestamp_mapping_invalid"),({"error":{"code":"day_session_evidence_unavailable","details":{"last_error_code":["PRIVATE_SECRET"]}}},"day_session_evidence_unavailable"),({"error":{"code":["PRIVATE_SECRET"]}},"night_signal_failed"),({"error":{"code":{"private":"PRIVATE_SECRET"}}},"night_signal_failed"),({"error":{"code":"PRIVATE_SECRET\nnext"}},"night_signal_failed"),({"error":{"code":"PRIVATE_SECRET"}},"night_signal_failed"),("PRIVATE_SECRET"*2000,"night_signal_failed")):
-            before_paths=set(self.uploader.SAFE_SPOOL_DIR.glob("*.json"))
-            with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):
-                self.assertEqual(self.uploader.record_stage("night_signal","failed","2026-09-29"),0)
-            created=set(self.uploader.SAFE_SPOOL_DIR.glob("*.json"))-before_paths
-            self.assertEqual(len(created),1)
-            path=created.pop()
-            raw=path.read_text();event=json.loads(json.loads(raw)[0]["message"])
-            self.assertEqual(event["error_code"],expected)
-            self.assertEqual(event["event_type"],"agent_paper_stage_result")
-            self.assertEqual(event["trading_date"],"2026-09-29")
-            self.assertNotIn("PRIVATE_SECRET",raw)
-            self.assertNotIn("operation_log_schema_version",raw)
-            durable=list(self.uploader.DIAGNOSTIC_SPOOL_DIR.glob("*.json"))
-            self.assertTrue(any(json.loads(item.read_text())["batch_id"]==event["batch_id"] for item in durable))
-            if payload is diagnostic:
-                coverage=event["details"]["candidate_coverage"]["taipei_wall_clock_epoch_repaired_bar_end"]
-                self.assertEqual(coverage["bar_count"],299)
-                self.assertEqual(coverage["missing_index"],0)
-                self.assertTrue(coverage["after_window"])
-                self.assertNotIn("PRIVATE_SECRET",event["details"]["candidate_coverage"])
-        before=len(list(self.uploader.SAFE_SPOOL_DIR.glob("*.json")))
-        self.uploader.record_stage("PRIVATE_SECRET","failed","2026-09-29")
-        self.uploader.record_stage("night_signal","failed","2026-99-99")
-        self.assertEqual(len(list(self.uploader.SAFE_SPOOL_DIR.glob("*.json"))),before)
-
-    def test_failed_market_tool_spools_specific_code_and_retries_sqlite_ack(self):
-        payload={"status":"error","error":{"code":"day_session_incomplete","message":"PRIVATE_SECRET"}}
-        with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):
-            self.assertEqual(self.uploader.record_stage("night_session_evidence","failed","2026-10-01","4"),0)
-        pending=list(self.uploader.DIAGNOSTIC_SPOOL_DIR.glob("*.json"))
-        self.assertEqual(len(pending),1)
-        event=json.loads(pending[0].read_text())
-        self.assertEqual(event["error_code"],"day_session_incomplete")
-        self.assertEqual(event["details"],{"response_kind":"structured_error","tool_exit_code":4})
-        self.assertNotIn("PRIVATE_SECRET",pending[0].read_text())
-        with patch.object(self.uploader.subprocess,"run",return_value=SimpleNamespace(returncode=1,stdout=b"")):
-            self.assertEqual(self.uploader.persist_diagnostics(),1)
-        self.assertTrue(pending[0].exists())
-        receipt=json.dumps({"status":"diagnostic_recorded","event_id":event["batch_id"]}).encode()
-        with patch.object(self.uploader.subprocess,"run",return_value=SimpleNamespace(returncode=0,stdout=receipt)) as writer:
-            self.assertEqual(self.uploader.persist_diagnostics(),0)
-        self.assertFalse(pending[0].exists())
-        self.assertIn(b'"error_code":"day_session_incomplete"',writer.call_args.kwargs["input"])
-        self.assertNotIn(b"PRIVATE_SECRET",writer.call_args.kwargs["input"])
-
-    def test_full_sqlite_queue_keeps_old_evidence_and_marks_cloudwatch(self):
-        self.uploader.MAX_DIAGNOSTIC_FILES=1
-        payload={"status":"error","error":{"code":"internal_error","message":"PRIVATE_SECRET"}}
-        with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):
-            self.assertEqual(self.uploader.record_stage("night_session_evidence","failed","2026-10-01"),0)
-        original=list(self.uploader.DIAGNOSTIC_SPOOL_DIR.glob("*.json"))
-        self.assertEqual(len(original),1)
-        with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):
-            self.assertEqual(self.uploader.record_stage("night_session_evidence","failed","2026-10-01"),1)
-        self.assertEqual(list(self.uploader.DIAGNOSTIC_SPOOL_DIR.glob("*.json")),original)
-        cloudwatch=[json.loads(json.loads(path.read_text())[0]["message"])
-                    for path in self.uploader.SAFE_SPOOL_DIR.glob("*.json")]
-        self.assertTrue(any(event.get("details",{}).get("sqlite_queue_state")=="unavailable" for event in cloudwatch))
-        self.assertNotIn("PRIVATE_SECRET",json.dumps(cloudwatch))
-
-    def test_interrupted_pending_write_is_recovered_before_sqlite_ack(self):
-        unit_source=(ROOT/"internal/papercontrol/install_units.go").read_text(encoding="utf-8")
-        self.assertIn("PathExistsGlob=/var/lib/aiql-host/agent-paper-diagnostic-spool/*.pending",unit_source)
-        payload={"status":"error","error":{"code":"day_session_incomplete","message":"PRIVATE_SECRET"}}
-        with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):
-            self.assertEqual(self.uploader.record_stage("night_session_evidence","failed","2026-10-01"),0)
-        complete=list(self.uploader.DIAGNOSTIC_SPOOL_DIR.glob("*.json"))
-        self.assertEqual(len(complete),1)
-        interrupted=complete[0].with_suffix(".pending")
-        complete[0].replace(interrupted)
-        os.utime(interrupted,(self.uploader.time.time()-20,)*2)
-        event=json.loads(interrupted.read_text())
-        receipt=json.dumps({"status":"diagnostic_recorded","event_id":event["batch_id"]}).encode()
-        with patch.object(self.uploader.subprocess,"run",return_value=SimpleNamespace(returncode=0,stdout=receipt)):
-            self.assertEqual(self.uploader.persist_diagnostics(),0)
-        self.assertFalse(interrupted.exists())
-        self.assertFalse(complete[0].exists())
-
-    def test_fsynced_pending_survives_rename_failure_for_later_ack(self):
-        payload={"status":"error","error":{"code":"day_session_incomplete","message":"PRIVATE_SECRET"}}
-        with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))), patch.object(self.uploader.os,"replace",side_effect=OSError("rename failed")):
-            self.assertEqual(self.uploader.record_stage("night_session_evidence","failed","2026-10-01"),1)
-        pending=list(self.uploader.DIAGNOSTIC_SPOOL_DIR.glob("*.pending"))
-        self.assertEqual(len(pending),1)
-        os.utime(pending[0],(self.uploader.time.time()-20,)*2)
-        event=json.loads(pending[0].read_text())
-        receipt=json.dumps({"status":"diagnostic_recorded","event_id":event["batch_id"]}).encode()
-        with patch.object(self.uploader.subprocess,"run",return_value=SimpleNamespace(returncode=0,stdout=receipt)):
-            self.assertEqual(self.uploader.persist_diagnostics(),0)
-        self.assertFalse(pending[0].exists())
-        self.assertNotIn("PRIVATE_SECRET",json.dumps(event))
-
-    def test_historical_rehearsal_does_not_enter_paper_sqlite_queue(self):
-        payload={"status":"error","error":{"code":"day_session_incomplete","message":"PRIVATE_SECRET"}}
-        with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):
-            self.assertEqual(self.uploader.record_stage("night_session_evidence","failed","2026-10-01","4","historical-rehearsal"),0)
-        self.assertEqual(list(self.uploader.DIAGNOSTIC_SPOOL_DIR.glob("*.json")),[])
-        cloudwatch=list(self.uploader.SAFE_SPOOL_DIR.glob("*.json"))
-        self.assertEqual(len(cloudwatch),1)
-        event=json.loads(json.loads(cloudwatch[0].read_text())[0]["message"])
-        self.assertEqual((event["mode"],event["replay"]),("replay",True))
-        self.assertNotIn("PRIVATE_SECRET",cloudwatch[0].read_text())
-
-    def test_sqlite_mirror_preserves_exchange_dates_and_compares_timezone_instants(self):
-        path=self.root/"operations.sqlite3"
-        with sqlite3.connect(path) as db:
-            db.execute("CREATE TABLE operation_log_events(event_sequence INTEGER PRIMARY KEY,event_id TEXT,mode TEXT,trading_date TEXT,cycle_id TEXT,component TEXT,stage TEXT,status TEXT,error_code TEXT,occurred_at TEXT,duration_ms INTEGER,replay INTEGER,details_json TEXT)")
-            for i,(name,at) in enumerate((("local","2026-09-24T15:00:05+08:00"),("utc","2026-09-24T07:00:05Z"),("midnight","2026-09-23T16:30:00Z"),("before","2026-09-23T15:59:59Z"),("after","2026-09-24T16:00:00Z")),1):
-                db.execute("INSERT INTO operation_log_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(i,name,"paper","2026-09-29","agent-paper-20260929","runtime","paper-portfolio.reconcile","succeeded",None,at,0,0,'{"private":"PRIVATE_SECRET"}'))
-        db.close()
-        before=hashlib.sha256(path.read_bytes()).digest()
-        with patch.dict(os.environ,{"AIQL_AGENT_PAPER_OPERATION_DB":str(path),"AIQL_AGENT_PAPER_TRADING_DATE":"2026-09-24"}):
-            events=self.uploader.sqlite_events()
-        self.assertEqual({e["event_id"] for e in events},{"local","utc","midnight"})
-        self.assertTrue(all(e["trading_date"]=="2026-09-29" for e in events))
-        self.assertEqual(hashlib.sha256(path.read_bytes()).digest(),before)
-        self.assertNotIn("PRIVATE_SECRET",json.dumps(events))
-
-
-class NightDiagnosticHostStatusTests(unittest.TestCase):
-    def test_status_does_not_fail_before_diagnostic_queue_exists(self):
-        source=(ROOT/"deploy/host/aiql-host").read_text(encoding="utf-8")
-        start=source.index("report_night_diagnostic_status() {")
-        function=source[start:source.index("\n}\n",start)+3]
-        with tempfile.TemporaryDirectory() as folder:
-            missing=Path(folder)/"diagnostics"
-            function=function.replace("/var/lib/aiql-host/agent-paper-diagnostic-spool",missing.as_posix())
-            script='set -euo pipefail\nsystemctl() { printf active; }\ncat() { printf sqlite-v2; }\n'+function+'\nreport_night_diagnostic_status\n'
-            scenario=Path(folder)/"status.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
-            result=subprocess.run([BASH,scenario.as_posix()],capture_output=True,text=True,timeout=5)
-            self.assertEqual(result.returncode,0,result.stderr)
-            self.assertIn("version=sqlite-v2",result.stdout)
-            self.assertIn("queued=0",result.stdout)

@@ -1,26 +1,12 @@
 import json
 import pathlib
 import unittest
-from types import ModuleType
 from unittest.mock import patch
 
 import yaml
 
-# Re-export the source helper for the night and market diagnostic tests.
-from tests.cloud.paper_log_uploader_fixture import (
-    agent_paper_log_uploader_source,
-    run_log_uploader,
-)
-
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-TEST_INNER_EVENTS = {
-    "succeeded": '{"operation_log_schema_version":1,"component":"decision","stage":"agent.decision","status":"succeeded"}',
-    "failed": '{"operation_log_schema_version":1,"component":"broker","stage":"broker.snapshot","status":"failed","error_code":"broker_timeout"}',
-    "sensitive": '{"operation_log_schema_version":1,"component":"decision","stage":"agent.decision","status":"succeeded","details":{"secret_value":"must-not-reach-cloudwatch"},"unknown_top_level":"must-not-reach-cloudwatch"}',
-    "decision_details": '{"operation_log_schema_version":1,"component":"decision","stage":"agent.decision","status":"succeeded","details":{"exit_code":0,"phase":"premarket","action":"enter","side":"Buy","strategy_id":"tmf-foreign-positioning","strategy_version":"1.0.0","rationale":"foreign positioning supports the bounded entry","model":"gpt-5.6-sol","prompt_version":"1.2.0","prompt_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","decision_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","input_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","secret_value":"must-not-reach-cloudwatch","unknown_detail":"must-not-reach-cloudwatch","nested":{"action":"enter"}}}',
-    "execution_details": '{"operation_log_schema_version":1,"component":"execution","stage":"entry.result","status":"succeeded","details":{"contract":"TMFR1","delivery_month":"202609","observed_at":"2026-08-28T08:46:00+08:00","evaluated_at":"2026-08-28T08:46:01+08:00","reason":"protective_stop","reason_code":"approved","position":1,"verified":true,"maximum_contracts":1,"maximum_planned_loss_twd":4000,"client_order_id":"agent-paper-20260828-entry","quantity":1,"position_effect":"Open","price_type":"LMT","state":"filled","filled":true,"order_state":"filled","loss_exceeded":false,"threshold_twd":3920,"external_verified":true,"request_sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","last_event_sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","unknown_detail":"must-not-reach-cloudwatch","nested":{"position":1}}}',
-}
 
 
 def paper_tools_source() -> str:
@@ -28,34 +14,7 @@ def paper_tools_source() -> str:
 
 
 class AgentPaperOperationalDayContractTests(unittest.TestCase):
-    def test_snapshot_retry_projection_keeps_diagnostics_but_rejects_arbitrary_content(self):
-        namespace = {"__name__": "snapshot_diagnostic_test"}
-        with patch.dict("sys.modules", {"fcntl": ModuleType("fcntl")}):
-            exec(compile(agent_paper_log_uploader_source(), "uploader", "exec"), namespace)
-        details = {"failure_stage": "orders_refresh", "exception_type": "ShioajiTimeoutError", "failure_kind": "timeout", "elapsed_ms": 5001, "read_attempt": 1, "message": "PRIVATE_SECRET"}
-        source = {"operation_log_schema_version": 1, "component": "broker", "stage": "broker.snapshot_read", "status": "failed", "details": details}
-        safe = namespace["sanitize_operation"](source)["details"]
-        self.assertEqual(safe, {key: value for key, value in details.items() if key != "message"})
-        for key, value in (("failure_kind", {"secret": "PRIVATE"}), ("elapsed_ms", True), ("provider_code", "PRIVATE"), ("read_attempt", 3)):
-            changed = {**source, "details": {**details, key: value}}
-            self.assertNotIn(key, namespace["sanitize_operation"](changed)["details"])
 
-    def test_cloudwatch_preserves_only_allowlisted_snapshot_classification(self):
-        namespace = {"__name__": "snapshot_diagnostic_test"}
-        # This test exercises the projection, not the Linux spool lock.
-        with patch.dict("sys.modules", {"fcntl": ModuleType("fcntl")}):
-            exec(compile(agent_paper_log_uploader_source(), "uploader", "exec"), namespace)
-        source = {
-            "operation_log_schema_version": 1, "component": "runtime",
-            "stage": "paper-portfolio.poll-risk", "status": "failed", "error_code": "action_failed",
-            "details": {"exit_code": 1, "failure_stage": "margin", "exception_type": "TimeoutError", "message": "PRIVATE_ACCOUNT"},
-        }
-        observed = namespace["sanitize_operation"](source)
-        self.assertEqual(observed["details"], {"exit_code": 1, "failure_stage": "margin", "exception_type": "TimeoutError"})
-        self.assertNotIn("PRIVATE", json.dumps(observed))
-        for key, value in (("failure_stage", "PRIVATE_ACCOUNT"), ("exception_type", "PRIVATE_SECRET"), ("exception_type", {})):
-            changed = {**source, "details": {**source["details"], key: value}}
-            self.assertEqual(namespace["sanitize_operation"](changed)["details"], {"exit_code": 1})
 
 
     def test_renderer_retires_delayed_recovery_units(self):
@@ -183,218 +142,28 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
     def test_structured_operation_log_uses_the_independent_collector(self):
         collector = (ROOT / "internal/papercontrol/service_result.go").read_text(encoding="utf-8")
         renderer = (ROOT / "internal/papercontrol/install_units.go").read_text(encoding="utf-8")
-        uploader = agent_paper_log_uploader_source()
         self.assertIn('"systemd-run"', collector)
         self.assertIn('"--no-block"', collector)
         self.assertIn('"collect-service"', collector)
         self.assertNotIn('"aws"', collector)
         self.assertIn('finish-service ', renderer)
         self.assertNotIn("aiql-agent-paper-service", renderer)
-        self.assertIn("agent-paper-operation-log", uploader)
-        self.assertIn('"put-log-events"', uploader)
-        self.assertIn("sanitize_operation", uploader)
-
-    def test_uploader_completion_is_separate_from_same_day_sqlite_mirror(self):
-        cases = (
-            (0, "succeeded", "wrapped_command_succeeded", "succeeded"),
-            (23, "succeeded", "wrapped_command_failed", "failed"),
-            (23, "failed", "wrapped_command_failed", "failed"),
-            (23, "none", "wrapped_command_failed", "failed"),
-            (23, "sensitive", "wrapped_command_failed", "failed"),
-        )
-        for command_status, inner_status, reason, status in cases:
-            with self.subTest(reason=reason):
-                inner_event = TEST_INNER_EVENTS.get(inner_status)
-                result = run_log_uploader(command_status, json.loads(inner_event) if inner_event else None)
-                self.assertEqual(result.capture.returncode, 0, result.capture.stderr)
-                self.assertEqual(result.upload.returncode, 0, result.upload.stderr)
-                self.assertEqual(result.capture.stdout + result.capture.stderr, "")
-                self.assertTrue(result.database_unchanged)
-                self.assertEqual(len(result.batches), 1)
-                capture = json.dumps(result.batches[0])
-                messages = [json.loads(event["message"]) for event in result.batches[0]]
-                mirrored = [message for message in messages if message.get("operation_log_schema_version") == 1]
-                self.assertEqual([message["event_id"] for message in mirrored], [] if inner_status == "none" else ["event-1"])
-                self.assertNotIn("event-older", capture)
-                wrapper_events = [
-                    message
-                    for message in messages
-                    if message.get("event_type") == "agent_paper_service_completed"
-                ]
-                self.assertEqual(len(wrapper_events), 1)
-                event = wrapper_events[0]
-                self.assertEqual(event["wrapper_log_schema_version"], 1)
-                self.assertEqual(event["batch_id"], "agent-paper-log-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-                self.assertEqual(event["component"], "premarket")
-                self.assertEqual(event["status"], status)
-                self.assertEqual(event["service_status"], command_status)
-                self.assertEqual(event["reason"], reason)
-                self.assertRegex(event["occurred_at"], r"^\d{4}-\d{2}-\d{2}T")
-                diagnostics = event["diagnostics"]
-                self.assertEqual(diagnostics["mirrored_event_count"], 0 if inner_status == "none" else 1)
-                self.assertFalse(any(key.startswith("last_inner") for key in diagnostics))
-                self.assertNotIn("sensitive raw stderr", capture)
-                self.assertNotIn("second diagnostic line", capture)
-                self.assertNotIn("must-not-reach-cloudwatch", capture)
-
-        replay = run_log_uploader(23, json.loads(TEST_INNER_EVENTS["succeeded"]), component="replay")
-        self.assertEqual(replay.capture.returncode, 0, replay.capture.stderr)
-        self.assertEqual(replay.upload.returncode, 0, replay.upload.stderr)
-        self.assertTrue(replay.database_unchanged)
-        self.assertEqual(len(replay.batches), 1)
-        replay_messages = [json.loads(event["message"]) for event in replay.batches[0]]
-        self.assertFalse(any(message.get("operation_log_schema_version") == 1 for message in replay_messages))
-        replay_completion = next(message for message in replay_messages if message.get("event_type") == "agent_paper_service_completed")
-        self.assertEqual(replay_completion["diagnostics"]["mirrored_event_count"], 0)
-
-    def test_cloudwatch_details_keep_safe_decision_and_execution_diagnostics_only(self):
-        expected_details = {
-            "decision_details": {
-                "exit_code": 0,
-                "phase": "premarket",
-                "action": "enter",
-                "side": "Buy",
-                "strategy_id": "tmf-foreign-positioning",
-                "strategy_version": "1.0.0",
-                "rationale": "foreign positioning supports the bounded entry",
-                "model": "gpt-5.6-sol",
-                "prompt_version": "1.2.0",
-                "prompt_sha256": "a" * 64,
-                "decision_sha256": "b" * 64,
-                "input_sha256": "c" * 64,
-            },
-            "execution_details": {
-                "contract": "TMFR1",
-                "delivery_month": "202609",
-                "observed_at": "2026-08-28T08:46:00+08:00",
-                "evaluated_at": "2026-08-28T08:46:01+08:00",
-                "reason": "protective_stop",
-                "reason_code": "approved",
-                "position": 1,
-                "verified": True,
-                "maximum_contracts": 1,
-                "maximum_planned_loss_twd": 4000,
-                "client_order_id": "agent-paper-20260828-entry",
-                "quantity": 1,
-                "position_effect": "Open",
-                "price_type": "LMT",
-                "state": "filled",
-                "filled": True,
-                "order_state": "filled",
-                "loss_exceeded": False,
-                "threshold_twd": 3920,
-                "external_verified": True,
-                "request_sha256": "d" * 64,
-                "last_event_sha256": "e" * 64,
-            },
-        }
-        for inner_status, expected in expected_details.items():
-            with self.subTest(inner_status=inner_status):
-                result = run_log_uploader(0, json.loads(TEST_INNER_EVENTS[inner_status]))
-                self.assertEqual(result.capture.returncode, 0, result.capture.stderr)
-                self.assertEqual(result.upload.returncode, 0, result.upload.stderr)
-                self.assertTrue(result.database_unchanged)
-                self.assertEqual(len(result.batches), 1)
-                capture = json.dumps(result.batches[0])
-                messages = [json.loads(event["message"]) for event in result.batches[0]]
-                operation_event = next(message for message in messages if message.get("operation_log_schema_version") == 1)
-                self.assertEqual(operation_event["details"], expected)
-                self.assertNotIn("must-not-reach-cloudwatch", capture)
-                self.assertNotIn("unknown_detail", operation_event["details"])
-                self.assertNotIn("nested", operation_event["details"])
-
-    def test_failed_upload_retains_the_original_service_result(self):
-        # Actual service exit preservation is covered by the Go collector and
-        # native systemd lifecycle tests. Here only the uploader is executed.
-        for status in (0, 23):
-            with self.subTest(service_status=status):
-                result = run_log_uploader(status, aws_status=19)
-                self.assertEqual(result.capture.returncode, 0, result.capture.stderr)
-                self.assertEqual(result.upload.returncode, 1, result.upload.stderr)
-                self.assertEqual(result.spool_count, 1)
-                messages = [json.loads(event["message"]) for event in result.spool[0]]
-                completed = next(message for message in messages if message.get("event_type") == "agent_paper_service_completed")
-                self.assertEqual(completed["service_status"], status)
-                self.assertEqual(completed["status"], "succeeded" if status == 0 else "failed")
-                self.assertTrue(result.database_unchanged)
-
-    def test_capture_is_local_and_upload_retries_only_sanitized_spool(self):
-        for status in (0, 23):
-            with self.subTest(service_status=status):
-                captured = run_log_uploader(status, run_upload=False)
-                self.assertEqual(captured.capture.returncode, 0, captured.capture.stderr)
-                self.assertEqual(captured.capture.stdout + captured.capture.stderr, "")
-                self.assertEqual(captured.aws_calls, 0)
-                self.assertEqual(captured.spool_count, 1)
-                self.assertIsNone(captured.upload)
-
-        retained = run_log_uploader(23, json.loads(TEST_INNER_EVENTS["sensitive"]), aws_status=19)
-        self.assertEqual(retained.capture.returncode, 0, retained.capture.stderr)
-        self.assertEqual(retained.upload.returncode, 1, retained.upload.stderr)
-        self.assertEqual(retained.upload.stdout + retained.upload.stderr, "")
-        self.assertEqual(retained.spool_count, 1)
-        safe_spool = json.dumps(retained.spool)
-        self.assertNotIn("sensitive raw stderr", safe_spool)
-        self.assertNotIn("must-not-reach-cloudwatch", safe_spool)
-        self.assertTrue(retained.database_unchanged)
-
-    def test_capture_is_idempotent_for_an_existing_safe_target(self):
-        preexisting = run_log_uploader(23, preexisting_target=True)
-        self.assertEqual(preexisting.capture.returncode, 0, preexisting.capture.stderr)
-        self.assertEqual(preexisting.upload.returncode, 0, preexisting.upload.stderr)
-        self.assertTrue(preexisting.preexisting_preserved)
-        self.assertEqual(len(preexisting.batches), 1)
-
-    def test_renderer_keeps_one_global_retrying_uploader(self):
-        renderer = (ROOT / "internal/papercontrol/install_units.go").read_text(encoding="utf-8")
-        source = agent_paper_log_uploader_source()
-        for contract in (
-            "Restart=on-failure", "RestartSec=60s", "StartLimitIntervalSec=0",
-            "PathChanged=/var/lib/aiql-host/agent-paper-log-spool",
-            "PathExistsGlob=/var/lib/aiql-host/agent-paper-log-spool/*.json",
-        ):
-            self.assertIn(contract, renderer)
-        for contract in (
-            "fcntl.LOCK_EX | fcntl.LOCK_NB", "except BlockingIOError",
-            "sqlite3.connect(uri, uri=True", "?mode=ro",
-            "AIQL_AGENT_PAPER_OPERATION_DB", "AIQL_AGENT_PAPER_TRADING_DATE",
-            'ZoneInfo("Asia/Taipei")',
-            'events = [] if component == "replay" else sqlite_events()',
-            'glob("*.pending")', '"batch_id": batch_id', "PENDING_TTL_SECONDS",
-        ):
-            self.assertIn(contract, source)
-        for raw_log_reader in ("last_inner_", "journalctl", "/run/aiql-agent-paper-log-raw"):
-            self.assertNotIn(raw_log_reader, source)
-
-    def test_spool_lock_contention_is_retryable(self):
-        result = run_log_uploader(23, lock_contention=True)
-        self.assertEqual(result.capture.returncode, 1, result.capture.stderr)
-        self.assertEqual(result.upload.returncode, 1, result.upload.stderr)
-        self.assertEqual(result.spool_count, 0)
-        self.assertEqual(result.aws_calls, 0)
-        self.assertTrue(result.database_unchanged)
-
-    def test_safe_spool_backlog_is_bounded_when_cloudwatch_is_unavailable(self):
-        result = run_log_uploader(0, aws_status=19, backlog_files=24)
-        self.assertEqual(result.capture.returncode, 0, result.capture.stderr)
-        self.assertEqual(result.upload.returncode, 1, result.upload.stderr)
-        self.assertGreater(result.spool_count, 0)
-        self.assertLessEqual(result.spool_count, 16)
-        self.assertLessEqual(result.spool_bytes, 4 * 1024 * 1024)
-        self.assertTrue(result.database_unchanged)
-
-        draining = run_log_uploader(0, backlog_files=6)
-        self.assertEqual(draining.capture.returncode, 0, draining.capture.stderr)
-        self.assertEqual(draining.upload.returncode, 1, draining.upload.stderr)
-        self.assertGreater(draining.spool_count, 0)
-        self.assertEqual(len(draining.batches), 4)
+        # The collector's observation is its output (the journal under systemd);
+        # the CloudWatch uploader and its units are retired.
+        self.assertNotIn("aiql-agent-paper-log-uploader", collector)
+        self.assertIn('[]string{"aiql-agent-paper-log-uploader.service", "aiql-agent-paper-log-uploader.path"}', renderer)
+        self.assertNotIn("Description=Upload sanitized", renderer)
+        self.assertFalse((ROOT / "deploy/host/agent_paper_log_uploader.py").exists())
 
 
-    def test_cloudwatch_diagnostic_retention_is_ninety_days(self):
-        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
-        start = template.index("  RuntimeLogGroup:")
-        end = template.index("\n  AlertTopic:", start)
-        self.assertIn("RetentionInDays: 90", template[start:end])
+
+
+
+
+
+
+
+
 
     def test_formal_control_plane_exposes_one_day_paper_timeline(self):
         template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")

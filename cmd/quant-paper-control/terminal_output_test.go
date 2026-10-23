@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,7 +51,10 @@ func TestTerminalOutputFailureNeverReportsServiceSuccess(t *testing.T) {
 	now := time.Date(2026, 10, 13, 7, 50, 0, 0, paperday.Taipei())
 	body, _ := json.Marshal(map[string]any{"status": "observed", "binding": papercontrol.Binding{ReleaseID: "fixture-release", ContextSHA256: strings.Repeat("a", 64), ProgramSHA256: strings.Repeat("b", 64), ImageDigest: "sha256:" + strings.Repeat("c", 64)}, "plan": plan, "work": []any{}, "observed_at": now, "transaction_authority": false, "live_effect": "none"})
 	statuses := []string{}
-	diagnostics := []papercontrol.Event{}
+	var journal bytes.Buffer
+	previous := terminalDiagnostics
+	terminalDiagnostics = &journal
+	t.Cleanup(func() { terminalDiagnostics = previous })
 	cfg := papercontrol.Config{Root: root, StateDir: filepath.Join(root, "host"), Locks: terminalOutputLocker{}, Now: func() time.Time { return now }, Configuration: map[string]string{"INVOCATION_ID": strings.Repeat("d", 32)}}
 	cfg.Runner = terminalOutputRunner(func(ctx context.Context, c papercontrol.Command) (papercontrol.CommandResult, error) {
 		if c.Name == "docker" {
@@ -63,18 +67,6 @@ func TestTerminalOutputFailureNeverReportsServiceSuccess(t *testing.T) {
 			statuses = append(statuses, c.Args[len(c.Args)-1])
 			return papercontrol.CommandResult{}, nil
 		}
-		if c.Name == "/usr/bin/python3" {
-			deadline, bounded := ctx.Deadline()
-			if strings.Join(c.Args, " ") != "-B /usr/local/bin/market_input_diagnostics.py record-control" || c.Timeout != 400*time.Millisecond || !bounded || time.Until(deadline) > 400*time.Millisecond || c.ExtraFiles == nil || len(c.ExtraFiles) != 0 {
-				t.Fatal("terminal diagnostic escaped its fixed bounded capability")
-			}
-			var event papercontrol.Event
-			if json.Unmarshal(c.Input, &event) != nil {
-				t.Fatal("invalid diagnostic event")
-			}
-			diagnostics = append(diagnostics, event)
-			return papercontrol.CommandResult{}, nil
-		}
 		t.Fatalf("unexpected external command %s", c.Name)
 		return papercontrol.CommandResult{}, nil
 	})
@@ -82,8 +74,9 @@ func TestTerminalOutputFailureNeverReportsServiceSuccess(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("expected output failure exit1, got%d", code)
 	}
-	if len(diagnostics) != 1 || diagnostics[0].Stage != "host.control" || diagnostics[0].Status != "failed" || diagnostics[0].ErrorCode != "control_output_unavailable" {
-		t.Fatal("terminal output failure was not preserved in the diagnostic sink", diagnostics)
+	var diagnostic papercontrol.Event
+	if json.Unmarshal(journal.Bytes(), &diagnostic) != nil || diagnostic.Stage != "host.control" || diagnostic.Status != "failed" || diagnostic.ErrorCode != "control_output_unavailable" {
+		t.Fatal("terminal output failure was not preserved on the journal stream", journal.String())
 	}
 	for _, status := range statuses {
 		if status == "0" {

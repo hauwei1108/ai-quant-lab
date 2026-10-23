@@ -283,7 +283,7 @@ func (c *Controller) capability(ctx context.Context, name string, timeout time.D
 	if name == "run-model" {
 		return c.runModelCapability(ctx, timeout, args...)
 	}
-	allowed := map[string]bool{"prepare-input": true, "run-model": true, "night-signal": true, "prepare-candidate": true, "rehearse-selector": true, "rehearse-offsession": true, "rehearse-night": true, "rehearse-batch": true, "rehearse-portfolio": true, "upload-logs": true}
+	allowed := map[string]bool{"prepare-input": true, "run-model": true, "night-signal": true, "prepare-candidate": true, "rehearse-selector": true, "rehearse-offsession": true, "rehearse-night": true, "rehearse-batch": true, "rehearse-portfolio": true}
 	if !allowed[name] {
 		return CommandResult{}, fail("capability_not_registered")
 	}

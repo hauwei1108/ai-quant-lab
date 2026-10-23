@@ -1,4 +1,4 @@
-"""Exercise the real market command boundary and the CloudWatch spool contract."""
+"""Exercise the real market command boundary and the diagnostic recorder contract."""
 import importlib.util
 import io
 import json
@@ -13,19 +13,12 @@ import types
 import unittest
 from unittest.mock import patch
 
-from tests.cloud.test_agent_paper_operational_day import agent_paper_log_uploader_source
-
 ROOT = Path(__file__).resolve().parents[2]
 BASH = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
 
 
 class MarketInputDiagnosticsTests(unittest.TestCase):
     def setUp(self):
-        if os.name == "nt":
-            stub = types.SimpleNamespace(LOCK_EX=1, LOCK_NB=2, flock=lambda *args: None)
-            module_patch = patch.dict(sys.modules, {"fcntl": stub})
-            module_patch.start()
-            self.addCleanup(module_patch.stop)
         spec = importlib.util.spec_from_file_location(
             "market_input_diagnostics", ROOT / "deploy/host/market_input_diagnostics.py"
         )
@@ -85,7 +78,7 @@ class MarketInputDiagnosticsTests(unittest.TestCase):
                 self.assertEqual(event["error_code"], code)
                 self.assertNotIn("PRIVATE_SECRET", json.dumps(event))
 
-    def test_raw_output_unknown_codes_and_invalid_fields_cannot_reach_the_spool(self):
+    def test_raw_output_unknown_codes_and_invalid_fields_cannot_reach_the_journal(self):
         for raw in ("PRIVATE_SECRET", json.dumps({"error": {"code": "PRIVATE_SECRET"}}),
                     "PRIVATE_SECRET" * 2000):
             self.assertNotIn("PRIVATE_SECRET", json.dumps(self.event(raw=raw)))
@@ -94,43 +87,75 @@ class MarketInputDiagnosticsTests(unittest.TestCase):
                         {"exit_code": 256}, {"phase": "PRIVATE_SECRET"}):
             self.assertIsNone(self.event(**changes))
 
-    def test_cloudwatch_uploader_accepts_the_atomically_queued_event(self):
-        uploader = types.ModuleType("uploader")
-        exec(compile(agent_paper_log_uploader_source(), "uploader", "exec"), uploader.__dict__)
-        with tempfile.TemporaryDirectory() as folder:
-            spool = Path(folder) / "spool"
-            self.assertTrue(self.recorder.queue_event(self.event(), spool))
-            paths = list(spool.glob("*.json"))
-            self.assertEqual(len(paths), 1)
-            self.assertIsNotNone(uploader.valid_batch(paths[0]))
-            self.assertEqual(list(spool.glob("*.pending")), [])
-            self.assertNotIn("PRIVATE_SECRET", paths[0].read_text())
-            # A blocked recorder remains best effort and does not overwrite logs.
-            self.assertFalse(self.recorder.queue_event(self.event(), paths[0]))
 
-    def test_control_record_loads_the_installed_uploader_and_go_nanoseconds(self):
-        # On the Host the uploader is installed without a .py suffix, so the
-        # plain import fails; Go emits nine fractional digits.
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            installed = root / "aiql-agent-paper-log-uploader"
-            installed.write_bytes((ROOT / "deploy/host/agent_paper_log_uploader.py").read_bytes())
-            spool = root / "spool"
-            event = {"stage": "portfolio.runtime.reconcile", "status": "failed", "error_code": "broker_snapshot_failed",
-                     "occurred_at": "2026-10-19T14:05:00.123456789+08:00",
-                     "details": {"failure_stage": "orders_refresh", "account": "PRIVATE_ACCOUNT"}}
-            with patch.dict(sys.modules, {"agent_paper_log_uploader": None}), \
-                    patch.dict(os.environ, {"AIQL_AGENT_PAPER_LOG_SPOOL_DIR": str(spool)}), \
-                    patch.object(self.recorder, "INSTALLED_UPLOADER", str(installed)):
-                self.assertEqual(self.recorder.record_control(json.dumps(event)), 0)
-                self.assertEqual(self.recorder.record_control(json.dumps({**event, "occurred_at": "2026-10-19T06:05:00.1Z"})), 0)
-            records = sorted(json.loads(json.loads(path.read_text())[0]["message"])["occurred_at"] for path in spool.glob("*.json"))
-            self.assertEqual(records, ["2026-10-19T06:05:00.100000+00:00", "2026-10-19T14:05:00.123456+08:00"])
-            self.assertNotIn("PRIVATE_", "".join(path.read_text() for path in spool.glob("*.json")))
-            with patch.dict(sys.modules, {"agent_paper_log_uploader": None}), \
-                    patch.dict(os.environ, {"AIQL_AGENT_PAPER_LOG_SPOOL_DIR": str(spool)}), \
-                    patch.object(self.recorder, "INSTALLED_UPLOADER", str(root / "missing")):
-                self.assertEqual(self.recorder.record_control(json.dumps(event)), 1)
+
+    def test_failed_current_night_stage_reaches_the_runtime_operation_log_and_rehearsal_stays_in_the_journal(self):
+        raw = json.dumps({"error": {"code": "day_session_evidence_unavailable", "message": "PRIVATE_SECRET", "details": {
+            "last_error_code": "day_session_incomplete", "last_error_details": {
+                "failure_stage": "kbars_validation", "exception_type": "ValueError", "token": "PRIVATE_SECRET",
+                "candidate_coverage": {"unix_epoch": {"bar_count": 299, "missing_count": 1, "unexpected_count": 0, "duplicate": False,
+                                                      "before_window": False, "after_window": False, "missing_index": 7},
+                                       "PRIVATE_MODE": {"bar_count": 1}}}}}})
+        event = self.recorder.make_stage_event("night_session_evidence", "failed", "2026-10-01", raw, "4", "current")
+        self.assertEqual((event["event_type"], event["component"], event["error_code"]), ("agent_paper_stage_result", "portfolio-tick", "day_session_incomplete"))
+        self.assertRegex(event["batch_id"], r"^agent-paper-stage-[a-f0-9]{32}$")
+        self.assertEqual(event["details"], {"response_kind": "structured_error", "tool_exit_code": 4, "failure_stage": "kbars_validation",
+                                            "exception_type": "ValueError", "candidate_coverage": {"unix_epoch": {
+                                                "bar_count": 299, "missing_count": 1, "unexpected_count": 0, "duplicate": False,
+                                                "before_window": False, "after_window": False, "missing_index": 7}}})
+        self.assertNotIn("PRIVATE", json.dumps(event))
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append((command, kwargs))
+            sent = json.loads(kwargs["input"])
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps({"status": "diagnostic_recorded", "event_id": sent["batch_id"]}).encode())
+
+        journal = io.StringIO()
+        with patch.object(self.recorder.subprocess, "run", fake_run), patch.object(sys, "stderr", journal), \
+                patch.dict(os.environ, {"AIQL_PAPER_CONTAINER": "aiql-operational"}):
+            self.assertTrue(self.recorder.record_event(event, durable=True))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], ["docker", "exec", "-i", "aiql-operational", "/opt/aiql/bin/entrypoint", "quant-cloud-runtime",
+                                       "paper-portfolio", "record-night-diagnostic", "--environment", "paper",
+                                       "--operation-log-db", "/var/lib/aiql/operation-log.sqlite3"])
+        self.assertEqual(calls[0][1]["timeout"], self.recorder.RUNTIME_RECORD_TIMEOUT_SECONDS)
+        self.assertEqual(json.loads(calls[0][1]["input"]), event)
+        line = journal.getvalue()
+        self.assertTrue(line.startswith("aiql-diagnostic "), line)
+        self.assertEqual(json.loads(line[len("aiql-diagnostic "):]), {**event, "operation_log": "recorded"})
+        # A receipt for another event, a failed container command or an unusable
+        # container name is not a record; the journal line says so.
+        failures = (
+            types.SimpleNamespace(returncode=0, stdout=json.dumps({"status": "diagnostic_recorded", "event_id": "agent-paper-stage-" + "0" * 32}).encode()),
+            types.SimpleNamespace(returncode=1, stdout=b""),
+            types.SimpleNamespace(returncode=0, stdout=b"not json"),
+        )
+        for response in failures:
+            journal = io.StringIO()
+            with patch.object(self.recorder.subprocess, "run", return_value=response), patch.object(sys, "stderr", journal):
+                self.assertFalse(self.recorder.record_event(event, durable=True))
+            self.assertEqual(json.loads(journal.getvalue()[len("aiql-diagnostic "):])["operation_log"], "unavailable")
+        journal = io.StringIO()
+        with patch.object(self.recorder.subprocess, "run", side_effect=AssertionError("container must not be called")), \
+                patch.object(sys, "stderr", journal), patch.dict(os.environ, {"AIQL_PAPER_CONTAINER": "PRIVATE SPACE"}):
+            self.assertFalse(self.recorder.record_event(event, durable=True))
+        self.assertEqual(json.loads(journal.getvalue()[len("aiql-diagnostic "):])["operation_log"], "unavailable")
+        # Rehearsal results and successes never enter the Paper operation log.
+        rehearsal = self.recorder.make_stage_event("night_signal", "failed", "2026-09-29", "{}", "", "historical-rehearsal")
+        self.assertEqual((rehearsal["mode"], rehearsal["replay"], rehearsal["error_code"], rehearsal["details"]),
+                         ("replay", True, "night_signal_failed", {"response_kind": "not_applicable"}))
+        success = self.recorder.make_stage_event("night_input_rehearsal", "succeeded", "2026-09-29", "{}", "", "historical-rehearsal")
+        self.assertNotIn("error_code", success)
+        for event_without_runtime in (rehearsal, success):
+            journal = io.StringIO()
+            with patch.object(self.recorder.subprocess, "run", side_effect=AssertionError("container must not be called")), patch.object(sys, "stderr", journal):
+                self.assertTrue(self.recorder.record_event(event_without_runtime, durable=False))
+            self.assertEqual(json.loads(journal.getvalue()[len("aiql-diagnostic "):])["operation_log"], "not_applicable")
+        for invalid in (("PRIVATE_STAGE", "failed", "2026-10-01"), ("night_signal", "PRIVATE", "2026-10-01"), ("night_signal", "failed", "2026-99-99")):
+            self.assertIsNone(self.recorder.make_stage_event(*invalid, "{}"))
+        oversized = self.recorder.make_stage_event("night_signal", "failed", "2026-10-01", "x" * (self.recorder.MAX_INPUT_BYTES + 1))
+        self.assertEqual(oversized["details"], {"response_kind": "oversized_envelope"})
 
     def test_rehearsal_records_are_explicitly_distinguished_from_paper(self):
         event = self.event(source_mode="historical-rehearsal")
@@ -143,8 +168,6 @@ class MarketInputDiagnosticsTests(unittest.TestCase):
         helpers = source[source.index("paper_market_stage() {"):source.index("sync_agent_market_roots() {")]
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)
-            if os.name == "nt":
-                (path / "fcntl.py").write_text("LOCK_EX=1\nLOCK_NB=2\ndef flock(*args): pass\n")
             script = helpers.replace("/usr/local/bin/market_input_diagnostics.py",
                                      shlex.quote((ROOT / "deploy/host/market_input_diagnostics.py").as_posix()))
             script = "set -euo pipefail\n" + script + r'''
@@ -161,16 +184,17 @@ fi
 test "$result" -eq 6
 printf 'original-command-exit=%s\n' "$result"
 '''
-            env = dict(os.environ, TEST_PYTHON=Path(sys.executable).as_posix(),
-                       AIQL_AGENT_PAPER_LOG_SPOOL_DIR=path.as_posix(), PYTHONPATH=path.as_posix())
+            env = dict(os.environ, TEST_PYTHON=Path(sys.executable).as_posix())
             result = subprocess.run([BASH, "-s"], input=script, text=True, capture_output=True,
                                     cwd=ROOT, env=env, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("original-command-exit=6", result.stdout)
-            event = json.loads(json.loads(next(path.glob("*.json")).read_text())[0]["message"])
-            self.assertEqual(event["error_code"], "finmind_http_error")
-            self.assertEqual(event["details"]["http_status"], 429)
-            self.assertNotIn("PRIVATE_SECRET", next(path.glob("*.json")).read_text())
+            events = [json.loads(line[len("aiql-diagnostic "):]) for line in result.stderr.splitlines() if line.startswith("aiql-diagnostic ")]
+            self.assertEqual(len(events), 1, result.stderr)
+            self.assertEqual(events[0]["error_code"], "finmind_http_error")
+            self.assertEqual(events[0]["details"]["http_status"], 429)
+            self.assertEqual(events[0]["operation_log"], "not_applicable")
+            self.assertNotIn("PRIVATE_SECRET", result.stdout + result.stderr)
 
     @unittest.skipUnless(BASH and shutil.which("jq"), "Bash and jq required")
     def test_real_prepare_input_distinguishes_archive_failure_from_rejected_market_roots(self):
@@ -182,8 +206,6 @@ printf 'original-command-exit=%s\n' "$result"
             with self.subTest(archive_failure=archive_failure, missing_roots=missing_roots, validate_code=validate_code), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 (root / "context.json").write_text('{"daily_context_schema_version":1}')
-                if os.name == "nt":
-                    (root / "fcntl.py").write_text("LOCK_EX=1\nLOCK_NB=2\ndef flock(*args): pass\n")
                 functions = (helpers + archive + prepare).replace(
                     "/usr/local/bin/market_input_diagnostics.py", shlex.quote((ROOT / "deploy/host/market_input_diagnostics.py").as_posix())
                 ).replace("export_root=/srv/aiql/paper/exports/agent-paper-inputs", "export_root=" + shlex.quote((root / "exports").as_posix()))
@@ -216,12 +238,11 @@ docker() {
 ''' + functions + "\ncapture_inputs premarket\n"
                 env = dict(os.environ, TEST_ROOT=root.as_posix(), TEST_PYTHON=Path(sys.executable).as_posix(),
                            ARCHIVE_FAILURE=str(archive_failure).lower(), VALIDATE_CODE=str(validate_code),
-                           SNAPSHOT=json.dumps(fixture), PYTHONPATH=root.as_posix(),
-                           AIQL_AGENT_PAPER_LOG_SPOOL_DIR=(root / "spool").as_posix())
+                           SNAPSHOT=json.dumps(fixture))
                 result = subprocess.run([BASH, "-s"], input=harness, text=True, capture_output=True,
                                         cwd=ROOT, env=env, timeout=10)
                 self.assertEqual(result.returncode, validate_code, result.stderr)
-                events = [json.loads(json.loads(path.read_text())[0]["message"]) for path in (root / "spool").glob("*.json")]
+                events = [json.loads(line[len("aiql-diagnostic "):]) for line in result.stderr.splitlines() if line.startswith("aiql-diagnostic ")]
                 failures = [event for event in events if event["status"] == "failed"]
                 self.assertEqual(len(failures), 1, events)
                 self.assertEqual(failures[0]["stage"], "market_input.archive" if archive_failure else "market_input.validation")

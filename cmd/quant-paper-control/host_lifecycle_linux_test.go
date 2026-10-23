@@ -195,9 +195,6 @@ func (r *hostJoinedRunner) Run(ctx context.Context, command papercontrol.Command
 	case "systemd-run":
 		index := -1
 		for i, v := range command.Args {
-			if v == "/usr/local/bin/aiql-agent-paper-log-uploader" {
-				return papercontrol.CommandResult{}, nil
-			}
 			if v == "/usr/local/bin/aiql-agent-paper" {
 				index = i
 			}
@@ -226,18 +223,6 @@ func (r *hostJoinedRunner) Run(ctx context.Context, command papercontrol.Command
 			return papercontrol.CommandResult{}, err
 		}
 		_, err = file.WriteString(command.Args[7] + "\n")
-		_ = file.Close()
-		return papercontrol.CommandResult{}, err
-	case "/usr/local/bin/aiql-agent-paper-log-uploader":
-		if len(command.Args) != 4 || command.Args[0] != "capture" || (command.Args[2] != "portfolio-tick" && command.Args[2] != "portfolio-safety") {
-			return papercontrol.CommandResult{}, fmt.Errorf("unexpected private capture")
-		}
-		raw, _ := json.Marshal(command.Args)
-		file, err := os.OpenFile(filepath.Join(r.p.Root, "service-receipts"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-		if err != nil {
-			return papercontrol.CommandResult{}, err
-		}
-		_, err = file.Write(append(raw, '\n'))
 		_ = file.Close()
 		return papercontrol.CommandResult{}, err
 	case "readlink":

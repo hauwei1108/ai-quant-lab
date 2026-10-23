@@ -97,9 +97,10 @@ func RenderUnits(dailyRaw, trialRaw []byte) (map[string]UnitReplacement, error) 
 	for _, name := range retiredRecoveryUnits {
 		result[name] = UnitReplacement{Remove: true}
 	}
-	// These generated infrastructure units are read-only workers. They do not
-	// join the trading timer set and never hold the safety mutex.
-	result["aiql-agent-paper-log-uploader.service"] = UnitReplacement{Mode: 0644, Content: []byte("[Unit]\nDescription=Upload sanitized AI Quant Lab Paper logs\nAfter=network-online.target\nWants=network-online.target\nStartLimitIntervalSec=0\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/aiql-agent-paper upload-logs\nRestart=on-failure\nRestartSec=60s\nTimeoutStartSec=30s\nNoNewPrivileges=true\nPrivateTmp=true\nProtectHome=true\nUMask=0077\n")}
-	result["aiql-agent-paper-log-uploader.path"] = UnitReplacement{Mode: 0644, Content: []byte("[Unit]\nDescription=Watch sanitized AI Quant Lab Paper log spool\n[Path]\nPathChanged=/var/lib/aiql-host/agent-paper-log-spool\nPathExistsGlob=/var/lib/aiql-host/agent-paper-log-spool/*.json\nPathExistsGlob=/var/lib/aiql-host/agent-paper-diagnostic-spool/*.json\nPathExistsGlob=/var/lib/aiql-host/agent-paper-diagnostic-spool/*.pending\nUnit=aiql-agent-paper-log-uploader.service\n[Install]\nWantedBy=multi-user.target\n")}
+	// The CloudWatch log uploader is retired: diagnostics are Runtime SQLite
+	// evidence or journal lines, so a host that still carries its units loses them.
+	for _, name := range []string{"aiql-agent-paper-log-uploader.service", "aiql-agent-paper-log-uploader.path"} {
+		result[name] = UnitReplacement{Remove: true}
+	}
 	return result, nil
 }

@@ -96,10 +96,8 @@ func (c *Controller) CollectService(ctx context.Context, action, invocation stri
 				}
 				defer c.dispatchNotification(alert, "failed")
 			}
-			result, err := c.cfg.Runner.Run(ctx, Command{Name: "/usr/local/bin/aiql-agent-paper-log-uploader", Args: []string{"capture", "agent-paper-log-" + invocation, component, strconv.Itoa(status)}, Env: c.adapterEnvironment(), Timeout: 5 * time.Second})
-			if err != nil || result.ExitCode != 0 {
-				return nil, fail("service_capture_pending")
-			}
+			// The observation is the collector's output; under systemd that is the
+			// journal, and the Runtime SQLite already holds the service's own events.
 			return map[string]any{"status": "observed", "unit": unit, "invocation_id": invocation, "service_result": state["Result"], "exit_code": exit, "service_success": status == 0, "transaction_authority": false, "live_effect": "none"}, nil
 		}
 		timer := time.NewTimer(100 * time.Millisecond)

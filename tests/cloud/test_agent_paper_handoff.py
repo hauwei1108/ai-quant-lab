@@ -38,7 +38,11 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertNotIn("GitHubPaperQARole", resources)
         installer = resources["AgentPaperHostAssociation"]["Properties"]["Parameters"]["commands"][0]
         script = installer + "\n" + (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
-        self.assertIn("aws secretsmanager get-secret-value", script)
+        # The dedicated key is the Owner's root-only file; it travels to the proxy
+        # on stdin only and no cloud service is asked for it.
+        self.assertIn('test -s "$SECRETS_DIR/OPENAI_API_KEY"', script)
+        self.assertIn("secret_value=$(tr -d '\\r\\n' <\"$SECRETS_DIR/OPENAI_API_KEY\")", script)
+        self.assertNotIn("get-secret-value", script)
         self.assertIn("codex-responses-api-proxy --port 8080", script)
         self.assertIn('--network "container:$proxy_name"', script)
         self.assertNotIn('--env "OPENAI_API_KEY=', script)

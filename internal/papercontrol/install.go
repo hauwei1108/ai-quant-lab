@@ -76,10 +76,6 @@ var installBundleSources = map[string]string{"aiql-host": "/usr/local/bin/aiql-h
 var installRetired = []string{"/usr/local/bin/portfolio_recovery.py", "/usr/local/bin/portfolio_repair.py", "/usr/local/bin/paper_switch.py", "/usr/local/bin/daily_release.py", "/usr/local/bin/aiql-agent-paper-service", "/etc/aiql/agent-paper.env"}
 var installRetiredPortfolio = []string{"day-open", "day-risk", "day-close", "day-finalize", "night-open", "night-risk", "night-close", "night-finalize"}
 
-func init() {
-	installBundleSources["agent_paper_log_uploader.py"] = "/usr/local/bin/aiql-agent-paper-log-uploader"
-}
-
 func NewInstaller(cfg Config) (*Installer, error) {
 	if cfg.Root == "" {
 		cfg.Root = "/srv/aiql"
@@ -163,7 +159,6 @@ func (i *Installer) bundleReplacementFiles(ctx context.Context, bundleRoot, conf
 			files["/etc/systemd/system/aiql-portfolio-paper-"+phase+suffix] = UnitReplacement{Remove: true}
 		}
 	}
-	files["/var/lib/aiql-host/agent-paper-log-version"] = UnitReplacement{Content: []byte("sqlite-v2\n"), Mode: 0644}
 	return files, units, build, nil
 }
 func (i *Installer) filesMatch(files map[string]UnitReplacement) bool {
@@ -194,7 +189,6 @@ func (i *Installer) InstallUnits(ctx context.Context, dailyRaw, trialRaw []byte)
 			files["/etc/systemd/system/aiql-portfolio-paper-"+phase+suffix] = UnitReplacement{Remove: true}
 		}
 	}
-	files["/var/lib/aiql-host/agent-paper-log-version"] = UnitReplacement{Content: []byte("sqlite-v2\n"), Mode: 0644}
 	return i.install(ctx, "units", files, units)
 }
 func (i *Installer) bundleFiles(ctx context.Context, root, configSource string) (map[string]UnitReplacement, installBuild, error) {
@@ -252,7 +246,7 @@ func (i *Installer) bundleFiles(ctx context.Context, root, configSource string) 
 			return nil, build, fail("install_shell_invalid")
 		}
 	}
-	for _, name := range []string{"market_input_diagnostics.py", "paper_configuration.py", "paper_candidate.py", "historical_market.py", "paper_signal_evidence.py", "agent_paper_log_uploader.py"} {
+	for _, name := range []string{"market_input_diagnostics.py", "paper_configuration.py", "paper_candidate.py", "historical_market.py", "paper_signal_evidence.py"} {
 		out, err := i.cfg.Runner.Run(ctx, Command{Name: "python3", Args: []string{"-B", "-c", "import ast,pathlib,sys; ast.parse(pathlib.Path(sys.argv[1]).read_text())", filepath.Join(root, name)}, Timeout: 5 * time.Second})
 		if err != nil || out.ExitCode != 0 {
 			return nil, build, fail("install_python_capability_invalid")
@@ -425,7 +419,7 @@ func (i *Installer) requirePaused(ctx context.Context) error {
 	return nil
 }
 func (i *Installer) infrastructureTimers(ctx context.Context) (map[string]map[string]string, error) {
-	states, err := i.units(ctx, []string{"aiql-watchdog.timer", repairReview, "aiql-agent-paper-log-uploader.path"})
+	states, err := i.units(ctx, []string{"aiql-watchdog.timer", repairReview})
 	if err != nil {
 		return nil, err
 	}
@@ -623,7 +617,7 @@ func (i *Installer) apply(ctx context.Context, intent installIntent) error {
 			return err
 		}
 	}
-	for _, name := range []string{"aiql-watchdog.timer", repairReview, "aiql-agent-paper-log-uploader.path"} {
+	for _, name := range []string{"aiql-watchdog.timer", repairReview} {
 		if intent.Timers[name]["ActiveState"] != "active" {
 			continue
 		}
@@ -631,7 +625,7 @@ func (i *Installer) apply(ctx context.Context, intent installIntent) error {
 			return err
 		}
 	}
-	for _, name := range []string{"aiql-watchdog.service", "aiql-daily-review.service", "aiql-agent-paper-log-uploader.service"} {
+	for _, name := range []string{"aiql-watchdog.service", "aiql-daily-review.service"} {
 		states, err := i.units(ctx, []string{name})
 		unit := states[name]
 		if err != nil || !recoveryHas([]string{"inactive", "failed"}, unit["ActiveState"]) || (unit["Job"] != "" && unit["Job"] != "0") {
@@ -695,13 +689,13 @@ func (i *Installer) stored(intent installIntent, item installFile) ([]byte, erro
 	return raw, nil
 }
 func (i *Installer) finishTimers(ctx context.Context, intent installIntent, success bool) error {
-	for _, name := range []string{"aiql-watchdog.timer", repairReview, "aiql-agent-paper-log-uploader.path"} {
+	for _, name := range []string{"aiql-watchdog.timer", repairReview} {
 		state := intent.Timers[name]
 		if len(state) != 2 {
 			return fail("install_saved_timer_invalid")
 		}
 		enabled, active := state["UnitFileState"] == "enabled", state["ActiveState"] == "active"
-		if success && (intent.Scope == "bundle" && name == "aiql-watchdog.timer" || name == "aiql-agent-paper-log-uploader.path") {
+		if success && intent.Scope == "bundle" && name == "aiql-watchdog.timer" {
 			enabled, active = true, true
 		}
 		if !success {
@@ -879,7 +873,7 @@ func (i *Installer) recover(ctx context.Context) error {
 	return i.rollback(ctx, intent)
 }
 func (i *Installer) allowedTargets() map[string]bool {
-	out := map[string]bool{"/etc/aiql/host-control.conf": true, "/var/lib/aiql-host/agent-paper-log-version": true}
+	out := map[string]bool{"/etc/aiql/host-control.conf": true}
 	for _, path := range installBundleSources {
 		out[path] = true
 	}
