@@ -327,7 +327,7 @@ func TestOnDemandDayLoadDetectsRewrite(t *testing.T) {
 				)
 			}
 			if code, _ := serveRecorded(handler, warmTarget); code != http.StatusOK {
-				t.Fatalf("bounds %d", code)
+				t.Fatalf("%s %d", warmTarget, code)
 			}
 			if reader.cache.runtime.current.Load() != gen || reader.cache.operations.current.Load() != ops {
 				t.Fatal("the probe saw the hidden edit; the test does not isolate the on-demand load")

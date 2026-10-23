@@ -1297,9 +1297,10 @@ The `internal/operationlog` pragma order is a Runtime write path, so its fix is 
 **Verification grep** [CT-F5, ST-F2]. It excludes `.claude/worktrees` (through `--exclude-dir=.claude`), `node_modules` and the built `web/` assets. The patterns match the removed names exactly:
 - `TradesResponse` is word-bounded, so `HistoricalTradesResponse` does not match.
 - A route path must start after a quote, backtick or space, so `/history/trades`, `/portfolio/positions` and `#/trades` do not match.
+- A route path must end before a character that cannot continue a name (`-`, a letter, a digit or `_`), so the Playwright class regexes `/pnl-down/`, `/pnl-up/` and `/pnl-flat/` do not match. `\b` alone lets them through.
 
 ```
-grep -rnE '\bHistoryBounds(Response)?\b|/history/bounds|(^|[^A-Za-z])TradesResponse\b|\bparseLimit\b|(^|[^A-Za-z0-9_/#-])/(today|position|trades|pnl|timeline|system-status)\b' \
+grep -rnE '\bHistoryBounds(Response)?\b|/history/bounds|(^|[^A-Za-z])TradesResponse\b|\bparseLimit\b|(^|[^A-Za-z0-9_/#-])/(today|position|trades|pnl|timeline|system-status)([^-A-Za-z0-9_]|$)' \
   --exclude-dir=.claude --exclude-dir=node_modules --exclude-dir=web \
   internal cmd frontend/src frontend/preview frontend/tests frontend/contract docs scripts
 ```

@@ -143,7 +143,9 @@ are never Portfolio performance.
 ## Day API
 
 GET /history/day?trading_date=YYYY-MM-DD is the one route for a trading date's
-views; an empty trading_date is the current cycle trading day. It composes,
+views; an empty trading_date is the current cycle trading day (the civil date,
+without an unknown field, when the calendar cannot resolve it; the frontend
+always sends a date). It composes,
 from one evidence snapshot, the views `today`, `position`, `pnl`, `timeline`,
 `system_status` and `session`, the date's rows in the historical trade shape
 (`trades`, with its own history meta) and the daily reviews. The day's
