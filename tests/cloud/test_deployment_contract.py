@@ -61,7 +61,6 @@ class CloudDeploymentContractTest(unittest.TestCase):
             (ROOT / "workspace/automation/definitions/paper-day-plan-3.0.0.yaml").read_bytes()
         )
         cls.agent_paper_installer = cls.resources["AgentPaperHostAssociation"]["Properties"]["Parameters"]["commands"][0]
-        cls.agent_paper_script = (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
 
     def test_instance_is_arm_cost_first_and_has_no_inbound_access(self) -> None:
         ami = self.template["Parameters"]["LatestAmiId"]
@@ -968,11 +967,14 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn('"market": {"quote", "contracts", "opening-observation", "session-evidence"}', self.host_gateway)
 
     def test_data_model_adapter_keeps_broker_and_secret_isolation(self) -> None:
-        script = self.agent_paper_script
-        self.assertNotIn('quant-cloud-tool', script)
-        self.assertNotIn('SHIOAJI_API_KEY', script)
-        self.assertNotIn('SHIOAJI_SECRET_KEY', script)
-        self.assertNotIn('aws sso login', script)
+        # The Go owners of the data and model capabilities never reach the
+        # Development Tool, the Broker keys or a cloud login.
+        for name in ("capability_model.go", "capability_input.go", "capability_market.go", "capability_rehearsal.go"):
+            script = (ROOT / "internal/papercontrol" / name).read_text(encoding="utf-8")
+            self.assertNotIn('quant-cloud-tool', script, name)
+            self.assertNotIn('SHIOAJI_API_KEY', script, name)
+            self.assertNotIn('SHIOAJI_SECRET_KEY', script, name)
+            self.assertNotIn('aws sso login', script, name)
         self.assertIn('User=aiql-broker', self.validation_script)
         self.assertIn('Group=aiql-runtime', self.validation_script)
         self.assertIn('SupplementaryGroups=aiql-broker', self.validation_script)
@@ -1004,7 +1006,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         portfolio = (ROOT / 'internal/papercontrol/capability_portfolio.go').read_text(encoding='utf-8')
         for guard in ('"paper-portfolio", "rehearse-open"','"--initialize-if-missing"','value["broker_order_created"] != false','value["transaction_authority"] != false','value["pending_order"] != false'):
             self.assertIn(guard,portfolio)
-        self.assertNotIn('run_portfolio_rehearsal', self.agent_paper_script)
+        self.assertFalse((ROOT / 'deploy/host/aiql-paper-tools').exists())
         self.assertIn('paper-release-recover',workflow)
         self.assertIn('test "$WORKFLOW_REF" = refs/heads/main',workflow)
 

@@ -1,0 +1,371 @@
+package papercontrol
+
+import (
+	"context"
+	"encoding/base64"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// dailyFake plays the Repository's preparation Tool inside the isolated
+// candidate container: it writes the candidate the way ops paper-daily-prepare
+// does, or fails with a bounded error.
+type dailyFake struct {
+	f         *hostFixture
+	fail      bool
+	rehearsal recoveryObject
+	plant     func(directory string)
+	run       string
+	runs      int
+	events    []Event
+}
+
+// dailyHost is a Paper host with a healthy paused Paper, the active daily
+// Context and a labeled candidate image.
+func dailyHost(t *testing.T) (*hostFixture, *Deployment, *dailyFake) {
+	t.Helper()
+	f, _ := capabilityHost(t)
+	fake := &dailyFake{f: f}
+	f.runs = func(cmd Command) (CommandResult, bool) {
+		text := execText(cmd)
+		if !strings.Contains(text, " --name aiql-daily-prepare-") {
+			return CommandResult{}, false
+		}
+		fake.run = text
+		fake.runs++
+		if fake.fail {
+			return CommandResult{ExitCode: 1, Stdout: recoveryCanonical(recoveryObject{"status": "error", "error": recoveryObject{"code": "daily_native_rehearsal_failed", "message": "PRIVATE_TOOL_TRACE"}}), Stderr: []byte("PRIVATE_TOOL_TRACE")}, true
+		}
+		directory := ""
+		for i, arg := range cmd.Args {
+			if arg == "--mount" && strings.HasSuffix(cmd.Args[i+1], ",target="+dailyCandidateMount) {
+				directory = strings.TrimSuffix(strings.TrimPrefix(cmd.Args[i+1], "type=bind,source="), ",target="+dailyCandidateMount)
+			}
+		}
+		if directory == "" {
+			f.t.Fatal("candidate directory not mounted", text)
+		}
+		writeDailyCandidate(f.t, directory, decisionArg(cmd.Args, "--release-id"), decisionArg(cmd.Args, "--image-digest"), fake.rehearsal)
+		if fake.plant != nil {
+			fake.plant(directory)
+		}
+		return recoveryTestObject(recoveryObject{"status": "portfolio_candidate_prepared"}), true
+	}
+	f.cfg.Emit = func(event Event) { fake.events = append(fake.events, event) }
+	d, err := NewDeployment(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { unfreeze(filepath.Join(f.cfg.Root, "daily-candidates")) })
+	return f, d, fake
+}
+
+// writeDailyCandidate writes a prepared candidate the migration accepts.
+func writeDailyCandidate(t *testing.T, directory, release, image string, rehearsal recoveryObject) {
+	t.Helper()
+	names := []string{"contexts/" + release + ".json", "releases/" + release + "-program.json", "releases/" + release + ".json", "rosters/" + release + ".json", "experimental-paper-entries/" + release + ".yaml"}
+	files := map[string][]byte{
+		names[0]: recoveryCanonical(recoveryObject{"daily_context_schema_version": 1, "context_id": "paper-daily-selection", "task_id": "paper-daily-selection", "mode": "paper", "status": "active", "product": "TMF", "maximum_total_contracts": 1, "maximum_planned_loss_twd": 4000, "operational_release_id": release, "exact_image_digest": image, "simulation": true, "live_effect": "none"}),
+		names[1]: recoveryCanonical(recoveryObject{"portfolio_program_schema_version": 1}),
+		names[2]: recoveryCanonical(recoveryObject{"manifest": true}),
+		names[3]: recoveryCanonical(recoveryObject{"paper_roster_schema_version": 1, "strategies": []any{}}),
+		names[4]: []byte("entry: true\n"),
+	}
+	artifacts := []any{}
+	refs := map[string]recoveryObject{}
+	for _, name := range names {
+		path := filepath.Join(directory, "runtime-control", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, files[name], 0o640); err != nil {
+			t.Fatal(err)
+		}
+		refs[name] = recoveryObject{"path": "workspace/automation/runtime-control/" + name, "sha256": recoveryHash(files[name])}
+		artifacts = append(artifacts, refs[name])
+	}
+	selector := []byte(`{"paper_selector_schema_version":1,"version":"2.0.0"}` + "\n")
+	if err := os.WriteFile(filepath.Join(directory, "selector.json"), selector, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	metadata := recoveryObject{"portfolio_candidate_schema_version": 2, "release_id": release, "image_digest": image, "starts_on": "2026-10-26", "context_reference": refs[names[0]], "portfolio_program_reference": refs[names[1]], "portfolio_program": recoveryObject{"strategy_contexts": []any{recoveryObject{"strategy_id": "a"}, recoveryObject{"strategy_id": "b"}}}, "strategy_context_references": []any{}, "manifest_path": "workspace/automation/runtime-control/" + names[2], "entry_path": "workspace/automation/runtime-control/" + names[4], "artifacts": artifacts, "selector": recoveryObject{"path": "selector.json", "sha256": recoveryHash(selector)}, "roster": recoveryObject{"strategies": []any{}}, "rejected": []any{}, "paper_changed": false, "live_effect": "none", "selection_rehearsal": nil}
+	if rehearsal != nil {
+		metadata["selection_rehearsal"] = rehearsal
+	}
+	if err := os.WriteFile(filepath.Join(directory, "prepared.json"), recoveryCanonical(metadata), 0o640); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// unfreeze gives the temporary directory's cleanup its write permission back.
+func unfreeze(root string) {
+	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			_ = os.Chmod(path, 0o755)
+		}
+		return nil
+	})
+}
+
+func dailyEncoded(value recoveryObject) string {
+	return base64.RawURLEncoding.EncodeToString(recoveryCanonical(value))
+}
+
+func TestPrepareDailyMaterializesTheCandidateInAnIsolatedContainerAndFreezesIt(t *testing.T) {
+	f, d, fake := dailyHost(t)
+	lock := filepath.Join(f.cfg.StateDir, "candidate-control.lock")
+	locked := false
+	f.commandHook = func(text string) {
+		if strings.Contains(text, "aiql-daily-prepare-") && f.locks.Owned(lock) {
+			locked = true
+		}
+	}
+	value, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r7", "image_digest": f.image}))
+	if err != nil || value["status"] != "portfolio_candidate_prepared" || value["release_id"] != "daily-r7" || value["strategy_count"] != 2 || value["paper_changed"] != false || value["live_effect"] != "none" || !locked {
+		t.Fatalf("value=%s err=%v locked=%v", recoveryCanonical(value), err, locked)
+	}
+	directory := filepath.Join(f.cfg.Root, "daily-candidates", "daily-r7")
+	for _, want := range []string{"docker run --rm --pull never --name aiql-daily-prepare-", " --network none --read-only --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --pids-limit 128 --tmpfs /tmp:rw,nosuid,nodev,size=128m --env AIQL_IMAGE_DIGEST=" + f.image + " --env AIQL_DAILY_REHEARSAL_ISOLATED=1 --tmpfs /opt/aiql/workspace/signals:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=64m --tmpfs /opt/aiql/workspace/automation/agent-paper-inbox:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m --mount type=bind,source=" + filepath.Join(f.paper(), "workspace", "data", "market") + ",target=/opt/aiql/workspace/data/market,readonly --mount type=bind,source=" + filepath.Join(f.paper(), "runtime") + ",target=/run/aiql-canonical,readonly --mount type=bind,source=" + filepath.Join(f.paper(), "runtime", deploymentContexts[0]) + ",target=/run/aiql-original-context.json,readonly --mount type=bind,source=" + filepath.Join(directory, "runtime-control") + ",target=/opt/aiql/workspace/automation/runtime-control --mount type=bind,source=" + directory + ",target=/run/aiql-daily-candidate " + f.image + " /opt/venv/bin/python -B /opt/aiql/tools/ops/bin/ops.py paper-daily-prepare --release-id daily-r7 --image-digest " + f.image + " --original-context /run/aiql-original-context.json --source-db /run/aiql-canonical/runtime.sqlite3 --output /run/aiql-daily-candidate/prepared.json"} {
+		if !strings.Contains(fake.run, want) {
+			t.Fatalf("run lacks %q:\n%s", want, fake.run)
+		}
+	}
+	for _, forbidden := range []string{"/run/aiql-broker", "--replay-proposal", "PRIVATE", "/run/aiql-secrets"} {
+		if strings.Contains(fake.run, forbidden) {
+			t.Fatalf("run carries %q", forbidden)
+		}
+	}
+	label := "docker image inspect --format {{index .Config.Labels \"org.aiql.component\"}} " + f.image
+	seed := "python3 -B " + candidateSeeder + " --seed-market daily-r7"
+	if !(f.index(label) < f.index("docker run --rm --pull never --name aiql-daily-prepare-") && f.index("docker run --rm --pull never --name aiql-daily-prepare-") < f.index(seed)) {
+		t.Fatalf("order: %v", f.calls)
+	}
+	// Every file 0440 and every directory 0550, root with the Runtime group.
+	for _, name := range []string{"prepared.json", "selector.json", "prepare-output.json", "runtime-control/contexts/daily-r7.json"} {
+		if info, err := os.Lstat(filepath.Join(directory, filepath.FromSlash(name))); err != nil || info.Mode().Perm() != 0o440 {
+			t.Fatalf("%s: %v %v", name, info, err)
+		}
+	}
+	for _, name := range []string{".", "runtime-control", "runtime-control/contexts"} {
+		if info, err := os.Lstat(filepath.Join(directory, filepath.FromSlash(name))); err != nil || info.Mode().Perm() != 0o550 {
+			t.Fatalf("%s: %v %v", name, info, err)
+		}
+	}
+	owned := map[string]bool{}
+	for _, record := range f.chowns {
+		if record.uid == 0 && record.gid == runtimeImageUID {
+			owned[record.path] = true
+		}
+	}
+	for _, name := range []string{"prepared.json", "prepare-output.json", "runtime-control", "runtime-control/contexts/daily-r7.json", "."} {
+		if !owned[filepath.Clean(filepath.Join(directory, filepath.FromSlash(name)))] {
+			t.Fatalf("%s not handed to root:runtime: %v", name, f.chowns)
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(directory, "prepare-output.json")); err != nil || string(raw) != string(recoveryCanonical(recoveryObject{"status": "portfolio_candidate_prepared"})) {
+		t.Fatalf("tool output %q %v", raw, err)
+	}
+	// A second request for the same candidate reuses the frozen directory and
+	// only seeds the market inputs again.
+	value, err = d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r7", "image_digest": f.image}))
+	if err != nil || value["status"] != "portfolio_candidate_prepared" || fake.runs != 1 || f.count(seed) != 2 {
+		t.Fatalf("reuse: value=%s err=%v runs=%d seeds=%d", recoveryCanonical(value), err, fake.runs, f.count(seed))
+	}
+	f.assertNoPrivateOutput()
+}
+
+func TestPrepareDailyBindsTheRequestedReplayAndReusesOnlyTheSameRehearsal(t *testing.T) {
+	f, d, fake := dailyHost(t)
+	proposal := recoveryObject{"strategy_id": "A", "action": "select", "note": "<keep & verify>"}
+	canonical := []byte("{\"action\":\"select\",\"note\":\"<keep & verify>\",\"strategy_id\":\"A\"}\n")
+	fake.rehearsal = recoveryObject{"status": "passed", "proposal_sha256": recoveryHash(canonical), "orders_submitted": 0, "canonical_decision_changed": false}
+	request := recoveryObject{"release_id": "daily-r9", "image_digest": f.image, "replay_proposal": proposal}
+	value, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(request))
+	if err != nil || recoveryMap(value["selection_rehearsal"])["status"] != "passed" {
+		t.Fatalf("value=%s err=%v", recoveryCanonical(value), err)
+	}
+	directory := filepath.Join(f.cfg.Root, "daily-candidates", "daily-r9")
+	if !strings.HasSuffix(fake.run, " --output /run/aiql-daily-candidate/prepared.json --replay-proposal /run/aiql-daily-candidate/replay-proposal.json") {
+		t.Fatalf("run: %s", fake.run)
+	}
+	if raw, err := os.ReadFile(filepath.Join(directory, "replay-proposal.json")); err != nil || string(raw) != string(canonical) {
+		t.Fatalf("replay file %q %v", raw, err)
+	}
+	if info, err := os.Lstat(filepath.Join(directory, "replay-proposal.json")); err != nil || info.Mode().Perm() != 0o440 {
+		t.Fatalf("replay mode %v %v", info, err)
+	}
+	// The same request is served from the frozen candidate; another proposal
+	// or another image is not.
+	if _, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(request)); err != nil || fake.runs != 1 {
+		t.Fatalf("reuse: err=%v runs=%d", err, fake.runs)
+	}
+	request["replay_proposal"] = recoveryObject{"strategy_id": "B", "action": "select"}
+	if _, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(request)); err == nil || PublicError(err, nil).Code != "paper_candidate_rehearsal_mismatch" || fake.runs != 1 {
+		t.Fatalf("other proposal: %v", err)
+	}
+	request["replay_proposal"], request["image_digest"] = proposal, f.other
+	if _, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(request)); err == nil || PublicError(err, nil).Code != "paper_candidate_image_mismatch" || fake.runs != 1 {
+		t.Fatalf("other image: %v", err)
+	}
+	f.assertNoPrivateOutput()
+}
+
+func TestPrepareDailyDerivesFromTheActiveContextOrOneExactPriorCandidate(t *testing.T) {
+	f, d, fake := dailyHost(t)
+	active := filepath.Join(f.paper(), "runtime", deploymentContexts[0])
+	if err := os.Remove(active); err != nil {
+		t.Fatal(err)
+	}
+	prior := filepath.Join(f.cfg.Root, "daily-candidates", "prior")
+	if err := os.MkdirAll(prior, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writeDailyCandidate(t, prior, "prior", f.image, nil)
+	metadataPath := filepath.Join(prior, "prepared.json")
+	original, err := os.ReadFile(metadataPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contextPath := filepath.Join(prior, "runtime-control", "contexts", "prior.json")
+	contextRaw, err := os.ReadFile(contextPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := recoveryObject{"release_id": "daily-r8", "image_digest": f.image, "source_release_id": "prior"}
+	refuse := func(label, code string) {
+		t.Helper()
+		if _, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(request)); err == nil || PublicError(err, nil).Code != code || fake.runs != 0 {
+			t.Fatalf("%s: err=%v runs=%d", label, err, fake.runs)
+		}
+	}
+	// Without an active Context and without a source, nothing derives.
+	delete(request, "source_release_id")
+	refuse("no source", "paper_candidate_source_invalid")
+	request["source_release_id"] = "daily-r8"
+	refuse("self reference", "paper_candidate_source_invalid")
+	request["source_release_id"] = "prior"
+	// The prior candidate's artifact list must carry the Context's exact bytes.
+	metadata, _ := recoveryJSON(original)
+	artifacts := metadata["artifacts"].([]any)
+	first := recoveryMap(artifacts[0])
+	first["sha256"] = strings.Repeat("0", 64)
+	if err := os.WriteFile(metadataPath, recoveryCanonical(metadata), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	refuse("artifact drift", "paper_candidate_source_invalid")
+	if err := os.WriteFile(metadataPath, original, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	// A Context that names another release is not the prior candidate's Context.
+	mismatched, _ := recoveryJSON(contextRaw)
+	mismatched["operational_release_id"] = "other"
+	raw := recoveryCanonical(mismatched)
+	if err := os.WriteFile(contextPath, raw, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	metadata, _ = recoveryJSON(original)
+	recoveryMap(metadata["context_reference"])["sha256"] = recoveryHash(raw)
+	recoveryMap(metadata["artifacts"].([]any)[0])["sha256"] = recoveryHash(raw)
+	if err := os.WriteFile(metadataPath, recoveryCanonical(metadata), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	refuse("identity mismatch", "paper_candidate_source_invalid")
+	if err := os.WriteFile(contextPath, contextRaw, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(metadataPath, original, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	// An active Context that is not a regular file cannot even be fingerprinted
+	// as protected state; the preparation stops before any container.
+	if err := os.Mkdir(active, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	refuse("active context directory", "paper_protected_state_unknown")
+	if err := os.Remove(active); err != nil {
+		t.Fatal(err)
+	}
+	// The exact prior Context is mounted read-only as the original.
+	value, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(request))
+	if err != nil || value["status"] != "portfolio_candidate_prepared" || !strings.Contains(fake.run, " --mount type=bind,source="+contextPath+",target=/run/aiql-original-context.json,readonly ") {
+		t.Fatalf("value=%s err=%v run=%s", recoveryCanonical(value), err, fake.run)
+	}
+}
+
+func TestPrepareDailyFailsClosedOnBadRequestsToolFailuresAndMovedProtectedState(t *testing.T) {
+	f, d, fake := dailyHost(t)
+	for _, encoded := range []string{"", strings.Repeat("a", dailyPrepareBound+1), "not*base64", dailyEncoded(recoveryObject{"release_id": ".", "image_digest": f.image}), dailyEncoded(recoveryObject{"release_id": "..", "image_digest": f.image}), dailyEncoded(recoveryObject{"release_id": "daily-r1", "image_digest": "registry/image:tag"}), dailyEncoded(recoveryObject{"release_id": "daily/r1", "image_digest": f.image})} {
+		if _, err := d.prepareDailyCandidate(context.Background(), encoded); err == nil || PublicError(err, nil).Code != "paper_prepare_request_invalid" || fake.runs != 0 {
+			t.Fatalf("%q accepted: %v", encoded[:min(len(encoded), 40)], err)
+		}
+	}
+	// An image this host has not built, or one that is not the Runtime, never runs.
+	if _, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r1", "image_digest": "sha256:" + strings.Repeat("9", 64)})); err == nil || PublicError(err, nil).Code != "paper_image_missing" || fake.runs != 0 {
+		t.Fatalf("missing image: %v", err)
+	}
+	f.images[f.other] = "dashboard"
+	if _, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r1", "image_digest": f.other})); err == nil || PublicError(err, nil).Code != "paper_image_component_mismatch" || fake.runs != 0 {
+		t.Fatalf("dashboard image: %v", err)
+	}
+	// The Tool's failure keeps its bounded code in the event stream and its
+	// output with the unfinished candidate; the next attempt replaces it.
+	fake.fail = true
+	request := dailyEncoded(recoveryObject{"release_id": "daily-r1", "image_digest": f.image})
+	if _, err := d.prepareDailyCandidate(context.Background(), request); err == nil || PublicError(err, nil).Code != "paper_candidate_failed" || fake.runs != 1 {
+		t.Fatalf("tool failure: %v runs=%d", err, fake.runs)
+	}
+	directory := filepath.Join(f.cfg.Root, "daily-candidates", "daily-r1")
+	if recoveryExists(filepath.Join(directory, "prepared.json")) || !recoveryExists(filepath.Join(directory, "prepare-output.json")) {
+		t.Fatal("unfinished candidate state", directory)
+	}
+	coded := false
+	for _, event := range fake.events {
+		raw := string(recoveryCanonical(event))
+		if strings.Contains(raw, "PRIVATE") {
+			t.Fatalf("event leaked the tool text: %s", raw)
+		}
+		if event.Stage == "candidate.prepare" && event.ErrorCode == "daily_native_rehearsal_failed" {
+			coded = true
+		}
+	}
+	if !coded {
+		t.Fatalf("tool error code not recorded: %+v", fake.events)
+	}
+	fake.fail = false
+	if value, err := d.prepareDailyCandidate(context.Background(), request); err != nil || value["status"] != "portfolio_candidate_prepared" || fake.runs != 2 {
+		t.Fatalf("retry: value=%s err=%v runs=%d", recoveryCanonical(value), err, fake.runs)
+	}
+	// A link the container planted, or protected state that moved while it
+	// ran, discards the unproven candidate.
+	fake.plant = func(directory string) {
+		if err := os.Symlink("/etc/hostname", filepath.Join(directory, "runtime-control", "planted")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r2", "image_digest": f.image})); err == nil || PublicError(err, nil).Code != "paper_candidate_directory_invalid" || recoveryExists(filepath.Join(f.cfg.Root, "daily-candidates", "daily-r2")) {
+		t.Fatalf("planted link: %v", err)
+	}
+	fake.plant = nil
+	f.commandHook = func(text string) {
+		if strings.Contains(text, "aiql-daily-prepare-") {
+			f.timersActive = true
+		}
+	}
+	if _, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r3", "image_digest": f.image})); err == nil || PublicError(err, nil).Code != "paper_candidate_protected_state_changed" || recoveryExists(filepath.Join(f.cfg.Root, "daily-candidates", "daily-r3")) {
+		t.Fatalf("moved state: %v", err)
+	}
+	f.commandHook, f.timersActive = nil, false
+	// A seeding refusal keeps the prepared candidate for the same request's retry.
+	f.seedFails = true
+	if _, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r4", "image_digest": f.image})); err == nil || PublicError(err, nil).Code != "paper_candidate_seed_failed" || !recoveryExists(filepath.Join(f.cfg.Root, "daily-candidates", "daily-r4", "prepared.json")) {
+		t.Fatalf("seed failure: %v", err)
+	}
+	f.seedFails = false
+	runs := fake.runs
+	if value, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r4", "image_digest": f.image})); err != nil || value["status"] != "portfolio_candidate_prepared" || fake.runs != runs {
+		t.Fatalf("seed retry: value=%s err=%v", recoveryCanonical(value), err)
+	}
+	f.assertNoPrivateOutput()
+}

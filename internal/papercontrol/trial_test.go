@@ -152,7 +152,7 @@ func (f *trialFixture) run(ctx context.Context, command Command) (CommandResult,
 		}
 		return CommandResult{Stdout: []byte(strings.Join(blocks, "\n\n"))}, nil
 	}
-	if command.Name == f.c.cfg.Tools {
+	if command.Name == adapterTool {
 		switch command.Args[0] {
 		case "prepare-input":
 			if command.Args[2] != trialContextContainer || !strings.HasSuffix(command.Args[3], trialInboxName) {

@@ -9,10 +9,6 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-def paper_tools_source() -> str:
-    return (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
-
-
 class AgentPaperOperationalDayContractTests(unittest.TestCase):
 
 
@@ -83,10 +79,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertNotIn('"release", "activate-canary"', template)
 
     def test_aws_agent_has_bounded_local_snapshot_and_decision_bridge(self):
-        source = paper_tools_source()
         self.assertFalse((ROOT / ".github/workflows/agent-paper-decisions.yml").exists())
-        self.assertNotIn("capture_inputs()", source)
-        self.assertNotIn("run_decision_container()", source)
+        self.assertFalse((ROOT / "deploy/host/aiql-paper-tools").exists())
         self.assertIn("func (c *Controller) captureInputs(", (ROOT / "internal/papercontrol/capability_input.go").read_text(encoding="utf-8"))
         worker = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
         self.assertIn("func (c *Controller) runDecisionContainer(", worker)

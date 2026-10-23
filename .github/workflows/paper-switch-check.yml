@@ -98,7 +98,6 @@ jobs:
       - name: Validate Host source syntax
         run: |
           bash -n deploy/host/aiql-host
-          bash -n deploy/host/aiql-paper-tools
           bash -n deploy/host/install-control
       - name: Verify rehearsal data production before the decision worker
         run: python -B -m unittest tools.market.tests.test_taifex_backup tools.market.tests.test_resilient_source tests.cloud.test_rehearsal_data_preparation tests.cloud.test_candidate_data_isolation tests.cloud.test_paper_signal_evidence

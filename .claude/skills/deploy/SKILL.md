@@ -17,7 +17,7 @@ Owner 輸入 `/deploy` 就是這次正式部署的決定，範圍以 Owner 指�
 - `docs/operations/aws-cloud-runtime.md`
 - `deploy/aws/template.yaml`、`deploy/container/Dockerfile`
 - `.github/workflows/cloud-runtime.yml`、`cloud-deploy.yml`、`cloud-operations.yml`、`paper-release.yml`
-- `scripts/build-host-control.py` 與 `deploy/host/install-control`；修改 Host 行為時才讀 Go 編排器 `cmd/quant-paper-control`／`internal/papercontrol`，以及 Adapter `deploy/host/aiql-host`、`deploy/host/aiql-paper-tools`、`deploy/host/aiql-watchdog`。
+- `scripts/build-host-control.py` 與 `deploy/host/install-control`；修改 Host 行為時才讀 Go 編排器 `cmd/quant-paper-control`／`internal/papercontrol`，以及 Adapter `deploy/host/aiql-host`、`deploy/host/aiql-watchdog`。
 - 排程變更：[references/schedules.md](references/schedules.md)
 
 ## 不可突破的邊界
@@ -81,7 +81,7 @@ Host 包由 `infrastructure-change-set.yml` 安裝：
 
 短 bootstrap 先驗包的 SHA，再執行原子 installer。不把控制程式塞回 SSM 參數，也不為了 Host 程式包重建 Paper 映像。保留仍被活動 Stack 引用的包。
 
-正式 Host 編排 Source 是 `cmd/quant-paper-control` 與 `internal/papercontrol`；`aiql-host`、`aiql-paper-tools`、SDK、模型與資料 Adapter 只承接固定外部能力，不另外維持編排規則。Host ARM64 binary 與私有 Host QA binary 不得進交易 Runtime image。
+正式 Host 編排 Source 是 `cmd/quant-paper-control` 與 `internal/papercontrol`；`aiql-host`、SDK、模型與資料 Adapter 只承接固定外部能力，不另外維持編排規則。Host ARM64 binary 與私有 Host QA binary 不得進交易 Runtime image。
 
 ### Go 控制程式與 Runtime 成對升級
 

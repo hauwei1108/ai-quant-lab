@@ -19,7 +19,7 @@ func TestPortfolioRehearsalRequiresControlLockAndSafePause(t *testing.T) {
 			}
 			invoked, lockedDuringRun := false, false
 			f.override = func(cmd Command) (CommandResult, bool) {
-				if cmd.Name == c.cfg.Tools && len(cmd.Args) > 0 && cmd.Args[0] == "rehearse-portfolio" {
+				if cmd.Name == adapterTool && len(cmd.Args) > 0 && cmd.Args[0] == "rehearse-portfolio" {
 					invoked = true
 					lockedDuringRun = f.locks.Owned(filepath.Join(f.r.host, "control.lock"))
 					return CommandResult{Stdout: []byte(`{"status":"passed"}`)}, true

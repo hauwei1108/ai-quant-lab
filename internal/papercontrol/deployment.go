@@ -171,9 +171,6 @@ func (d *Deployment) call(ctx context.Context, args []string, input []byte, code
 		timeout = 15 * time.Minute
 	}
 	command := Command{Name: args[0], Args: args[1:], Input: input, Timeout: timeout}
-	if args[0] == d.cfg.Tools {
-		command.Env = adapterEnvironment(d.cfg)
-	}
 	if files, ok := d.cfg.Locks.(interface{ Files() []*os.File }); ok {
 		command.ExtraFiles = files.Files()
 	}

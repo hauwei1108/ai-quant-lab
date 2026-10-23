@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // inputFake answers the Runtime and Market commands a capture issues: the
@@ -96,6 +97,48 @@ func TestCaptureInputsProducesTheDailyPremarketSnapshotInTheFixedInbox(t *testin
 		t.Fatalf("diagnostics=%v", f.diagnosticLines())
 	}
 	f.assertNoPrivateOutput()
+}
+
+// A market command the runner lost may still be writing its root inside the
+// Paper container: the daily capture stops before capture-input and publishes
+// nothing, and the capability is reported unavailable, never as a cash input.
+func TestCaptureInputsStopsBeforeCapturingBesideALostSync(t *testing.T) {
+	f, c := capabilityHost(t)
+	f.marketDir(marketRootTMF)
+	var trace []string
+	inputFake(f, &trace, recoveryObject{"schema_version": 3, "cash_only_reason": "", "market_roots": []any{recoveryObject{"path": marketRootTMF, "file_count": 1}}}, nil)
+	f.lose = func(text string) bool { return strings.Contains(text, "--dataset institutional-derivatives") }
+	inbox := filepath.Join(f.paper(), "workspace", "automation", "agent-paper-inbox")
+	if _, err := c.captureInputs(context.Background(), "premarket", decisionContextPath, inbox); err == nil || PublicError(err, nil).Code != "paper_input_market_sync_failed" || !c.commandLost {
+		t.Fatalf("err=%v lost=%v", err, c.commandLost)
+	}
+	for _, call := range trace {
+		if strings.Contains(call, "capture-input") {
+			t.Fatalf("captured beside a lost sync: %v", trace)
+		}
+	}
+	if matches, _ := filepath.Glob(filepath.Join(inbox, "*", "premarket.input.json*")); len(matches) != 0 {
+		t.Fatal("published beside a lost sync", matches)
+	}
+	if _, err := c.capability(context.Background(), "prepare-input", 4*time.Minute, "premarket", decisionContextPath, inbox); err == nil || PublicError(err, nil).Code != "capability_unavailable" {
+		t.Fatalf("capability: %v", err)
+	}
+}
+
+// A capability that finished after one of its container commands was lost is
+// not trusted, whatever it returned.
+func TestGoCapabilityDistrustsASuccessAfterALostCommand(t *testing.T) {
+	_, c := capabilityHost(t)
+	previous := hostCapability
+	hostCapability = func(c *Controller, ctx context.Context, name string, args []string) (CommandResult, error) {
+		c.commandLost = true
+		return CommandResult{Stdout: []byte(`{"status":"ok"}`)}, nil
+	}
+	t.Cleanup(func() { hostCapability = previous })
+	result, err := c.capability(context.Background(), "rehearse-night", time.Minute, "2026-10-22")
+	if err == nil || PublicError(err, nil).Code != "capability_unavailable" || result.ExitCode != 1 || !c.commandLost {
+		t.Fatalf("result=%v err=%v", result, err)
+	}
 }
 
 func TestCaptureInputsIntradayReusesTheFingerprintAndBindsThePremarketDecision(t *testing.T) {

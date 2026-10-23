@@ -34,7 +34,6 @@ func newDeploymentFixture(t *testing.T) *deploymentFixture {
 	f.now = time.Date(2026, 10, 1, 14, 5, 0, 0, f.now.Location())
 	p := &deploymentFixture{f: f, timers: map[string]bool{}, mounts: []deploymentMount{}, finmind: true, healthy: true}
 	cfg := f.r.cfg
-	cfg.Tools = "/usr/local/bin/aiql-paper-tools"
 	cfg.Configuration = map[string]string{"runtime_state_dir": filepath.Join(cfg.Root, "mirror"), "systemd_dir": filepath.Join(cfg.Root, "systemd")}
 	cfg.Runner = recoveryTestRunner(f.run)
 	var err error
@@ -348,7 +347,7 @@ func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 	if strings.Contains(text, "sha256sum /opt/aiql/workspace/automation/selector/") {
 		return str(recoveryHash(p.selector) + "  /opt/aiql/workspace/automation/selector/paper-selector-2.0.0.json")
 	}
-	if c.Name == p.d.cfg.Tools {
+	if c.Name == adapterTool {
 		if out, ok := p.hit(c.Args[0]); ok {
 			return out, true
 		}
@@ -389,29 +388,6 @@ func (p *deploymentFixture) assertNoRisk(t *testing.T) {
 		if active {
 			t.Fatal("risk timer remained active")
 		}
-	}
-}
-
-func TestDeploymentToolsCallsReceiveTheAdapterEnvironment(t *testing.T) {
-	p := newDeploymentFixture(t)
-	p.d.cfg.Configuration["PROJECT_NAME"] = "fixture"
-	p.d.cfg.Configuration["SECRETS_DIR"] = "/etc/aiql/secrets"
-	p.d.cfg.Configuration["OPENAI_SECRET"] = "must-not-leak"
-	var seen []string
-	previous := p.f.override
-	p.f.override = func(c Command) (CommandResult, bool) {
-		if c.Name == p.d.cfg.Tools && len(c.Args) > 0 && c.Args[0] == "rehearse-night" {
-			seen = c.Env
-			return CommandResult{Stdout: []byte(`{"status":"ok"}`)}, true
-		}
-		return previous(c)
-	}
-	if _, err := p.d.call(context.Background(), []string{p.d.cfg.Tools, "rehearse-night", "2026-10-01"}, nil, "paper_night_rehearsal_failed", true); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"AIQL_PAPER_CONTAINER=aiql-operational", "PROJECT_NAME=fixture", "SECRETS_DIR=/etc/aiql/secrets"}
-	if strings.Join(seen, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("env=%q", seen)
 	}
 }
 
@@ -518,16 +494,6 @@ func TestDeploymentPauseWaitsBoundedForARunningTick(t *testing.T) {
 				t.Fatalf("stuck tick must stay refused after the bound: %v", err)
 			}
 		})
-	}
-}
-
-func TestDeploymentDefaultsTheToolsAdapter(t *testing.T) {
-	f := newRecoveryFixture(t)
-	cfg := f.r.cfg
-	cfg.Tools = ""
-	d, err := NewDeployment(cfg)
-	if err != nil || d.cfg.Tools != "/usr/local/bin/aiql-paper-tools" {
-		t.Fatalf("tools=%q err=%v", d.cfg.Tools, err)
 	}
 }
 

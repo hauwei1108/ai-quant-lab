@@ -209,7 +209,6 @@ COPY --chown=aiql:aiql tools ./tools
 COPY --chown=aiql:aiql strategies ./strategies
 COPY --chown=aiql:aiql workspace ./workspace
 COPY --chown=aiql:aiql rules ./rules
-COPY --chown=root:root deploy/host/aiql-paper-tools ./deploy/host/aiql-paper-tools
 COPY --chown=root:root scripts/check-paper.py ./scripts/check-paper.py
 COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/snapshot_worker.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/
 COPY --from=host-python-deps --chown=root:root /wheelhouse/ /opt/aiql/host-broker/wheelhouse/

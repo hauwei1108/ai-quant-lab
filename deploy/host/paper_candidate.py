@@ -87,8 +87,22 @@ def seed_market_inputs(metadata, source, target):
     return {"seeded_datasets": len(pending), "seeded_bytes": required_bytes,
             "orders_submitted": 0, "live_effect": "none"}
 
+def paper_root(host_root):
+    """The Paper storage: the plain directory the Go bootstrap creates, or the
+    previous host layout's alias (paper -> operational) resolved once."""
+    paper = host_root / "paper"
+    if paper.is_symlink():
+        operational = host_root / "operational"
+        if paper.resolve() != operational or operational.is_symlink() or not operational.is_dir():
+            raise ValueError("Paper alias differs from the formal operational layout")
+        return operational
+    if not paper.is_dir():
+        raise ValueError("Paper storage is missing")
+    return paper
+
 def active_market_roots(host_root):
-    context = json.loads((host_root / "operational/runtime/agent-paper-runtime-context.json").read_bytes())
+    root = paper_root(host_root)
+    context = json.loads((root / "runtime/agent-paper-runtime-context.json").read_bytes())
     if context.get("mode") != "paper" or context.get("status") != "active":
         raise ValueError("active Paper input scope must be known before initial data seed")
     if context.get("daily_context_schema_version") == 1:
@@ -96,7 +110,7 @@ def active_market_roots(host_root):
         relative = PurePosixPath(ref["path"])
         if not str(relative).startswith("workspace/automation/runtime-control/rosters/") or ".." in relative.parts:
             raise ValueError("active roster path is invalid")
-        path = host_root / "operational" / relative
+        path = root / relative
         if any(p.is_symlink() for p in (path, *path.parents)):
             raise ValueError("active roster must use the canonical runtime root")
         raw = path.read_bytes()
@@ -120,10 +134,7 @@ def seed_prepared_market(release, host_root=Path("/srv/aiql"), lock_root=Path("/
     needed = [name for name in AUXILIARY_ROOTS if "workspace/data/market/" + name in roots]
     if not needed:
         return {"seeded_datasets": 0, "seeded_bytes": 0, "orders_submitted": 0, "live_effect": "none"}
-    # CloudFormation owns this one alias. Reject all other links below its target.
-    alias, operational = host_root / "paper", host_root / "operational"
-    if not alias.is_symlink() or alias.resolve() != operational or operational.is_symlink():
-        raise ValueError("Paper alias differs from the formal operational layout")
+    operational = paper_root(host_root)
     source = host_root / "development/workspace/data/market"
     target = operational / "workspace/data/market"
     if AUXILIARY_ROOTS[1] in needed:

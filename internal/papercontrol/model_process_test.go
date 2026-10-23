@@ -59,7 +59,7 @@ func (f *modelProcessFixture) seed(invocation, operation, component string) stri
 
 func (f *modelProcessFixture) run(ctx context.Context, command Command) (CommandResult, error) {
 	f.calls = append(f.calls, command)
-	if command.Name == f.c.cfg.Tools {
+	if command.Name == adapterTool {
 		if command.Args[0] != "run-model" {
 			f.t.Fatal("unexpected model capability")
 		}

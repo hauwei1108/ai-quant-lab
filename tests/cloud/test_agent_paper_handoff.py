@@ -41,7 +41,7 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertIn('path := filepath.Join(dir, "OPENAI_API_KEY")', worker)
         self.assertIn("!info.Mode().IsRegular() || info.Size() == 0", worker)
         # A blank or whitespace-bearing key is refused before it reaches the proxy.
-        self.assertIn('value == "" || strings.IndexFunc(value, unicode.IsSpace) >= 0', worker)
+        self.assertIn('len(value) == 0 || bytes.IndexFunc(value, unicode.IsSpace) >= 0', worker)
         self.assertIn("Input: key", worker)
         self.assertNotIn("get-secret-value", worker)
         self.assertNotIn("OPENAI_API_KEY=", worker)
@@ -49,7 +49,7 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertIn('"--network", "container:"+proxy', worker)
         self.assertIn('"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true"', worker)
         self.assertNotIn("/run/aiql-broker", worker)
-        self.assertNotIn("run_decision_container", (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8"))
+        self.assertFalse((ROOT / "deploy/host/aiql-paper-tools").exists())
 
     def test_aws_schedule_runs_pinned_official_codex_with_one_retry_and_fallback(self):
         template = (
@@ -87,7 +87,6 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         # decision/Trial and private-systemd suites; this test owns only the
         # pinned model adapter and frozen prompt boundary.
         self.assertIn('"--phase", phase, "--proposal-mode", mode', template)
-        self.assertNotIn('systemctl enable --now', (ROOT / 'deploy/host/aiql-paper-tools').read_text(encoding='utf-8'))
 
     def test_registered_ops_only_writes_local_runner_output(self):
         source = self.ops_path.read_text(encoding="utf-8")

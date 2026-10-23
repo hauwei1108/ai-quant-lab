@@ -115,7 +115,7 @@ func (f *decisionFixture) run(ctx context.Context, command Command) (CommandResu
 		f.shadow++
 		return CommandResult{}, nil
 	}
-	if command.Name == f.c.cfg.Tools {
+	if command.Name == adapterTool {
 		for _, held := range f.locks.held {
 			if held != 0 {
 				f.t.Fatal("decision work held a Portfolio or safety lock")

@@ -45,8 +45,9 @@ func (d *Deployment) activateDaily(ctx context.Context, metadata recoveryObject,
 		return err
 	}
 	contextHost := filepath.Join(d.runtime, "agent-paper-control-context.pending.json")
-	// aiql-paper-tools accepts only the fixed /srv/aiql/paper alias, never the
-	// canonical storage path, so the tools receive the alias of the same file.
+	// The Go capabilities map host paths to the Paper container through the
+	// fixed <root>/paper alias, never the canonical storage path, so they
+	// receive the alias of the same file.
 	toolContextHost := filepath.Join(d.cfg.Root, "paper", "runtime", "agent-paper-control-context.pending.json")
 	contextContainer := "/var/lib/aiql/agent-paper-control-context.pending.json"
 	if recoveryExists(contextHost) {

@@ -227,10 +227,6 @@ func (r *hostJoinedRunner) Run(ctx context.Context, command papercontrol.Command
 		return papercontrol.CommandResult{}, err
 	case "readlink":
 		return papercontrol.CommandResult{Stdout: []byte("/private/" + strings.Repeat("d", 64))}, nil
-	case "/usr/local/bin/aiql-paper-tools":
-		if len(command.Args) == 1 && command.Args[0] == "ensure-host-broker" {
-			return papercontrol.CommandResult{}, nil
-		}
 	case "docker":
 		if command.Args[0] == "inspect" {
 			target := command.Args[len(command.Args)-1]

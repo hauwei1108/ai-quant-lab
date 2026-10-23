@@ -197,13 +197,13 @@ func (c *Controller) runDecisionContainer(ctx context.Context, timeout time.Dura
 	}
 	run = append(run, "--mount", "type=bind,src="+contextHost+",dst="+modelContextMount+",readonly")
 	if mode == "codex" {
-		key, err := openAIKey(c.cfg)
-		if err != nil {
-			return CommandResult{ExitCode: 1}, err
-		}
 		starter, ok := c.cfg.Runner.(BackgroundRunner)
 		if !ok {
 			return CommandResult{ExitCode: 1}, fail("model_proxy_unavailable")
+		}
+		key, err := openAIKey(c.cfg)
+		if err != nil {
+			return CommandResult{ExitCode: 1}, err
 		}
 		proxyArgs := append([]string{"run", "--rm", "--pull", "never", "--interactive", "--name", proxy}, labels...)
 		proxyArgs = append(proxyArgs, "--label", "aiql.paper.component=proxy", "--user", "10001:10001", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--pids-limit", "64", "--read-only", "--network", "bridge",

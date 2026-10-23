@@ -81,6 +81,10 @@ func (f *recoveryFixture) write(path string, raw []byte) {
 }
 func recoveryTestObject(o any) CommandResult { return CommandResult{Stdout: recoveryCanonical(o)} }
 
+// adapterTool is the retired bash adapter's path, kept only as the fake
+// command name the orchestration tests stub at the command boundary.
+const adapterTool = "/usr/local/bin/aiql-paper-tools"
+
 // adapterRoute sends the Go-owned capabilities back through the fixture's
 // command fake as the retired adapter's argument vector, so a caller's test
 // keeps stubbing the capability at the command boundary. Tests of the Go
@@ -89,7 +93,7 @@ func adapterRoute(t *testing.T) {
 	t.Helper()
 	previous := hostCapability
 	hostCapability = func(c *Controller, ctx context.Context, name string, args []string) (CommandResult, error) {
-		result, err := c.cfg.Runner.Run(ctx, Command{Name: c.cfg.Tools, Args: append([]string{name}, args...), Timeout: 25 * time.Minute, Env: c.adapterEnvironment()})
+		result, err := c.cfg.Runner.Run(ctx, Command{Name: adapterTool, Args: append([]string{name}, args...), Timeout: 25 * time.Minute})
 		if err != nil {
 			return result, fail("capability_unavailable")
 		}
@@ -100,8 +104,8 @@ func adapterRoute(t *testing.T) {
 	}
 	previousModel := runDecisionModel
 	runDecisionModel = func(c *Controller, ctx context.Context, timeout time.Duration, operation, invocation string, args []string) (CommandResult, error) {
-		env := append(c.adapterEnvironment(), "AIQL_PAPER_OPERATION="+operation, "AIQL_PAPER_INVOCATION="+invocation)
-		return c.cfg.Runner.Run(ctx, Command{Name: c.cfg.Tools, Args: append([]string{"run-model"}, args...), Timeout: timeout, Env: env})
+		env := []string{"AIQL_PAPER_OPERATION=" + operation, "AIQL_PAPER_INVOCATION=" + invocation}
+		return c.cfg.Runner.Run(ctx, Command{Name: adapterTool, Args: append([]string{"run-model"}, args...), Timeout: timeout, Env: env})
 	}
 	t.Cleanup(func() { hostCapability, runDecisionModel = previous, previousModel })
 }

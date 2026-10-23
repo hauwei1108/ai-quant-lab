@@ -72,7 +72,6 @@ func NewController(cfg Config) (*Controller, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg.Tools = r.cfg.Tools
 	return &Controller{cfg: cfg, recovery: r}, nil
 }
 
@@ -284,25 +283,16 @@ func workIdentity(work paperday.PortfolioWork) string {
 	return work.Kind + "/" + work.Session + "/" + work.TradingDate + "/" + work.CloseReason + "/" + work.ScheduledAt.Format(time.RFC3339Nano)
 }
 
+// capability runs one Go-owned Host capability by its fixed name; the model
+// worker has its own owner. Nothing else is registered.
 func (c *Controller) capability(ctx context.Context, name string, timeout time.Duration, args ...string) (CommandResult, error) {
 	if name == "run-model" {
 		return c.runModelCapability(ctx, timeout, args...)
 	}
-	allowed := map[string]bool{"prepare-input": true, "run-model": true, "night-signal": true, "prepare-candidate": true, "rehearse-selector": true, "rehearse-offsession": true, "rehearse-night": true, "rehearse-batch": true, "rehearse-portfolio": true}
-	if !allowed[name] {
+	if !hostCapabilities[name] {
 		return CommandResult{}, fail("capability_not_registered")
 	}
-	if hostCapabilities[name] {
-		return c.goCapability(ctx, name, timeout, args)
-	}
-	result, err := c.cfg.Runner.Run(ctx, Command{Name: c.cfg.Tools, Args: append([]string{name}, args...), Timeout: timeout, Env: c.adapterEnvironment()})
-	if err != nil {
-		return result, fail("capability_unavailable")
-	}
-	if result.ExitCode != 0 {
-		return result, fail("capability_failed")
-	}
-	return result, nil
+	return c.goCapability(ctx, name, timeout, args)
 }
 
 // goCapability runs one Go-owned capability under the caller's time bound. A
@@ -339,20 +329,6 @@ func (c *Controller) goCapability(ctx context.Context, name string, timeout time
 		return result, fail("capability_unavailable")
 	}
 	return result, nil
-}
-
-func (c *Controller) adapterEnvironment() []string { return adapterEnvironment(c.cfg) }
-
-// adapterEnvironment is the one Host configuration mapping every
-// aiql-paper-tools invocation receives, whichever control path calls it.
-func adapterEnvironment(cfg Config) []string {
-	result := []string{"AIQL_PAPER_CONTAINER=" + cfg.Paper}
-	for _, name := range []string{"PROJECT_NAME", "SECRETS_DIR"} {
-		if value := cfg.Configuration[name]; value != "" {
-			result = append(result, name+"="+value)
-		}
-	}
-	return result
 }
 
 func (c *Controller) runtime(ctx context.Context, group, action string, input []byte, args ...string) (CommandResult, error) {

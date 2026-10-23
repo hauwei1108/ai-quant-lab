@@ -18,7 +18,7 @@ func upgradeWeekendFixture(t *testing.T, night string) (*deploymentFixture, *ins
 	order := &[]string{}
 	base := p.f.override
 	p.f.override = func(c Command) (CommandResult, bool) {
-		if c.Name == p.d.cfg.Tools && len(c.Args) > 0 {
+		if c.Name == adapterTool && len(c.Args) > 0 {
 			*order = append(*order, c.Args[0])
 			switch c.Args[0] {
 			case "rehearse-selector":
@@ -64,6 +64,27 @@ func upgradeOldTimersExact(t *testing.T, p *deploymentFixture) {
 		}
 	}
 }
+
+// An off-session receipt anchored to another day than the accepted input's
+// date is not this Upgrade's evidence: the activation refuses it.
+func TestPairedUpgradeWeekendRefusesAReplayAnchoredToAnotherDay(t *testing.T) {
+	p, host, raw, _ := upgradeWeekendFixture(t, "2026-10-23")
+	base := p.f.override
+	p.f.override = func(c Command) (CommandResult, bool) {
+		if c.Name == adapterTool && len(c.Args) > 0 && c.Args[0] == "rehearse-offsession" {
+			v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": "2026-10-22", "replay_anchor": "2026-10-22", "replay_age_days": 0, "selector_version": "2.0.0", "regime_binding_version": "2.1.0", "decision_action": "cash", "strategy_eligibility_verified": true, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
+			return recoveryTestObject(v), true
+		}
+		return base(c)
+	}
+	if _, err := p.d.Upgrade(context.Background(), host.bundle, host.config, raw); err == nil || PublicError(err, nil).Code != "paper_offsession_rehearsal_invalid" {
+		t.Fatalf("foreign anchor accepted: %v", err)
+	}
+	if len(upgradeEvidence(p, "offsession_selector_replay")) != 0 || len(upgradeEvidence(p, "night_input_rehearsal")) != 0 {
+		t.Fatal("foreign replay recorded as evidence")
+	}
+}
+
 func TestPairedUpgradeWeekendReplaysAcceptedInputAndResumesOnlyAfterNightRehearsal(t *testing.T) {
 	p, host, raw, order := upgradeWeekendFixture(t, "2026-10-23")
 	result, err := p.d.Upgrade(context.Background(), host.bundle, host.config, raw)
@@ -87,7 +108,7 @@ func TestPairedUpgradeWeekendReplaysAcceptedInputAndResumesOnlyAfterNightRehears
 	enabled := upgradeCallIndex(p, func(c Command) bool {
 		return c.Name == "systemctl" && len(c.Args) > 0 && c.Args[0] == "enable" && recoveryHas(c.Args, "aiql-portfolio-paper-tick.timer")
 	})
-	rehearsed := upgradeCallIndex(p, func(c Command) bool { return c.Name == p.d.cfg.Tools && c.Args[0] == "rehearse-night" })
+	rehearsed := upgradeCallIndex(p, func(c Command) bool { return c.Name == adapterTool && c.Args[0] == "rehearse-night" })
 	if enabled < 0 || rehearsed < 0 || enabled < rehearsed {
 		t.Fatal("target timers resumed before the night input rehearsal", enabled, rehearsed)
 	}
@@ -115,7 +136,7 @@ func TestPairedUpgradeWeekendExpiryAtFinalCheckRestoresOriginalWithoutResume(t *
 	base := p.f.override
 	enabledTarget := false
 	p.f.override = func(c Command) (CommandResult, bool) {
-		if c.Name == p.d.cfg.Tools && len(c.Args) > 0 && c.Args[0] == "rehearse-night" {
+		if c.Name == adapterTool && len(c.Args) > 0 && c.Args[0] == "rehearse-night" {
 			p.f.now = expires
 		}
 		if c.Name == "systemctl" && len(c.Args) > 0 && c.Args[0] == "enable" && strings.TrimSpace(p.f.image) != recoveryTestImage {

@@ -99,12 +99,13 @@ class AuxiliaryMarketSeedTests(unittest.TestCase):
             self.assertTrue((target / self.fee / "latest-index.json").is_file())
 
     def test_canonical_active_roster_binding_cannot_hide_auxiliary_inputs(self):
+        # The Go bootstrap lays Paper out as a plain directory; no alias exists.
         with tempfile.TemporaryDirectory() as directory:
             host = Path(directory)
-            runtime = host / "operational/runtime"
+            runtime = host / "paper/runtime"
             runtime.mkdir(parents=True)
             relative = "workspace/automation/runtime-control/rosters/active.json"
-            path = host / "operational" / relative
+            path = host / "paper" / relative
             path.parent.mkdir(parents=True)
             raw = json.dumps(self.metadata["roster"]).encode()
             path.write_bytes(raw)

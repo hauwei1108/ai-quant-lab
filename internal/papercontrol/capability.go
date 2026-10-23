@@ -21,8 +21,9 @@ import (
 // from the capability's own host commands.
 var hostCapability = (*Controller).runHostCapability
 
-// hostCapabilities names the capabilities served in Go; the others still run
-// through the bash adapter until their own port.
+// hostCapabilities names the Host capabilities the controller serves by name.
+// run-model has its own owner (model_process.go) and the candidate
+// materializer belongs to the deployment (candidate_daily.go).
 var hostCapabilities = map[string]bool{"prepare-input": true, "night-signal": true, "rehearse-night": true, "rehearse-portfolio": true, "rehearse-selector": true, "rehearse-offsession": true, "rehearse-batch": true}
 
 const (
