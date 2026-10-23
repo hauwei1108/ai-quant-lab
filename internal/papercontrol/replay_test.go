@@ -3,10 +3,12 @@ package papercontrol
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -123,6 +125,12 @@ func (p *replayFixture) run(command Command) (CommandResult, bool) {
 				p.t.Fatal(err)
 			}
 		}
+		if p.mode == "object_edited" {
+			// The Owner rewrites the same file in place: same inode, new bytes.
+			if err := os.WriteFile(p.controlPath(), []byte("{\"edited\":true}\n"), 0o600); err != nil {
+				p.t.Fatal(err)
+			}
+		}
 		if command.Args[1] != strings.Repeat("c", 64) || decisionArg(command.Args, "--environment") != "paper" || !recoveryHas(command.Args, "--confirm-simulation") || decisionArg(command.Args, "--db") != "" {
 			p.t.Fatal("Replay escaped exact Runtime or formal DB isolation")
 		}
@@ -217,7 +225,7 @@ func (p *replayFixture) assertPrivate(out any, err error) {
 }
 func (p *replayFixture) assertTemporaryClean() {
 	p.t.Helper()
-	for _, pattern := range []string{filepath.Join(p.c.cfg.StateDir, ".replay-control-*"), filepath.Join(p.f.r.paper, "runtime/replays/*.decision.json"), filepath.Join(p.f.r.paper, "workspace/automation/agent-paper-safety-*.json")} {
+	for _, pattern := range []string{filepath.Join(p.c.cfg.StateDir, ".replay-control-*"), filepath.Join(filepath.Dir(p.controlPath()), "*.consumed-*"), filepath.Join(p.f.r.paper, "runtime/replays/*.decision.json"), filepath.Join(p.f.r.paper, "workspace/automation/agent-paper-safety-*.json")} {
 		paths, _ := filepath.Glob(pattern)
 		if len(paths) > 0 {
 			p.t.Fatal("Replay transport residue", paths)
@@ -452,6 +460,75 @@ func TestReplayConditionalObjectCleanupCannotMaskSafeRuntimeTerminal(t *testing.
 		t.Fatal(out, err, string(raw), readErr)
 	}
 	p.assertTemporaryClean()
+}
+
+func TestReplayConsumptionKeepsTheOwnersNextObjectAndReportsARetainedOne(t *testing.T) {
+	type outcome struct {
+		retained bool
+		content  string
+	}
+	for name, want := range map[string]outcome{
+		"edited_in_place":            {content: "{\"edited\":true}\n"},
+		"rename_fails":               {},
+		"rename_fails_edited":        {content: "{\"edited\":true}\n"},
+		"rename_and_removal_fail":    {retained: true, content: "object"},
+		"removal_after_rename_fails": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newReplayFixture(t)
+			previousRename, previousRemove := replayRename, replayRemove
+			t.Cleanup(func() { replayRename, replayRemove = previousRename, previousRemove })
+			refuse := func(string, string) error { return syscall.ENOSPC }
+			switch name {
+			case "edited_in_place":
+				p.mode = "object_edited"
+			case "rename_fails":
+				replayRename = refuse
+			case "rename_fails_edited":
+				p.mode = "object_edited"
+				replayRename = refuse
+			case "rename_and_removal_fail":
+				replayRename = refuse
+				replayRemove = func(string) error { return syscall.EIO }
+			case "removal_after_rename_fails":
+				// The taken file keeps a name no control key can match.
+				replayRemove = func(path string) error {
+					if strings.Contains(path, ".consumed-") {
+						return syscall.EIO
+					}
+					return os.Remove(path)
+				}
+			}
+			out, err := p.replay()
+			p.assertPrivate(out, err)
+			if err != nil || out.Status != "replay_completed" || p.entries != 1 || out.ControlObjectRetained != want.retained {
+				t.Fatalf("%+v %v", out, err)
+			}
+			raw, readErr := os.ReadFile(p.controlPath())
+			switch want.content {
+			case "":
+				if !errors.Is(readErr, os.ErrNotExist) {
+					t.Fatalf("the object that ran stayed at its key: %q %v", raw, readErr)
+				}
+			case "object":
+				if readErr != nil || string(raw) != string(p.object) {
+					t.Fatalf("retained object: %q %v", raw, readErr)
+				}
+			default:
+				if readErr != nil || string(raw) != want.content {
+					t.Fatalf("the Owner's next object was not kept: %q %v", raw, readErr)
+				}
+			}
+			if name == "removal_after_rename_fails" {
+				residue, _ := filepath.Glob(filepath.Join(filepath.Dir(p.controlPath()), "*.consumed-*"))
+				if len(residue) != 1 || validReplayObjectKey(strings.TrimPrefix(filepath.ToSlash(residue[0]), filepath.ToSlash(p.c.cfg.StateDir)+"/")) {
+					t.Fatalf("taken object residue: %v", residue)
+				}
+				return
+			}
+			p.assertTemporaryClean()
+		})
+	}
 }
 
 func TestReplayRecoveryDoesNotWaitForAnIndependentSafetyWorker(t *testing.T) {

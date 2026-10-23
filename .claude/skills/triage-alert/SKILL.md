@@ -41,7 +41,7 @@ allowed-tools:
 - Replay 殘留掛單：Owner 在主機執行 `sudo aiql-agent-paper recovery-order <client_order_id>`，只會取消該單。
 - 這些動作不等 Audit、成本或 Email 問題處理完。
 - Host 容器 Watchdog 只能偵測、以同一 exact digest 重建 Paper 容器與告警；ops 週期 Watchdog 只標記與告警（兩者的邊界見 `.claude/rules/paper-runtime.md`）。分流流程不得啟動投資 Agent、選策略、呼叫 Risk、存取秘密、重送委託或建立新風險。
-- 清除 Recovery Gate（`runtime-complete-recovery`）需要 Owner 明確批准，不屬於分流。
+- 清除 Recovery Gate（Owner 在主機執行 `aiql-agent-paper complete-recovery`）需要 Owner 明確批准，不屬於分流。
 - 正式告警由 Go 控制面寫成去識別的本機告警檔（`/var/lib/aiql-host/alerts/`）與 journal 行，容器在跑時另在 Runtime SQLite 留 `local_recorded` 回執；分流不從本機或 Connector 補寄。通知 Connector 的重寄與更正規則以 `.claude/rules/tools-cli.md`「通知」為準。
 
 ## 修復之後

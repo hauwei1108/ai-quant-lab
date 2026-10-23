@@ -29,7 +29,7 @@ Day plan 決定：時區 `Asia/Taipei`、各階段的 `due_at`／`deadline_at`�
 1. 新增一個版本號更高的 day plan 檔，不就地修改已被綁定的版本。照既有 day plan 在 `.gitattributes` 加 `-text`，避免 Windows 換行改變雜湊。
 2. 用 `git grep <舊 plan 路徑>` 找出所有綁定並一起更新：`internal/paperday/plan.go` 的路徑常數、`tools/ops/lib/daily_release.py`、`tools/REGISTRY.yaml` 的 `day_plan`／`day_plan_sha256` 與相關 Contract。重算所有受影響的 SHA-256。
 3. 改 decision prompt（`workspace/automation/prompts/`）時同樣新增版本並更新綁定。Prompt 只描述 Agent 工作與安全流程，不放投資判斷；必須寫明逾時、缺證據、資料過期或控制面 `unknown` 時 fail closed，禁止補造歷史、直接 SQL、未批准的 Live、秘密與 `.env`。
-4. 更新並執行 timer 產生測試：`go test ./internal/paperday/...`（`TestTimersAreRenderedFromPlan`），以及受影響的 `tests/cloud/test_daily_release.py` 與 `python -B scripts/check-paper.py --json`。
+4. 更新並執行 timer 產生測試：`go test ./internal/paperday/...`（`TestTimersAreRenderedFromPlan`），以及受影響的 `tests/cloud/test_deployment_contract.py`、`tests/cloud/test_agent_paper_operational_day.py` 與 `python -B scripts/check-paper.py --json`。
 5. 依 Paper Release 發布（`/deploy`）。不在 Host 上手動改 timer。
 6. 發布後用 `paper-status` 核對完整 timer set 的狀態與 service 結果。第一次真實觸發發生前，Scheduler 執行結果是 `not_observed`。
 
