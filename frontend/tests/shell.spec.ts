@@ -10,16 +10,20 @@ test("history routes request only their own data", async ({ page }) => {
     const path = new URL(request.url()).pathname;
     if (path.startsWith("/api/") && path !== "/api/status") paths.push(path);
   });
-  // Performance lists the period's closed trades; the trades page reads the selected trade's
-  // day for its stop and orders.
-  for (const [route, endpoints, ready] of [["performance", ["performance", "trades"], '[data-section="closed-trades"] tbody tr'], ["trades", ["day", "trades"], '[data-section="trade-detail"] [role="tab"]:has-text("委託 [2]")'],
-    ["strategies", ["strategies"], '[data-section="strategy-list"] button'], ["logs", ["operations"], ".log-line"]] as const) {
+  // Performance lists the period's trades and reads the model equity; the trades page reads
+  // the selected trade's day for its stop and orders.
+  for (const [route, endpoints, ready] of [
+    ["performance", ["/api/history/performance", "/api/history/trades", "/api/portfolio/equity"], '[data-section="closed-trades"] tbody tr'],
+    ["trades", ["/api/history/day", "/api/history/trades"], '[data-section="trade-detail"] [role="tab"]:has-text("委託 [2]")'],
+    ["strategies", ["/api/history/strategies"], '[data-section="strategy-list"] button'],
+    ["logs", ["/api/history/operations"], ".log-line"],
+  ] as const) {
     paths.length = 0;
     await page.goto(`/?scenario=completed#/${route}`);
     await expect(page.locator(`#page-${route} #notice`)).toContainText("頁面讀取");
     await expect(page.locator(`#page-${route}`).locator(ready).first()).toBeVisible();
     // React StrictMode may abort and replay the initial effect in preview.
-    expect([...new Set(paths)].sort()).toEqual(endpoints.map(endpoint => `/api/history/${endpoint}`));
+    expect([...new Set(paths)].sort()).toEqual(endpoints);
   }
 });
 

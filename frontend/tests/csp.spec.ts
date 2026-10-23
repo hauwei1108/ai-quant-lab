@@ -26,8 +26,10 @@ test("the production bundle draws ECharts canvases under the production CSP", as
   await expect(page.locator("#fixture-preview")).toHaveCount(0);
   await expect(page.getByText("PAPER · SIMULATION")).toBeVisible();
 
-  // The performance page draws the cumulative step line and the P&L trend (line over bars).
-  for (const [route, name] of [["#/day/2026-08-26", "session-price"], ["#/performance", "cumulative-pnl"], ["#/performance", "pnl-trend"]]) {
+  // The performance page draws the cumulative step line, the P&L bars, the model equity,
+  // the P&L distribution and the trade scatter.
+  for (const [route, name] of [["#/day/2026-08-26", "session-price"], ["#/performance", "cumulative-pnl"], ["#/performance", "pnl-trend"], ["#/performance", "model-equity"],
+    ["#/performance", "pnl-distribution"], ["#/performance", "trade-scatter"]]) {
     if (route !== "#/day/2026-08-26") await page.goto("/?scenario=holding" + route);
     const chart = page.locator(`[data-chart="${name}"]`);
     await expect(chart).toHaveAttribute("role", "img");
@@ -46,7 +48,21 @@ test("the production bundle draws ECharts canvases under the production CSP", as
     const snapshot = () => canvas.evaluate(element => (element as HTMLCanvasElement).toDataURL());
     const before = await snapshot();
     const box = await chart.boundingBox();
-    await chart.hover({ position: { x: Math.round(box!.width * 0.5), y: Math.round(box!.height * 0.5) } });
+    // The scatter's tooltip opens on a point: the first clearly red pixel (a profit; points
+    // are drawn translucent, so the colour is matched loosely).
+    const position = name === "trade-scatter" ? await canvas.evaluate(element => {
+      const target = element as HTMLCanvasElement;
+      const pixels = target.getContext("2d")!.getImageData(0, 0, target.width, target.height).data;
+      for (let index = 0; index < pixels.length; index += 4) {
+        if (pixels[index] > 120 && pixels[index] - pixels[index + 1] > 60 && pixels[index] - pixels[index + 2] > 60 && pixels[index + 3] > 0) {
+          const scale = target.width / target.clientWidth;
+          return { x: Math.round((index / 4) % target.width / scale), y: Math.round(Math.floor(index / 4 / target.width) / scale) + 3 };
+        }
+      }
+      return null;
+    }) : { x: Math.round(box!.width * 0.5), y: Math.round(box!.height * 0.5) };
+    expect(position, name + " has no point to hover").not.toBeNull();
+    await chart.hover({ position: position! });
     await expect.poll(snapshot, { message: name + " tooltip never drew" }).not.toBe(before);
   }
 

@@ -1,23 +1,16 @@
 import { useMemo } from "react";
-import { formatMoney, formatShortDate } from "../format";
 import { useSettings } from "../settings";
 import type { PerformancePoint } from "../types";
+import { pnlBuckets, type BucketContext, type Period } from "./aggregate";
 import { EChart } from "./echart";
-import { pnlTrendOption, recordedDays } from "./options/pnl-trend";
+import { describePnlTrend, pnlTrendOption } from "./options/pnl-trend";
 import { useChartPalette } from "./palette";
 
-export function PnlTrendChart({ points }: { points: PerformancePoint[] }) {
+// The caller shows a one-line reason instead when no bucket has a number.
+export function PnlTrendChart({ points, period, context }: { points: PerformancePoint[]; period: Period; context: BucketContext }) {
   const palette = useChartPalette();
   const { displayTimeZone } = useSettings();
-  const option = useMemo(() => pnlTrendOption(points, palette), [points, palette, displayTimeZone]);
-  const days = recordedDays(points);
-  const unknown = days.filter((day) => day.net_realized_pnl_twd === null).length;
-  const last = days[days.length - 1];
-  return (
-    <EChart
-      name="pnl-trend"
-      label={"每日淨損益走勢與完整交易筆數，共 " + days.length + " 個有紀錄日" + (unknown ? "，其中 " + unknown + " 日沒有可靠損益" : "") + (last ? "，最近 " + formatShortDate(last.trading_date) + " " + formatMoney(last.net_realized_pnl_twd) : "")}
-      option={option}
-    />
-  );
+  const buckets = useMemo(() => pnlBuckets(points, period, context), [points, period, context.firstUnknown, context.from, context.to]);
+  const option = useMemo(() => pnlTrendOption(buckets, period, palette), [buckets, period, palette, displayTimeZone]);
+  return <EChart name="pnl-trend" label={describePnlTrend(buckets, period)} option={option} />;
 }

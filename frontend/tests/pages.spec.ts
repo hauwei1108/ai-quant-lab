@@ -1,4 +1,4 @@
-import { boxOf, expect, navLink, noHorizontalScroll, noPageScroll, openSettings, resolvedColor, section, sectionsIn, test, withoutFixtureBanner } from "./support";
+import { boxOf, expect, navLink, noPageScroll, openSettings, resolvedColor, section, test, withoutFixtureBanner } from "./support";
 
 // The other routes (proposal section 3): fixed 12/6/1-column layouts, FreqUI panels,
 // and the charts' labels and theme.
@@ -16,7 +16,8 @@ test("charts are redrawn with the new palette when the theme changes", async ({ 
 });
 
 test("ECharts charts expose a label and a name for assistive technology and tests", async ({ page }) => {
-  for (const [route, name] of [["", "session-price"], ["#/performance", "cumulative-pnl"], ["#/performance", "pnl-trend"]]) {
+  for (const [route, name] of [["", "session-price"], ["#/performance", "cumulative-pnl"], ["#/performance", "pnl-trend"], ["#/performance", "model-equity"],
+    ["#/performance", "pnl-distribution"], ["#/performance", "trade-scatter"]]) {
     await page.goto("/?scenario=holding" + route);
     const chart = page.locator(`[data-chart="${name}"]`);
     await expect(chart).toHaveAttribute("role", "img");
@@ -27,7 +28,7 @@ test("ECharts charts expose a label and a name for assistive technology and test
   }
   // The label names the last reliable value and how many later days are unknown, not "latest".
   await expect(page.locator('[data-chart="cumulative-pnl"]')).toHaveAttribute("aria-label", /最近可靠值 \+11,610 TWD，其後 1 日無可靠資料/);
-  await expect(page.locator('[data-chart="pnl-trend"]')).toHaveAttribute("aria-label", /共 37 個有紀錄日，其中 \d+ 日沒有可靠損益/);
+  await expect(page.locator('[data-chart="pnl-trend"]')).toHaveAttribute("aria-label", /^每日淨損益，共 37 個期間：已確認 36、部分 0、未知 0/);
   // The multi-day position was entered on 2026-08-21, so today's chart has no entry fill.
   await page.goto("/?scenario=holding");
   await expect(page.locator('[data-chart="session-price"]')).toHaveAttribute("aria-label", /最近價格 45,236，停損 44,868，券商回報未實現最近 \+[\d,]+ TWD$/);
@@ -36,60 +37,6 @@ test("ECharts charts expose a label and a name for assistive technology and test
   // The multi-day trade's exit on 08/25 takes its gross points from the 08/21 entry (+412, a profit).
   await page.goto("/?scenario=completed#/day/2026-08-25");
   await expect(page.locator('[data-chart="session-price"]')).toHaveAttribute("aria-label", /出場 45,280（13:15） \+412 點/);
-});
-
-test("performance: toolbar counts, summary, closed trades, per-day table on the left; trend, cumulative and two Phase 2b panels on the right", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/?scenario=holding#/performance");
-  await expect(page.getByTestId("performance-counts")).toHaveText("2026-07-06 — 2026-08-26 · 有紀錄日 37 · 部分資料 1 日");
-  // Contract v2: the missing dates are the trading days that cannot be confirmed; a weekend
-  // or a day the ledger proves flat is not missing, so this window lists none.
-  await expect(page.locator("#page-performance .data-notice")).toContainText("部分資料不完整");
-  await expect(page.locator("#page-performance .data-notice")).not.toContainText("個交易日無法確認");
-  expect(await sectionsIn(page.locator("#page-performance .page-column").first())).toEqual(["performance-summary", "closed-trades", "periods"]);
-  expect(await sectionsIn(page.locator("#page-performance .page-column").nth(1))).toEqual(["pnl-trend", "cumulative", "equity", "distribution"]);
-  // 8 + 4 columns; the right panels are 300px each and both columns end together.
-  const [left, right] = [await boxOf(section(page, "performance-summary")), await boxOf(section(page, "pnl-trend"))];
-  expect(left.width / (left.width + right.width)).toBeCloseTo(0.67, 1);
-  for (const name of ["pnl-trend", "cumulative", "equity", "distribution"]) expect(Math.round((await boxOf(section(page, name))).height)).toBe(300);
-  const [periods, distribution] = [await boxOf(section(page, "periods")), await boxOf(section(page, "distribution"))];
-  expect(Math.abs(periods.y + periods.height - (distribution.y + distribution.height))).toBeLessThan(1);
-
-  // Summary as "name: value" rows; account return waits for the Phase 2b widget.
-  const summary = section(page, "performance-summary");
-  await expect(summary.locator(".fact", { hasText: "區間淨損益" }).locator(".pnl-tag.pnl-up")).toHaveText("+11,610 TWD");
-  await expect(summary.locator(".fact", { hasText: "帳戶報酬率／回撤" })).toContainText("Phase 2b 顯示");
-  // 日｜週｜月 inside the trend frame: only 日 (the recorded days) until Phase 2b.
-  const periodsGroup = section(page, "pnl-trend").getByRole("group", { name: "彙總期間" });
-  // 日 is what is shown (a label, not a toggle that does nothing).
-  await expect(periodsGroup.getByText("日", { exact: true })).toHaveAttribute("aria-current", "true");
-  await expect(periodsGroup.getByRole("button", { name: "日" })).toHaveCount(0);
-  await expect(periodsGroup.getByRole("button", { name: "週" })).toBeDisabled();
-  await expect(periodsGroup.getByRole("button", { name: "月" })).toBeDisabled();
-  await expect(section(page, "pnl-trend")).toContainText("週、月要到 Phase 2b");
-  // Holding: the cumulative line ends in a dotted tail to the broker-reported unrealized P&L.
-  await expect(page.getByTestId("cumulative-note")).toContainText("券商回報未實現 +3,680 TWD");
-  for (const name of ["equity", "distribution"]) {
-    await expect(section(page, name)).toContainText("Phase 2b 顯示");
-    await expect(section(page, name).locator("canvas")).toHaveCount(0);
-  }
-
-  // Closed trades: ten a page, the pager at the bottom right.
-  const trades = section(page, "closed-trades");
-  await expect(trades.locator("tbody tr")).toHaveCount(10);
-  await expect(trades.locator(".pager")).toContainText("第 1–10 筆，共 29 筆");
-  await trades.getByRole("button", { name: "下一頁" }).click();
-  await expect(trades.locator(".pager")).toContainText("第 11–20 筆，共 29 筆");
-  await expect(trades.getByRole("button", { name: "上一頁" })).toBeEnabled();
-  // Per-day rows: recorded days newest first; today's unknown P&L is —, a cash day's known 0 is 0.
-  const rows = section(page, "periods").locator("tbody tr");
-  await expect(rows).toHaveCount(37);
-  await expect(rows.first()).toContainText("08/26 週三");
-  await expect(rows.first().locator(".pnl-tag")).toHaveText("—");
-  await expect(rows.first()).toContainText("部分資料");
-  await expect(rows.filter({ hasText: "08/13" }).locator(".pnl-tag")).toHaveClass(/pnl-down/);
-  await rows.filter({ hasText: "08/20" }).getByRole("link").click();
-  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("#/day/2026-08-20");
 });
 
 test("trades: 20 closed trades a page scrolling inside the frame; the detail beside them has 一般, 停損, 委託 [n] and the missing fields", async ({ page }) => {
@@ -244,26 +191,6 @@ test("trades: a multi-day trade's orders say which part of the session they are"
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
-
-  test("performance puts the summary and both charts first, then five trades and seven days", async ({ page }) => {
-    await page.goto("/?scenario=holding#/performance");
-    await expect(page.getByTestId("performance-counts")).toBeVisible();
-    const order = ["performance-summary", "pnl-trend", "cumulative", "closed-trades", "periods", "equity", "distribution"];
-    const tops = await Promise.all(order.map(async name => (await boxOf(section(page, name))).y));
-    expect([...tops].sort((a, b) => a - b)).toEqual(tops);
-    await expect(section(page, "closed-trades").locator("tbody tr")).toHaveCount(5);
-    await expect(section(page, "closed-trades").locator(".pager")).toContainText("第 1–5 筆，共 29 筆");
-    const days = section(page, "periods").locator("tbody tr");
-    await expect(days).toHaveCount(7);
-    await section(page, "periods").getByRole("button", { name: "顯示全部 37 日 ↓" }).click();
-    await expect(days).toHaveCount(37);
-    // No phrase of the toolbar is split: "部分資料 1 日" stays on one line.
-    const phrase = page.getByTestId("performance-counts").locator(".nowrap").last();
-    await expect(phrase).toHaveText("· 部分資料 1 日");
-    const box = await boxOf(phrase);
-    expect(box.height).toBeLessThan(26);
-    expect(await noHorizontalScroll(page)).toBe(true);
-  });
 
   test("logs scroll inside a fixed frame that opens at the newest line, and words are not split", async ({ page }) => {
     await page.goto("/?scenario=holding#/logs");

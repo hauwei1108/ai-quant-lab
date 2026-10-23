@@ -117,21 +117,33 @@ window shown.
   in from an earlier day is named in the toolbar ("進場 … @ price（不在本日圖內）").
   A date without marks keeps the full pane and shows one centred line instead of a
   chart.
-- Performance (`#/performance`, FreqUI's Dashboard) has a toolbar with the period
-  and its day counts (the partial days; the trading days that cannot be confirmed
-  are counted in the data notice). The days follow the Owner day rules of read
-  model v2: a day before the model ledger with evidence is listed as 無法取得,
-  and the P&L line breaks there. The left 8 columns are the summary as "name: value" rows
-  (evidenced net realized P&L, costs, realized-P&L drawdown, complete/partial trade
-  counts, daily observation counts; win rate, profit factor and average wins/losses
-  use known fees; this is not account equity, account return or an equity-based
-  Sharpe ratio), the period's trades (10 a page) and the per-day table. The right
-  4 columns are the P&L trend (line over grey trade-count bars; 日 only, 週 and 月
-  need Phase 2a), the cumulative step line and two Phase 2a placeholders. The
-  cumulative line runs across weekends (TAIFEX never trades then) and breaks at a
-  weekday without reliable P&L; when the broker reports an unrealized P&L a dotted
-  tail adds it. Phones show the summary and both charts first, then five trades
-  and seven days ("顯示全部" for the rest).
+- Performance (`#/performance`, FreqUI's Dashboard) reads `/history/performance`
+  (required), `/history/trades?limit=500` and `/portfolio/equity`; a failed trades or
+  equity read is one line in its own panels, never 0 or "no trades". The toolbar
+  has the period and its trading days by class (已確認, then 未知 and 帳本前 when
+  not zero). The days follow the Owner day rules of read model v2. The left 8
+  columns are the summary (12 "name: value" facts, the model equity first: end
+  equity by `end_status`, the period's model return, the window's maximum drawdown
+  with "至少" for a lower bound, and the current drawdown, which is — unless the
+  window ends on the current cycle day and the end is current; a past window shows
+  期末回撤 at its end), the period's trades (10 a page), a scatter of the counted
+  trades (exit time × net P&L, circle long, diamond short) and the period table.
+  The right 4 columns are the P&L bars, the cumulative step line, the model equity
+  and drawdown (stretched so both columns end together; gaps break the line) and a
+  histogram of the counted trades (fixed TWD bins anchored at 0, unique labels). A
+  日｜週｜月 toggle switches the bars and the period table without a new read: a
+  bucket holding an unknown day has no bar and a grey band over its whole
+  category; one holding today's in-progress day, pre-ledger days, days after the
+  first unknown day or cut by the window edge sums its known days, is drawn light
+  with a dashed frame and is labelled 部分. The counted trades are the summary's
+  complete trades (closed, complete model-ledger trips exiting on a known day up
+  to the first unknown day); every other row is named in the chart notes. The
+  cumulative line runs across weekends and breaks at a weekday without reliable
+  P&L; when the broker reports an unrealized P&L a dotted tail adds it. Under 980px
+  the columns become one ordered list (summary, bars, cumulative, equity,
+  distribution, scatter, trades, periods), with the bars beside the cumulative line
+  and the distribution beside the scatter from 640px; phones show five trades and
+  seven rows ("顯示全部" for the rest).
 - Trades (`#/trades`): the trades (20 a page) in 8 columns and the selected
   trade's detail in 4, both ending at the bottom of the window. Observed and
   missing fields are shown without promoting partial records to complete trades;

@@ -4,6 +4,7 @@ import {
   loadPaperSession,
   loadOperations,
   loadPerformance,
+  loadPortfolioEquity,
   loadStrategies,
   loadTrades,
 } from "../api";
@@ -15,6 +16,7 @@ import type {
   HistoricalTradesResponse,
   HistoryRange,
   PaperSessionObservation,
+  PortfolioEquityResponse,
 } from "../types";
 import type { AsyncState } from "./types";
 
@@ -83,15 +85,21 @@ export function useHomeData(tradingDate: string, refreshNonce: number): AsyncSta
 
 export interface PerformanceData {
   performance: HistoricalPerformanceResponse;
-  /** The closed trades of the same period; null when only that read failed (shown as such, not as no trades). */
+  /** The trades of the same period (up to the server's 500); null when only that read failed (shown as such, not as no trades). */
   trades: HistoricalTradesResponse | null;
+  /** The model account's equity of the same period; null when only that read failed. */
+  equity: PortfolioEquityResponse | null;
 }
 
-// The performance response is required; the closed-trades table degrades to its own failure line.
+// The performance response is required; the trades and the equity degrade to their panels' failure lines.
 async function loadPerformancePage(range: HistoryRange, from: string | undefined, to: string | undefined, signal: AbortSignal): Promise<PerformanceData> {
-  const [performance, trades] = await Promise.allSettled([loadPerformance(range, from, to, signal), loadTrades(range, from, to, undefined, signal)]);
+  const [performance, trades, equity] = await Promise.allSettled([
+    loadPerformance(range, from, to, signal),
+    loadTrades(range, from, to, undefined, signal, 500),
+    loadPortfolioEquity(range, from, to, 500, signal),
+  ]);
   if (performance.status === "rejected") throw performance.reason;
-  return { performance: performance.value, trades: trades.status === "fulfilled" ? trades.value : null };
+  return { performance: performance.value, trades: trades.status === "fulfilled" ? trades.value : null, equity: equity.status === "fulfilled" ? equity.value : null };
 }
 
 export function usePerformanceData(range: HistoryRange, from: string, to: string, refreshNonce: number): AsyncState<PerformanceData> {

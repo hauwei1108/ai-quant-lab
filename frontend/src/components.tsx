@@ -407,20 +407,3 @@ export function Pager({ label, page, pageSize, total, onPage }: {
     </nav>
   );
 }
-
-// A panel whose widget arrives with Phase 2b: the title says what it will show, the bar
-// says why it is empty, and nothing is drawn in its place (no 0, no flat line).
-export function PhasePanel({ title, phase = "2b", reason, span, height, section }: {
-  title: string;
-  phase?: string;
-  reason: string;
-  span?: GridSpan;
-  height?: PanelHeight;
-  section?: string;
-}) {
-  return (
-    <Panel title={title} span={span} height={height} section={section} className="phase-panel" action={<StatusBadge>Phase {phase} 顯示</StatusBadge>}>
-      <p className="phase-note"><strong>Phase {phase} 顯示</strong><span>{reason}</span></p>
-    </Panel>
-  );
-}

@@ -35,7 +35,7 @@ test("without any reliable day the performance page shows no curve rather than a
   await page.goto("/?scenario=incomplete#/performance");
   await expect(page.locator('[data-section="cumulative"]')).toContainText("尚未有足夠資料繪製成果曲線");
   await expect(page.locator('[data-chart="cumulative-pnl"]')).toHaveCount(0);
-  await expect(page.locator('[data-section="pnl-trend"]')).toContainText("這段期間沒有可靠的每日損益");
+  await expect(page.locator('[data-section="pnl-trend"]')).toContainText("這段期間沒有可靠的損益，不畫長條");
   await expect(page.locator('[data-chart="pnl-trend"]')).toHaveCount(0);
   // The per-day table lists the recorded days with — for their P&L, never 0.
   const dayTags = page.locator('[data-section="periods"] tbody .pnl-tag');
@@ -47,6 +47,26 @@ test("without any reliable day the performance page shows no curve rather than a
   const tags = page.locator(".day-list .pnl-tag");
   await expect(tags.first()).toBeVisible();
   expect(new Set(await tags.allInnerTexts())).toEqual(new Set(["—"]));
+});
+
+test("a week holding an unknown day is never a 0 bar: the label counts it as 未知 and the table reads 未知", async ({ page }) => {
+  // One known day of the 08-17 week becomes unknown; the rest of its week is known.
+  await page.route("**/api/history/performance?*", async route => {
+    const response = await route.fetch();
+    const performance = await response.json();
+    performance.daily = performance.daily.map((point: Record<string, unknown>) => (point.trading_date === "2026-08-19"
+      ? { ...point, data_status: "unknown", day_evidence: "unknown", unknown_reason: "day_not_closed", realized_pnl_twd: null, fees_twd: null, net_realized_pnl_twd: null, cumulative_net_realized_pnl_twd: null }
+      : point));
+    await route.fulfill({ response, json: performance });
+  });
+  await page.goto("/?scenario=completed#/performance");
+  await section(page, "pnl-trend").getByRole("group", { name: "彙總期間" }).getByRole("button", { name: "週" }).click();
+  await expect(page.locator('[data-chart="pnl-trend"]')).toHaveAttribute("aria-label", /未知 1；/);
+  const week = section(page, "periods").locator("tbody tr", { hasText: "2026/08/17–08/21" });
+  await expect(week).toContainText("未知（交易日未結算）");
+  await expect(week.locator("td").nth(1)).toHaveText("未知");
+  await expect(week.locator("td").nth(2)).toHaveText("—");
+  await expect(week).not.toContainText("0 TWD");
 });
 
 test("completed cash stays flat and carries no invented trade", async ({ page }) => {

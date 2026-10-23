@@ -246,7 +246,7 @@ export interface StrategyStats {
   excluded: Record<TradeExclusion, number>;
 }
 
-/** Per strategy_id@strategy_version, from the counted trades (§3.5 of the Phase 2b design). */
+/** Per strategy_id@strategy_version, from the counted trades (§3.5 of workspace/plans/2026-10-22-dashboard-phase-2b-design.md). */
 export function strategyStats(selection: TradeSelection, performance: HistoricalPerformanceResponse): Map<string, StrategyStats> {
   const counted = new Map<string, HistoricalTrade[]>();
   const excluded = new Map<string, Record<TradeExclusion, number>>();
