@@ -186,7 +186,8 @@ day's P&L adds `pnl.unrealized_mark` (a verified realized day becomes partial).
 
 Each position carries `mark_reason`, null unless its unrealized P&L is
 withheld: pending_order, no_snapshot (no snapshot recorded after the last
-change of the book, or no observation time), snapshot_after_now,
+change of the book, or no observation that prices the position: no observation
+time, or one without a mark price or unrealized P&L), snapshot_after_now,
 snapshot_stale (older than 180 seconds in a session), session_close_not_covered
 (the polls from the mark to the close are missing) or calendar_unavailable.
 `mark_captured_at` is the time of the mark that prices a held book and

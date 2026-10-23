@@ -674,12 +674,14 @@ func (d dashboardData) withPortfolioMark(position positionEvidence) positionEvid
 // withObservationMark withholds a non-Portfolio position's unrealized P&L and
 // mark price when its own observation time is not a known mark for the
 // requested date under the Portfolio rule; a flat observation is unaffected.
+// An observation that prices nothing (no mark price or unrealized P&L) is no
+// mark: the value is withheld as no_snapshot and no mark time is named.
 func (d dashboardData) withObservationMark(p positionEvidence) positionEvidence {
 	if !p.known || p.contracts == 0 {
 		return p
 	}
 	var snapshot *multidaypaper.AccountSnapshot
-	if p.asOf != nil {
+	if p.asOf != nil && (p.currentPrice != nil || p.unrealized != nil) {
 		snapshot = &multidaypaper.AccountSnapshot{CapturedAt: *p.asOf}
 		p.markCapturedAt, p.markBasis = p.asOf, markBasisObservation
 	}

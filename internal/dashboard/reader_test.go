@@ -541,7 +541,8 @@ func TestHistoricalDayProjectsVerifiedActiveTradingSession(t *testing.T) {
 // legacy audit cycle) is priced by its own observation time under the
 // Portfolio mark rule: a fresh observation is shown with its time; a stale,
 // future or uncovered one withholds its unrealized P&L, its mark price and so
-// the distance to the stop, and the day's P&L names the withheld mark. A flat
+// the distance to the stop, and the day's P&L names the withheld mark. An
+// observation that prices nothing is no mark and names no time. A flat
 // observation is unaffected.
 func TestNonPortfolioPositionWithholdsStaleMark(t *testing.T) {
 	const cycle = "agent-paper-20260914"
@@ -562,13 +563,17 @@ func TestNonPortfolioPositionWithholdsStaleMark(t *testing.T) {
 	}
 	// The poll's daily realized P&L leaves the day partial; without realized
 	// evidence it stays unavailable. Neither is a verified net.
-	withheld := func(t *testing.T, name string, day HistoricalDayResponse, reason markReason, captured time.Time, pnlStatus string) {
+	// captured nil: no observation prices the position, so no mark is named.
+	withheld := func(t *testing.T, name string, day HistoricalDayResponse, reason markReason, captured *time.Time, pnlStatus string) {
 		t.Helper()
 		for view, position := range map[string]PositionView{"today": day.Today.Position, "position": day.Position.Position, "session": day.Session.Position} {
 			if position.Contracts == nil || *position.Contracts == 0 || position.UnrealizedPNLTWD != nil || position.CurrentPriceTWD != nil || position.Verified || valueOrEmpty(position.MarkReason) != string(reason) {
 				t.Fatalf("%s %s: a stale observation is shown: %+v reason %q", name, view, position, valueOrEmpty(position.MarkReason))
 			}
-			if position.MarkCapturedAt == nil || !position.MarkCapturedAt.Equal(captured) || valueOrEmpty(position.MarkBasis) != markBasisObservation {
+			if captured == nil && (position.MarkCapturedAt != nil || position.MarkBasis != nil) {
+				t.Fatalf("%s %s: mark %v %q, want none", name, view, position.MarkCapturedAt, valueOrEmpty(position.MarkBasis))
+			}
+			if captured != nil && (position.MarkCapturedAt == nil || !position.MarkCapturedAt.Equal(*captured) || valueOrEmpty(position.MarkBasis) != markBasisObservation) {
 				t.Fatalf("%s %s: mark %v %q, want the observation at %s", name, view, position.MarkCapturedAt, valueOrEmpty(position.MarkBasis), captured)
 			}
 		}
@@ -590,17 +595,43 @@ func TestNonPortfolioPositionWithholdsStaleMark(t *testing.T) {
 		}
 	})
 	t.Run("stale", func(t *testing.T) {
-		withheld(t, "stale", dayOf(t, poll(t, 1, observedAt).reader(septemberAt(14, 13, 30), ModePaper), "2026-09-14"), markReasonStale, observedAt, "partial")
+		withheld(t, "stale", dayOf(t, poll(t, 1, observedAt).reader(septemberAt(14, 13, 30), ModePaper), "2026-09-14"), markReasonStale, &observedAt, "partial")
 	})
 	t.Run("after_now", func(t *testing.T) {
 		ahead := septemberAt(14, 9, 35)
-		withheld(t, "after now", dayOf(t, poll(t, 1, ahead).reader(septemberAt(14, 9, 31), ModePaper), "2026-09-14"), markReasonAfterNow, ahead, "partial")
+		withheld(t, "after now", dayOf(t, poll(t, 1, ahead).reader(septemberAt(14, 9, 31), ModePaper), "2026-09-14"), markReasonAfterNow, &ahead, "partial")
 	})
 	t.Run("runtime_agent_state", func(t *testing.T) {
 		f := newLedgerFixture(t)
 		f.w.agentState(cycle, "premarket_decision_accepted", map[string]any{"action": "enter", "side": "Buy", "strategy_id": "tmf-agent-trend", "strategy_version": "1.0.0"}, septemberAt(14, 8, 28))
 		f.w.agentState(cycle, "agent_entry_reconciled", map[string]any{"client_order_id": cycle + "-entry", "state": "filled", "contract": "TMF202610", "entry_price_twd": 22950.0, "mark_price_twd": 23000.0, "unrealized_pnl_twd": 500.0, "stop_price_twd": 22900.0, "as_of": observedAt.Format(time.RFC3339)}, observedAt)
-		withheld(t, "runtime agent state", dayOf(t, f.reader(septemberAt(14, 13, 30), ModePaper), "2026-09-14"), markReasonStale, observedAt, "unavailable")
+		withheld(t, "runtime agent state", dayOf(t, f.reader(septemberAt(14, 13, 30), ModePaper), "2026-09-14"), markReasonStale, &observedAt, "unavailable")
+	})
+	t.Run("priced_nothing", func(t *testing.T) {
+		// A fresh poll without a mark price or unrealized P&L is no mark.
+		f := newLedgerFixture(t)
+		f.w.operationEvent(operationlog.Event{Mode: "paper", TradingDate: "2026-09-14", CycleID: cycle, Component: "execution", Stage: "broker.position_poll", Status: "succeeded", OccurredAt: observedAt,
+			Details: map[string]any{"position": 1, "verified": true, "product": "TMF", "contract": "TMF202610", "entry_price_twd": 22950, "daily_realized_pnl_twd": 0, "stop_price_twd": 22900, "as_of": observedAt.Format(time.RFC3339)}})
+		withheld(t, "priced nothing", dayOf(t, f.reader(septemberAt(14, 9, 31), ModePaper), "2026-09-14"), markReasonNoSnapshot, nil, "partial")
+	})
+	t.Run("audit_snapshot_before_entry", func(t *testing.T) {
+		// The legacy audit cycle has filled its entry at 09:02 with no snapshot
+		// after it: read a minute later, the fill time is no mark.
+		runtimeDB := newCanonicalRuntimeDB(t)
+		insertRuntimeAuditRecords(t, runtimeDB, validAuditRecords(t)[:2])
+		root, err := filepath.Abs("../..")
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, RepositoryRoot: root, Now: func() time.Time { return time.Date(2026, 8, 26, 9, 3, 0, 0, taipei) }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		position := dayOf(t, reader, "2026-08-26").Today.Position
+		if position.Contracts == nil || *position.Contracts != 1 || position.UnrealizedPNLTWD != nil || position.CurrentPriceTWD != nil || position.Verified || valueOrEmpty(position.MarkReason) != string(markReasonNoSnapshot) || position.MarkCapturedAt != nil || position.MarkBasis != nil {
+			t.Fatalf("an unpriced audit position: %+v reason %q", position, valueOrEmpty(position.MarkReason))
+		}
 	})
 	t.Run("audit_carried_to_a_later_date", func(t *testing.T) {
 		// The legacy audit cycle of 2026-08-26 holds a lot priced at 09:03;
