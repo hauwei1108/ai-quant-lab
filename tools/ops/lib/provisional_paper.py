@@ -64,6 +64,15 @@ def _finite_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+# The frozen rerun's environment names its evidence reference. Since
+# 2026-10-22 it is the Paper host's Development environment; frozen evidence
+# from the retired AWS Development environment keeps its own name and passes.
+EVIDENCE_REFERENCES = {
+    "development": "development_evidence_reference",
+    "aws_development": "aws_development_evidence_reference",
+}
+
+
 def _artifact_reference(value: Any) -> bool:
     return (
         isinstance(value, dict)
@@ -133,10 +142,16 @@ def assess_provisional_admission(
 
     if candidate.get("data_integrity_passed") is not True:
         reasons.append("data_integrity_failed")
-    if candidate.get("evidence_environment") != "aws_development":
-        reasons.append("formal_evidence_not_from_aws_development")
+    environment = candidate.get("evidence_environment")
+    evidence_reference = EVIDENCE_REFERENCES.get(environment) if isinstance(environment, str) else None
+    if evidence_reference is None:
+        reasons.append("formal_evidence_not_from_development")
+        evidence_reference = "development_evidence_reference"
+    for other in EVIDENCE_REFERENCES.values():
+        if other != evidence_reference and other in candidate:
+            reasons.append("evidence_reference_for_another_environment")
     for field in (
-        "aws_development_evidence_reference",
+        evidence_reference,
         "data_contract_reference",
         "paper_signal_config_reference",
     ):

@@ -932,7 +932,7 @@ tools:
     trial_history:
       command: trial-history
       durable_development_database: /var/lib/aiql/research-trials.sqlite3
-      automatic_run_recording: aws_development
+      automatic_run_recording: development
       local_database: explicit_temporary_qa_only
       append_only: true
       cross_version_family_inventory: true
@@ -1068,7 +1068,7 @@ tools:
         protective_stop_points: 380
         signal_runtime: pending
         paper_runtime: pending
-        qualification_eligible: false_until_aws_development
+        qualification_eligible: false_until_development
       tx-twse-sector-relative-strength-sideway-reversal-intraday:
         capability: coverage_plus_bounded_exploratory_performance_screen
         evidence_use: exploratory_performance_screen_only

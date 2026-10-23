@@ -24,7 +24,8 @@ class FuturePaperContractsTest(unittest.TestCase):
             "nonnegative_observation_count_required",
         )
         self.assertEqual(policy["absolute_maximum_planned_loss_twd"], 4000)
-        self.assertEqual(policy["historical_entry"]["formal_evidence_environment"], "aws_development")
+        self.assertEqual(policy["historical_entry"]["formal_evidence_environment"], "development")
+        self.assertEqual(policy["historical_entry"]["historical_evidence_environment"], "aws_development")
         self.assertEqual(
             policy["historical_entry"]["stress_cost_net_effect"],
             "disclose_nonpositive_research_limitation_only",

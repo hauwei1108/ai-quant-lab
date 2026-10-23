@@ -25,7 +25,7 @@ strategy record-validation --id <strategy_id> --version <version> --validation <
 
 `idea → backtested` 必須提供內容相符的 Backtest Run。
 
-`admit-provisional` 只將既有 `ops provisional-paper assess` 的 pending 准入登記到同版 Library／state；重算既有政策並核對候選、AWS 結果摘要、Signal 與安全契約的 SHA、策略身分及一口／4,000 元上限。只能從未啟用的 idea／backtested 進入 provisional_paper，同一 admission 冪等，不改寫既有實驗／Live 策略。這不是正式 Qualification，也不啟用 Paper timers、Risk、Broker 或 Live。
+`admit-provisional` 只將既有 `ops provisional-paper assess` 的 pending 准入登記到同版 Library／state；重算既有政策並核對候選、Development 結果摘要（`development` 或 2026-10-22 前的 `aws_development`）、Signal 與安全契約的 SHA、策略身分及一口／4,000 元上限。只能從未啟用的 idea／backtested 進入 provisional_paper，同一 admission 冪等，不改寫既有實驗／Live 策略。這不是正式 Qualification，也不啟用 Paper timers、Risk、Broker 或 Live。
 
 此入口目前支援已批准的 13:43 主退出、13:44 備援與 0.70 最低信心；完整 hypothesis 參數必須相符。既有 Validation 拒絕不得重入。所有 Strategy 狀態寫入共用同一策略的作業系統鎖；另有寫入時立即拒絕，程序結束自動釋放，不留下鎖檔。
 
@@ -62,7 +62,7 @@ Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`
 - `tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday` 的登錄只接受凍結的四碼證券借券
   成交量加權費率、跨股票中位數、prior-only 70% 分位與 Sideway Low／Normal 多方 Profile；總事件
   至少100、`recent_oos_1`／`recent_oos_2`各至少40、空方固定為0且 `failed_gates` 必須為空。
-  登錄只建立 `idea`，不代表目前 Edge、AWS Qualification、Paper 或交易權限。
+  登錄只建立 `idea`，不代表目前 Edge、Qualification、Paper 或交易權限。
 - `tx-twse-sector-five-day-leadership-sideway-continuation-intraday` 的登錄只接受凍結的 TWSE 官方電子／
   金融五觀察累積領先 Profile：總事件至少 120、多方與空方各至少 30，`recent_oos_1`／
   `recent_oos_2` 各至少 40。Candidate 與 Coverage Artifact 的五日規則、Sideway 延續方向、窗口、
