@@ -88,19 +88,19 @@ func TestDeploymentRehearsalReceiptsRejectAuthorityAndProviderFields(t *testing.
 	if _, exists := regime["private"]; exists {
 		t.Fatal("private field")
 	}
-	value, _ := deploymentTagged(raw, "Active selector rehearsal evidence ")
+	value, _ := deploymentEvidence(raw, "active_selector_rehearsal")
 	value["broker_access"] = true
-	if _, err = deploymentActiveEvidence([]byte("Active selector rehearsal evidence " + string(recoveryCanonical(value)))); err == nil {
+	if _, err = deploymentActiveEvidence(recoveryCanonical(recoveryObject{"active_selector_rehearsal": value})); err == nil {
 		t.Fatal("Broker-enabled rehearsal accepted")
 	}
-	envelope, _ := deploymentTagged(raw, "Regime shadow rehearsal evidence ")
+	envelope, _ := deploymentEvidence(raw, "regime_shadow_rehearsal")
 	recoveryMap(envelope["observation"])["spec_id"] = "PRIVATE_SECRET"
-	if _, err = deploymentRegimeEvidence([]byte("Regime shadow rehearsal evidence " + string(recoveryCanonical(envelope)))); err == nil {
+	if _, err = deploymentRegimeEvidence(recoveryCanonical(recoveryObject{"regime_shadow_rehearsal": envelope})); err == nil {
 		t.Fatal("private unregistered spec projected")
 	}
-	envelope, _ = deploymentTagged(raw, "Regime shadow rehearsal evidence ")
+	envelope, _ = deploymentEvidence(raw, "regime_shadow_rehearsal")
 	recoveryMap(envelope["observation"])["reason"] = map[string]any{"private": "SECRET"}
-	if _, err = deploymentRegimeEvidence([]byte("Regime shadow rehearsal evidence " + string(recoveryCanonical(envelope)))); err == nil {
+	if _, err = deploymentRegimeEvidence(recoveryCanonical(recoveryObject{"regime_shadow_rehearsal": envelope})); err == nil {
 		t.Fatal("malformed reason projected")
 	}
 }

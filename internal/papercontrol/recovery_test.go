@@ -98,7 +98,12 @@ func adapterRoute(t *testing.T) {
 		}
 		return result, nil
 	}
-	t.Cleanup(func() { hostCapability = previous })
+	previousModel := runDecisionModel
+	runDecisionModel = func(c *Controller, ctx context.Context, timeout time.Duration, operation, invocation string, args []string) (CommandResult, error) {
+		env := append(c.adapterEnvironment(), "AIQL_PAPER_OPERATION="+operation, "AIQL_PAPER_INVOCATION="+invocation)
+		return c.cfg.Runner.Run(ctx, Command{Name: c.cfg.Tools, Args: append([]string{"run-model"}, args...), Timeout: timeout, Env: env})
+	}
+	t.Cleanup(func() { hostCapability, runDecisionModel = previous, previousModel })
 }
 func (f *recoveryFixture) run(ctx context.Context, c Command) (CommandResult, error) {
 	f.calls = append(f.calls, c)

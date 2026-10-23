@@ -51,6 +51,11 @@ type planResponse struct {
 type Controller struct {
 	cfg      Config
 	recovery *Recovery
+	// commandLost records that a container command of the current capability
+	// ended without a result (killed, timed out, runner failure): its work may
+	// still be running inside the container, so the capability's outcome is
+	// unknown rather than a known failure.
+	commandLost bool
 }
 
 func NewController(cfg Config) (*Controller, error) {
@@ -309,12 +314,14 @@ func (c *Controller) goCapability(ctx context.Context, name string, timeout time
 	}
 	bounded, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	c.commandLost = false
 	result, err := hostCapability(c, bounded, name, args)
 	if err != nil {
 		if result.ExitCode == 0 {
 			result.ExitCode = 1
 		}
-		if bounded.Err() != nil {
+		if bounded.Err() != nil || c.commandLost {
+			c.commandLost = true
 			return result, fail("capability_unavailable")
 		}
 		var failure *Failure

@@ -58,6 +58,26 @@ func writeOwned(path string, raw []byte, mode os.FileMode, uid, gid int) error {
 	return nil
 }
 
+// publishOwned hands a file the Paper container wrote to its reader: owner and
+// mode are applied through a no-follow descriptor that must be a regular file,
+// so a symlink the container planted in its writable directory is never
+// followed to a host path.
+func publishOwned(path string, mode os.FileMode, uid, gid int) error {
+	file, err := openNoFollow(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return errors.New("published file is not a regular file")
+	}
+	if err := hostFchown(file, uid, gid); err != nil {
+		return err
+	}
+	return file.Chmod(mode)
+}
+
 // ownedDirectory creates one directory for a Runtime reader below a trusted
 // root without following a symlink the Paper container could have planted in
 // its writable workspace: every component below trusted is checked with Lstat,

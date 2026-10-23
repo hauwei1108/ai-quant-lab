@@ -27,6 +27,7 @@ type modelProcessFixture struct {
 
 func newModelProcessFixture(t *testing.T) *modelProcessFixture {
 	t.Helper()
+	adapterRoute(t)
 	root := t.TempDir()
 	f := &modelProcessFixture{t: t, containers: map[string]modelContainer{}}
 	var err error

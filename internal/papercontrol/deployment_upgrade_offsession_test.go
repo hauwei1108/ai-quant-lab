@@ -28,7 +28,7 @@ func upgradeWeekendFixture(t *testing.T, night string) (*deploymentFixture, *ins
 			case "rehearse-offsession":
 				// aiql-paper-tools anchors the isolated replay to the requested date.
 				v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": c.Args[3], "replay_anchor": c.Args[3], "replay_age_days": 0, "selector_version": "2.0.0", "regime_binding_version": "2.1.0", "decision_action": "cash", "strategy_eligibility_verified": true, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
-				return CommandResult{Stdout: []byte("Off-session selector replay evidence " + strings.TrimSpace(string(recoveryCanonical(v))) + "\n")}, true
+				return recoveryTestObject(v), true
 			case "rehearse-night":
 				// 2026-10-26 is a TAIFEX holiday, so the Friday night belongs to Tuesday.
 				return recoveryTestObject(recoveryObject{"status": "night_input_rehearsal_passed", "image_digest": p.f.image, "signal_date": c.Args[1], "trading_date": "2026-10-27", "strategy_id": "tmf-day-price-shock-night-reversal", "strategy_version": "0.2.0", "signal": "flat", "evidence_mode": "historical-rehearsal", "regime_direction": "Sideway", "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}), true

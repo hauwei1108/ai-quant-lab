@@ -32,6 +32,10 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 
 type ExecRunner struct{ Files func() []*os.File }
 
+// processEnvironment is the controller's own environment, which every child
+// inherits; a command's Env is appended to it.
+func processEnvironment() []string { return os.Environ() }
+
 func (r ExecRunner) Run(parent context.Context, c Command) (CommandResult, error) {
 	maximum := 25 * time.Minute
 	// The retained one-day Trial owns its existing bounded session loop. It
@@ -46,7 +50,7 @@ func (r ExecRunner) Run(parent context.Context, c Command) (CommandResult, error
 	defer cancel()
 	command := exec.CommandContext(ctx, c.Name, c.Args...)
 	command.Stdin = bytes.NewReader(c.Input)
-	command.Env = append(os.Environ(), c.Env...)
+	command.Env = append(processEnvironment(), c.Env...)
 	command.ExtraFiles = c.ExtraFiles
 	if c.ExtraFiles == nil && r.Files != nil {
 		command.ExtraFiles = r.Files()
@@ -79,6 +83,75 @@ func (r ExecRunner) Run(parent context.Context, c Command) (CommandResult, error
 		return result, fail("control_command_unavailable")
 	}
 	return result, nil
+}
+
+// BackgroundRunner starts a process that must serve while another command
+// runs: the model proxy container. The process receives its Input on stdin,
+// writes nowhere, and is killed when its bound ends or Wait's context does.
+type BackgroundRunner interface {
+	Start(context.Context, Command) (BackgroundProcess, error)
+}
+
+// BackgroundProcess is one started background command.
+type BackgroundProcess interface {
+	// Wait returns once the process has exited; a finished ctx kills it first.
+	Wait(context.Context) error
+}
+
+type execProcess struct {
+	cancel context.CancelFunc
+	done   chan error
+}
+
+func (p *execProcess) Wait(ctx context.Context) error {
+	defer p.cancel()
+	select {
+	case err := <-p.done:
+		return err
+	case <-ctx.Done():
+		p.cancel()
+		return <-p.done
+	}
+}
+
+// backgroundInputLimit keeps a handed-over Input inside one pipe buffer, so
+// writing it never waits for the process to read.
+const backgroundInputLimit = 16 * 1024
+
+// Start launches a command that outlives Run. Its Input is written to stdin
+// before Start returns and never retained, so the caller may clear its copy;
+// stdout and stderr are discarded; the owned trading locks are never
+// inherited; the command's own Timeout bounds its lifetime.
+func (r ExecRunner) Start(parent context.Context, c Command) (BackgroundProcess, error) {
+	if parent == nil || strings.TrimSpace(c.Name) == "" || len(c.Args) > 256 || c.Timeout <= 0 || c.Timeout > 25*time.Minute || len(c.Input) > backgroundInputLimit {
+		return nil, fail("control_command_invalid")
+	}
+	ctx, cancel := context.WithTimeout(parent, c.Timeout)
+	command := exec.CommandContext(ctx, c.Name, c.Args...)
+	stdin, err := command.StdinPipe()
+	if err != nil {
+		cancel()
+		return nil, fail("control_command_unavailable")
+	}
+	command.Stdout, command.Stderr = io.Discard, io.Discard
+	command.Env = append(processEnvironment(), c.Env...)
+	command.ExtraFiles = []*os.File{}
+	configureProcess(command)
+	command.WaitDelay = commandWaitDelay
+	if err := command.Start(); err != nil {
+		cancel()
+		return nil, fail("control_command_unavailable")
+	}
+	_, writeErr := stdin.Write(c.Input)
+	closeErr := stdin.Close()
+	process := &execProcess{cancel: cancel, done: make(chan error, 1)}
+	go func() { process.done <- command.Wait() }()
+	if writeErr != nil || closeErr != nil {
+		cancel()
+		<-process.done
+		return nil, fail("control_command_unavailable")
+	}
+	return process, nil
 }
 
 // DecodeLastObject accepts SDK connection chatter only before the final JSON

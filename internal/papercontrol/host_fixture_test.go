@@ -2,9 +2,12 @@ package papercontrol
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +53,82 @@ type hostFixture struct {
 	runs                    func(c Command) (CommandResult, bool)
 	diagnostics             []diagnosticRecord
 	recorder                string
+	started                 []Command
+	processes               map[string]*hostTestProcess
+	labels                  map[string][]string
+	removedIDs              []string
+	startFail               bool
+	cwd                     string
+}
+
+// hostTestRunner is the fixture as the controller's Runner: it answers every
+// command and starts the background processes the model proxy needs.
+type hostTestRunner struct{ f *hostFixture }
+
+func (r hostTestRunner) Run(ctx context.Context, c Command) (CommandResult, error) {
+	return r.f.run(ctx, c)
+}
+
+func (r hostTestRunner) Start(ctx context.Context, c Command) (BackgroundProcess, error) {
+	return r.f.start(ctx, c)
+}
+
+type hostTestProcess struct{ done chan struct{} }
+
+func (p *hostTestProcess) Wait(ctx context.Context) error {
+	select {
+	case <-p.done:
+	case <-ctx.Done():
+	}
+	return nil
+}
+
+// start records a background container run and marks its container running;
+// the fixture's docker rm of that container ends the process.
+func (f *hostFixture) start(ctx context.Context, c Command) (BackgroundProcess, error) {
+	text := strings.Join(append([]string{c.Name}, c.Args...), " ")
+	f.calls = append(f.calls, "START "+text)
+	if f.startFail || ctx.Err() != nil {
+		return nil, fail("control_command_unavailable")
+	}
+	// The real runner consumes the Input before it returns; the caller then
+	// clears its own buffer, so the record keeps a copy.
+	c.Input = append([]byte(nil), c.Input...)
+	f.started = append(f.started, c)
+	name := decisionArg(c.Args, "--name")
+	f.containers[name] = "running"
+	f.recordLabels(name, c.Args)
+	process := &hostTestProcess{done: make(chan struct{})}
+	if f.processes == nil {
+		f.processes = map[string]*hostTestProcess{}
+	}
+	f.processes[name] = process
+	return process, nil
+}
+
+// endProcess ends the background process of a removed container.
+func (f *hostFixture) endProcess(name string) {
+	if process, ok := f.processes[name]; ok {
+		close(process.done)
+		delete(f.processes, name)
+	}
+}
+
+func (f *hostFixture) recordLabels(name string, args []string) {
+	if f.labels == nil {
+		f.labels = map[string][]string{}
+	}
+	for i, arg := range args {
+		if arg == "--label" && i+1 < len(args) {
+			f.labels[name] = append(f.labels[name], args[i+1])
+		}
+	}
+}
+
+// containerID is the fixture's immutable identity for a named container.
+func containerID(name string) string {
+	hash := sha256.Sum256([]byte(name))
+	return hex.EncodeToString(hash[:])
 }
 
 // diagnosticRecord is one call of the passive diagnostics recorder: its
@@ -69,7 +148,7 @@ func newHostFixture(t *testing.T) *hostFixture {
 	f.secretsDir = filepath.Join(root, "etc/aiql/secrets")
 	f.runtimeDir = filepath.Join(root, "run/aiql-secrets")
 	f.systemd = filepath.Join(root, "etc/systemd/system")
-	f.cfg = Config{Root: filepath.Join(root, "srv/aiql"), StateDir: filepath.Join(root, "var/lib/aiql-host"), Paper: "aiql-operational", Locks: f.locks, Runner: recoveryTestRunner(f.run), Now: func() time.Time { return f.now }, Sleep: func(context.Context, time.Duration) error { return nil }, ShareFile: func(string) error { return nil }, Configuration: map[string]string{"INVOCATION_ID": strings.Repeat("a", 32), "systemd_dir": f.systemd, "runtime_state_dir": filepath.Join(root, "var/lib/aiql"), "host_broker_dir": f.brokerDir, "broker_socket": f.socket, "secrets_runtime_dir": f.runtimeDir, "SECRETS_DIR": f.secretsDir, "broker_home": filepath.Join(root, "var/lib/aiql-broker")}}
+	f.cfg = Config{Root: filepath.Join(root, "srv/aiql"), StateDir: filepath.Join(root, "var/lib/aiql-host"), Paper: "aiql-operational", Locks: f.locks, Runner: hostTestRunner{f}, Now: func() time.Time { return f.now }, Sleep: func(context.Context, time.Duration) error { return nil }, ShareFile: func(string) error { return nil }, Configuration: map[string]string{"INVOCATION_ID": strings.Repeat("a", 32), "systemd_dir": f.systemd, "runtime_state_dir": filepath.Join(root, "var/lib/aiql"), "host_broker_dir": f.brokerDir, "broker_socket": f.socket, "secrets_runtime_dir": f.runtimeDir, "SECRETS_DIR": f.secretsDir, "broker_home": filepath.Join(root, "var/lib/aiql-broker")}}
 	for _, dir := range []string{f.secretsDir, f.runtimeDir, f.systemd, filepath.Join(f.cfg.Root, "deployments")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -220,6 +299,9 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 		case c.Args[0] == "ps":
 			return out(f.psNames)
 		case c.Args[0] == "run" && !strings.HasPrefix(decisionArg(c.Args, "--name"), "aiql-shioaji-"):
+			if name := decisionArg(c.Args, "--name"); name != "" {
+				f.recordLabels(name, c.Args)
+			}
 			if f.runs != nil {
 				if result, ok := f.runs(c); ok {
 					return result, nil
@@ -243,7 +325,21 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 				}
 			}
 			return out("")
-		case c.Args[0] == "rm" || c.Args[0] == "stop":
+		case c.Args[0] == "rm":
+			if recoverySHA.MatchString(last) {
+				f.removedIDs = append(f.removedIDs, last)
+				for name := range f.containers {
+					if containerID(name) == last {
+						delete(f.containers, name)
+						f.endProcess(name)
+					}
+				}
+			} else {
+				delete(f.containers, last)
+				f.endProcess(last)
+			}
+			return out("")
+		case c.Args[0] == "stop":
 			return out("")
 		case c.Args[0] == "restart":
 			f.containers[last] = "running"
@@ -265,9 +361,25 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			return out("0123456789abcdef")
 		case c.Args[0] == "cp":
 			return f.copyFromImage(c.Args[1], c.Args[2])
+		case c.Args[0] == "inspect" && decisionArg(c.Args, "--type") == "container":
+			// The model owner's projection of a container it may remove.
+			name := strings.TrimPrefix(last, "/")
+			for candidate := range f.containers {
+				if candidate == name || containerID(candidate) == name {
+					labels := map[string]string{}
+					for _, label := range f.labels[candidate] {
+						key, value, _ := strings.Cut(label, "=")
+						labels[key] = value
+					}
+					return recoveryTestObject(modelContainer{ID: containerID(candidate), Name: "/" + candidate, Labels: labels}), nil
+				}
+			}
+			return CommandResult{ExitCode: 1, Stderr: []byte("Error: No such object: " + last)}, nil
 		case c.Args[0] == "inspect":
 			format := decisionArg(c.Args, "--format")
 			switch {
+			case format == "{{.State.Running}}":
+				return out(strconv.FormatBool(f.containers[last] == "running"))
 			case format == "{{.Image}}":
 				if f.runningImage != "" {
 					return out(f.runningImage)
@@ -317,6 +429,9 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			f.brokerActive, f.listening = false, false
 			return out("")
 		case "show":
+			if recoveryHas(c.Args, "--property=MainPID") && recoveryHas(c.Args, "--value") {
+				return out("987")
+			}
 			blocks := []string{}
 			for _, unit := range c.Args[1 : len(c.Args)-1] {
 				state, file := "inactive", "disabled"
@@ -328,6 +443,9 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			return out(strings.Join(blocks, "\n\n"))
 		}
 	case "readlink":
+		if strings.HasPrefix(last(c.Args), "/proc/") {
+			return out(f.cwd)
+		}
 		current, _ := deploymentPointer(f.cfg, "paper")
 		return out(filepath.Join(f.brokerDir, "releases", strings.TrimPrefix(current, "sha256:")))
 	case "python3":

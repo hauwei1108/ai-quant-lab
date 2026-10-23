@@ -86,18 +86,19 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         source = paper_tools_source()
         self.assertFalse((ROOT / ".github/workflows/agent-paper-decisions.yml").exists())
         self.assertNotIn("capture_inputs()", source)
+        self.assertNotIn("run_decision_container()", source)
         self.assertIn("func (c *Controller) captureInputs(", (ROOT / "internal/papercontrol/capability_input.go").read_text(encoding="utf-8"))
-        self.assertIn("run_decision_container()", source)
-        self.assertIn("--cap-drop ALL", source)
-        self.assertIn("--mount", source)
-        self.assertIn("readonly", source)
-        self.assertNotIn("paper-decisions/$trading_date/$phase.json", source)
-        self.assertNotIn("paper-inputs/$trading_date/$phase/input.json", source)
+        worker = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
+        self.assertIn("func (c *Controller) runDecisionContainer(", worker)
+        self.assertIn('"--cap-drop", "ALL"', worker)
+        self.assertIn(",readonly", worker)
+        self.assertNotIn("paper-decisions/$trading_date/$phase.json", worker)
+        self.assertNotIn("paper-inputs/$trading_date/$phase/input.json", worker)
 
     def test_isolated_codex_home_tmpfs_is_writable_by_runtime_user(self):
-        template = paper_tools_source()
+        template = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
         self.assertIn(
-            "--tmpfs /home/aiql:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m",
+            '"--tmpfs", "/home/aiql:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m"',
             template,
         )
 
@@ -105,33 +106,29 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         decision_script = (ROOT / "internal/paperday/worker.go").read_text(
             encoding="utf-8"
         )
-        template = paper_tools_source()
+        template = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
         self.assertIn('"--sandbox", "danger-full-access"', decision_script)
         self.assertNotIn('"--sandbox", "workspace-write"', decision_script)
-        self.assertIn("--cap-drop ALL --security-opt no-new-privileges:true", template)
-        self.assertNotIn(
-            "--mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker",
-            template[template.index("run_decision_container()") :],
-        )
+        self.assertIn('"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true"', template)
+        self.assertNotIn("/run/aiql-broker", template)
 
 
     def test_decision_containers_bind_host_context_paths(self):
-        source = paper_tools_source()
-        model = source[source.index("run_decision_container() {"):source.index('capability="${1:-}"')]
+        model = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
         for mount in (
-            'src=$input_host,dst=/opt/aiql/.paper-inputs/input.json,readonly',
-            'src=$output_root,dst=/opt/aiql/.codex-output',
-            'src=$premarket_host,dst=/opt/aiql/.paper-inputs/premarket.json,readonly',
-            'src=$runtime_context_host,dst=/opt/aiql/.paper-inputs/trial-context.json,readonly',
+            '"type=bind,src="+inputHost+",dst="+modelInputMount+",readonly"',
+            '"type=bind,src="+outputRoot+",dst="+modelOutputMount',
+            '"type=bind,src="+premarketHost+",dst="+modelPremarketMount+",readonly"',
+            '"type=bind,src="+contextHost+",dst="+modelContextMount+",readonly"',
         ):
             self.assertIn(mount, model)
-        rehearsal = source[source.index("rehearse_agent_paper_decision() {"):source.index("rehearse_offsession_daily_selection() {")]
+        rehearsal = (ROOT / "internal/papercontrol/capability_rehearsal.go").read_text(encoding="utf-8")
         for mode in ("codex", "fallback"):
-            self.assertIn('/usr/local/bin/aiql-agent-paper run-model "$phase" ' + mode + ' "$input_host" "$output_root" "$premarket_host" "$context_host_path"', rehearsal)
+            self.assertIn('c.runModelAs(ctx, invocation, 8*time.Minute, phase, "' + mode + '", inputHost, outputRoot, premarketHost, contextHost)', rehearsal)
 
     def test_intraday_adapter_preserves_premarket_and_position_snapshot(self):
-        source = paper_tools_source()
-        self.assertIn('src=$premarket_host,dst=/opt/aiql/.paper-inputs/premarket.json,readonly', source)
+        source = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
+        self.assertIn('"type=bind,src="+premarketHost+",dst="+modelPremarketMount+",readonly"', source)
         self.assertIn("paper_position", (ROOT / "internal/agentpaper/input.go").read_text(encoding="utf-8"))
         capture = (ROOT / "internal/papercontrol/capability_input.go").read_text(encoding="utf-8")
         self.assertIn('premarketDecision = containerInbox + "/premarket.json"', capture)
@@ -176,21 +173,20 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
 
 
     def test_rehearsal_adapter_stays_outside_operational_inboxes(self):
-        source = paper_tools_source()
-        rehearsal = source[source.index("rehearse_agent_paper_decision() {"):source.index("rehearse_offsession_daily_selection() {")]
+        rehearsal = (ROOT / "internal/papercontrol/capability_rehearsal.go").read_text(encoding="utf-8")
         for contract in (
-            "handoff_args=(paper-day accept-decision --environment development",
-            '--operation-log-db "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$qa_id/capture-trace.sqlite3"',
-            '--decision "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$qa_id/$phase-output/paper-decision.json"',
-            'handoff_args+=(--premarket-decision "$premarket_container")',
-            'quant-cloud-runtime "${handoff_args[@]}"',
-            "--tmpfs /opt/aiql/workspace/automation/agent-paper-inbox",
-            'qa_root="/srv/aiql/paper/exports/agent-paper-inputs/qa/$qa_id"',
-            'source=$qa_root/accepted,target=/run/aiql-accepted,readonly',
+            '"paper-day", "accept-decision", "--environment", "development"',
+            '"--operation-log-db", qaContainer + "/capture-trace.sqlite3"',
+            '"--decision", qaContainer + "/" + phase + "-output/paper-decision.json"',
+            'handoff = append(handoff, "--premarket-decision", premarketContainer)',
+            '"--tmpfs", containerWorkspace + "/automation/agent-paper-inbox:',
+            'qaRoot := filepath.Join(paper, "exports", "agent-paper-inputs", "qa", qaID)',
+            '"type=bind,source="+filepath.Join(qaRoot, "accepted")+",target=/run/aiql-accepted,readonly"',
         ):
             self.assertIn(contract, rehearsal)
         self.assertNotIn("stage_decision", rehearsal)
         self.assertNotIn("source=/srv/aiql/paper/workspace/automation/agent-paper-inbox", rehearsal)
+        self.assertNotIn("automation/agent-paper-inbox,", rehearsal)
 
     def test_runtime_control_artifacts_use_the_existing_automation_mount(self):
         daily = (ROOT / "tools/ops/lib/daily_release.py").read_text(encoding="utf-8")
@@ -232,7 +228,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         renderer = (ROOT / "internal/papercontrol/install_units.go").read_text(encoding="utf-8")
         decision = (ROOT / "internal/papercontrol/decision.go").read_text(encoding="utf-8")
         runtime = (ROOT / "cmd/quant-cloud-runtime/main.go").read_text(encoding="utf-8")
-        adapter = paper_tools_source()
+        adapter = (ROOT / "internal/papercontrol/capability_rehearsal.go").read_text(encoding="utf-8")
         self.assertIn('service("aiql-agent-paper-regime-shadow", "regime-shadow", "5m", "", dailySHA)', renderer)
         self.assertNotIn("regime-shadow.timer", renderer)
         self.assertIn('"start", "--no-block", "aiql-agent-paper-regime-shadow.service"', decision)
@@ -240,7 +236,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertNotIn("ObserveRegimeShadow", accepted)
         self.assertIn("RecordDailyRegimeShadow", runtime)
         self.assertIn('case "regime-shadow":', runtime)
-        for contract in ("isolated_active_selection_and_acceptance", "Active selector rehearsal evidence", '(.status=="observed" or .status=="not_observed")', "Regime shadow rehearsal evidence"):
+        for contract in ("isolated_active_selection_and_acceptance", "func activeAcceptanceValid(", 'recoveryHas([]string{"observed", "not_observed"}, recoveryString(value, "status"))', "func regimeShadowValid("):
             self.assertIn(contract, adapter)
 
     def test_daily_paper_contract_keeps_safe_and_cash_days_active(self):

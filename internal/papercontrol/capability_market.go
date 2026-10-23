@@ -72,6 +72,7 @@ func (c *Controller) readMarketRoots(ctx context.Context, contextHost, inputHost
 	}
 	var roots marketRoots
 	var listed []any
+	answered := false
 	if schema, ok := recoveryInt(value["daily_context_schema_version"]); ok && schema == 1 {
 		contextContainer, err := c.containerPath(contextHost)
 		if err != nil {
@@ -108,6 +109,7 @@ func (c *Controller) readMarketRoots(ctx context.Context, contextHost, inputHost
 				}
 				roots.available = append(roots.available, name)
 			}
+			answered = true
 		}
 	} else if schema, ok := recoveryInt(value["context_schema_version"]); ok && schema == 3 {
 		listed = []any{marketRootTMF, marketRootTXInstitute}
@@ -126,7 +128,7 @@ func (c *Controller) readMarketRoots(ctx context.Context, contextHost, inputHost
 		}
 		roots.roots = append(roots.roots, name)
 	}
-	if inputHost == "" && premarketDecision == "" {
+	if !answered {
 		roots.available = append([]string{}, roots.roots...)
 	}
 	return roots, nil
@@ -381,11 +383,15 @@ func archiveMarketRoots(bundle, paper string, roots marketRoots) (marketRoots, s
 				if !info.Mode().IsRegular() {
 					return nil
 				}
-				source, err := os.Open(path)
+				source, err := openNoFollow(path)
 				if err != nil {
 					return err
 				}
 				defer source.Close()
+				opened, err := source.Stat()
+				if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+					return fail("paper_market_archive_failed")
+				}
 				if _, err := io.CopyN(archive, source, info.Size()); err != nil {
 					return err
 				}

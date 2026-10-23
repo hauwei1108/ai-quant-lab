@@ -31,10 +31,11 @@ GO_TESTS = {
     "agentpaperexecution": ["TestAgentExecutorUsesRiskBrokerStatusAndReconciliationForOpenAndClose","TestProvisionalExecutorPreservesFrozenStopAndStressCosts","TestAgentExecutorOpeningGapFailureStaysCashWithoutRiskOrOrder","TestAgentExecutorRejectsRiskReductionSideOppositeToVerifiedPosition","TestNativeFrozenTrialSession"],
     "paperday": ["TestTimersAreRenderedFromPlan","TestTrialPlanResolvesSessionAndIndependentSafety","TestDefaultExecutionProfileKeepsFixedPlanAndPrompt","TestFallbackDecisionKeepsContextFrozenLossInsteadOfTrialCap"],
 }
-PYTHON_TESTS = ["tools.backtest.tests.test_sector_relative_performance","tests.cloud.test_trial_input_adapter.AgentPaperInputAdapterTest"]
+# The Host input adapter's candidate isolation is proven by the Go control
+# plane's own tests (internal/papercontrol); the Runtime image does not carry it.
+PYTHON_TESTS = ["tools.backtest.tests.test_sector_relative_performance"]
 PYTHON_REQUIRED_TESTS={
     PYTHON_TESTS[0]:{"test_health_and_binding","test_provisional_signal_uses_only_completed_sector_and_prior_tx_regime","test_early_exit_excludes_later_prices_and_keeps_causal_stops"},
-    PYTHON_TESTS[1]:{"test_context_roots_drive_sync_without_arbitrary_mounts","test_auxiliary_sync_preserves_completed_day_and_incremental_calendar_coverage"},
 }
 
 class TrialQAError(ValueError):

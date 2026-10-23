@@ -39,11 +39,24 @@ func modelCleanupFailure(err error) bool {
 
 // runModelCapability exposes neither model stdout nor provider diagnostics.
 // Its only product is the already-scoped output artifact consumed by Decide.
-func (c *Controller) runModelCapability(ctx context.Context, timeout time.Duration, args ...string) (result CommandResult, resultErr error) {
+func (c *Controller) runModelCapability(ctx context.Context, timeout time.Duration, args ...string) (CommandResult, error) {
+	if c == nil || ctx == nil || c.cfg.Runner == nil {
+		return CommandResult{}, fail("model_process_configuration_invalid")
+	}
+	invocation := c.cfg.Configuration["INVOCATION_ID"]
+	if !controlInvocation(invocation) {
+		return CommandResult{}, fail("model_process_invocation_invalid")
+	}
+	return c.runModelAs(ctx, invocation, timeout, args...)
+}
+
+// runModelAs runs one model attempt within the given invocation's cleanup
+// scope: the systemd worker's invocation for Decide and the Trial, a fresh
+// nonce for an isolated rehearsal.
+func (c *Controller) runModelAs(ctx context.Context, invocation string, timeout time.Duration, args ...string) (result CommandResult, resultErr error) {
 	if c == nil || ctx == nil || c.cfg.Runner == nil || timeout <= 0 || timeout > 8*time.Minute || len(args) < 6 || len(args) > 7 || args[0] != "premarket" && args[0] != "intraday" || args[1] != "codex" && args[1] != "fallback" {
 		return result, fail("model_process_configuration_invalid")
 	}
-	invocation := c.cfg.Configuration["INVOCATION_ID"]
 	if !controlInvocation(invocation) {
 		return result, fail("model_process_invocation_invalid")
 	}
@@ -56,6 +69,7 @@ func (c *Controller) runModelCapability(ctx context.Context, timeout time.Durati
 		return result, fail("model_process_configuration_invalid")
 	}
 	operation := modelOperationID(invocation, args)
+	c.commandLost = false
 	defer func() {
 		result.Stdout, result.Stderr = nil, nil
 		if err := c.cleanupModelOperation(ctx, invocation, operation); err != nil {
@@ -64,15 +78,25 @@ func (c *Controller) runModelCapability(ctx context.Context, timeout time.Durati
 			c.recovery.emit("decision.model_cleanup", safeReason(err, "model_cleanup_failed"), 1, nil)
 		}
 	}()
-	env := append(c.adapterEnvironment(), "AIQL_PAPER_OPERATION="+operation, "AIQL_PAPER_INVOCATION="+invocation)
-	run, err := c.cfg.Runner.Run(ctx, Command{Name: c.cfg.Tools, Args: append([]string{"run-model"}, args...), Timeout: timeout, Env: env})
+	run, err := runDecisionModel(c, ctx, timeout, operation, invocation, args)
 	result.ExitCode = run.ExitCode
 	if result.ExitCode < 0 || result.ExitCode > 255 {
 		result.ExitCode = 1
 	}
-	if err != nil || ctx.Err() != nil {
+	// A worker whose container command ended without a result, a cut request
+	// or a runner failure is an interruption; the worker's own classified
+	// refusals (no usable key, an incomplete picture) keep their public code.
+	var failure *Failure
+	if ctx.Err() != nil || c.commandLost || err != nil && !errors.As(err, &failure) {
 		result.ExitCode = 1
 		return result, fail("model_process_interrupted")
+	}
+	if err != nil {
+		result.ExitCode = 1
+		if failure.Code == "model_process_interrupted" || !publicCodePattern.MatchString(failure.Code) {
+			return result, fail("model_process_interrupted")
+		}
+		return result, err
 	}
 	if run.ExitCode != 0 {
 		return result, fail("model_process_failed")

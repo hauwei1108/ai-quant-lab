@@ -25,12 +25,16 @@ func capabilityHost(t *testing.T) (*hostFixture, *Controller) {
 	if err := os.WriteFile(f.recorder, []byte("#!/usr/bin/python3\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	f.writeContext(recoveryObject{"daily_context_schema_version": 1, "context_id": "paper-daily-selection", "mode": "paper", "status": "active", "operational_release_id": "fixture-release", "exact_image_digest": f.image})
-	for _, dir := range []string{"workspace/automation", "workspace/data/market", "exports", "runtime"} {
+	for _, dir := range []string{"workspace/automation/runtime-control/rosters", "workspace/data/market", "exports", "runtime"} {
 		if err := os.MkdirAll(filepath.Join(f.cfg.Root, "paper", dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// The generated roster the daily Context binds by path and SHA.
+	if err := os.WriteFile(filepath.Join(f.paper(), filepath.FromSlash(fixtureRosterPath)), fixtureRoster, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.writeContext(recoveryObject{"daily_context_schema_version": 1, "context_id": "paper-daily-selection", "mode": "paper", "status": "active", "operational_release_id": "fixture-release", "exact_image_digest": f.image})
 	c, err := NewController(f.cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -40,8 +44,17 @@ func capabilityHost(t *testing.T) (*hostFixture, *Controller) {
 
 func (f *hostFixture) paper() string { return filepath.Join(f.cfg.Root, "paper") }
 
+const fixtureRosterPath = "workspace/automation/runtime-control/rosters/generated.json"
+
+var fixtureRoster = []byte(`{"paper_roster_schema_version":1,"strategies":[]}`)
+
+// writeContext installs the active daily (or legacy) Context; a daily Context
+// without an explicit roster reference binds the fixture's generated roster.
 func (f *hostFixture) writeContext(value recoveryObject) {
 	f.t.Helper()
+	if schema, ok := recoveryInt(value["daily_context_schema_version"]); ok && schema == 1 && value["roster_reference"] == nil {
+		value["roster_reference"] = recoveryObject{"path": fixtureRosterPath, "sha256": recoveryHash(fixtureRoster)}
+	}
 	path := filepath.Join(f.paper(), "runtime", deploymentContexts[0])
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		f.t.Fatal(err)

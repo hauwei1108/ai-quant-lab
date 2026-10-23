@@ -94,6 +94,7 @@ func (c *Controller) captureInputs(ctx context.Context, phase, contextPath, inbo
 	defer os.Remove(bundle)
 	defer os.Remove(snapshot)
 	archived, bundleSHA, err := archiveMarketRoots(bundle, paper, roots)
+	roots = archived
 	if err != nil {
 		c.recordMarketStage(ctx, diag, "archive", "market-bundle", previous, previous, "failed", 1, nil)
 		if !daily {
@@ -102,8 +103,6 @@ func (c *Controller) captureInputs(ctx context.Context, phase, contextPath, inbo
 		cashReason = "market_data_unavailable"
 		empty := sha256.Sum256(nil)
 		bundleSHA = hex.EncodeToString(empty[:])
-	} else {
-		roots = archived
 	}
 	args := []string{runtimeEntrypoint, "quant-cloud-runtime", "paper-day", "capture-input", "--environment", "paper", "--db", containerState + "/runtime.sqlite3", "--repository-root", containerRepository, "--task-context", contextPath, "--phase", phase, "--market-bundle-sha256", bundleSHA, "--output", containerInbox + "/" + phase + ".input.json.pending"}
 	if cashReason != "" {
@@ -145,10 +144,7 @@ func (c *Controller) captureInputs(ctx context.Context, phase, contextPath, inbo
 	if summary != nil {
 		c.recordMarketStage(ctx, diag, "capture", "market-bundle", previous, previous, "succeeded", 0, recoveryCanonical(summary))
 	}
-	if err := hostChown(snapshot, runtimeImageUID, runtimeImageUID); err != nil {
-		return nil, fail("paper_input_publish_failed")
-	}
-	if err := os.Chmod(snapshot, 0o440); err != nil {
+	if err := publishOwned(snapshot, 0o440, runtimeImageUID, runtimeImageUID); err != nil {
 		return nil, fail("paper_input_publish_failed")
 	}
 	if err := validate(".pending"); err != nil {

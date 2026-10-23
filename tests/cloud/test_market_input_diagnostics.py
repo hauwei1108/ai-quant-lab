@@ -4,17 +4,13 @@ import io
 import json
 import os
 from pathlib import Path
-import shutil
-import shlex
 import subprocess
 import sys
-import tempfile
 import types
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-BASH = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
 
 
 class MarketInputDiagnosticsTests(unittest.TestCase):
@@ -173,40 +169,6 @@ class MarketInputDiagnosticsTests(unittest.TestCase):
         event = self.event(source_mode="historical-rehearsal")
         self.assertEqual(event["mode"], "replay")
         self.assertTrue(event["replay"])
-
-    @unittest.skipUnless(BASH, "Bash required")
-    def test_real_command_wrapper_preserves_exit_code_and_discards_sensitive_diagnostics(self):
-        source = (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
-        helpers = source[source.index("paper_market_stage() {"):source.index("sync_agent_market_roots() {")]
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder)
-            script = helpers.replace("/usr/local/bin/market_input_diagnostics.py",
-                                     shlex.quote((ROOT / "deploy/host/market_input_diagnostics.py").as_posix()))
-            script = "set -euo pipefail\n" + script + r'''
-market_input_phase=premarket
-market_input_day=2026-10-01
-python3() { command "$TEST_PYTHON" "$@"; }
-timeout() { shift 2; "$@"; }
-docker() { printf '{"error":{"code":"finmind_http_error","message":"PRIVATE_SECRET","details":{"http_status":429}}}'; return 6; }
-if output=$(paper_market_command sync TX 2021-01-04 2026-09-30 docker exec fixture); then
-  exit 90
-else
-  result=$?
-fi
-test "$result" -eq 6
-printf 'original-command-exit=%s\n' "$result"
-'''
-            env = dict(os.environ, TEST_PYTHON=Path(sys.executable).as_posix())
-            result = subprocess.run([BASH, "-s"], input=script, text=True, capture_output=True,
-                                    cwd=ROOT, env=env, timeout=10)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("original-command-exit=6", result.stdout)
-            events = [json.loads(line[len("aiql-diagnostic "):]) for line in result.stderr.splitlines() if line.startswith("aiql-diagnostic ")]
-            self.assertEqual(len(events), 1, result.stderr)
-            self.assertEqual(events[0]["error_code"], "finmind_http_error")
-            self.assertEqual(events[0]["details"]["http_status"], 429)
-            self.assertEqual(events[0]["operation_log"], "not_applicable")
-            self.assertNotIn("PRIVATE_SECRET", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

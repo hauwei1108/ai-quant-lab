@@ -30,34 +30,32 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         cls.runner_path = ROOT / "internal/paperday/worker.go"
         cls.ops_path = ROOT / "tools/ops/bin/ops.py"
 
-    def test_aws_secret_is_scoped_to_the_isolated_decision_container(self):
+    def test_openai_key_is_scoped_to_the_isolated_decision_container(self):
         template = yaml.load(self.template_path.read_text(encoding="utf-8"), Loader=CloudFormationLoader)
         resources = template["Resources"]
-        self.assertIn("OpenAIPaperDecisionSecret", resources)
         self.assertNotIn("GitHubPaperDecisionRole", resources)
         self.assertNotIn("GitHubPaperQARole", resources)
-        installer = resources["AgentPaperHostAssociation"]["Properties"]["Parameters"]["commands"][0]
-        script = installer + "\n" + (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
+        worker = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
         # The dedicated key is the Owner's root-only file; it travels to the proxy
         # on stdin only and no cloud service is asked for it.
-        self.assertIn('test -s "$SECRETS_DIR/OPENAI_API_KEY"', script)
-        self.assertIn("secret_value=$(tr -d '\\r\\n' <\"$SECRETS_DIR/OPENAI_API_KEY\")", script)
+        self.assertIn('path := filepath.Join(dir, "OPENAI_API_KEY")', worker)
+        self.assertIn("!info.Mode().IsRegular() || info.Size() == 0", worker)
         # A blank or whitespace-bearing key is refused before it reaches the proxy.
-        self.assertIn('[[ -n "$secret_value" && ! "$secret_value" =~ [[:space:]] ]] || { unset secret_value;', script)
-        self.assertIn('test ! -L "$SECRETS_DIR/OPENAI_API_KEY"', script)
-        self.assertNotIn("get-secret-value", script)
-        self.assertIn("codex-responses-api-proxy --port 8080", script)
-        self.assertIn('--network "container:$proxy_name"', script)
-        self.assertNotIn('--env "OPENAI_API_KEY=', script)
-        self.assertIn("--cap-drop ALL", script)
-        self.assertIn("--security-opt no-new-privileges:true", script)
-        self.assertNotIn("/run/aiql-broker", script[script.index("run_decision_container() {"):script.index("\ncapability=")])
+        self.assertIn('value == "" || strings.IndexFunc(value, unicode.IsSpace) >= 0', worker)
+        self.assertIn("Input: key", worker)
+        self.assertNotIn("get-secret-value", worker)
+        self.assertNotIn("OPENAI_API_KEY=", worker)
+        self.assertIn('"codex-responses-api-proxy", "--port", modelProxyPort', worker)
+        self.assertIn('"--network", "container:"+proxy', worker)
+        self.assertIn('"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true"', worker)
+        self.assertNotIn("/run/aiql-broker", worker)
+        self.assertNotIn("run_decision_container", (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8"))
 
     def test_aws_schedule_runs_pinned_official_codex_with_one_retry_and_fallback(self):
         template = (
             self.template_path.read_text(encoding="utf-8")
             + "\n"
-            + (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
+            + (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
         )
         runner = self.runner_path.read_text(encoding="utf-8")
         dockerfile = (ROOT / "deploy/container/Dockerfile").read_text(encoding="utf-8")
@@ -84,11 +82,11 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertIn("OPENAI_API_KEY", runner)
         self.assertIn("validateCodexLastMessage", runner)
         self.assertIn("decision.Phase != phase", runner)
-        self.assertIn("quant-cloud-runtime paper-day propose", template)
+        self.assertIn('"quant-cloud-runtime", "paper-day", "propose"', template)
         # Retry/deadline/service behavior is exercised through the Go public
         # decision/Trial and private-systemd suites; this test owns only the
         # pinned model adapter and frozen prompt boundary.
-        self.assertIn('--phase "$phase"', template)
+        self.assertIn('"--phase", phase, "--proposal-mode", mode', template)
         self.assertNotIn('systemctl enable --now', (ROOT / 'deploy/host/aiql-paper-tools').read_text(encoding='utf-8'))
 
     def test_registered_ops_only_writes_local_runner_output(self):

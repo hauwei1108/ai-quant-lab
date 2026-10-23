@@ -4,7 +4,6 @@ paths:
   - ".github/workflows/**"
   - ".dockerignore"
   - "scripts/release-scope.py"
-  - "tests/cloud/test_trial_input_adapter.py"
 ---
 
 # 部署與 CI
@@ -33,6 +32,5 @@ paths:
 ## 映像與開發治理分離
 
 - `.dockerignore` 排除 `.claude`；Dockerfile 不得 COPY `CLAUDE.md` 或 `.claude`。Runtime 不得依賴開發治理文字。`tests/harness/test_image_separation.py` 會檢查這一點。
-- Dockerfile 建置階段在 `COPY . .` 之後執行 `tests.cloud.test_trial_input_adapter`，所以這個測試只能讀取建置 context 內的檔案（Repository 扣掉 `.dockerignore`），不得讀取 `.claude/`。
-- 其中 `AgentPaperInputAdapterTest` 由 `tools/ops/lib/trial_qa.py` 在 Runtime 映像內執行，只能讀取 Runtime 階段 COPY 進去的檔案。
+- Dockerfile 建置階段在 `COPY . .` 之後執行的 Python 測試只能讀取建置 context 內的檔案（Repository 扣掉 `.dockerignore`），不得讀取 `.claude/`；`tools/ops/lib/trial_qa.py` 在 Runtime 映像內執行的 Python 測試只能讀取 Runtime 階段 COPY 進去的檔案。Host 控制面（`internal/papercontrol`）不在映像內，它的候選隔離由 `go test ./internal/papercontrol` 證明。
 - `scripts/release-scope.py` 把 `.claude/` 與 `CLAUDE.md` 歸為 `documentation_or_test`；不得改回或引入 `.agents/`。

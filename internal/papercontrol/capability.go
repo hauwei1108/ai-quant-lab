@@ -23,7 +23,7 @@ var hostCapability = (*Controller).runHostCapability
 
 // hostCapabilities names the capabilities served in Go; the others still run
 // through the bash adapter until their own port.
-var hostCapabilities = map[string]bool{"prepare-input": true, "night-signal": true, "rehearse-night": true, "rehearse-portfolio": true}
+var hostCapabilities = map[string]bool{"prepare-input": true, "night-signal": true, "rehearse-night": true, "rehearse-portfolio": true, "rehearse-selector": true, "rehearse-offsession": true, "rehearse-batch": true}
 
 const (
 	containerRepository = "/opt/aiql"
@@ -65,6 +65,24 @@ func (c *Controller) runHostCapability(ctx context.Context, name string, args []
 		if len(args) == 1 {
 			return object(c.portfolioRehearsal(ctx, args[0]))
 		}
+	case "rehearse-selector":
+		// The premarket selector rehearsal of a release activation: its
+		// acceptance evidence and the regime shadow observation.
+		if len(args) == 3 {
+			report, err := c.rehearseDecision(ctx, "premarket", args[0], args[1], args[2], false, args[2])
+			if err != nil {
+				return CommandResult{ExitCode: 1}, err
+			}
+			return CommandResult{Stdout: recoveryCanonical(recoveryObject{"active_selector_rehearsal": report.active, "regime_shadow_rehearsal": report.regime})}, nil
+		}
+	case "rehearse-offsession":
+		if len(args) == 3 {
+			return object(c.rehearseOffsession(ctx, args[0], args[1], args[2]))
+		}
+	case "rehearse-batch":
+		if len(args) == 1 {
+			return object(c.portfolioValidationBatch(ctx, args[0]))
+		}
 	}
 	return CommandResult{ExitCode: 1}, fail("capability_arguments_invalid")
 }
@@ -80,8 +98,17 @@ func (c *Controller) paperExec(ctx context.Context, timeout time.Duration, input
 		command = append(command, "-i")
 	}
 	command = append(append(command, c.cfg.Paper), args...)
-	result, err := c.cfg.Runner.Run(ctx, Command{Name: "docker", Args: command, Input: input, Timeout: timeout, ExtraFiles: []*os.File{}})
+	return c.runContainerCommand(ctx, Command{Name: "docker", Args: command, Input: input, Timeout: timeout, ExtraFiles: []*os.File{}})
+}
+
+// runContainerCommand runs one docker command whose work happens inside a
+// container. A runner failure (timeout, kill, unavailable daemon) means that
+// work may still be running: the controller remembers it, so the capability's
+// outcome is unknown and never a known failure.
+func (c *Controller) runContainerCommand(ctx context.Context, command Command) (CommandResult, error) {
+	result, err := c.cfg.Runner.Run(ctx, command)
 	if err != nil {
+		c.commandLost = true
 		if result.ExitCode == 0 {
 			result.ExitCode = 1
 		}

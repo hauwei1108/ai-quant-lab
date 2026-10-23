@@ -67,5 +67,5 @@ paths:
 ## 邊界
 
 - Runtime 的秘密注入與 OpenAI key 邊界以 `rules/security.md` 為準。
-- AWS 決策容器（`internal/paperday`、`internal/papercontrol` 的 `run-model`，經 `deploy/host/aiql-paper-tools` 啟動）裡的 Codex 是 Runtime 元件，不要改名。它的 prompt 由 Release 綁定 SHA，要改就建立新版本檔，隨新的 Paper Release 生效。
+- 決策容器（`internal/paperday`、`internal/papercontrol` 的 `run-model`，由 `capability_model.go` 啟動）裡的 Codex 是 Runtime 元件，不要改名。它的 prompt 由 Release 綁定 SHA，要改就建立新版本檔，隨新的 Paper Release 生效。
 - 改到 Paper 控制、排程、恢復或部署路徑時，回報完成前執行 `safety-reviewer`。

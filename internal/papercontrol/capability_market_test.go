@@ -55,6 +55,11 @@ func TestReadMarketRootsResolvesEachContextKindWithinTheSupportedScope(t *testin
 	if err != nil || strings.Join(roots.roots, ",") != marketRootTMF+","+marketRootTXInstitute || len(seen) != 3 {
 		t.Fatalf("legacy roots=%v err=%v", roots, err)
 	}
+	// Without a Runtime answer every listed root stays available, input or not.
+	roots, err = c.readMarketRoots(context.Background(), legacy, input, "")
+	if err != nil || strings.Join(roots.available, ",") != marketRootTMF+","+marketRootTXInstitute || len(seen) != 3 {
+		t.Fatalf("legacy roots with input=%v err=%v", roots, err)
+	}
 	trial := filepath.Join(f.paper(), "runtime", deploymentContexts[1])
 	if err := os.WriteFile(trial, recoveryCanonical(recoveryObject{"trial_context_schema_version": 1, "market_evidence_roots": []any{marketRootTX, marketRootTWSE}}), 0o600); err != nil {
 		t.Fatal(err)
