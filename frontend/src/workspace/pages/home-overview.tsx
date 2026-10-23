@@ -80,7 +80,7 @@ export function StatusBlock({ data, prefix }: { data: HomeData; prefix: string }
           {unread && <span className="risk-reason">{unread}</span>}
           {unread && today.status !== "cash" && " · "}
           {((!refusal && !unread) || today.status !== "cash") && today.execution.message}
-          {" "}<a className="text-link" href={routeHash({ name: "logs" })}>執行原因 →</a>
+          {" "}<a className="text-link" href={routeHash({ name: "logs", date: day.trading_date })}>執行原因 →</a>
         </p>
       </section>
       <div className="status-item" data-section="position" data-metric="position">

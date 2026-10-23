@@ -1,6 +1,5 @@
 import type {
   HistoricalDayResponse,
-  HistoricalOperationsResponse,
   HistoricalPerformanceResponse,
   HistoricalStrategiesResponse,
   HistoricalTradesResponse,
@@ -15,7 +14,6 @@ import {
   DASHBOARD_SCHEMA_VERSION,
   assertHistoricalDayResponse,
   assertPaperSessionObservation,
-  assertHistoricalOperationsResponse,
   assertHistoricalPerformanceResponse,
   assertHistoricalStrategiesResponse,
   assertHistoricalTradesResponse,
@@ -167,21 +165,6 @@ export function loadStrategies(
     `/history/strategies?${queryForRange(range, from, to)}`,
     signal,
     assertHistoricalStrategiesResponse,
-  );
-}
-
-export function loadOperations(
-  range: HistoryRange,
-  from?: string,
-  to?: string,
-  signal?: AbortSignal,
-): Promise<HistoricalOperationsResponse> {
-  const params = new URLSearchParams(queryForRange(range, from, to));
-  params.set("limit", "500");
-  return fetchJSON<HistoricalOperationsResponse>(
-    `/history/operations?${params.toString()}`,
-    signal,
-    assertHistoricalOperationsResponse,
   );
 }
 

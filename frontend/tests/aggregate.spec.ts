@@ -8,7 +8,9 @@ import { markReasonText, markTimeNote, type MarkBasis } from "../src/mark-reason
 import type { APIDataStatus, DayEvidence, HistoricalPerformanceResponse, HistoricalTrade, HistoricalTradesResponse, LogRow, LogsResponse, PerformancePoint, StatusCommand, StatusResponse } from "../src/types";
 import { mergeLogPages } from "../src/workspace/log-pages";
 import { apiStatus } from "../src/workspace/page-primitives";
+import { paperView, strategyEntries, strategyFigures } from "../src/workspace/pages/strategies-page";
 import { pickRuntimeCommand, runtimeSummary } from "../src/workspace/runtime-status";
+import type { StrategiesData } from "../src/workspace/use-dashboard-data";
 import { random } from "../preview/market";
 import { scenarioWorld } from "../preview/scenarios";
 import { expect, test } from "./support";
@@ -242,6 +244,38 @@ for (const scenario of ["completed", "unknown-day"] as const) {
     }
   });
 }
+
+// The strategies page's rows: every counted trade is under one row, so the rows' net and
+// counts add up to the performance metrics, and a row without a counted trade adds nothing.
+function expectRowsReconciled(data: StrategiesData) {
+  const view = paperView(data)!;
+  const rows = strategyEntries(data.strategies, view).map(entry => strategyFigures(view, entry.key));
+  const metrics = data.performance!.metrics;
+  expect(rows.reduce((sum, row) => sum + (row.netPnlTwd ?? 0), 0)).toBe(metrics.net_realized_pnl_twd);
+  expect(rows.reduce((sum, row) => sum + (row.trades ?? 0), 0)).toBe(metrics.verified_trades);
+  return new Map(rows.map(row => [row.key, row]));
+}
+
+for (const scenario of ["holding", "completed", "unknown-day"] as const) {
+  test(`the strategies page's rows reconcile with the preview's metrics (${scenario})`, () => {
+    const world = scenarioWorld(scenario);
+    const query = { range: "all", limit: 500 };
+    const rows = expectRowsReconciled({ strategies: world.strategies(query), performance: world.performance(query), trades: world.trades(query) });
+    const swing = rows.get(strategyKey("fixture-strategy-swing", "1.0.0"))!;
+    // Without a counted trade: 0 on the proven days while the trip is open, — once it exited after the first unknown day.
+    if (scenario === "holding") expect([swing.trades, swing.netPnlTwd, swing.partial]).toEqual([0, 0, false]);
+    if (scenario === "unknown-day") expect([swing.trades, swing.netPnlTwd, swing.partial]).toEqual([null, null, true]);
+  });
+}
+
+test("the strategies page's rows reconcile with the Go server's metrics, also for strategies only the trades name", () => {
+  const strategies = { ...scenarioWorld("completed").strategies({ range: "all" }), library: [], strategies: [] };
+  const rows = expectRowsReconciled({ strategies, performance: goHistory.performance, trades: goHistory.trades });
+  expect(rows.get(strategyKey("tmf-golden-alpha", "1.0.0"))).toMatchObject({ trades: 2, netPnlTwd: 340 });
+  // Without the performance or the trades no row has a figure, and the trades add no row.
+  expect(paperView({ strategies, performance: goHistory.performance, trades: null })).toBeNull();
+  expect(strategyEntries(strategies, null).some(entry => entry.id === "tmf-golden-alpha")).toBe(false);
+});
 
 test("the unknown-day preview has pre-ledger days, an unknown week and month, and a partial week after it", () => {
   const performance = scenarioWorld("unknown-day").performance({ range: "all" });

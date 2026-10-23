@@ -116,7 +116,7 @@ function App() {
       ) : route.name === "strategies" ? (
         <StrategiesPage refreshNonce={refreshNonce} />
       ) : route.name === "logs" ? (
-        <LogsPage refreshNonce={refreshNonce} onRefresh={refresh} />
+        <LogsPage date={route.date} refreshNonce={refreshNonce} onRefresh={refresh} />
       ) : (
         <SettingsPage />
       )}

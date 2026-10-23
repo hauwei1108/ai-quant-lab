@@ -204,22 +204,40 @@ window shown.
   its entry-to-exit window; a Portfolio round trip keeps no entry fill time, so its
   window starts at its Risk authorization) and say so when others of the day are
   left out. The
-  selected trade's day is read again every minute only when it is today. On phones
+  selected trade's day is read again every minute only when it is today. 當日圖表 →
+  opens the day page of the trade's exit day (its own day while it is open; today's
+  is the home page), which draws its price or its recorded levels. On phones
   a trade is a two-line card (the contract code stands for the product) and opens
   the detail as a dialog.
 - Strategy research (`#/strategies`) shows the deployed version's library
   definitions/current lifecycle state, Paper statistics, and the latest retained
   Development research summaries in FreqUI's selector layout (list 3 columns, rules
-  and Paper 5 + 4, backtests 9). Research product, sample, cost assumptions and
-  point units are separate from Paper TWD results. No comparison grants trading
-  eligibility.
-- Logs (`#/logs`, still the `/history/operations` data) is FreqUI's log viewer:
-  one monospace frame ending at the bottom of the window (a fixed frame on phones),
-  oldest first and scrolled to the newest, failures orange. It is the technical
-  drill-down, including failed input preparation and session events. Daily
-  selection acceptance, deterministic Regime audit and broker P&L observation are
-  visible without renaming their append-only source events. Safety reconciliation
-  is distinct from daily completion.
+  and Paper 5 + 4, backtests 9). It reads `/history/strategies`, and the period's
+  `/history/performance` and `/history/trades` (500 rows): each strategy's Paper
+  figures (net, count, win rate, profit factor, averages, drawdown over the proven
+  days) are computed from the same counted trades as the performance page, so the
+  rows add up to its totals; a capped selection or rows after the first unknown day
+  mark them 部分, and a count that cannot be proven is "—", not 0. Old Paper and
+  other-program records are a separate count linked to 交易紀錄, and the rows each
+  rule left out are listed. When either secondary read fails the figures read
+  績效讀取失敗 and the list shows 淨 —. The server row's own net, ratios, drawdown and
+  trend mix sources and bases and are not shown; its usage count is. Research
+  product, sample, cost assumptions and point units are separate from Paper TWD
+  results. No comparison grants trading eligibility.
+- Logs (`#/logs`, `#/logs/YYYY-MM-DD`) is FreqUI's log viewer over the raw
+  Operation Log rows of `/api/logs`: one monospace frame ending at the bottom of
+  the window (a fixed frame on phones), oldest first and scrolled to the newest,
+  failures orange and rows with an invalid field amber, each "component - stage"
+  with its error code and duration. The newest 200 rows are read on every tick;
+  載入更早 adds the 200 before the oldest loaded row (by `before_sequence`) and says
+  when the first row is reached, and when many new rows push the newest page past
+  the loaded ones it starts over from the newest. The 交易日 filter is the route's
+  date (執行原因 → on the home page presets it); the status filter counts only the
+  loaded rows and never claims a period has none. The server's caveats are shown as
+  sent: dropped rows (the writer's queue), the scan limit, hidden replay rows, nulled
+  identifiers ("—", 欄位無效) and the details' allowlisted pairs or why they are not
+  shown. It is the technical drill-down, including failed input preparation and
+  session events, with the append-only source events' own stage names and codes.
 
 ## Freshness and outcome
 

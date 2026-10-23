@@ -11,12 +11,13 @@ test("history routes request only their own data", async ({ page }) => {
     if (path.startsWith("/api/") && path !== "/api/status") paths.push(path);
   });
   // Performance lists the period's trades and reads the model equity; the trades page reads
-  // the selected trade's day for its stop and orders.
+  // the selected trade's day for its stop and orders; strategies counts the period's trades
+  // by the performance days; logs reads only the Operation Log rows.
   for (const [route, endpoints, ready] of [
     ["performance", ["/api/history/performance", "/api/history/trades", "/api/portfolio/equity"], '[data-section="closed-trades"] tbody tr'],
     ["trades", ["/api/history/day", "/api/history/trades"], '[data-section="trade-detail"] [role="tab"]:has-text("委託 [2]")'],
-    ["strategies", ["/api/history/strategies"], '[data-section="strategy-list"] button'],
-    ["logs", ["/api/history/operations"], ".log-line"],
+    ["strategies", ["/api/history/performance", "/api/history/strategies", "/api/history/trades"], '[data-section="strategy-list"] button'],
+    ["logs", ["/api/logs"], ".log-line"],
   ] as const) {
     paths.length = 0;
     await page.goto(`/?scenario=completed#/${route}`);

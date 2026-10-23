@@ -80,6 +80,21 @@ test("trades: 20 closed trades a page scrolling inside the frame; the detail bes
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("trades: 當日圖表 → opens the selected trade's exit day, today's on the home page", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?scenario=holding#/trades");
+  const detail = section(page, "trade-detail");
+  // The open multi-day position has no exit day: its own (entry) trading day.
+  await expect(detail.getByRole("link", { name: "當日圖表 →" })).toHaveAttribute("href", "#/day/2026-08-21");
+  await section(page, "closed-trades").locator("tbody tr", { hasText: "2026/08/13" }).click();
+  await expect(detail.getByRole("link", { name: "當日圖表 →" })).toHaveAttribute("href", "#/day/2026-08-13");
+  await page.goto("/?scenario=completed#/trades");
+  await expect(detail.locator(".panel-title")).toHaveText("交易明細 · 08/26");
+  await expect(detail.getByRole("link", { name: "當日圖表 →" })).toHaveAttribute("href", "#/");
+  await detail.getByRole("link", { name: "當日圖表 →" }).click();
+  await expect(page.locator('[data-page="home"]')).toBeVisible();
+});
+
 test("trades: an unread trading day leaves the stop and the orders unknown, not empty", async ({ page }) => {
   await page.route("**/api/history/day?*", route => route.fulfill({ status: 503, body: "{}" }));
   await page.goto("/?scenario=completed#/trades");
@@ -107,59 +122,63 @@ test("strategies: the list on the left selects the rules, the Paper performance 
   expect(rules.width / (rules.width + paper.width)).toBeCloseTo(5 / 9, 1);
   expect(Math.abs(rules.y - paper.y)).toBeLessThan(1);
   expect(research.y).toBeGreaterThan(rules.y + rules.height);
-  await expect(section(page, "strategy-paper").locator(".fact", { hasText: "Paper 淨損益" }).locator(".pnl-tag")).toHaveText("+8,970 TWD");
+  // The figures are the counted trades' (the performance page's known prefix), net in the Taiwan colours.
+  const paperPanel = section(page, "strategy-paper");
+  const fact = (name: string) => paperPanel.locator(".fact", { has: page.locator("dt", { hasText: new RegExp("^" + name) }) });
+  await expect(rows.nth(0).locator(".strategy-row-meta")).toHaveText("1.0.0 · TMF · 日盤 · 淨 +8,970 TWD · 19 筆");
+  await expect(rows.nth(0).locator(".strategy-row-meta .pnl-up")).toHaveText("+8,970 TWD");
+  await expect(fact("淨損益").locator(".pnl-tag.pnl-up")).toHaveText("+8,970 TWD");
+  await expect(fact("完整交易")).toContainText("19 筆");
+  await expect(fact("最大已實現回撤")).toContainText("4,060 TWD");
+  await expect(fact("最近出場日")).toContainText("2026/08/20");
+  // The old Paper trip of this strategy is a count with a link, not part of any figure.
+  await expect(fact("舊 Paper／其他程式紀錄")).toContainText("1 筆");
+  await expect(fact("舊 Paper／其他程式紀錄").getByRole("link", { name: "交易紀錄 →" })).toHaveAttribute("href", "#/trades");
+  await expect(paperPanel.getByTestId("strategy-excluded")).toHaveText("不計入：部分紀錄 0 · 未平倉 0 · 交易日未確認 0 · 第一個未知日之後 0");
   await expect(section(page, "research").locator("tbody tr")).toHaveCount(1);
-  // The swing strategy has no complete trade: its ratios are —, not 0.
+  // The swing strategy's only trade is still open: 0 complete trades on the proven days, its ratios —, not 0.
   await rows.nth(2).click();
   await expect(rows.nth(2)).toHaveAttribute("aria-current", "true");
   await expect(rows.nth(0)).not.toHaveAttribute("aria-current", /.*/);
-  await expect(section(page, "strategy-paper").locator(".fact", { hasText: "勝率" })).toContainText("—");
+  await expect(rows.nth(2).locator(".strategy-row-meta")).toContainText("淨 0 TWD · 0 筆");
+  await expect(fact("勝率")).toContainText("—");
+  await expect(fact("Profit Factor")).toContainText("—");
+  await expect(paperPanel.getByTestId("strategy-excluded")).toContainText("未平倉 1");
   // A research-only version has no rules and no Paper record, and says so.
   await rows.nth(3).click();
   await expect(section(page, "strategy-rules")).toContainText("目前部署版本沒有這個策略的規則定義");
-  await expect(section(page, "strategy-paper")).toContainText("這段期間沒有這個策略的 Paper 紀錄");
+  await expect(paperPanel).toContainText("這段期間沒有這個策略的 Paper 紀錄");
   await expect(section(page, "research").locator("tbody tr")).toHaveCount(1);
 });
 
-test("logs: one monospace frame ending at the bottom of the window, oldest first and scrolled to the newest; failures are orange", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/?scenario=holding#/logs");
-  const frame = section(page, "logs");
-  const lines = frame.locator(".log-line");
-  await expect(lines).toHaveCount(400);
-  await expect(page.getByTestId("logs-count")).toHaveText("400 個事件");
-  await withoutFixtureBanner(page);
-  const frameBox = await boxOf(frame);
-  expect(Math.round(frameBox.y + frameBox.height)).toBe(900 - 6);
-  expect(await noPageScroll(page)).toBe(true);
-  expect(await frame.locator(".log-lines").evaluate(element => getComputedStyle(element).fontFamily)).toMatch(/mono|Consolas/i);
-  // Oldest first (the first trading date's night session opened on Friday 07/03), scrolled to the newest line.
-  await expect(lines.first()).toContainText("2026/07/03");
-  await expect(lines.last()).toContainText("2026/08/26");
-  expect(await frame.locator(".log-lines").evaluate(element => Math.abs(element.scrollTop + element.clientHeight - element.scrollHeight) < 2)).toBe(true);
-  // Grey time, the state, then "source - message".
-  await expect(lines.last()).toHaveText(/^2026\/08\/26 \d{2}:\d{2} 成功 Runtime 證據 - .+/);
-  const grey = await resolvedColor(page, "--muted");
-  expect(await lines.last().locator(".log-status").evaluate(element => getComputedStyle(element).color)).toBe(grey);
-  // 失敗 keeps the three failures, in orange, with their codes.
-  await page.getByRole("group", { name: "狀態" }).getByRole("button", { name: "失敗" }).click();
-  await expect(lines).toHaveCount(3);
-  await expect(page.getByTestId("logs-count")).toHaveText("失敗 3 個 · 共 400 個事件");
-  expect(await lines.first().locator(".log-status").evaluate(element => getComputedStyle(element).color)).toBe(await resolvedColor(page, "--bad"));
-  await expect(lines.filter({ hasText: "daily_new_risk_blocked" })).toContainText("已達當日新增風險限制");
-  await page.getByRole("group", { name: "狀態" }).getByRole("button", { name: "略過" }).click();
-  await expect(frame).toContainText("這段期間沒有略過的流程事件");
-  // ↻ and ⤓ sit outside the frame on the right; ↻ reads the events again.
-  await page.getByRole("group", { name: "狀態" }).getByRole("button", { name: "全部" }).click();
-  const reload = page.getByRole("button", { name: "重新讀取流程事件" });
-  expect((await boxOf(reload)).x).toBeGreaterThan((await boxOf(frame)).x + (await boxOf(frame)).width);
-  const reloaded = page.waitForResponse(response => new URL(response.url()).pathname === "/api/history/operations");
-  await reload.click();
-  await reloaded;
-  await frame.locator(".log-lines").evaluate(element => { element.scrollTop = 0; });
-  await page.getByRole("button", { name: "捲到最新事件" }).click();
-  expect(await frame.locator(".log-lines").evaluate(element => Math.abs(element.scrollTop + element.clientHeight - element.scrollHeight) < 2)).toBe(true);
+test("strategies: after the first unknown day a strategy's figures are partial, and a count it cannot prove is —, not 0", async ({ page }) => {
+  await page.goto("/?scenario=unknown-day#/strategies");
+  const rows = section(page, "strategy-list").getByRole("button");
+  const paper = section(page, "strategy-paper");
+  await expect(rows.nth(0).locator(".strategy-row-meta")).toHaveText("1.0.0 · TMF · 日盤 · 淨 +4,220 TWD · 14 筆 · 部分");
+  await expect(paper.getByTestId("strategy-excluded")).toHaveText("不計入：部分紀錄 0 · 未平倉 0 · 交易日未確認 1 · 第一個未知日（2026-08-12）之後 4");
+  await expect(paper.locator(".fact", { hasText: "舊 Paper／其他程式紀錄" })).toContainText("2 筆");
+  await expect(paper.locator(".fact", { hasText: "完整交易" })).toContainText("部分");
+  // The swing strategy's only trip exited after the first unknown day: nothing is proven for it.
+  await expect(rows.nth(2).locator(".strategy-row-meta")).toContainText("淨 — · — 筆 · 部分");
+  await rows.nth(2).click();
+  await expect(paper.locator(".fact", { hasText: "完整交易" })).toContainText("— 筆");
+  await expect(paper.locator(".fact", { hasText: "完整交易" })).toContainText("第一個未知日之後的交易不計入");
+  await expect(paper.locator(".fact", { hasText: "淨損益" }).locator(".pnl-tag")).toHaveText("—");
 });
+
+for (const failed of ["performance", "trades"] as const) {
+  test(`strategies: a failed ${failed} read leaves the figures unknown, not 0, and the list still renders`, async ({ page }) => {
+    await page.route(`**/api/history/${failed}?*`, route => route.fulfill({ status: 503, body: "{}" }));
+    await page.goto("/?scenario=holding#/strategies");
+    const rows = section(page, "strategy-list").getByRole("button");
+    await expect(rows).toHaveCount(4);
+    await expect(rows.nth(0).locator(".strategy-row-meta")).toHaveText("1.0.0 · TMF · 日盤 · 淨 —");
+    await expect(section(page, "strategy-paper").locator(".panel-line")).toHaveText("績效讀取失敗淨損益與勝率未知，不是 0。");
+    await expect(section(page, "strategy-paper").locator(".fact", { hasText: "使用次數" })).toBeVisible();
+    await expect(section(page, "strategy-rules")).toContainText("假設");
+  });
+}
 
 test("settings: the display card beside the Runtime status card, six columns each; one column under 980px", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -198,20 +217,6 @@ test("trades: a multi-day trade's orders say which part of the session they are"
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
-
-  test("logs scroll inside a fixed frame that opens at the newest line, and words are not split", async ({ page }) => {
-    await page.goto("/?scenario=holding#/logs");
-    const lines = section(page, "logs").locator(".log-lines");
-    await expect(lines.locator(".log-line")).toHaveCount(400);
-    await withoutFixtureBanner(page);
-    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(1000);
-    expect(await lines.evaluate(element => Math.abs(element.scrollTop + element.clientHeight - element.scrollHeight) < 2)).toBe(true);
-    expect(await lines.evaluate(element => getComputedStyle(element.querySelector(".log-line")!).wordBreak)).toBe("keep-all");
-    // The frame ends above the bottom bar.
-    const frame = await boxOf(section(page, "logs"));
-    const bar = await boxOf(page.getByRole("navigation", { name: "Dashboard 主要頁面" }));
-    expect(frame.y + frame.height).toBeLessThanOrEqual(bar.y);
-  });
 
   test("a long panel action wraps under its title instead of cutting it", async ({ page }) => {
     await page.goto("/?scenario=holding#/strategies");

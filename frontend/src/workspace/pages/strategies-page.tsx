@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { DataStatusNotice, EmptyBlock, ErrorBlock, Facts, LoadingBlock, Panel, PnlTag, StatusBadge } from "../../components";
-import { formatMoney, formatNumber, formatPercent, formatSignedNumber, formatTime, humanize, pnlClass, strategyName } from "../../format";
+import { countedTrades, strategyKey, strategyStats, type StrategyStats, type TradeExclusion, type TradeSelection } from "../../charts/aggregate";
+import { DataStatusNotice, EmptyBlock, ErrorBlock, Facts, LoadingBlock, Panel, PnlTag, StatusBadge, type Fact } from "../../components";
+import { formatDate, formatMoney, formatNumber, formatPercent, formatSignedNumber, formatTime, humanize, pnlClass, strategyName } from "../../format";
+import { routeHash } from "../../router";
 import type { HistoricalStrategiesResponse, HistoryRange, ResearchTrial, StrategyPerformance, StrategyProfile } from "../../types";
 import { historyStatus, PageFrame, PageReadError, SelectRange } from "../page-primitives";
-import { useStrategiesData } from "../use-dashboard-data";
+import { useStrategiesData, type StrategiesData } from "../use-dashboard-data";
 
 // One row of the strategy list: a strategy version from the deployed library, the
 // Paper records or the research ledger, whichever have it.
@@ -17,30 +19,71 @@ interface StrategyEntry {
   trials: ResearchTrial[];
 }
 
+/** The per-strategy Paper figures of the counted trades (Owner day rules); null when the performance or the trades read failed. */
+export interface PaperView {
+  selection: TradeSelection;
+  stats: Map<string, StrategyStats>;
+}
+
+export function paperView(data: StrategiesData): PaperView | null {
+  if (!data.performance || !data.trades) return null;
+  const selection = countedTrades(data.trades, data.performance);
+  return { selection, stats: strategyStats(selection, data.performance) };
+}
+
+const noExclusions = (): Record<TradeExclusion, number> => ({ not_portfolio: 0, open: 0, partial: 0, no_net: 0, day_not_known: 0, after_first_unknown: 0 });
+
+/**
+ * A strategy's figures. Without a counted row its 0 筆 and 淨 0 are proven only when the
+ * known prefix exists, the selection is not capped and none of its rows fell after the
+ * first unknown day; otherwise every count and amount is null ("—").
+ */
+export function strategyFigures(view: PaperView, strategy: string): StrategyStats {
+  const stats = view.stats.get(strategy);
+  if (stats && stats.trades !== null && stats.trades > 0) return stats;
+  const excluded = stats?.excluded ?? noExclusions();
+  const zero = view.selection.knownThrough !== null && !view.selection.capped && excluded.after_first_unknown === 0 ? 0 : null;
+  return { key: strategy, trades: zero, wins: zero, losses: zero, flats: zero, netPnlTwd: zero, winRate: null, profitFactor: null, averageWinTwd: null, averageLossTwd: null,
+    maxRealizedDrawdownTwd: zero, lastExitDate: null, partial: stats?.partial ?? view.selection.capped, excluded };
+}
+
 // The deployed library first, then versions that only Paper records or only research
-// summaries know about, so no record is left without a row to select.
-function strategyEntries(data: HistoricalStrategiesResponse): StrategyEntry[] {
+// summaries know about, so no record is left without a row to select. A trade of a
+// version neither names still gets its row, so every counted trade is under one.
+export function strategyEntries(data: HistoricalStrategiesResponse, view: PaperView | null): StrategyEntry[] {
   const entries = new Map<string, StrategyEntry>();
   const entry = (id: string, version: string | null, tag: string) => {
-    const key = id + "@" + (version ?? "");
+    const key = strategyKey(id, version);
     if (!entries.has(key)) entries.set(key, { key, id, version, tag, trials: [] });
     return entries.get(key)!;
   };
   for (const profile of data.library) entry(profile.id, profile.version, humanize(profile.stage)).profile = profile;
   for (const performance of data.strategies) entry(performance.strategy_id, performance.strategy_version, "不在目前部署版本").performance = performance;
+  for (const trade of view ? [...view.selection.counted, ...view.selection.excludedTrades.map(item => item.trade)] : []) {
+    if (trade.strategy_id !== null) entry(trade.strategy_id, trade.strategy_version, "不在目前部署版本");
+  }
   if (data.research.status !== "integrity_failed") for (const trial of data.research.trials) entry(trial.strategy_id, trial.strategy_version, "只有研究紀錄").trials.push(trial);
   return [...entries.values()];
 }
 
+// The list row's Paper figures: net and count, 部分 when the selection is capped or the
+// strategy has rows after the first unknown day, and only "淨 —" when a read failed.
+function PaperMeta({ view, strategy }: { view: PaperView | null; strategy: string }) {
+  if (!view) return <> · 淨 —</>;
+  const figures = strategyFigures(view, strategy);
+  return <> · 淨 <span className={pnlClass(figures.netPnlTwd)}>{formatMoney(figures.netPnlTwd)}</span> · {figures.trades === null ? "—" : formatNumber(figures.trades)} 筆{figures.partial ? " · 部分" : ""}</>;
+}
+
 // FreqUI's left selector column. Left 3 columns: the strategies (the selected one is
-// the teal row, aria-current) with their stage tags. Right 9 columns: its rules (5) and its Paper
-// performance (4), then its recorded backtests (9).
+// the teal row, aria-current) with their stage tags and Paper figures. Right 9 columns:
+// its rules (5) and its Paper performance (4), then its recorded backtests (9).
 export function StrategiesPage({ refreshNonce }: { refreshNonce: number }) {
   const [range, setRange] = useState<HistoryRange>("all");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const state = useStrategiesData(range, refreshNonce);
-  const data = state.data;
-  const entries = data ? strategyEntries(data) : [];
+  const data = state.data?.strategies ?? null;
+  const view = state.data ? paperView(state.data) : null;
+  const entries = data ? strategyEntries(data, view) : [];
   const selected = entries.find(item => item.key === selectedKey) ?? entries[0] ?? null;
   return <PageFrame page="strategies" title="策略研究" state={state} status={historyStatus(data)}
     toolbar={<label className="inline-filter" htmlFor="strategies-range">Paper 期間 <SelectRange id="strategies-range" value={range} setValue={setRange} /></label>}>
@@ -52,7 +95,7 @@ export function StrategiesPage({ refreshNonce }: { refreshNonce: number }) {
             <li key={item.key}>
               <button type="button" className={"select-row strategy-row" + (item === selected ? " is-selected" : "")} aria-current={item === selected ? "true" : undefined} onClick={() => setSelectedKey(item.key)}>
                 <span className="strategy-row-name">{strategyName(item.id)}</span>
-                <span className="strategy-row-meta">{item.version ?? "版本未知"}{item.profile ? ` · ${item.profile.product} · ${humanize(item.profile.session)}` : ""}</span>
+                <span className="strategy-row-meta">{item.version ?? "版本未知"}{item.profile ? ` · ${item.profile.product} · ${humanize(item.profile.session)}` : ""}<PaperMeta view={view} strategy={item.key} /></span>
                 <StatusBadge>{item.tag}</StatusBadge>
               </button>
             </li>
@@ -62,7 +105,7 @@ export function StrategiesPage({ refreshNonce }: { refreshNonce: number }) {
       </Panel>
       {selected && <div className="strategy-main span-9">
         <RulesPanel entry={selected} />
-        <PaperPanel entry={selected} />
+        <PaperPanel entry={selected} view={view} />
         <ResearchPanel entry={selected} data={data} />
       </div>}
     </div> : <EmptyBlock />}
@@ -92,22 +135,52 @@ function RulesPanel({ entry }: { entry: StrategyEntry }) {
   );
 }
 
-function PaperPanel({ entry }: { entry: StrategyEntry }) {
+// The rows left out of the selected strategy's figures, each by the first rule it
+// fails; old Paper and other-program records are their own fact.
+function excludedLine(view: PaperView, figures: StrategyStats): string {
+  const { excluded } = figures;
+  const { firstUnknown, capped, loaded } = view.selection;
+  return "不計入：部分紀錄 " + formatNumber(excluded.partial + excluded.no_net) + " · 未平倉 " + formatNumber(excluded.open) + " · 交易日未確認 " + formatNumber(excluded.day_not_known)
+    + " · 第一個未知日" + (firstUnknown ? "（" + firstUnknown + "）" : "") + "之後 " + formatNumber(excluded.after_first_unknown)
+    + (capped ? " · 只用最近 " + formatNumber(loaded) + " 筆（部分）" : "");
+}
+
+// Why a strategy's count is "—": no proven first day, a capped selection, or its rows after the first unknown day.
+function missingCountNote({ selection }: PaperView): string {
+  if (selection.knownThrough === null) return "第一個交易日未確認";
+  return selection.capped ? "只用最近 " + formatNumber(selection.loaded) + " 筆（部分）" : "第一個未知日之後的交易不計入";
+}
+
+// The figures come from the counted trades (the performance page's known prefix); the
+// usage count is the server's row. The server row's own net, ratios and drawdown mix
+// sources and bases, so they are not shown.
+function PaperPanel({ entry, view }: { entry: StrategyEntry; view: PaperView | null }) {
   const performance = entry.performance;
-  const traded = (performance?.verified_trades ?? 0) > 0;
+  const usage: Fact[] = performance ? [{ name: "使用次數", value: performance.usage_count === null ? "—" : formatNumber(performance.usage_count) + " 次", note: "最近使用 " + formatTime(performance.last_used_at) }] : [];
+  const figures = view ? strategyFigures(view, entry.key) : null;
   return (
     <Panel title="Paper 績效" height={7} pad section="strategy-paper" className="strategy-paper"
-      info="Paper 使用實際模擬紀錄；回測使用歷史樣本與成本假設。商品、期間與成本不同時，請分開比較。AI 是否增加價值：以固定規則為對照，先記錄 AI 建議再比較相同條件下的結果；成對收益、成本與樣本未齊前，不宣稱 AI 勝出。">
-      {!performance ? <p className="panel-line"><strong>這段期間沒有這個策略的 Paper 紀錄</strong><span>淨損益與勝率是 —，不是 0。</span></p> : (
+      info="依 Owner 的績效日規則：只計模型帳本已平倉、紀錄完整、出場交易日已確認、且在第一個無法確認日之前的交易，與「交易績效」頁的區間合計一致。舊 Paper 與其他程式的紀錄仍列在這裡的筆數與交易紀錄，但不計入績效。回測是點數，不與 TWD 合併。">
+      {!view || !figures ? <>
+        <p className="panel-line"><strong>績效讀取失敗</strong><span>淨損益與勝率未知，不是 0。</span></p>
+        {usage.length > 0 && <Facts rows={usage} />}
+      </> : !performance && !view.stats.has(entry.key) ? (
+        <p className="panel-line"><strong>這段期間沒有這個策略的 Paper 紀錄</strong><span>{figures.trades === 0 ? "已確認的交易日內 0 筆，淨損益 0 TWD。" : "淨損益與勝率是 —，不是 0。"}</span></p>
+      ) : <>
         <Facts rows={[
-          { name: "Paper 淨損益", value: <PnlTag value={performance.net_realized_pnl_twd} />, note: "已實現 − 費用" },
-          { name: "完整交易", value: performance.verified_trades === null ? "—" : formatNumber(performance.verified_trades) + " 筆", note: formatNumber(performance.partial_records) + " 筆部分紀錄另列" },
-          { name: "勝率", value: traded ? formatPercent(performance.win_rate) : "—" },
-          { name: "Profit Factor", value: traded ? formatNumber(performance.profit_factor) : "—" },
-          { name: "最大已實現回撤", value: formatMoney(performance.max_realized_drawdown_twd, false) },
-          { name: "使用次數", value: performance.usage_count === null ? "—" : formatNumber(performance.usage_count) + " 次", note: "最近 " + formatTime(performance.last_used_at) },
+          { name: "淨損益", value: <PnlTag value={figures.netPnlTwd} />, note: "已實現 − 費用" },
+          { name: "完整交易", value: (figures.trades === null ? "—" : formatNumber(figures.trades)) + " 筆", note: figures.trades === null ? missingCountNote(view) : figures.partial ? "部分" : undefined },
+          { name: "勝率", value: figures.trades ? formatPercent(figures.winRate) : "—" },
+          { name: "Profit Factor", value: formatNumber(figures.profitFactor), note: figures.profitFactor === null && figures.trades ? "沒有虧損交易" : undefined },
+          { name: "平均淨獲利", value: <span className={pnlClass(figures.averageWinTwd)}>{formatMoney(figures.averageWinTwd)}</span> },
+          { name: "平均淨虧損", value: <span className={pnlClass(figures.averageLossTwd)}>{formatMoney(figures.averageLossTwd)}</span> },
+          { name: "最大已實現回撤（依已確認交易日）", value: formatMoney(figures.maxRealizedDrawdownTwd, false) },
+          { name: "最近出場日", value: formatDate(figures.lastExitDate) },
+          ...usage,
+          { name: "舊 Paper／其他程式紀錄（不計入績效）", value: <>{formatNumber(figures.excluded.not_portfolio)} 筆 <a className="text-link" href={routeHash({ name: "trades" })}>交易紀錄 →</a></> },
         ]} />
-      )}
+        <p className="tab-note" data-testid="strategy-excluded">{excludedLine(view, figures)}</p>
+      </>}
     </Panel>
   );
 }

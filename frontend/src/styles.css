@@ -455,8 +455,16 @@ input:hover, select:hover { border-color: var(--accent); }
 .log-lines:focus-visible { outline-offset: -2px; }
 .log-line { color: var(--muted); white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
 .log-time { color: var(--faint); }
+/* A row with an invalid field is amber; a failure keeps its orange state. */
+.log-invalid .log-status, .log-invalid-note { color: var(--warn); }
 .log-failed .log-status { color: var(--bad); font-weight: 700; }
 .log-message { color: var(--ink); }
+.log-details { margin: 0 0 2px 2ch; }
+.log-details > summary { width: max-content; color: var(--accent); cursor: pointer; }
+.log-detail { color: var(--ink); }
+.log-detail-note { color: var(--warn); }
+.log-banner { flex: none; margin: 6px 8px 0; padding: 4px 8px; border-left: 3px solid var(--warn); background: var(--surface-subtle); }
+.log-older { flex: none; margin: 0; padding: 4px 8px; color: var(--muted); }
 .log-actions { display: flex; flex: none; flex-direction: column; gap: 4px; }
 .log-actions .button { width: 32px; padding: 0; font-size: 1.07rem; }
 

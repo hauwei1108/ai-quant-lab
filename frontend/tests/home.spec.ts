@@ -570,3 +570,14 @@ test("the 交易日 tab names an unknown day and the proven days after it by the
   // A proven day before the first unknown one carries no flag.
   await expect(list.getByRole("link", { name: /08\/11/ }).locator(".day-flag")).toHaveCount(0);
 });
+
+test("執行原因 → opens the Logs page preset to the viewed trading day", async ({ page }) => {
+  await page.goto("/?scenario=unknown-day#/day/2026-08-25");
+  const link = section(page, "status").getByRole("link", { name: "執行原因 →" });
+  await expect(link).toHaveAttribute("href", "#/logs/2026-08-25");
+  await link.click();
+  await expect(page.locator('[data-page="logs"]')).toBeVisible();
+  await expect(page.locator("#logs-date")).toHaveValue("2026-08-25");
+  await page.goto("/?scenario=completed");
+  await expect(section(page, "status").getByRole("link", { name: "執行原因 →" })).toHaveAttribute("href", "#/logs/2026-08-26");
+});

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   loadDay,
+  loadLogs,
   loadPaperSession,
-  loadOperations,
   loadPerformance,
   loadPortfolioEquity,
   loadPortfolioPositions,
@@ -11,15 +11,17 @@ import {
 } from "../api";
 import type {
   HistoricalDayResponse,
-  HistoricalOperationsResponse,
   HistoricalPerformanceResponse,
   HistoricalStrategiesResponse,
   HistoricalTradesResponse,
   HistoryRange,
+  LogRow,
+  LogsResponse,
   PaperSessionObservation,
   PortfolioEquityResponse,
   PortfolioPositionsResponse,
 } from "../types";
+import { mergeLogPages } from "./log-pages";
 import type { AsyncState } from "./types";
 
 function requestErrorMessage(error: unknown): string {
@@ -126,10 +128,87 @@ export function useTradeDayData(tradingDate: string | null, refreshNonce: number
   return useRemote((signal) => (tradingDate ? loadDay(tradingDate, signal) : Promise.resolve(null)), [tradingDate, refreshNonce], tradingDate ?? "");
 }
 
-export function useStrategiesData(range: HistoryRange, refreshNonce: number): AsyncState<HistoricalStrategiesResponse> {
-  return useRemote((signal) => loadStrategies(range, undefined, undefined, signal), [range, refreshNonce]);
+export interface StrategiesData {
+  strategies: HistoricalStrategiesResponse;
+  /** The performance days and trades (up to the server's 500) of the same period, for the per-strategy figures; null when that read failed. */
+  performance: HistoricalPerformanceResponse | null;
+  trades: HistoricalTradesResponse | null;
 }
 
-export function useLogsData(range: HistoryRange, refreshNonce: number): AsyncState<HistoricalOperationsResponse> {
-  return useRemote((signal) => loadOperations(range, undefined, undefined, signal), [range, refreshNonce]);
+// The strategies response is required; the figures' reads degrade to the panel's failure line.
+async function loadStrategiesPage(range: HistoryRange, signal: AbortSignal): Promise<StrategiesData> {
+  const [strategies, performance, trades] = await Promise.allSettled([
+    loadStrategies(range, undefined, undefined, signal),
+    loadPerformance(range, undefined, undefined, signal),
+    loadTrades(range, undefined, undefined, undefined, signal, 500),
+  ]);
+  if (strategies.status === "rejected") throw strategies.reason;
+  return { strategies: strategies.value, performance: performance.status === "fulfilled" ? performance.value : null, trades: trades.status === "fulfilled" ? trades.value : null };
+}
+
+export function useStrategiesData(range: HistoryRange, refreshNonce: number): AsyncState<StrategiesData> {
+  return useRemote((signal) => loadStrategiesPage(range, signal), [range, refreshNonce]);
+}
+
+export const logPageRows = 200;
+
+export interface LogsFeed {
+  /** The newest page, read on every tick and filter change: the page's required read. */
+  newest: AsyncState<LogsResponse>;
+  /** The newest page, then the older pages still joined to it. */
+  pages: LogsResponse[];
+  /** The loaded rows, oldest first and once each. */
+  rows: LogRow[];
+  /** Older pages were dropped because many new rows pushed the newest page past them. */
+  reset: boolean;
+  /** The before_sequence of the next older page; null when the last loaded page reached the first row. */
+  olderBefore: number | null;
+  olderLoading: boolean;
+  olderError: string | null;
+  loadOlder: () => void;
+}
+
+interface OlderPages { scope: string; pages: LogsResponse[]; firstBefore: number | null; reset: boolean; loading: boolean; error: string | null }
+const noOlderPages = (scope: string): OlderPages => ({ scope, pages: [], firstBefore: null, reset: false, loading: false, error: null });
+
+// /api/logs newest first: the newest page is read again on every tick, and 載入更早 adds
+// the page below the last loaded one. Another trading date starts over from the newest page.
+export function useLogsFeed(tradingDate: string, refreshNonce: number): LogsFeed {
+  const newest = useRemote((signal) => loadLogs(logPageRows, undefined, tradingDate || undefined, signal), [tradingDate, refreshNonce], tradingDate);
+  const [older, setOlder] = useState<OlderPages>(() => noOlderPages(tradingDate));
+  const reading = useRef<AbortController | null>(null);
+  // A trading_date change discards the older pages, also when the earlier date comes back.
+  useEffect(() => {
+    setOlder(state => (state.scope === tradingDate ? state : noOlderPages(tradingDate)));
+    return () => {
+      reading.current?.abort();
+      reading.current = null;
+    };
+  }, [tradingDate]);
+  const current = older.scope === tradingDate ? older : noOlderPages(tradingDate);
+  const merged = newest.data ? mergeLogPages(newest.data, current.pages, current.firstBefore) : null;
+  // The dropped pages stay dropped (a later older read starts below the newest page again).
+  const dropped = merged?.reset ?? false;
+  useEffect(() => {
+    if (dropped) setOlder(state => (state.scope === tradingDate ? { ...state, pages: [], firstBefore: null, reset: true } : state));
+  }, [dropped, tradingDate]);
+  const pages = newest.data && merged ? [newest.data, ...merged.older] : [];
+  const olderBefore = pages.length ? pages[pages.length - 1].next_before_sequence : null;
+  const loadOlder = () => {
+    if (olderBefore === null || current.loading) return;
+    const before = olderBefore;
+    const controller = new AbortController();
+    reading.current?.abort();
+    reading.current = controller;
+    setOlder({ ...current, loading: true, error: null });
+    loadLogs(logPageRows, before, tradingDate || undefined, controller.signal)
+      .then((page) => {
+        if (!controller.signal.aborted) setOlder(state => (state.scope !== tradingDate ? state
+          : { ...state, pages: [...state.pages, page], firstBefore: state.pages.length ? state.firstBefore : before, reset: false, loading: false, error: null }));
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setOlder(state => (state.scope !== tradingDate ? state : { ...state, loading: false, error: requestErrorMessage(error) }));
+      });
+  };
+  return { newest, pages, rows: merged?.rows ?? [], reset: current.reset || dropped, olderBefore, olderLoading: current.loading, olderError: current.error, loadOlder };
 }
