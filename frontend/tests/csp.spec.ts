@@ -27,10 +27,11 @@ test("the production bundle draws ECharts canvases under the production CSP", as
   await expect(page.getByText("PAPER · SIMULATION")).toBeVisible();
 
   // The performance page draws the cumulative step line, the P&L bars, the model equity,
-  // the P&L distribution and the trade scatter.
-  for (const [route, name] of [["#/day/2026-08-26", "session-price"], ["#/performance", "cumulative-pnl"], ["#/performance", "pnl-trend"], ["#/performance", "model-equity"],
-    ["#/performance", "pnl-distribution"], ["#/performance", "trade-scatter"]]) {
-    if (route !== "#/day/2026-08-26") await page.goto("/?scenario=holding" + route);
+  // the P&L distribution and the trade scatter; a Portfolio day without marks its trade levels.
+  for (const [scenario, route, name] of [["holding", "#/day/2026-08-26", "session-price"], ["holding", "#/performance", "cumulative-pnl"], ["holding", "#/performance", "pnl-trend"],
+    ["holding", "#/performance", "model-equity"], ["holding", "#/performance", "pnl-distribution"], ["holding", "#/performance", "trade-scatter"],
+    ["unknown-day", "#/day/2026-08-25", "trade-levels"]]) {
+    if (route !== "#/day/2026-08-26") await page.goto("/?scenario=" + scenario + route);
     const chart = page.locator(`[data-chart="${name}"]`);
     await expect(chart).toHaveAttribute("role", "img");
     await expect(chart).toHaveAttribute("aria-label", /.+/);
@@ -49,7 +50,9 @@ test("the production bundle draws ECharts canvases under the production CSP", as
     const before = await snapshot();
     const box = await chart.boundingBox();
     // The scatter's tooltip opens on a point: the first clearly red pixel (a profit; points
-    // are drawn translucent, so the colour is matched loosely).
+    // are drawn translucent, so the colour is matched loosely). The levels' tooltip opens on
+    // the exit pin: the lowest clearly blue pixel (a long's pin hangs below its price, under
+    // the legend's icons).
     const position = name === "trade-scatter" ? await canvas.evaluate(element => {
       const target = element as HTMLCanvasElement;
       const pixels = target.getContext("2d")!.getImageData(0, 0, target.width, target.height).data;
@@ -57,6 +60,16 @@ test("the production bundle draws ECharts canvases under the production CSP", as
         if (pixels[index] > 120 && pixels[index] - pixels[index + 1] > 60 && pixels[index] - pixels[index + 2] > 60 && pixels[index + 3] > 0) {
           const scale = target.width / target.clientWidth;
           return { x: Math.round((index / 4) % target.width / scale), y: Math.round(Math.floor(index / 4 / target.width) / scale) + 3 };
+        }
+      }
+      return null;
+    }) : name === "trade-levels" ? await canvas.evaluate(element => {
+      const target = element as HTMLCanvasElement;
+      const pixels = target.getContext("2d")!.getImageData(0, 0, target.width, target.height).data;
+      for (let index = pixels.length - 4; index >= 0; index -= 4) {
+        if (pixels[index + 2] > 180 && pixels[index + 2] - pixels[index] > 100 && pixels[index + 3] > 0) {
+          const scale = target.width / target.clientWidth;
+          return { x: Math.round((index / 4) % target.width / scale), y: Math.round(Math.floor(index / 4 / target.width) / scale) - 3 };
         }
       }
       return null;

@@ -161,18 +161,25 @@ test("logs: one monospace frame ending at the bottom of the window, oldest first
   expect(await frame.locator(".log-lines").evaluate(element => Math.abs(element.scrollTop + element.clientHeight - element.scrollHeight) < 2)).toBe(true);
 });
 
-test("settings: a centred six-column card with theme, display time zone and the red-up green-down note", async ({ page }) => {
+test("settings: the display card beside the Runtime status card, six columns each; one column under 980px", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?scenario=completed");
   await openSettings(page);
   const card = section(page, "settings");
-  const box = await boxOf(card);
+  const runtime = section(page, "runtime-status");
+  const [left, right] = [await boxOf(card), await boxOf(runtime)];
   const width = await page.evaluate(() => document.documentElement.clientWidth);
-  expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(2);
-  expect(box.width / width).toBeCloseTo(0.5, 1);
+  expect(left.width / width).toBeCloseTo(0.5, 1);
+  expect(Math.abs(left.width - right.width)).toBeLessThan(2);
+  expect(Math.abs(left.y - right.y)).toBeLessThan(1);
+  expect(right.x).toBeGreaterThan(left.x + left.width);
   for (const group of ["介面主題", "時間顯示時區"]) await expect(card.getByRole("group", { name: group })).toBeVisible();
   await expect(card).toContainText("獲利是紅色");
-  await expect(card).toContainText("UI —／Runtime —");
+  await expect(page.locator('[data-page="settings"]')).not.toContainText("UI —");
+  await page.setViewportSize({ width: 900, height: 900 });
+  const [top, under] = [await boxOf(card), await boxOf(runtime)];
+  expect(Math.abs(top.width - under.width)).toBeLessThan(2);
+  expect(under.y).toBeGreaterThan(top.y + top.height);
 });
 
 test("trades: a multi-day trade's orders say which part of the session they are", async ({ page }) => {

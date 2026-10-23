@@ -19,7 +19,6 @@ export interface PageStatus {
   readAt: number | null;
   /** Open position size on today's home page; null when unknown, omitted elsewhere. */
   openCount?: number | null;
-  refreshable: boolean;
 }
 
 let current: PageStatus | null = null;

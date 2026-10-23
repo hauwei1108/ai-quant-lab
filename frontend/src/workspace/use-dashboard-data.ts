@@ -5,6 +5,7 @@ import {
   loadOperations,
   loadPerformance,
   loadPortfolioEquity,
+  loadPortfolioPositions,
   loadStrategies,
   loadTrades,
 } from "../api";
@@ -17,6 +18,7 @@ import type {
   HistoryRange,
   PaperSessionObservation,
   PortfolioEquityResponse,
+  PortfolioPositionsResponse,
 } from "../types";
 import type { AsyncState } from "./types";
 
@@ -58,16 +60,20 @@ export interface HomeData {
   sessions: { day: PaperSessionObservation | null; night: PaperSessionObservation | null };
   // A Paper session read failed, so the day's Risk refusal (only in the sessions) is unknown.
   sessionReadFailed: boolean;
+  /** The model ledger's book now: read on today's Paper page only ("not_read" otherwise); null when the read failed. */
+  positions: PortfolioPositionsResponse | null | "not_read";
 }
 
 // The day response is required; the other reads degrade to null (shown as unknown).
-async function loadHome(tradingDate: string, signal: AbortSignal): Promise<HomeData> {
+// The positions route answers for the current cycle day, so only today reads it.
+async function loadHome(tradingDate: string, current: boolean, signal: AbortSignal): Promise<HomeData> {
   const paper = document.body.dataset.mode === "paper";
-  const [day, performance, daySession, nightSession] = await Promise.allSettled([
+  const [day, performance, daySession, nightSession, positions] = await Promise.allSettled([
     loadDay(tradingDate, signal),
     loadPerformance("all", undefined, undefined, signal),
     paper ? loadPaperSession(tradingDate, "day", signal) : Promise.resolve(null),
     paper ? loadPaperSession(tradingDate, "night", signal) : Promise.resolve(null),
+    current && paper ? loadPortfolioPositions(signal) : Promise.resolve("not_read" as const),
   ]);
   if (day.status === "rejected") throw day.reason;
   const settled = <T,>(result: PromiseSettledResult<T | null>) => (result.status === "fulfilled" ? result.value : null);
@@ -76,11 +82,13 @@ async function loadHome(tradingDate: string, signal: AbortSignal): Promise<HomeD
     performance: settled(performance),
     sessions: { day: settled(daySession), night: settled(nightSession) },
     sessionReadFailed: daySession.status === "rejected" || nightSession.status === "rejected",
+    positions: settled(positions),
   };
 }
 
-export function useHomeData(tradingDate: string, refreshNonce: number): AsyncState<HomeData> {
-  return useRemote((signal) => loadHome(tradingDate, signal), [tradingDate, refreshNonce], tradingDate);
+export function useHomeData(tradingDate: string, today: string, refreshNonce: number): AsyncState<HomeData> {
+  const current = tradingDate === today;
+  return useRemote((signal) => loadHome(tradingDate, current, signal), [tradingDate, current, refreshNonce], tradingDate);
 }
 
 export interface PerformanceData {

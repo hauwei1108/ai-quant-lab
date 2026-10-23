@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { priceGapMilliseconds } from "../../charts/options/session-price";
-import { DataStatusNotice, EmptyBlock, ErrorBlock, HistoricalTradeTable, LoadingBlock, Pager, Panel, usePage } from "../../components";
+import { DataStatusNotice, EmptyBlock, HistoricalTradeTable, LoadingBlock, Pager, Panel, usePage } from "../../components";
 import { formatNumber, formatShortDate, formatTime } from "../../format";
 import type { HistoricalDayResponse, HistoricalTrade, HistoryRange, SessionOrderView, TradingSessionView } from "../../types";
-import { historyStatus, PageFrame, SelectRange, useIsPhone } from "../page-primitives";
+import { historyStatus, PageFrame, PageReadError, SelectRange, useIsPhone } from "../page-primitives";
 import type { AsyncState } from "../types";
 import { useTradeDayData, useTradesData } from "../use-dashboard-data";
 import { DetailDialog, TradeDetail } from "./trade-detail";
@@ -44,7 +44,7 @@ export function TradesPage({ today, refreshNonce, manualNonce }: { today: string
         </div>
         {data && <span className="toolbar-note">{data.total_records === null ? "—" : `${formatNumber(data.total_records)} 筆`} · 完整 {formatNumber(data.verified_trades)} · 部分 {formatNumber(data.partial_records)}</span>}
       </>}>
-      {state.loading && !data ? <LoadingBlock /> : state.error ? <ErrorBlock message={state.error} /> : data ? (
+      {state.loading && !data ? <LoadingBlock /> : state.error ? <PageReadError message={state.error} /> : data ? (
         <div className="grid">
           <DataStatusNotice status={data.data_status} message={data.data_message} missingDates={data.missing_dates} />
           <Panel title="交易紀錄" span={8} flush section="closed-trades" className="page-fill"

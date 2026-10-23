@@ -1,3 +1,6 @@
+import type { Page } from "@playwright/test";
+import fixture from "../contract/dashboard-read-model-v2.json" with { type: "json" };
+import type { PortfolioPositionsResponse } from "../src/types";
 import { boxOf, currentRow, expect, gridColumns, navLink, noHorizontalScroll, noPageScroll, openOverviewTab, overview, resolvedColor, section, sectionsIn, test, withoutFixtureBanner } from "./support";
 
 // The home page: FreqUI's trade page with 總覽 on the left and the chart, position,
@@ -207,7 +210,7 @@ test("the 交易日 tab lists the recorded days with P&L tags; the selected day 
   await expect(overview(page).getByRole("tab", { name: "今日" })).toBeVisible();
 });
 
-test("the 風險 tab keeps only the system-level limits; 一般 names the strategy, contract, Paper period and sources", async ({ page }) => {
+test("the 風險 tab keeps only the system-level limits; 一般 names the strategy, contract, Paper period, sources and the Runtime facts", async ({ page }) => {
   await page.goto("/?scenario=holding");
   await openOverviewTab(page, "風險");
   const risk = overview(page).locator('[data-section="risk"]');
@@ -216,10 +219,30 @@ test("the 風險 tab keeps only the system-level limits; 一般 names the strate
   await expect(risk.locator("div", { hasText: "收盤歸零" }).locator("dd")).toHaveText("尚未確認");
   await openOverviewTab(page, "一般");
   const general = overview(page).getByRole("tabpanel");
-  for (const name of ["策略版本", "合約", "Paper 期間", "資料來源", "Runtime 在線"]) await expect(general.locator("dt", { hasText: name })).toHaveCount(1);
+  for (const name of ["策略版本", "合約", "Paper 期間", "資料來源", "Runtime 最近指令", "Paper Release", "帳本", "告警"]) await expect(general.locator("dt", { hasText: name })).toHaveCount(1);
   await expect(general.locator(".fact", { hasText: "合約" })).toContainText("TMF202609");
   await expect(general.locator(".fact", { hasText: "Paper 期間" })).toContainText("2026-07-06 至 2026-08-26");
-  await expect(general.locator(".fact", { hasText: "Runtime 在線" })).toContainText("UNKNOWN");
+  // The Runtime rows come from the shell's /api/status read; nothing claims the Runtime is online.
+  const command = general.locator(".fact", { has: page.locator("dt", { hasText: "Runtime 最近指令" }) });
+  await expect(command.locator(".fact-value")).toHaveText(/^最近指令 盤中風控輪詢 完成 · /);
+  await expect(command.locator(".fact-note")).toHaveText("無動作 · 主機是否在線 UNKNOWN");
+  await expect(general.locator(".fact", { hasText: "Paper Release" })).toContainText("tmf-portfolio-paper-preview");
+  await expect(general.locator(".fact", { hasText: "Paper Release" })).toContainText("canary · 已互相印證");
+  await expect(general.locator(".fact", { has: page.locator("dt", { hasText: "帳本" }) })).toContainText(/已驗證第 412 版/);
+  await expect(general.locator(".fact", { hasText: "告警" }).locator(".fact-value")).toHaveText("0 筆");
+  await expect(general.getByText("告警是否已處理：UNKNOWN（Dashboard 看不到處理紀錄）")).toHaveCount(1);
+  await expect(general).not.toContainText("Runtime 在線");
+  // A failed status read leaves each Runtime row —, never a state.
+  await page.route("**/api/status", route => route.fulfill({ status: 503, body: "{}" }));
+  await page.goto("/?scenario=holding#/day/2026-08-25");
+  // Only the hash changed, so the page is loaded again to read the status anew.
+  await page.reload();
+  await openOverviewTab(page, "一般");
+  for (const name of ["Runtime 最近指令", "Paper Release", "帳本", "告警"]) {
+    const row = general.locator(".fact", { has: page.locator("dt", { hasText: new RegExp("^" + name + "$") }) });
+    await expect(row.locator(".fact-value")).toHaveText("—");
+    await expect(row.locator(".fact-note")).toHaveText("伺服器狀態讀取失敗");
+  }
 });
 
 test.describe("on a touch screen", () => {
@@ -343,4 +366,165 @@ test("panels carry a centred title bar and fixed 50px-unit heights on wide scree
   expect(await page.evaluate(() => getComputedStyle(document.body).fontVariantNumeric)).toBe("tabular-nums");
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await position.evaluate(element => getComputedStyle(element).height)).not.toBe("250px");
+});
+
+// Today's 目前部位 in Paper is the model ledger's book (/api/portfolio/positions): every
+// status but flat and holding leads with 部位 UNKNOWN, and an unknown book is never an empty table.
+async function editPositions(page: Page, edit: (positions: PortfolioPositionsResponse) => PortfolioPositionsResponse | void) {
+  await page.route("**/api/portfolio/positions", async route => {
+    const response = await route.fetch();
+    const positions = await response.json() as PortfolioPositionsResponse;
+    await route.fulfill({ response, json: edit(positions) ?? positions });
+  });
+}
+
+test("today's 目前部位 lists the model ledger's lots under the model account line", async ({ page }) => {
+  await page.goto("/?scenario=holding");
+  const panel = section(page, "position-detail");
+  const rows = panel.locator("tbody tr");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().locator('td[data-label="持倉類型"]')).toHaveText("跨日");
+  await expect(rows.first().locator('td[data-label="開倉確認"]')).toHaveText("2026/08/21 10:05");
+  await expect(rows.first().locator('td[data-label="進場（點）"]')).toHaveText("44,868");
+  await expect(rows.first().locator('td[data-label="停損（點）"]')).toHaveText("44,476");
+  await expect(rows.first().locator('td[data-label="持有"]')).toHaveText("2/5 日");
+  const account = panel.getByTestId("position-account");
+  await expect(account).toContainText("模型權益 215,290 TWD（帳戶快照");
+  await expect(account).toContainText("自帳本開始已實現（淨） +11,610 TWD");
+  await expect(account).toContainText("未實現合計 +3,680 TWD");
+  // The account line sits above the table.
+  expect((await boxOf(account)).y).toBeLessThan((await boxOf(panel.locator("table"))).y);
+  await expect(panel).not.toContainText("部位 UNKNOWN");
+  expect(await panel.evaluate(element => Math.round(element.getBoundingClientRect().height))).toBe(250);
+});
+
+test("a pending close makes today's book UNKNOWN, with its banner and no unrealized value", async ({ page }) => {
+  await page.goto("/?scenario=degraded");
+  const panel = section(page, "position-detail");
+  await expect(panel.locator(".panel-line").first()).toHaveText("部位 UNKNOWN");
+  await expect(panel.locator(".position-banners")).toContainText("委託待確認：平倉 · 跨日 · 授權");
+  await expect(panel.locator(".position-banners")).toContainText("部位可能正在變動");
+  const cell = panel.locator('td[data-label="未實現"]');
+  await expect(cell).toContainText("UNKNOWN");
+  await expect(cell).toContainText("有未完成委託");
+  await expect(cell).not.toContainText("快照");
+  await expect(cell).not.toContainText("TWD");
+  await expect(cell).toHaveClass(/pnl-flat/);
+  // The equity is the 09:28 snapshot's, never called current while the unrealized part is unknown.
+  await expect(panel.getByTestId("position-account")).toContainText("不是目前權益");
+  await expect(panel.getByTestId("position-account")).toContainText("未實現合計 UNKNOWN有未完成委託");
+});
+
+test("a pending Open on a flat book is 部位 UNKNOWN without a table, never 目前沒有部位", async ({ page }) => {
+  await editPositions(page, positions => ({ ...positions, status: "unknown", status_reasons: ["pending_order"], data_status: "partial",
+    pending_order: { client_order_id: "agent-paper-20260826-day-entry-01", position_effect: "Open", lane: "day", authorized_at: positions.generated_at, close_reason: null },
+    account: { ...positions.account, unrealized_pnl_twd: null, unrealized_status: "unknown", unrealized_reason: "pending_order" } }));
+  await page.goto("/?scenario=cash");
+  const panel = section(page, "position-detail");
+  await expect(panel.locator(".panel-line").first()).toContainText("部位 UNKNOWN");
+  await expect(panel).toContainText("帳本沒有已確認的口數，但部位無法確認");
+  await expect(panel).toContainText("委託待確認：開倉 · 日內");
+  await expect(panel.locator("table")).toHaveCount(0);
+  await expect(panel).not.toContainText("目前沒有部位");
+});
+
+test("another program's Paper trades on a flat ledger make the book, the model equity and the unrealized total UNKNOWN, never 0", async ({ page }) => {
+  await editPositions(page, positions => ({ ...positions, status: "unknown", status_reasons: ["non_portfolio_position_source"], data_status: "partial",
+    unknown_fields: [...positions.unknown_fields, "positions.non_portfolio_activity"] }));
+  await page.goto("/?scenario=cash");
+  const panel = section(page, "position-detail");
+  await expect(panel.locator(".panel-line").first()).toContainText("部位 UNKNOWN");
+  await expect(panel.locator(".position-banners")).toContainText("當日有模型帳本以外的 Paper 交易證據");
+  const account = panel.getByTestId("position-account");
+  await expect(account).toContainText("模型權益 UNKNOWN（當日有其他程式的 Paper 交易");
+  await expect(account).toContainText("未實現合計 UNKNOWN");
+  await expect(account).not.toContainText("215,650");
+  await expect(account).not.toContainText("未實現合計 0");
+  // Only the ledger's realized figure stays.
+  await expect(account).toContainText("自帳本開始已實現（淨） +15,650 TWD");
+});
+
+test("two lots and a pending close at 1100px: the panel grows, so the account line and both lots stay outside an inner scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await editPositions(page, positions => {
+    const [lot] = positions.positions!;
+    const unknown = { ...lot, unrealized_pnl_twd: null, unrealized_status: "unknown" as const, unrealized_basis: null };
+    return { ...positions, status: "unknown", status_reasons: ["pending_order"], data_status: "partial",
+      pending_order: { client_order_id: "agent-paper-20260826-multi_day-exit-01", position_effect: "Close", lane: "multi_day", authorized_at: positions.generated_at, close_reason: "strategy_exit" },
+      account: { ...positions.account, unrealized_pnl_twd: null, unrealized_status: "unknown", unrealized_reason: "pending_order", gross_contracts: 2 },
+      positions: [unknown, { ...unknown, lane: "day", position_id: "fixture-cycle-2026-08-26-day-lot", entry_order_id: "portfolio:fixture-cycle-2026-08-26-day", entry_trading_date: "2026-08-26",
+        entry_recorded_at: "2026-08-26T09:01:01+08:00", holding_trading_days: 0, maximum_holding_days: 0 }] };
+  });
+  await page.goto("/?scenario=holding");
+  const panel = section(page, "position-detail");
+  await expect(panel.locator("tbody tr")).toHaveCount(2);
+  await expect(panel).toHaveClass(/panel-grow/);
+  expect(await panel.locator(".panel-body").evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
+  expect(Math.round((await boxOf(panel)).height)).toBeGreaterThan(250);
+  await panel.scrollIntoViewIfNeeded();
+  for (const locator of [panel.getByTestId("position-account"), panel.locator("tbody tr").nth(0), panel.locator("tbody tr").nth(1)]) await expect(locator).toBeInViewport({ ratio: 1 });
+});
+
+test("an untrusted ledger reads no lots and names the last trusted state", async ({ page }) => {
+  await page.route("**/api/portfolio/positions", route => route.fulfill({ json: fixture.portfolio_positions_cases[1] }));
+  await page.goto("/?scenario=holding");
+  const panel = section(page, "position-detail");
+  await expect(panel.locator(".panel-line").first()).toContainText("部位 UNKNOWN");
+  await expect(panel).toContainText("帳本完整性未通過驗證");
+  await expect(panel).toContainText("最後可信狀態：0 口 · 第 8 版");
+  await expect(panel.locator("table")).toHaveCount(0);
+});
+
+test("a failed positions read is 部位 UNKNOWN, while the rest of the page still renders", async ({ page }) => {
+  await page.route("**/api/portfolio/positions", route => route.fulfill({ status: 503, body: '{"error":"dashboard_unavailable"}' }));
+  await page.goto("/?scenario=holding");
+  const panel = section(page, "position-detail");
+  await expect(panel.locator(".panel-line")).toHaveText(/^部位 UNKNOWN持倉讀取失敗，不能當成空手$/);
+  await expect(panel.locator("table")).toHaveCount(0);
+  await expect(overview(page).locator(".status-item")).toHaveCount(4);
+  await expect(page.locator('[data-metric="position"] .status-value')).toHaveText("1 口 · 多單");
+});
+
+test("today reads the model ledger's positions; a past day keeps the session row and does not read them", async ({ page }) => {
+  const paths: string[] = [];
+  const sessions: string[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/") && url.pathname !== "/api/status") paths.push(url.pathname);
+    if (url.pathname === "/api/paper/session") sessions.push(url.searchParams.get("session") ?? "");
+  });
+  await page.goto("/?scenario=holding");
+  await expect(section(page, "position-detail").locator("tbody tr")).toHaveCount(1);
+  await expect(page.locator("#page-home #notice")).toContainText("頁面讀取");
+  // React StrictMode may abort and replay the initial effect in preview.
+  expect([...new Set(sessions)].sort()).toEqual(["day", "night"]);
+  expect([...new Set(paths)].sort()).toEqual(["/api/history/day", "/api/history/performance", "/api/paper/session", "/api/portfolio/positions"]);
+  paths.length = 0;
+  await page.evaluate(() => { window.location.hash = "#/day/2026-08-25"; });
+  await expect(overview(page).locator(".panel-title")).toHaveText("總覽 · 08/25");
+  await expect(page.locator("#page-home #notice")).toContainText("頁面讀取");
+  expect(paths).not.toContain("/api/portfolio/positions");
+  const headers = section(page, "position-detail").locator("thead th");
+  await expect(headers).toContainText(["進場（點）", "最近價格（點）", "停損（點）", "券商回報未實現"]);
+});
+
+test("a Portfolio day without price marks draws the recorded exit and stop levels, not a price line", async ({ page }) => {
+  await page.goto("/?scenario=unknown-day#/day/2026-08-25");
+  const chart = page.locator('[data-chart="trade-levels"]');
+  await expect(chart.locator("canvas").first()).toBeVisible();
+  await expect(chart).toHaveAttribute("aria-label", /不畫價格線.*出場 45,280（13:15） 毛 \+412 點 淨 \+4,040 TWD.*停損 44,476/);
+  await expect(page.locator('[data-chart="session-price"]')).toHaveCount(0);
+  await expect(page.getByTestId("price-empty")).toHaveCount(0);
+  await expect(page.getByTestId("price-toolbar")).toContainText("模型帳本 · 進場 0 · 出場 1");
+  await expect(section(page, "price").locator(".chart-note")).toHaveText(/^模型帳本不保存逐分鐘價格：只畫已記錄的進出場價與停損價，不畫價格線；進場點的時間是帳本確認時間，不是成交時間。$/);
+});
+
+test("the 交易日 tab names an unknown day and the proven days after it by their class", async ({ page }) => {
+  await page.goto("/?scenario=unknown-day");
+  await openOverviewTab(page, "交易日");
+  const list = page.getByRole("list", { name: "有紀錄的交易日" });
+  await expect(list.getByRole("link", { name: /08\/12/ }).locator(".day-flag")).toHaveText("未知（交易日未結算）");
+  await expect(list.getByRole("link", { name: /08\/13/ }).locator(".day-flag")).toContainText("第一個未知日之後");
+  // A proven day before the first unknown one carries no flag.
+  await expect(list.getByRole("link", { name: /08\/11/ }).locator(".day-flag")).toHaveCount(0);
 });

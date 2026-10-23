@@ -138,11 +138,13 @@ test("the minute tick and the refresh button reload only the active route's data
   await reloaded;
   expect([...new Set(paths)].sort()).toEqual(["/api/history/day", "/api/history/trades"]);
 
-  // Settings has nothing to read: the tick and the disabled refresh button request no page data.
+  // Settings shows the shell's /api/status read: the tick reads that, and no page data.
   await openSettings(page);
-  await expect(page.locator("#refresh")).toBeDisabled();
+  await expect(page.locator("#refresh")).toBeEnabled();
   paths.length = 0;
+  clockReads.length = 0;
   await page.clock.fastForward(60_000);
+  await expect.poll(() => clockReads.length).toBeGreaterThan(0);
   await page.waitForTimeout(300);
   expect(paths).toEqual([]);
 });
@@ -318,13 +320,15 @@ test("display time zone changes times but never trading dates", async ({ page })
   await expect(position).toContainText("2026/08/26 09:04 核對");
 });
 
-test("the navbar pill keeps event time and read time apart, and Runtime online stays UNKNOWN", async ({ page }) => {
+test("the navbar pill keeps event time and read time apart, and its Runtime part names the newest command without claiming online", async ({ page }) => {
   await page.goto("/?scenario=holding");
   await expect(page.locator("#page-home #notice")).toContainText("頁面讀取");
   await expect(pill(page).locator(".pill-label")).toHaveText("持倉中");
   await expect(pill(page).locator(".pill-event")).toHaveText(/^事件截至 2026\/08\/26 \d{2}:\d{2}$/);
   await expect(pill(page).locator(".pill-read")).toHaveText(/^讀取 \d{2}:\d{2}$/);
-  await expect(pill(page).locator(".pill-runtime")).toHaveText("Runtime UNKNOWN");
+  // The browser's clock is not the preview day, so the command time is its date.
+  await expect(pill(page).locator(".pill-runtime")).toHaveText(/^Runtime (\d{2}:\d{2}|08\/26) 完成$/);
+  await expect(pill(page)).not.toContainText("在線");
   await expect(page).toHaveTitle("(1) AI Quant Lab");
   // A history route reports its own data, not the home page's position.
   await navLink(page, "績效").click();
@@ -360,7 +364,8 @@ test("phones get a short top bar and a fixed bottom bar for the five routes", as
   // ≡ holds the full status, settings and logout.
   await page.locator("#account-menu-button").click();
   const menu = page.locator("#account-menu");
-  await expect(menu).toContainText("Runtime 在線：UNKNOWN");
+  await expect(menu).toContainText("最近指令 盤中風控輪詢 完成");
+  await expect(menu).toContainText("主機是否在線：UNKNOWN");
   await expect(menu).toContainText("每分鐘自動更新");
   await expect(menu.getByRole("link", { name: "登出" })).toBeVisible();
   expect(await noHorizontalScroll(page)).toBe(true);
@@ -422,7 +427,8 @@ test("on laptop widths the navbar keeps one row; what does not fit moves into th
       await page.locator("#account-menu-button").click();
       const menu = page.locator("#account-menu");
       await expect(menu).toContainText("每分鐘自動更新");
-      await expect(menu).toContainText("Runtime 在線：UNKNOWN");
+      await expect(menu).toContainText("最近指令 盤中風控輪詢 完成");
+      await expect(menu).toContainText("主機是否在線：UNKNOWN");
       await expect(menu).toContainText(/事件截至 2026\/08\/26/);
       // The navbar has the theme icon at these widths, so the menu does not repeat it.
       await expect(menu.getByRole("button", { name: "切換主題" })).toBeHidden();

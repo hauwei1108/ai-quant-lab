@@ -237,14 +237,17 @@ test("an unreconciled zero (account not reconciled or an order pending) is not s
   await expect(line.locator(".status-note")).toContainText("不能當成空手");
   await expect(pill(page).locator(".pill-label")).toHaveText("部位未核對");
   await expect(page).toHaveTitle("(—) AI Quant Lab");
-  const position = section(page, "position-detail");
-  await expect(position).toContainText("部位未核對");
-  await expect(position).toContainText("0 口 · 未核對，不能當成空手");
-  await expect(position).not.toContainText("目前沒有部位");
   // The detail does not claim "no trade and no position".
   const detail = section(page, "trade-detail");
   await expect(detail).toContainText("部位 UNKNOWN");
   await expect(detail).not.toContainText("沒有交易，也沒有持倉");
+  // A past day's position panel is the day's session row (today's is the model ledger's book).
+  await page.goto("/?scenario=holding#/day/2026-08-25");
+  await expect(page.locator('[data-page="home"]')).toContainText("回到今天");
+  const position = section(page, "position-detail");
+  await expect(position).toContainText("部位未核對");
+  await expect(position).toContainText("0 口 · 未核對，不能當成空手");
+  await expect(position).not.toContainText("目前沒有部位");
 });
 
 test("an open position that is not reconciled says so in words, not only by the light", async ({ page }) => {
@@ -295,7 +298,7 @@ async function expectWithheld(page: Page, reason: string | RegExp, absent: Array
 
 test("a held position whose account snapshot is stale shows its unrealized P&L as UNKNOWN, never a number", async ({ page }) => {
   await withholdMark(page, { reason: "snapshot_stale", captured: "T09:29:59+08:00", basis: "account_snapshot", asOf: "T09:29:59+08:00" });
-  await page.goto("/?scenario=holding");
+  await page.goto("/?scenario=holding#/day/2026-08-25");
   await expectWithheld(page, /帳戶快照 \S* ?09:29 已過期，不是目前損益/, []);
   // The snapshot time is a report, not a reconciliation.
   await expect(section(page, "position-detail")).toContainText("1（未核對）");
@@ -324,10 +327,15 @@ for (const { name, mark, reason, absent } of [
 }
 
 test("a known unrealized P&L names the snapshot that prices it", async ({ page }) => {
-  await page.goto("/?scenario=holding");
+  await page.goto("/?scenario=holding#/day/2026-08-25");
   const cell = section(page, "position-detail").locator('td[data-label="券商回報未實現"]');
   await expect(cell).toContainText("TWD");
   await expect(cell.locator(".fact-note")).toHaveText(/^帳戶快照 \S* ?\d{2}:\d{2}$/);
+  // Today's lot is priced by the model account's snapshot as well.
+  await page.goto("/?scenario=holding");
+  const lot = section(page, "position-detail").locator('td[data-label="未實現"]');
+  await expect(lot.locator(".pnl-tag")).toHaveText("+3,680 TWD");
+  await expect(lot.locator(".fact-note")).toHaveText(/^帳戶快照 \S* ?12:36$/);
 });
 
 test("a position whose evidence time is after now is held at most until now", async ({ page }) => {
@@ -340,7 +348,7 @@ test("a position whose evidence time is after now is held at most until now", as
     day.trades.trades = [];
     await route.fulfill({ response, json: day });
   });
-  await page.goto("/?scenario=holding");
+  await page.goto("/?scenario=holding#/day/2026-08-25");
   await expect(section(page, "position-detail").locator('td[data-label="持有"]')).toHaveText("1 小時 30 分");
 });
 

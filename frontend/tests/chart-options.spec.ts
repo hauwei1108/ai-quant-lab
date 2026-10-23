@@ -6,6 +6,7 @@ import { describeModelEquity, modelEquityOption } from "../src/charts/options/mo
 import { describePnlDistribution, pnlDistributionOption } from "../src/charts/options/pnl-distribution";
 import { bucketTooltip, describePnlTrend, pnlTrendOption, recordedDays } from "../src/charts/options/pnl-trend";
 import { sessionChartModel, sessionPriceOption, sessionTooltip, type SessionPriceInput } from "../src/charts/options/session-price";
+import { describeTradeLevels, levelTooltip, tradeLevelsModel, tradeLevelsOption } from "../src/charts/options/trade-levels";
 import { describeTradeScatter, tradeScatterOption } from "../src/charts/options/trade-scatter";
 import { currentZoom, keepZoom, zoomText } from "../src/charts/zoom";
 import { init, type ChartOption } from "../src/charts/echarts";
@@ -483,4 +484,63 @@ test("the trade scatter draws a long as a circle and a short as a diamond in the
   const text = option.tooltip.formatter({ seriesId: "short", dataIndex: 0 });
   for (const part of ["空單", "TMF202609", "-300 TWD", "保護性停損", "1 日"]) expect(text).toContain(part);
   expect(describeTradeScatter(trades)).toBe("逐筆交易的出場時間與扣費後淨損益，共 3 筆：獲利 1 筆、虧損 1 筆，最佳 +500 TWD，最差 -300 TWD");
+});
+
+test("trade levels: pins at the ledger's recorded times, the exit labelled by its net, a stop segment only between two pins, and no price or entry-price line", () => {
+  const palette = readPaletteForTest();
+  const trade = (id: string, fields: Partial<HistoricalTrade>) => ({ id, source: "portfolio_ledger", lifecycle: "closed", direction: "long", side: "Buy",
+    entry_trading_date: "2026-08-26", exit_trading_date: "2026-08-26", entry_recorded_at: null, entry_authorized_at: null, entry_price_twd: 45000,
+    exit_at: null, exit_price_twd: null, stop_price_twd: 44600, net_pnl_twd: null, ...fields }) as unknown as HistoricalTrade;
+  const trades = [
+    // Opened and closed today: entry confirmed, exit filled, so the stop is a segment.
+    trade("round", { entry_recorded_at: taipei("09:01"), entry_authorized_at: taipei("09:00"), exit_at: taipei("10:30"), exit_price_twd: 45120, net_pnl_twd: 1040 }),
+    // Only authorized (no confirmation time), still open: an authorized entry pin and a stop tick.
+    trade("authorized", { lifecycle: "open", direction: "short", side: "Sell", entry_authorized_at: taipei("11:00"), entry_price_twd: 45200, stop_price_twd: 45600, exit_trading_date: null }),
+    // Carried in from an earlier day and closed at a loss: no entry pin, a stop tick at the exit.
+    trade("carried", { entry_trading_date: "2026-08-25", entry_recorded_at: "2026-08-25T10:00:00+08:00", exit_at: taipei("12:00"), exit_price_twd: 44700, net_pnl_twd: -3160 }),
+    // Not a model-ledger row: never drawn.
+    trade("legacy", { source: "runtime_evidence", entry_recorded_at: taipei("09:30"), exit_at: taipei("09:40"), exit_price_twd: 45100, net_pnl_twd: 900 }),
+  ];
+  const model = tradeLevelsModel(trades, "2026-08-26");
+  expect(model.pins.map(pin => [pin.tradeId, pin.kind, pin.at, pin.price])).toEqual([
+    ["round", "entry_confirmed", at0826("09:01"), 45000], ["round", "exit", at0826("10:30"), 45120],
+    ["authorized", "entry_authorized", at0826("11:00"), 45200], ["carried", "exit", at0826("12:00"), 44700],
+  ]);
+  expect(model.pins.find(pin => pin.tradeId === "carried")).toMatchObject({ points: -300, netTwd: -3160 });
+  expect(model.stops).toEqual([
+    { from: at0826("09:01"), to: at0826("10:30"), price: 44600, tradeId: "round" },
+    { from: at0826("11:00"), to: null, price: 45600, tradeId: "authorized" },
+    { from: at0826("12:00"), to: null, price: 44600, tradeId: "carried" },
+  ]);
+  // The axis frames the pins with at least 30 minutes on each side; nothing is drawn across it.
+  expect([model.start, model.end]).toEqual([at0826("08:31"), at0826("12:30")]);
+
+  type LevelsForTest = { dataZoom?: unknown; tooltip: { trigger: string; formatter: (params: unknown) => string };
+    series: Array<{ id: string; type: string; symbol?: string; data: Array<[number, number] | { value: [number, number]; label?: { formatter: string; color: string; borderColor: string } }>; endLabel?: { show: boolean; formatter: string }; lineStyle?: { type: string; color: string } }> };
+  const option = tradeLevelsOption(model, palette) as unknown as LevelsForTest;
+  expect(option.series.map(series => series.id)).toEqual(["entries-long", "entries-short", "exits", "stop-round", "stop-ticks"]);
+  expect(option.series.some(series => /price|entry-level/.test(series.id))).toBe(false);
+  const lines = option.series.filter(series => series.type === "line");
+  expect(lines.map(series => series.id)).toEqual(["stop-round"]);
+  for (const line of lines) {
+    expect(line.endLabel).toMatchObject({ show: true, formatter: "停損 44,600" });
+    expect(line.data.filter(point => Array.isArray(point) && point[1] !== null)).toHaveLength(2);
+    expect(line.lineStyle).toMatchObject({ type: "dashed", color: palette.warn });
+  }
+  const exits = option.series.find(series => series.id === "exits")!.data as Array<{ value: [number, number]; label: { formatter: string; color: string; borderColor: string } }>;
+  expect(exits.map(item => item.label.formatter)).toEqual(["+1,040 TWD", "-3,160 TWD"]);
+  expect(exits.map(item => [item.label.color, item.label.borderColor])).toEqual([[palette.pnlUp, palette.pnlUp], [palette.pnlDown, palette.pnlDown]]);
+  const ticks = option.series.find(series => series.id === "stop-ticks")!;
+  expect(ticks.symbol).toBe("rect");
+  expect(option.dataZoom).toBeUndefined();
+  expect(option.tooltip.trigger).toBe("item");
+  expect(option.tooltip.formatter({ seriesId: "entries-long", dataIndex: 0 })).toMatch(/^開倉確認 09:01 · 多單 · 45,000 點（成交時間未保存）$/);
+  expect(option.tooltip.formatter({ seriesId: "entries-short", dataIndex: 0 })).toMatch(/^授權時間 11:00（非確認、非成交） · 空單 · 45,200 點$/);
+  expect(option.tooltip.formatter({ seriesId: "exits", dataIndex: 1 })).toBe("出場成交 12:00 · 44,700 點 · 毛 -300 點 · 淨 -3,160 TWD");
+  expect(levelTooltip(model.pins[1])).toBe("出場成交 10:30 · 45,120 點 · 毛 +120 點 · 淨 +1,040 TWD");
+  const label = describeTradeLevels(model);
+  for (const part of ["不畫價格線", "出場 45,120（10:30） 毛 +120 點 淨 +1,040 TWD", "停損 44,600（09:01–10:30）", "停損 44,600（12:00）"]) expect(label).toContain(part);
+
+  // A day whose only trade is not on the model ledger has nothing to draw.
+  expect(tradeLevelsModel([trades[3]], "2026-08-26").pins).toEqual([]);
 });

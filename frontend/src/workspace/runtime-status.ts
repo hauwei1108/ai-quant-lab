@@ -85,7 +85,9 @@ export interface RuntimeSummary {
 const incomplete = "指令紀錄可能不完整（寫入端佇列滿時會丟棄）。";
 const hostSentence = "Dashboard 無法探測主機，主機是否在線 UNKNOWN。";
 const cacheSentence = "Runtime 資料庫無法讀取，指令紀錄來自快取，可能不是最新";
-const databaseSentence = "無法讀取 Runtime 資料庫；這不代表 Paper 已停止或仍在執行。";
+/** data_sources.runtime_db is unavailable: said with every read failure and the data sources. */
+export const runtimeDatabaseSentence = "無法讀取 Runtime 資料庫；這不代表 Paper 已停止或仍在執行";
+const databaseSentence = runtimeDatabaseSentence + "。";
 
 // The display-time-zone calendar date of an instant, as YYYY/MM/DD.
 const civilDate = (value: string | number) => formatTime(new Date(value).toISOString()).slice(0, 10);
@@ -113,3 +115,24 @@ export function runtimeSummary(state: AsyncState<StatusResponse>, now: number): 
   const line = (pick.basis === "failed_today" ? "今日 " : "最近指令 ") + stage + " " + pick.word + " · " + formatEventTime(pick.at, now);
   return summary("Runtime " + when + " " + pick.word, line, pick.word === "已開始" ? "已開始不代表正在正常執行。" : "");
 }
+
+const outcomeLabels: Record<NonNullable<StatusCommand["last_outcome"]>, string> = {
+  closed: "已平倉", opened: "已開倉", order_intent_authorized: "已授權委託", risk_rejected: "風控拒絕", no_action: "無動作", unknown: "結果未知",
+};
+/** What a command's last run did, as the Operation Log recorded it. */
+export const commandOutcomeLabel = (outcome: StatusCommand["last_outcome"]) => (outcome ? outcomeLabels[outcome] : "結果未知");
+
+const ledgerLabels: Record<StatusResponse["ledger"]["status"], string> = { verified: "已驗證", untrusted: "未通過驗證", unverified: "驗證未更新", unavailable: "無法讀取" };
+/** The model ledger as /api/status sees it: its state, then its revision, time and a pending order. */
+export function ledgerText(ledger: StatusResponse["ledger"], now: number): { value: string; note: string } {
+  const parts = [ledger.revision === null ? "版本未知" : "第 " + ledger.revision + " 版", ...(ledger.recorded_at ? [formatEventTime(ledger.recorded_at, now)] : []),
+    ...(ledger.pending_order === true ? ["有待處理委託"] : [])];
+  return { value: ledgerLabels[ledger.status], note: parts.join(" · ") };
+}
+
+/** Whether the Paper Release was corroborated by the Runtime's own records. */
+export const corroborationText = (corroborated: boolean | null) => (corroborated === true ? "已互相印證" : corroborated === false ? "未印證" : "無法檢查");
+
+const severityLabels: Record<string, string> = { critical: "嚴重", major_anomaly: "重大異常", warning: "警告" };
+/** An alert's severity in words; an unfamiliar one is shown as-is. */
+export const alertSeverityLabel = (severity: string | null) => (severity ? severityLabels[severity] ?? severity : "等級未知");

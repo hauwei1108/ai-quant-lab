@@ -13,9 +13,19 @@ control buttons. The teal navbar is one 50px row and sticky at every width, so t
 "PAPER · SIMULATION" badge (the only Paper/Live cue; both modes use the same teal)
 never scrolls off the screen. From 1366px it holds the wordmark, the badge, five
 text links, the theme icon, the status pill (state · event time · read time ·
-Runtime UNKNOWN), "每分鐘自動更新", ↻ and the AQ ▾ menu (settings, logout). Narrower
-laptops move the Runtime part, the auto-refresh note and then (under 1200px) the
-event time into the AQ menu. Under 980px the links become a fixed bottom bar of
+Runtime part) with an ⓘ beside it, "每分鐘自動更新", ↻ and the AQ ▾ menu (settings,
+logout). The Runtime part is the newest `paper-portfolio.*` command of `/api/status`
+in a fixed short form ("Runtime 12:35 完成", "Runtime 10/17 完成" for another day):
+today's failed command wins over a later success, then a run of today without its
+end for over 10 minutes (未見結束, by its start time), then the newest (today's when
+there is any); a start within 10 minutes is 已開始, which claims only that a start
+was recorded. It has no light and never claims the Runtime or the host is online;
+it is the first part to shrink, so the page's own state keeps its width. Its ⓘ
+(keyboard and tap) says the command log may be incomplete, that the host is
+UNKNOWN, and, when the Runtime database cannot be read, that the commands come from
+the cache and may not be current. Narrower laptops move the Runtime part (as the
+line "最近指令 … · time" and 主機是否在線：UNKNOWN), the auto-refresh note and then
+(under 1200px) the event time into the AQ menu. Under 980px the links become a fixed bottom bar of
 icons and the top row keeps the wordmark, the badge, the short status, ↻ and ≡;
 on phones the status pill is a row under it that scrolls away. Status lights are
 never green: teal, amber, orange or grey (the navbar's lights keep their dark-theme
@@ -33,11 +43,26 @@ next trading day at 15:00 and skips weekends and holidays, so it is never the
 browser's civil date. While the server has not confirmed it (the read is pending
 or failed, or no exchange calendar covers the date) home says 交易日未確認 and
 reads no day data; a day view (`#/day/...`) and the other pages still read their
-own data.
+own data. That `/api/status` read is shared: the shell publishes each settled read
+(`src/workspace/runtime-status.ts`) and the pill, the menu, the home 一般 tab and
+Settings show it, so nothing reads the route a second time. ↻ works on every route;
+on Settings it reads only `/api/status`. When a page's required read fails while
+`/api/status` says the Runtime database cannot be read, the failure adds
+無法讀取 Runtime 資料庫；這不代表 Paper 已停止或仍在執行.
 
-Settings are stored only in the browser (`localStorage`, every access guarded):
-theme (dark by default, light, or follow the system) and display time zone
-(Asia/Taipei by default, UTC, or the browser's). The theme is applied before the
+Settings (`#/settings`) has two cards, side by side from 980px. Dashboard 設定 holds
+the display preferences, stored only in the browser (`localStorage`, every access
+guarded): theme (dark by default, light, or follow the system) and display time zone
+(Asia/Taipei by default, UTC, or the browser's). Runtime 狀態 shows the shared
+`/api/status` read and its read time: the Paper Release with its state and
+corroboration, the bound and Worker-reported Paper image digests (shortened) and
+whether they match, one line for what the Dashboard cannot see (host state, the
+running Paper image and the Dashboard image: UNKNOWN), the session and calendar, the
+model ledger, the data sources (with the Runtime-database sentence above when it is
+unreadable, and that commands then come from the cache), the cache, every command
+stage with its raw code (a run without its end shows 未見結束, never the previous
+run's end; the log may be incomplete), and the latest alerts with their delivery,
+the total and that whether they were handled is UNKNOWN. The theme is applied before the
 first render because CSP forbids inline scripts. The time zone changes instants
 (fills, decisions, events); trading dates are always the Taipei exchange date.
 Profit is red and loss is green (Taiwan convention) through the `--pnl-up` and
@@ -81,17 +106,36 @@ window shown.
   win probability; AI advice, rationales and the frozen candidates under
   展開), the vertical stage timeline and four performance rows for the Paper
   period; 交易日 with the date picker and the recorded days (net P&L tags, the
-  selected day teal, a click switches the page); 風險 with the system-level
+  selected day teal, a click switches the page; a day that is not plainly proven
+  is flagged by its class: unknown with its reason, in progress, before the
+  ledger, or a proven day after the first unknown one); 風險 with the system-level
   limits only (contracts, daily loss, EOD flat, broker connection); 覆盤 with
   the Paper day/night evidence and the daily review; 一般 with the mode,
-  strategy version, contract, Paper period and data sources. The right 9 (8)
+  strategy version, contract, Paper period and data sources, then the Runtime
+  rows of `/api/status` (the newest command with its outcome and the host
+  UNKNOWN, the Paper Release, the model ledger, the alerts) and one footnote that
+  whether alerts were handled is UNKNOWN. The right 9 (8)
   columns are the price chart (viewport height − 56, at least 640px, on a day
-  without marks too), 目前部位 (250px; UNKNOWN, an unverified zero, a reconciled
+  without marks too), 目前部位, 交易明細 and 最近交易. On today's Paper page
+  目前部位 is the model ledger's book from `/api/portfolio/positions`: every
+  status other than flat or holding leads with 部位 UNKNOWN (a failed read, an
+  unavailable or untrusted ledger with its last trusted state, a pending order or
+  another program's Paper trades, each named in a banner), and an unknown book
+  without lots is a line, never an empty table. Above the lots is the model
+  account: its equity with the snapshot time (not called current unless the
+  unrealized part is known), the net realized since the ledger began and the
+  unrealized total, or UNKNOWN with the reason; another program's trades make the
+  equity and the unrealized total UNKNOWN. A lot row shows its holding type
+  (日內/跨日), strategy, contract, side, contracts, entry and stop in index points,
+  planned loss, holding days of its maximum, the open confirmation time and its
+  unrealized P&L, shown only when the account snapshot determines it. The panel is
+  250px for one lot and grows with two lots or a banner. A past day and Live keep
+  the day's session position (250px; UNKNOWN, an unverified zero, a reconciled
   zero and an open position are distinct: only a reconciled zero is 空手, and an
   unverified one reads "0 口 · 未核對，不能當成空手" in the pill, the tab title
-  "(—)" and the panel; a frame narrower than the table shows cells as cards),
-  交易明細 (300px: 一般 | 停損 with the distance to the stop | 委託 [n], opening on
-  the date's newest trade, else the open position) and 最近交易 (300px, the date's
+  "(—)" and the panel; a frame narrower than the table shows cells as cards).
+  交易明細 is 300px (一般 | 停損 with the distance to the stop | 委託 [n], opening on
+  the date's newest trade, else the open position), and so is 最近交易 (the date's
   trades, five rows, "全部 →"). The date's trades are the Portfolio round trips
   entered or exited that trading day (read model v2); an open lot is listed on
   its entry day only, and after it the open position stands for it. When the day or night session recorded a Risk
@@ -115,8 +159,14 @@ window shown.
   report; it is a 90px strip under the main chart. An exit's points label sits on
   the panel colour in a frame of its P&L colour, beside the pin. A position carried
   in from an earlier day is named in the toolbar ("進場 … @ price（不在本日圖內）").
-  A date without marks keeps the full pane and shows one centred line instead of a
-  chart.
+  A Portfolio date has no marks (the model ledger keeps none), so the pane draws
+  only the levels its model-ledger trades recorded: entry pins at the ledger's open
+  confirmation (or the Risk authorization, said so), exit pins labelled with the
+  net TWD in its P&L colour, and the stop as a dashed segment between a trade's two
+  pins or a tick at its one pin; there is no price line and no entry-price line,
+  and the note says the entry time is not a fill time. A date with neither keeps
+  the full pane and shows one centred line instead of a chart (with the open
+  position's entry and stop in words when the session knows one).
 - Performance (`#/performance`, FreqUI's Dashboard) reads `/history/performance`
   (required), `/history/trades?limit=500` and `/portfolio/equity`; a failed trades or
   equity read is one line in its own panels, never 0 or "no trades". The toolbar

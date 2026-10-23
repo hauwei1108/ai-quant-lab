@@ -1,8 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { DataStatusNotice, EmptyBlock, ErrorBlock, LoadingBlock, Panel } from "../../components";
+import { DataStatusNotice, EmptyBlock, LoadingBlock, Panel } from "../../components";
 import { codeLabel, formatNumber, formatTime, humanize } from "../../format";
 import type { HistoricalOperation, HistoryRange } from "../../types";
-import { historyStatus, PageFrame, SelectRange } from "../page-primitives";
+import { historyStatus, PageFrame, PageReadError, SelectRange } from "../page-primitives";
 import { useLogsData } from "../use-dashboard-data";
 
 type StatusFilter = "all" | "failed" | "skipped";
@@ -59,7 +59,7 @@ export function LogsPage({ refreshNonce, onRefresh }: { refreshNonce: number; on
           {total !== null && total > data.events.length ? ` · 只列出最近 ${data.events.length} 個` : ""}
         </span>}
       </>}>
-      {state.loading && !data ? <LoadingBlock /> : state.error ? <ErrorBlock message={state.error} /> : data ? (
+      {state.loading && !data ? <LoadingBlock /> : state.error ? <PageReadError message={state.error} /> : data ? (
         <div className="grid">
           <DataStatusNotice status={data.data_status} message={data.data_message} missingDates={data.missing_dates} />
           <div className="log-pane">

@@ -8,11 +8,11 @@ import { scatterTrades } from "../../charts/options/trade-scatter";
 import { PnlDistributionChart } from "../../charts/pnl-distribution-chart";
 import { PnlTrendChart } from "../../charts/pnl-trend-chart";
 import { TradeScatterChart } from "../../charts/trade-scatter-chart";
-import { CodeLabel, DataStatusNotice, EmptyBlock, ErrorBlock, Facts, HistoricalTradeTable, LoadingBlock, Pager, Panel, PnlTag, StatusBadge, usePage, type Fact } from "../../components";
+import { CodeLabel, DataStatusNotice, EmptyBlock, Facts, HistoricalTradeTable, LoadingBlock, Pager, Panel, PnlTag, StatusBadge, usePage, type Fact } from "../../components";
 import { dayEvidenceLabel, formatEventTime, formatMoney, formatNumber, formatPercent, formatPercentValue, formatShortDate, formatWeekday, pnlClass } from "../../format";
 import { routeHash } from "../../router";
 import type { HistoricalPerformanceResponse, HistoricalTradesResponse, HistoryRange, PerformancePoint, PortfolioEquityResponse } from "../../types";
-import { historyStatus, PageFrame, RangeControls, useIsPhone } from "../page-primitives";
+import { historyStatus, PageFrame, PageReadError, RangeControls, useIsPhone } from "../page-primitives";
 import { usePerformanceData } from "../use-dashboard-data";
 
 // Trades a page and period rows shown before "顯示全部": phones show fewer, so the
@@ -55,7 +55,7 @@ export function PerformancePage({ today, refreshNonce }: { today: string; refres
       </div>
       {performance && <DayCounts performance={performance} />}
     </>}>
-    {state.loading && !data ? <LoadingBlock /> : state.error ? <ErrorBlock message={state.error} /> : data && performance ? <div className="grid">
+    {state.loading && !data ? <LoadingBlock /> : state.error ? <PageReadError message={state.error} /> : data && performance ? <div className="grid">
       <DataStatusNotice status={performance.data_status} message={performance.data_message} missingDates={performance.missing_dates} />
       <div className="page-column span-8">
         <SummaryPanel performance={performance} equity={data.equity} today={today} />

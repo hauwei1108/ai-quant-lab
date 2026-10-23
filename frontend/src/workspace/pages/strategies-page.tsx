@@ -2,7 +2,7 @@ import { useState } from "react";
 import { DataStatusNotice, EmptyBlock, ErrorBlock, Facts, LoadingBlock, Panel, PnlTag, StatusBadge } from "../../components";
 import { formatMoney, formatNumber, formatPercent, formatSignedNumber, formatTime, humanize, pnlClass, strategyName } from "../../format";
 import type { HistoricalStrategiesResponse, HistoryRange, ResearchTrial, StrategyPerformance, StrategyProfile } from "../../types";
-import { historyStatus, PageFrame, SelectRange } from "../page-primitives";
+import { historyStatus, PageFrame, PageReadError, SelectRange } from "../page-primitives";
 import { useStrategiesData } from "../use-dashboard-data";
 
 // One row of the strategy list: a strategy version from the deployed library, the
@@ -44,7 +44,7 @@ export function StrategiesPage({ refreshNonce }: { refreshNonce: number }) {
   const selected = entries.find(item => item.key === selectedKey) ?? entries[0] ?? null;
   return <PageFrame page="strategies" title="策略研究" state={state} status={historyStatus(data)}
     toolbar={<label className="inline-filter" htmlFor="strategies-range">Paper 期間 <SelectRange id="strategies-range" value={range} setValue={setRange} /></label>}>
-    {state.loading && !data ? <LoadingBlock /> : state.error ? <ErrorBlock message={state.error} /> : data ? <div className="grid">
+    {state.loading && !data ? <LoadingBlock /> : state.error ? <PageReadError message={state.error} /> : data ? <div className="grid">
       <DataStatusNotice status={data.data_status} message={"Paper 紀錄：" + data.data_message} missingDates={data.missing_dates} />
       <Panel title="策略" span={3} flush section="strategy-list" className="column-fill">
         {entries.length ? <ul className="select-list" aria-label="策略清單">
