@@ -1001,9 +1001,10 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         for retired in ('agent-paper-prepare-release','agent-paper-activate','agent-paper-rehearse-premarket-input','agent-paper-rehearse-intraday-input'):
             self.assertNotIn(retired,allowed)
             self.assertNotIn(retired,workflow)
-        portfolio = self.agent_paper_script.split('run_portfolio_rehearsal() {',1)[1].split('\n}\n',1)[0]
-        for guard in ('paper-portfolio rehearse-open','--initialize-if-missing','.broker_order_created == false','.transaction_authority == false','.pending_order == false'):
+        portfolio = (ROOT / 'internal/papercontrol/capability_portfolio.go').read_text(encoding='utf-8')
+        for guard in ('"paper-portfolio", "rehearse-open"','"--initialize-if-missing"','value["broker_order_created"] != false','value["transaction_authority"] != false','value["pending_order"] != false'):
             self.assertIn(guard,portfolio)
+        self.assertNotIn('run_portfolio_rehearsal', self.agent_paper_script)
         self.assertIn('paper-release-recover',workflow)
         self.assertIn('test "$WORKFLOW_REF" = refs/heads/main',workflow)
 

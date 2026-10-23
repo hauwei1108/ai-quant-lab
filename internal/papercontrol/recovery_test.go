@@ -56,6 +56,7 @@ const recoveryTestImage = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 func newRecoveryFixture(t *testing.T) *recoveryFixture {
 	t.Helper()
 	f := &recoveryFixture{t: t, now: time.Date(2026, 10, 1, 19, 20, 0, 0, time.FixedZone("Asia/Taipei", 8*3600)), image: recoveryTestImage, review: true, invocation: "original", locks: &recoveryTestLocks{held: map[string]int{}}}
+	adapterRoute(t)
 	root := t.TempDir()
 	var err error
 	f.r, err = NewRecovery(Config{Root: root, StateDir: filepath.Join(root, "host"), Runner: recoveryTestRunner(f.run), Locks: f.locks, Now: func() time.Time { return f.now }, Emit: func(e Event) { f.events = append(f.events, e) }, ShareFile: func(string) error { return nil }})
@@ -79,6 +80,26 @@ func (f *recoveryFixture) write(path string, raw []byte) {
 	}
 }
 func recoveryTestObject(o any) CommandResult { return CommandResult{Stdout: recoveryCanonical(o)} }
+
+// adapterRoute sends the Go-owned capabilities back through the fixture's
+// command fake as the retired adapter's argument vector, so a caller's test
+// keeps stubbing the capability at the command boundary. Tests of the Go
+// capabilities themselves call them directly.
+func adapterRoute(t *testing.T) {
+	t.Helper()
+	previous := hostCapability
+	hostCapability = func(c *Controller, ctx context.Context, name string, args []string) (CommandResult, error) {
+		result, err := c.cfg.Runner.Run(ctx, Command{Name: c.cfg.Tools, Args: append([]string{name}, args...), Timeout: 25 * time.Minute, Env: c.adapterEnvironment()})
+		if err != nil {
+			return result, fail("capability_unavailable")
+		}
+		if result.ExitCode != 0 {
+			return result, fail("capability_failed")
+		}
+		return result, nil
+	}
+	t.Cleanup(func() { hostCapability = previous })
+}
 func (f *recoveryFixture) run(ctx context.Context, c Command) (CommandResult, error) {
 	f.calls = append(f.calls, c)
 	if f.before != nil {

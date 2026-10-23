@@ -32,7 +32,7 @@ class DecisionWorkerMountTests(unittest.TestCase):
     def check_worker(self, *, market_present, daily, failed=False, codex=False):
         source = (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
         helper = source[source.index("add_daily_roster_mount() {"):source.index("\ncase ")]
-        availability = source[source.index("agent_market_root_available() {"):source.index("capture_inputs() {")]
+        availability = source[source.index("agent_market_root_available() {"):source.index("rehearse_agent_paper_decision() {")]
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             paper = root / "paper"

@@ -46,6 +46,17 @@ type hostFixture struct {
 	createFail              bool
 	stopFails               bool
 	commandHook             func(text string)
+	exec                    func(c Command) (CommandResult, bool)
+	runs                    func(c Command) (CommandResult, bool)
+	diagnostics             []diagnosticRecord
+	recorder                string
+}
+
+// diagnosticRecord is one call of the passive diagnostics recorder: its
+// arguments and the payload it received on stdin.
+type diagnosticRecord struct {
+	args    []string
+	payload string
 }
 
 func newHostFixture(t *testing.T) *hostFixture {
@@ -208,6 +219,13 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			return out("[]")
 		case c.Args[0] == "ps":
 			return out(f.psNames)
+		case c.Args[0] == "run" && !strings.HasPrefix(decisionArg(c.Args, "--name"), "aiql-shioaji-"):
+			if f.runs != nil {
+				if result, ok := f.runs(c); ok {
+					return result, nil
+				}
+			}
+			f.t.Fatal("unexpected container run", text)
 		case c.Args[0] == "run":
 			stage := strings.TrimSuffix(strings.TrimPrefix(decisionArg(c.Args, "--name"), "aiql-shioaji-"), "-validation")
 			if f.probeHook != nil {
@@ -218,7 +236,14 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 				f.t.Fatal("unexpected probe", text)
 			}
 			return result, nil
-		case c.Args[0] == "rm" || c.Args[0] == "stop" || c.Args[0] == "exec":
+		case c.Args[0] == "exec":
+			if f.exec != nil {
+				if result, ok := f.exec(c); ok {
+					return result, nil
+				}
+			}
+			return out("")
+		case c.Args[0] == "rm" || c.Args[0] == "stop":
 			return out("")
 		case c.Args[0] == "restart":
 			f.containers[last] = "running"
@@ -306,6 +331,13 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 		current, _ := deploymentPointer(f.cfg, "paper")
 		return out(filepath.Join(f.brokerDir, "releases", strings.TrimPrefix(current, "sha256:")))
 	case "python3":
+		if f.recorder != "" && len(c.Args) > 2 && c.Args[0] == "-B" && c.Args[1] == f.recorder {
+			if len(c.ExtraFiles) != 0 || !strings.Contains(strings.Join(c.Env, " "), "AIQL_PAPER_CONTAINER="+f.cfg.Paper) {
+				f.t.Fatal("recorder call must not inherit locks and names the Paper container", text)
+			}
+			f.diagnostics = append(f.diagnostics, diagnosticRecord{args: append([]string{}, c.Args[2:]...), payload: string(c.Input)})
+			return out("")
+		}
 		if c.Args[0] == "-m" && c.Args[1] == "venv" {
 			if err := os.MkdirAll(filepath.Join(c.Args[2], "bin"), 0o755); err != nil {
 				f.t.Fatal(err)

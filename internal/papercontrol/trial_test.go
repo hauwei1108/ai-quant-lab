@@ -48,6 +48,7 @@ type trialFixture struct {
 
 func newTrialFixture(t *testing.T) *trialFixture {
 	t.Helper()
+	adapterRoute(t)
 	root := t.TempDir()
 	source, err := filepath.Abs("../..")
 	if err != nil {

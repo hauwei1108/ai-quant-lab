@@ -85,7 +85,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
     def test_aws_agent_has_bounded_local_snapshot_and_decision_bridge(self):
         source = paper_tools_source()
         self.assertFalse((ROOT / ".github/workflows/agent-paper-decisions.yml").exists())
-        self.assertIn("capture_inputs()", source)
+        self.assertNotIn("capture_inputs()", source)
+        self.assertIn("func (c *Controller) captureInputs(", (ROOT / "internal/papercontrol/capability_input.go").read_text(encoding="utf-8"))
         self.assertIn("run_decision_container()", source)
         self.assertIn("--cap-drop ALL", source)
         self.assertIn("--mount", source)
@@ -132,10 +133,9 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         source = paper_tools_source()
         self.assertIn('src=$premarket_host,dst=/opt/aiql/.paper-inputs/premarket.json,readonly', source)
         self.assertIn("paper_position", (ROOT / "internal/agentpaper/input.go").read_text(encoding="utf-8"))
-        capture = source[source.index("capture_inputs() {"):source.index("rehearse_agent_paper_decision() {")]
-        self.assertIn('premarket_decision_container="/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json"', capture)
-        self.assertIn('capture_args+=(--preserve-broker-context)', capture)
-        self.assertIn('capture_args+=(--decision "$premarket_decision_container")', capture)
+        capture = (ROOT / "internal/papercontrol/capability_input.go").read_text(encoding="utf-8")
+        self.assertIn('premarketDecision = containerInbox + "/premarket.json"', capture)
+        self.assertIn('args = append(args, "--preserve-broker-context", "--decision", premarketDecision)', capture)
         self.assertNotIn("stage_decision", capture)
 
 

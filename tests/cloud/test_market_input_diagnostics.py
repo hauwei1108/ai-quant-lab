@@ -208,64 +208,6 @@ printf 'original-command-exit=%s\n' "$result"
             self.assertEqual(events[0]["operation_log"], "not_applicable")
             self.assertNotIn("PRIVATE_SECRET", result.stdout + result.stderr)
 
-    @unittest.skipUnless(BASH and shutil.which("jq"), "Bash and jq required")
-    def test_real_prepare_input_distinguishes_archive_failure_from_rejected_market_roots(self):
-        source = (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
-        helpers = source[source.index("paper_market_stage() {"):source.index("sync_agent_market_roots() {")]
-        prepare = source[source.index("capture_inputs() {"):source.index("rehearse_agent_paper_decision() {")]
-        archive = source[source.index("archive_agent_market_roots() {"):source.index("agent_market_root_available() {")]
-        for archive_failure, missing_roots, validate_code in ((True, False, 0), (False, True, 0), (False, False, 5)):
-            with self.subTest(archive_failure=archive_failure, missing_roots=missing_roots, validate_code=validate_code), tempfile.TemporaryDirectory() as folder:
-                root = Path(folder)
-                (root / "context.json").write_text('{"daily_context_schema_version":1}')
-                functions = (helpers + archive + prepare).replace(
-                    "/usr/local/bin/market_input_diagnostics.py", shlex.quote((ROOT / "deploy/host/market_input_diagnostics.py").as_posix())
-                ).replace("export_root=/srv/aiql/paper/exports/agent-paper-inputs", "export_root=" + shlex.quote((root / "exports").as_posix()))
-                fixture = dict(cash_only_reason="market_data_unavailable" if missing_roots or archive_failure else "",
-                               market_roots=[] if missing_roots or archive_failure else [{"file_count": 1}])
-                harness = r'''set -euo pipefail
-PAPER_CONTAINER=fixture
-RUNTIME_CONTEXT=/fixture/context
-RUNTIME_CONTEXT_HOST="$TEST_ROOT/context.json"
-TRIAL_RUNTIME_CONTEXT=/fixture/trial
-INBOX_ROOT="$TEST_ROOT/inbox"
-python3() { command "$TEST_PYTHON" "$@"; }
-timeout() { shift 2; "$@"; }
-jq() { command jq "$@" | tr -d '\r'; }
-date() { if [[ "$*" = *yesterday* ]]; then printf 2026-09-30; else printf 2026-10-01; fi; }
-install() { mkdir -p "${!#}"; }
-chown() { :; }
-chmod() { :; }
-read_agent_market_roots() { AGENT_MARKET_ROOTS=(workspace/data/market/finmind/TaiwanFuturesDaily/TX); AGENT_MARKET_AVAILABLE_ROOTS=("${AGENT_MARKET_ROOTS[@]}"); AGENT_MARKET_FAILED_ROOTS=(); }
-sync_agent_market_roots() { return 0; }
-tar() { if test "$ARCHIVE_FAILURE" = true; then return 2; fi; printf data >"$4"; }
-docker() {
- case "$*" in
-  *' capture-input '*) printf '%s' "$SNAPSHOT" >"$TEST_ROOT/inbox/2026-10-01/premarket.input.json.pending"
-     printf '%s\n' "$*" >"$TEST_ROOT/capture-arguments";;
-  *' validate-input '*) return "$VALIDATE_CODE";;
-  *) return 1;;
- esac
-}
-''' + functions + "\ncapture_inputs premarket\n"
-                env = dict(os.environ, TEST_ROOT=root.as_posix(), TEST_PYTHON=Path(sys.executable).as_posix(),
-                           ARCHIVE_FAILURE=str(archive_failure).lower(), VALIDATE_CODE=str(validate_code),
-                           SNAPSHOT=json.dumps(fixture))
-                result = subprocess.run([BASH, "-s"], input=harness, text=True, capture_output=True,
-                                        cwd=ROOT, env=env, timeout=10)
-                self.assertEqual(result.returncode, validate_code, result.stderr)
-                events = [json.loads(line[len("aiql-diagnostic "):]) for line in result.stderr.splitlines() if line.startswith("aiql-diagnostic ")]
-                failures = [event for event in events if event["status"] == "failed"]
-                self.assertEqual(len(failures), 1, events)
-                self.assertEqual(failures[0]["stage"], "market_input.archive" if archive_failure else "market_input.validation")
-                if archive_failure:
-                    self.assertIn("--cash-only-reason market_data_unavailable", (root / "capture-arguments").read_text())
-                if missing_roots:
-                    self.assertEqual(failures[0]["error_code"], "market_evidence_unusable")
-                    self.assertEqual(failures[0]["details"]["cash_only_reason"], "market_data_unavailable")
-                    self.assertEqual(failures[0]["details"]["market_file_count"], 0)
-                    self.assertEqual(failures[0]["details"]["market_root_count"], 0)
-
 
 if __name__ == "__main__":
     unittest.main()

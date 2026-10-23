@@ -287,11 +287,40 @@ func (c *Controller) capability(ctx context.Context, name string, timeout time.D
 	if !allowed[name] {
 		return CommandResult{}, fail("capability_not_registered")
 	}
+	if hostCapabilities[name] {
+		return c.goCapability(ctx, name, timeout, args)
+	}
 	result, err := c.cfg.Runner.Run(ctx, Command{Name: c.cfg.Tools, Args: append([]string{name}, args...), Timeout: timeout, Env: c.adapterEnvironment()})
 	if err != nil {
 		return result, fail("capability_unavailable")
 	}
 	if result.ExitCode != 0 {
+		return result, fail("capability_failed")
+	}
+	return result, nil
+}
+
+// goCapability runs one Go-owned capability under the caller's time bound. A
+// capability's own public failure is returned as is; a bound that ran out is
+// the one failure the caller cannot attribute to the capability.
+func (c *Controller) goCapability(ctx context.Context, name string, timeout time.Duration, args []string) (CommandResult, error) {
+	if timeout <= 0 {
+		return CommandResult{ExitCode: 1}, fail("capability_failed")
+	}
+	bounded, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	result, err := hostCapability(c, bounded, name, args)
+	if err != nil {
+		if result.ExitCode == 0 {
+			result.ExitCode = 1
+		}
+		if bounded.Err() != nil {
+			return result, fail("capability_unavailable")
+		}
+		var failure *Failure
+		if errors.As(err, &failure) && publicCodePattern.MatchString(failure.Code) {
+			return result, err
+		}
 		return result, fail("capability_failed")
 	}
 	return result, nil

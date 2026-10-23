@@ -120,7 +120,7 @@ func (d *Deployment) activateDaily(ctx context.Context, metadata recoveryObject,
 		return err
 	}
 	if request.NightInputDate != "" {
-		raw, err := d.call(ctx, []string{d.cfg.Tools, "rehearse-night", request.NightInputDate}, nil, "paper_night_rehearsal_failed", true)
+		raw, err := d.capability(ctx, "rehearse-night", 10*time.Minute, "paper_night_rehearsal_failed", request.NightInputDate)
 		if err != nil {
 			return err
 		}
@@ -345,4 +345,22 @@ func deploymentRegimeEvidence(raw []byte) (recoveryObject, error) {
 		}
 	}
 	return recoveryObject{"status": "regime_shadow_rehearsal_recorded", "observation": safe, "transaction_authority": false, "live_effect": "none"}, nil
+}
+
+// capability runs one Go-owned Host capability for the deployment, under the
+// same terms as the retired adapter calls: a bound that ran out leaves the
+// generation unknown, every other failure is the given known code.
+func (d *Deployment) capability(ctx context.Context, name string, timeout time.Duration, code string, args ...string) ([]byte, error) {
+	controller, err := NewController(d.cfg)
+	if err != nil {
+		return nil, err
+	}
+	result, err := controller.capability(ctx, name, timeout, args...)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, unsafeDeployment("paper_release_terminal_unknown")
+		}
+		return nil, fail(code)
+	}
+	return result.Stdout, nil
 }

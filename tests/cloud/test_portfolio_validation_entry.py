@@ -20,19 +20,6 @@ def definition(name):
 
 @unittest.skipUnless(os.name=="posix","Host entry runs on Linux")
 class PortfolioValidationEntryTests(unittest.TestCase):
-    def test_isolated_rehearsal_cleanup_never_removes_another_control_intent(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary)
-            owned=[root/name for name in ('envelope','signal','rehearsal.sqlite3','rehearsal.sqlite3-wal','rehearsal.sqlite3-shm')]
-            foreign=[root/name for name in ('control-context','trial-context','replay-decision')]
-            for path in owned+foreign:path.write_text('retain identity')
-            variables={"CONTROL_ENVELOPE":owned[0],"PORTFOLIO_SIGNAL_HOST":owned[1],"PORTFOLIO_REHEARSAL_DB_HOST":owned[2],"CONTROL_CONTEXT_HOST":foreign[0],"TRIAL_CONTROL_CONTEXT_HOST":foreign[1],"TRIAL_CONTROL_CONTEXT":foreign[1],"REPLAY_DECISION_HOST":foreign[2]}
-            script='set -euo pipefail\n'+'\n'.join(key+'='+shlex.quote(str(value)) for key,value in variables.items())+'\n'+definition('cleanup_control')+'\ncleanup_control\n'
-            result=subprocess.run(['bash','-s'],input=script,text=True,capture_output=True)
-            self.assertEqual(result.returncode,0,result.stderr)
-            self.assertTrue(all(not path.exists() for path in owned))
-            self.assertTrue(all(path.read_text()=='retain identity' for path in foreign))
-
     def run_batch(self, *, failure="", retained_context=True):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)

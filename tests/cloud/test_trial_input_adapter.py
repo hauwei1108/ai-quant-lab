@@ -16,7 +16,7 @@ class AgentPaperInputAdapterTest(unittest.TestCase):
         if shutil.which("jq") is None:
             self.skipTest("jq is required for the native Host parser")
         source=(ROOT/"deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
-        helper=source[source.index("read_agent_market_roots() {"):source.index("capture_inputs() {")]
+        helper=source[source.index("read_agent_market_roots() {"):source.index("rehearse_agent_paper_decision() {")]
         bash=str(pathlib.Path(os.environ.get("ProgramFiles",r"C:\Program Files"))/"Git/bin/bash.exe") if os.name=="nt" else (shutil.which("bash") or "bash")
         roots=["workspace/data/market/finmind/TaiwanFuturesDaily/TMF","workspace/data/market/finmind/TaiwanFuturesDaily/TX","workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN"]
         cases=[({"context_schema_version":3},2),({"trial_context_schema_version":1,"market_evidence_roots":roots},3),({"trial_context_schema_version":1,"market_evidence_roots":[*roots,"/run/aiql-broker"]},0),({"trial_context_schema_version":1,"market_evidence_roots":[roots[0],roots[0]]},0)]
@@ -38,7 +38,7 @@ class AgentPaperInputAdapterTest(unittest.TestCase):
         if shutil.which("jq") is None:
             self.skipTest("jq is required for the native Host parser")
         source = (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
-        helper = source[source.index("read_agent_market_roots() {"):source.index("capture_inputs() {")]
+        helper = source[source.index("read_agent_market_roots() {"):source.index("rehearse_agent_paper_decision() {")]
         bash = str(pathlib.Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git/bin/bash.exe") if os.name == "nt" else (shutil.which("bash") or "bash")
         harness = r'''set -euo pipefail
 jq() { command jq "$@" | tr -d '\r'; }
