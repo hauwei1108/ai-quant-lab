@@ -26,7 +26,7 @@ paths:
 - 委託狀態不明時只走 Status 與 Reconcile：同一 client order id 冪等重播並回報 `order_resent=false`，不得產生新的 client order id 重送。
 - 送單 Authorization 只接受 paper／simulation。`production_session`（`simulation=False`）只供 `mode: production_read_only` Context 的帳務查詢、快照與候選驗證，不得接上下單、取消或改單 API。不得新增 Live 下單路徑、正式環境切換參數或繞過 Kill Switch 的路徑。
 - 只做取消、停損、降低部位、歸零、Snapshot、Reconcile 或 Kill Switch 的路徑，不得加上等待規劃、審查、通知、AI Cost 或 Git 的相依。
-- 緊急停止：Paper 的實際停止路徑是 `cloud-operations.yml` 的 `agent-paper-deactivate`（停用交易 timers）與 `agent-paper-safe-close`（取消、歸零、對帳後停用），由 Go 控制面執行並留下 Recovery Gate；`broker kill-switch` 只寫本地狀態檔，Runtime、gateway 與控制面都不讀它。不得把這兩條路徑接上任何等待，也不得宣稱 `kill-switch.json` 會停止 Paper。
+- 緊急停止：Paper 的實際停止路徑是 Owner 在主機執行的 `aiql-agent-paper deactivate`（停用交易 timers）與 `aiql-agent-paper safe-close`（取消、歸零、對帳後停用），由 Go 控制面執行並留下 Recovery Gate；主機上的 watchdog 與 failure-safety 服務不經任何人自行降低風險；`broker kill-switch` 只寫本地狀態檔，Runtime、gateway 與控制面都不讀它。不得把這兩條路徑接上任何等待，也不得宣稱 `kill-switch.json` 會停止 Paper。
 - 測試只能使用 simulation、fake 或 fixture，不得送出 Live 委託。
 - 狀態不明只能記為 `unknown`／`failed_closed`、任何失敗都不擴大權限，以及 SQLite、Outbox 與通知不存秘密、原始帳號或原始收件地址（只存 SHA-256），以 `.claude/rules/paper-runtime.md`「交易安全主線與非同步治理」與「SQLite 與匯出」為準；這些路徑同樣適用。
 

@@ -14,8 +14,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import yaml
-from tests.cloud.test_deployment_contract import CloudFormationLoader
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("host_control_bundle", ROOT / "scripts/build-host-control.py")
@@ -56,15 +54,6 @@ def expected_source_revision(root, names):
     return digest.hexdigest()
 
 class HostControlBundleTests(unittest.TestCase):
-    def test_bootstrap_extracts_and_cleans_exact_bundle_members(self):
-        template = yaml.load((ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8"), Loader=CloudFormationLoader)
-        command = template["Resources"]["HostControlAssociation"]["Properties"]["Parameters"]["commands"][0]
-        extraction = next(line for line in command.splitlines() if line.strip().startswith("tar -xzf"))
-        extracted = set(extraction.split("--no-same-owner", 1)[1].split())
-        cleanup = next(line for line in command.splitlines() if line.strip().startswith("trap "))
-        cleaned = set(re.findall(r'\$work/([a-zA-Z0-9_.-]+)', cleanup))
-        self.assertEqual(set(bundle.FILES), extracted)
-        self.assertTrue(set(bundle.FILES) <= cleaned)
 
     def test_bundle_preserves_binary_bytes_and_is_reproducible_without_compilation(self):
         with patch.object(bundle, "compile_binary", side_effect=AssertionError("unit test must inject binary")):
@@ -186,13 +175,6 @@ class HostControlBundleTests(unittest.TestCase):
             self.assertNotEqual(bundle.build_bundle(binary=moved), bundle.build_bundle(binary=left))
 
     def test_release_and_status_bind_the_content_address_not_the_commit(self):
-        workflow = yaml.safe_load((ROOT / ".github/workflows/cloud-runtime.yml").read_text(encoding="utf-8"))
-        step = next(step for step in workflow["jobs"]["build-verify-image"]["steps"]
-                    if step.get("name") == "Build the verified Linux ARM64 Host control archive")
-        self.assertNotIn("GITHUB_SHA", step["run"])
-        self.assertIn("host-control-build.json", step["run"])
-        self.assertIn('"source_revision"', step["run"])
-        self.assertIn("[a-f0-9]{64}", step["run"])
         # The Go installer binds the binary's self-check to the build record and
         # the Go status reports the installed bundle's content address.
         install = (ROOT / "internal/papercontrol/install.go").read_text(encoding="utf-8")
@@ -205,25 +187,13 @@ class HostControlBundleTests(unittest.TestCase):
             self.assertEqual(bundle.source_path(ROOT, name), ROOT / "workspace/automation/definitions" / name)
             self.assertFalse((ROOT / "deploy/host" / name).exists())
 
-    def test_ssm_size_and_single_identifier_configuration(self):
-        template = yaml.load((ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8"), Loader=CloudFormationLoader)
-        parameters = template["Resources"]["HostControlAssociation"]["Properties"]["Parameters"]
-        self.assertLessEqual(len(json.dumps(parameters, ensure_ascii=True).encode("utf-8")), 65536)
-        command = parameters["commands"][0]
-        self.assertIn("sha256sum --check --status", command)
-        self.assertIn("LOG_GROUP='/${ProjectName}/runtime'", command)
-        self.assertIn("OPENAI_SECRET='${OpenAIPaperDecisionSecret}'", command)
-        agent = template["Resources"]["AgentPaperHostAssociation"]["Properties"]["Parameters"]["commands"][0]
-        self.assertNotIn("agent-paper.env", agent)
-        self.assertIn("/usr/local/bin/aiql-agent-paper install", agent)
 
     def test_review_remains_read_only_and_normal_build_never_deploys(self):
         service = (ROOT / "deploy/host/aiql-daily-review.service").read_text(encoding="utf-8")
         self.assertIn("aiql-agent-paper daily-review", service)
         self.assertNotIn("failure-safety", service)
-        workflow = (ROOT / ".github/workflows/cloud-runtime.yml").read_text(encoding="utf-8")
-        self.assertIn("go test ./internal/papercontrol ./internal/paperday ./cmd/quant-paper-control", workflow)
-        self.assertIn("Build the verified Linux ARM64 Host control archive", workflow)
+        # The bundle is built and installed by the Owner; no workflow deploys it.
+        self.assertFalse((ROOT / ".github/workflows/cloud-runtime.yml").exists())
 
 if __name__ == "__main__":
     unittest.main()

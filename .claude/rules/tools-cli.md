@@ -34,5 +34,5 @@ paths:
 
 ## Operational QA 證據
 
-- Operational QA 只能透過 `ops`、`report` 或正式的 AWS 控制面（`cloud-operations`）取得或產生受限的測試證據。不得直接下 SQL，也不得呼叫第三方 API、Risk 或 Broker。
+- Operational QA 只能透過 `ops`、`report` 或 Owner 在 Paper 主機執行的 `aiql-agent-paper` 動作取得或產生受限的測試證據。不得直接下 SQL，也不得呼叫第三方 API、Risk 或 Broker。
 - QA 判定不得替代 Tool Gate，也不授予 Paper 擴張或 Live 權限。

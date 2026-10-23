@@ -2,7 +2,7 @@
 
 # AI Quant Lab
 
-Owner 個人的台指期量化交易平台：Go Runtime 原在 AWS（2026-10-22 已撤除，之後由 Owner 在本機運行，見 `workspace/decisions/2026-10-22-aws-decommission-and-local-paper.md`），Python CLI 在 `tools/`（清單 `tools/REGISTRY.yaml`），券商 Shioaji。Paper 停止中，Live 關閉。AI 是可替換的工具；固定計算與已批准的交易規則由程式執行。名詞見 `CONTEXT.md`。
+Owner 個人的台指期量化交易平台：Go Runtime 在 Owner 本機的 Linux 主機（AWS 已於 2026-10-22 撤除，見 `workspace/decisions/2026-10-22-aws-decommission-and-local-paper.md`；操作見 `docs/operations/local-paper-host.md`），Python CLI 在 `tools/`（清單 `tools/REGISTRY.yaml`），券商 Shioaji。Paper 停止中，Live 關閉。AI 是可替換的工具；固定計算與已批准的交易規則由程式執行。名詞見 `CONTEXT.md`。
 
 ## 交易安全（不可協商）
 
@@ -10,7 +10,7 @@ Owner 個人的台指期量化交易平台：Go Runtime 原在 AWS（2026-10-22 
 - Broker Tool 是唯一券商出口；不得直接呼叫 Shioaji SDK、未登錄 API 或資料庫。
 - 委託狀態不明時只做 Status 與 Reconcile，不得重送。
 - Live 預設關閉。首次 Live 與實際入金只由 Owner 親自操作（guard 拒絕 Live promotion）；提高硬上限與重大異常後重啟需要 Owner 明確批准，執行時另經 guard／settings 確認。
-- 取消、停損、降低部位、歸零、Snapshot、Reconcile、緊急停止（cloud-operations 的 agent-paper-deactivate／agent-paper-safe-close）不等待任何規劃、審查、Git、通知或本檔其他規定。
+- 取消、停損、降低部位、歸零、Snapshot、Reconcile、緊急停止（Owner 在主機執行 `aiql-agent-paper deactivate` 或 `aiql-agent-paper safe-close`）不等待任何規劃、審查、Git、通知或本檔其他規定。
 - 秘密不得輸出、記錄、提交或寫入記憶；不建立、不讀取 `.env`。外洩只能由 Owner 撤銷重發（細則：`rules/security.md`）。
 - 沒有活動 Task Context 時，投資、Paper、Live 工作一律 fail closed；Research、Shadow、Paper、Live 不得混用。
 - 上述規則由 Runtime 程式碼與 `.claude/hooks/guard.py` 強制。被拒時改走安全路徑（Status／Reconcile、降低風險、問 Owner），不得找繞道。
@@ -30,7 +30,7 @@ Owner 個人的台指期量化交易平台：Go Runtime 原在 AWS（2026-10-22 
 ## Repository
 
 - 取代即刪除：舊檔、引用、測試、產生器在同一變更移除；不留相容副本、不建 `archive/`，歷史只在 Git。
-- Runtime Evidence 存 AWS SQLite，不進 Repo。Source、Policy、Context、Strategy Version、Release 變更在可驗證里程碑 commit 並 push。
+- Runtime Evidence 存主機 SQLite，不進 Repo。Source、Policy、Context、Strategy Version、Release 變更在可驗證里程碑 commit 並 push。
 - 不得混入、覆寫、reset 或刪除他人、其他 Agent 或排程的並行變更。
 - `rules/` 是 Runtime 讀取的政策資料；其中 `experimental-paper-entry.md`、`experimental-paper-fast-path.md`、`tmf-multi-day-paper-1.0.0.yaml` 綁定 SHA，只隨新 Paper Release 修改。
 - Owner 指令：`/deploy`、`/live-readiness`、`/standards-spec-review`。

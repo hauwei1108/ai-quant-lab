@@ -157,11 +157,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
 
 
     def test_formal_control_plane_exposes_one_day_paper_timeline(self):
-        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
-        workflow = (ROOT / ".github/workflows/cloud-operations.yml").read_text(encoding="utf-8")
         dispatcher = (ROOT / "internal/papercontrol/execute.go").read_text(encoding="utf-8")
-        self.assertIn("agent-paper-timeline", workflow)
-        self.assertIn("agent-paper-timeline", template)
+        self.assertIn('case "timeline":', dispatcher)
         self.assertIn('"paper-day", "timeline"', dispatcher)
         self.assertIn("operation-log.sqlite3", dispatcher)
 

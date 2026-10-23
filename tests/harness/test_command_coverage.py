@@ -211,12 +211,13 @@ class CommandCoverageTests(unittest.TestCase):
                 self.assertEqual(introspect(path)["top_options"], [], "%s gained top-level options; teach "
                                  "guard.cli_invocation to skip them before classifying the subcommand" % path.name)
 
-    def test_cloud_operations_actions(self):
-        path = REPO / ".github" / "workflows" / "cloud-operations.yml"
-        names = cloud_operations_actions(path)
-        self.assertGreaterEqual(len(names), 30, names)
-        self.assertEqual(names, cloud_operations_options_fallback(path.read_text(encoding="utf-8")))
-        self.assert_same(names, self.guard.CLOUD_OPERATIONS_ACTIONS, "cloud-operations actions")
+    def test_cloud_operations_workflow_is_retired(self):
+        # cloud-operations.yml left with AWS on 2026-10-22; the Owner runs the
+        # same actions with aiql-agent-paper on the Paper host. guard.py, which
+        # that change did not edit, still classifies the retired dispatch forms;
+        # GitHub refuses a dispatch of a workflow that does not exist.
+        self.assertFalse((REPO / ".github" / "workflows" / "cloud-operations.yml").exists())
+        self.assertGreaterEqual(len(self.guard.CLOUD_OPERATIONS_ACTIONS), 30)
 
     def test_action_fallback_parser_survives_comments(self):
         text = (
@@ -227,9 +228,18 @@ class CommandCoverageTests(unittest.TestCase):
         self.assertEqual(cloud_operations_options_fallback(text), ["status", "agent-paper-live-enable"])
 
     def test_workflow_files(self):
+        # Every workflow file is classified. guard.py still lists the workflows
+        # retired with AWS (2026-10-22); only those may be listed without a file.
         directory = REPO / ".github" / "workflows"
         names = sorted(path.name for path in directory.iterdir() if path.suffix in (".yml", ".yaml"))
-        self.assert_same(names, self.guard.WORKFLOWS, "workflow files")
+        self.assertEqual(len(names), len(set(names)))
+        self.assertFalse(sorted(set(names) - set(self.guard.WORKFLOWS)), "workflow files not classified in guard.py")
+        retired = {"cloud-deploy.yml", "cloud-operations.yml", "cloud-runtime.yml", "dashboard-release.yml",
+                   "infrastructure-change-set.yml", "live-runtime-promotion.yml", "paper-release.yml",
+                   "runtime-security-probe.yml"}
+        self.assertEqual(sorted(set(self.guard.WORKFLOWS) - set(names)), sorted(retired))
+        for name in retired:
+            self.assertFalse((directory / name).exists(), name)
 
     def test_r3_cov_3_pass_workflows_are_read_only(self):
         directory = REPO / ".github" / "workflows"
@@ -300,8 +310,9 @@ class CommandCoverageTests(unittest.TestCase):
         for directory in (REPO / ".claude" / "skills", REPO / ".claude" / "agents", REPO / ".claude" / "rules"):
             for path in directory.rglob("*.md"):
                 repos.update(re.findall(r"(?:--repo|-R) +([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", path.read_text(encoding="utf-8")))
-        self.assertTrue(repos)
-        self.assertEqual(repos, {self.guard.G0_REPOSITORY})
+        # Since the AWS control workflow was retired no harness text dispatches
+        # one; any that does names only the guard's repository.
+        self.assertLessEqual(repos, {self.guard.G0_REPOSITORY})
 
     def test_kill_switch_cannot_deactivate(self):
         source = (REPO / "tools" / "broker" / "bin" / "broker.py").read_text(encoding="utf-8")

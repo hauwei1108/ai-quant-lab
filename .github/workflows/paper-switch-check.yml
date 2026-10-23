@@ -6,10 +6,8 @@ on:
     paths:
       - 'deploy/host/**'
       - 'deploy/host-broker/**'
+      - 'deploy/container/**'
       - 'scripts/build-host-control.py'
-      - 'deploy/aws/template.yaml'
-      - 'deploy/aws/infrastructure-*'
-      - '.github/workflows/infrastructure-change-set.yml'
       - 'tools/ops/**'
       - 'tools/broker/**'
       - 'internal/agentpaper/**'
@@ -34,15 +32,12 @@ on:
       - 'scripts/release-scope.py'
       - 'scripts/check-paper.py'
       - '.github/workflows/paper-switch-check.yml'
-      - '.github/workflows/cloud-operations.yml'
   pull_request:
     paths:
       - 'deploy/host/**'
       - 'deploy/host-broker/**'
+      - 'deploy/container/**'
       - 'scripts/build-host-control.py'
-      - 'deploy/aws/template.yaml'
-      - 'deploy/aws/infrastructure-*'
-      - '.github/workflows/infrastructure-change-set.yml'
       - 'tools/ops/**'
       - 'tools/broker/**'
       - 'internal/agentpaper/**'
@@ -67,13 +62,12 @@ on:
       - 'scripts/release-scope.py'
       - 'scripts/check-paper.py'
       - '.github/workflows/paper-switch-check.yml'
-      - '.github/workflows/cloud-operations.yml'
 permissions:
   contents: read
 jobs:
   isolated-switch:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
@@ -99,5 +93,21 @@ jobs:
         run: bash -n deploy/host/install-control
       - name: Verify rehearsal data production before the decision worker
         run: python -B -m unittest tools.market.tests.test_taifex_backup tools.market.tests.test_resilient_source tests.cloud.test_paper_signal_evidence
-      - name: Exercise the same image switch and recovery without AWS or Broker access
-        run: python -B -m unittest tests.cloud.test_release_scope tests.cloud.test_paper_configuration tests.cloud.test_daily_release tests.cloud.test_agent_paper_operational_day.AgentPaperOperationalDayContractTests tests.cloud.test_market_input_diagnostics tests.cloud.test_portfolio_recovery tests.cloud.test_dashboard_runner tools.ops.tests.test_paper_trial_candidate tools.ops.tests.test_trial_native_qa tools.ops.tests.test_daily_release tests.cloud.test_host_control_bundle tests.cloud.test_infrastructure_change_set
+      - name: Exercise the same image switch, recovery and the local host contracts
+        run: python -B -m unittest tests.cloud.test_release_scope tests.cloud.test_paper_configuration tests.cloud.test_agent_paper_operational_day.AgentPaperOperationalDayContractTests tests.cloud.test_market_input_diagnostics tests.cloud.test_portfolio_recovery tests.cloud.test_dashboard_runner tools.ops.tests.test_paper_trial_candidate tools.ops.tests.test_trial_native_qa tools.ops.tests.test_daily_release tests.cloud.test_host_control_bundle tests.cloud.test_deployment_contract tests.cloud.test_host_market_read tests.cloud.test_go_host_install tests.cloud.test_agent_paper_handoff tests.cloud.test_paper_upgrade_request
+      - name: Verify the Host Broker Gate permissions as root
+        run: sudo "$(command -v python)" -B -m unittest tests.cloud.test_host_broker_gate_permissions
+      - name: Verify candidate signals and session chronology
+        run: python -B -m unittest tools.backtest.tests.test_night_minute_loader tools.backtest.tests.test_tmf_paper_candidates tools.backtest.tests.test_full_session_trend_stop tools.backtest.tests.test_backtest_cli.TermStructureCarryTests tools.market.tests.test_night_kbars tools.market.tests.test_market_cli.MarketCliTest.test_night_summary_skips_current_incomplete_session tools.market.tests.test_market_cli.MarketCliTest.test_night_summary_accepts_monday_exchange_date_on_saturday_morning tools.market.tests.test_session_evidence_recovery
+      - name: Build the Host control bundle and run its self-check
+        run: |
+          python -B scripts/build-host-control.py --arch amd64 --output "$RUNNER_TEMP/host-control.tar.gz" > "$RUNNER_TEMP/host-control.json"
+          # The binary embeds the bundle's Go source content address, never the commit.
+          tar -xOf "$RUNNER_TEMP/host-control.tar.gz" host-control-build.json > "$RUNNER_TEMP/host-control-build.json"
+          revision=$(python -c 'import json,re,sys; v=json.load(open(sys.argv[1])); r=v["source_revision"]; assert re.fullmatch("[a-f0-9]{64}", r); print(r)' "$RUNNER_TEMP/host-control-build.json")
+          tar -xOf "$RUNNER_TEMP/host-control.tar.gz" aiql-agent-paper > "$RUNNER_TEMP/aiql-agent-paper"
+          chmod 0755 "$RUNNER_TEMP/aiql-agent-paper"
+          env -i PATH="$PATH" "$RUNNER_TEMP/aiql-agent-paper" self-check |
+            python -c 'import json,sys; v=json.load(sys.stdin); assert v["status"]=="ok" and v["os"]=="linux" and v["arch"]=="amd64" and v["source_revision"]==sys.argv[1] and v["transaction_authority"] is False and v["live_effect"]=="none"' "$revision"
+          python -B scripts/build-host-control.py --arch arm64 --output "$RUNNER_TEMP/host-control-arm64.tar.gz" > /dev/null
+          rm -f "$RUNNER_TEMP/aiql-agent-paper" "$RUNNER_TEMP/host-control-build.json" "$RUNNER_TEMP/host-control.tar.gz" "$RUNNER_TEMP/host-control-arm64.tar.gz" "$RUNNER_TEMP/host-control.json"

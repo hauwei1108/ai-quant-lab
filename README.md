@@ -1,15 +1,15 @@
 # AI Quant Lab
 
-AI Quant Lab 是一套 **以 AI 輔助研究的個人量化交易系統 + AWS Operational Runtime**。目標是可信的研究結果、可靠的執行與合理的個人維護成本；AI 的自主程度和角色數量不作為成果指標。
+AI Quant Lab 是一套 **以 AI 輔助研究的個人量化交易系統 + 本機 Operational Runtime**。目標是可信的研究結果、可靠的執行與合理的個人維護成本；AI 的自主程度和角色數量不作為成果指標。
 
-目前使用已建立的資料、回測、策略與 AWS 能力。短期主線是修復日常 Paper 的執行與恢復、如實呈現完成範圍、集中驗證少量既有研究線索。固定策略的盤前權限沿用既有契約；本次開發將盤中 AI 建議改為觀察比較，原定退出與安全檢查由 Runtime 執行。正式部署狀態需另查 AWS，不能從本文件推定新版本已上線。
+目前使用已建立的資料、回測、策略與本機 Paper 主機（AWS 已於 2026-10-22 撤除）。短期主線是修復日常 Paper 的執行與恢復、如實呈現完成範圍、集中驗證少量既有研究線索。固定策略的盤前權限沿用既有契約；本次開發將盤中 AI 建議改為觀察比較，原定退出與安全檢查由 Runtime 執行。正式部署狀態需由 Owner 在 Paper 主機以 `aiql-agent-paper status` 查核，不能從本文件推定新版本已上線。
 
 ```text
 AI Research Agent
 研究假說／Backtest／淘汰候選
               ↓
 Strategy Qualification
-凍結資料、參數、成本與樣本切分，在 AWS Development 正式驗證
+凍結資料、參數、成本與樣本切分，在 Development 環境正式驗證
               ↓
 1-Day Fixed Experimental Paper
 確認策略能安全、正確地接入正式 Runtime
@@ -23,7 +23,7 @@ Market Regime Agent
 Portfolio Agent
 從合格策略池最多選一個符合 Regime 的策略，也可以選 Cash
               ↓
-AWS Operational Runtime
+本機 Operational Runtime
 Decision Validation → Risk Gate → Broker → Position → EOD Flatten → Reconcile
               ↓
 SQLite Evidence
@@ -38,9 +38,9 @@ Daily AI Review（演進方向）
 核心責任邊界：
 
 - **Research / Market / Portfolio Agent 是 AI 投資決策層**：研究新策略、判斷 Market Regime、比較已驗證策略並決定當日使用策略或 Cash。
-- **Strategy Qualification 是策略放行層**：本機研究可以快速探索，但準備進入正式 Strategy Library 或 Experimental Paper 的候選，必須以凍結資料契約、參數、成本與樣本切分在 AWS Development 重跑。
+- **Strategy Qualification 是策略放行層**：本機研究可以快速探索，但準備進入正式 Strategy Library 或 Experimental Paper 的候選，必須以凍結資料契約、參數、成本與樣本切分在 Paper 主機的 Development 環境重跑。
 - **Experimental Paper 是 Runtime 整合驗收層**：策略至少單獨完成一個完整交易日，驗證進場、風控、退出、收盤零部位與可追查紀錄；目的不是以多日 Paper 再次證明策略一定獲利。
-- **AWS Operational Runtime 是營運執行層**：承接長時間、狀態化與可恢復的 Paper 工作，管理 Decision Validation、Risk、Broker、Position、EOD Safety、Reconciliation、Alert 與 SQLite Evidence。
+- **本機 Operational Runtime 是營運執行層**：承接長時間、狀態化與可恢復的 Paper 工作，管理 Decision Validation、Risk、Broker、Position、EOD Safety、Reconciliation、Alert 與 SQLite Evidence。
 - **Risk Tool 與 Broker Tool 是硬性安全邊界**：Risk 拒絕不可被 Agent 或 Runtime 覆寫；Broker Tool 是唯一券商出口；狀態不明時先 Status + Reconcile，不得盲目重送。
 - **Live Trading 預設關閉**：Experimental Paper、Strategy Pool 或 AI Portfolio 選擇都不等於 Live 授權。
 
@@ -57,7 +57,7 @@ Daily AI Review（演進方向）
 
 市場、模式、商品、策略、資金與風險條件都由任務與版本化 Context／Policy 決定，不寫死在環境設定中。
 
-Agent 不等於常駐 Runtime。需要持續、狀態化與可恢復的營運工作時，由 AWS Operational Runtime 依已批准的 Context、Policy、Strategy、Release 與 Tool 契約執行；Agent 負責產生允許 Runtime 驗證與執行的投資決策。
+Agent 不等於常駐 Runtime。需要持續、狀態化與可恢復的營運工作時，由本機 Operational Runtime 依已批准的 Context、Policy、Strategy、Release 與 Tool 契約執行；Agent 負責產生允許 Runtime 驗證與執行的投資決策。
 
 ## Workspace 結構
 
@@ -92,8 +92,8 @@ docs/         架構與其他說明文件
 - AI Research 能持續提出、Backtest 與淘汰策略候選，失敗研究同樣保留為避免重複探索的 Evidence。
 - Strategy Qualification 與 Experimental Paper Fast Path 已建立；固定策略可在守住既有商品、Session、Risk、Broker 與 Live 邊界下快速進入真實交易日驗收。
 - 通過至少一個完整 Experimental Paper 交易日的策略，可進入受限 Paper Strategy Pool；Portfolio Agent 每日最多選一個符合 Regime 的策略，也可以選 Cash，盤中不得換策略。
-- AWS Operational Runtime 已承接 Paper operating day、Decision Validation、Risk、Broker、Position、EOD Safety、Reconciliation、Recovery 與 SQLite Evidence。
-- GitHub Actions 分開建置與指定目標部署；Dashboard／Development 可獨立更新，Paper 使用 Linux ARM64 immutable image、ECR 掃描與固定 SSM 部署／回復流程。
+- Operational Runtime 已承接 Paper operating day、Decision Validation、Risk、Broker、Position、EOD Safety、Reconciliation、Recovery 與 SQLite Evidence。
+- Paper 在 Owner 本機的 Linux 主機（amd64 或 arm64）運行：Owner 以本機建置的 exact image ID 與 Go 控制面 `aiql-agent-paper` 安裝、發布與回復（`docs/operations/local-paper-host.md`）；GitHub Actions 只做驗證。
 - Live Trading 預設關閉；任何 Paper 成果都不自動授予 Live 權限。
 
 下一階段依序改善 Paper 可靠性、研究處置與試驗歷史、以及 AI 的增量效果比較。多策略動態配置、多日聯合避險、更多 Agent 與大型模型平台延後；上方策略池流程描述既有演進方向，並非目前日常 Paper 已具備的完整運作成果。工作範圍見 `workspace/decisions/2026-09-07-personal-quant-reliability-and-research.md`。

@@ -25,11 +25,6 @@ class RecoveryBoundaryContractTests(unittest.TestCase):
         case_list = case_list[:case_list.index("default:")]
         self.assertTrue(snapshot_failures.EXCEPTION_TYPES.issubset(set(re.findall(r'"([A-Za-z]+)"', case_list))))
 
-    def test_formal_control_requires_both_owner_actors_and_main(self):
-        workflow = (ROOT / ".github/workflows/cloud-operations.yml").read_text(encoding="utf-8")
-        for expected in ('test "$ORIGINAL_ACTOR" = "$REPOSITORY_OWNER"', 'test "$TRIGGERING_ACTOR" = "$REPOSITORY_OWNER"', 'test "$WORKFLOW_REF" = refs/heads/main'):
-            self.assertIn(expected, workflow)
-
 
 if __name__ == "__main__":
     unittest.main()

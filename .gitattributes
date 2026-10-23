@@ -41,7 +41,6 @@ tools/common/tests/test_automation_control_plane.py -text
 tests/cloud/test_agent_paper_handoff.py -text
 cmd/quant-cloud-runtime/main.go -text
 deploy/container/Dockerfile -text
-deploy/aws/template.yaml -text
 deploy/host-broker/gateway.py -text
 deploy/host-broker/build-wheelhouse.sh -text
 deploy/host-broker/wheelhouse-amd64.sha256 -text

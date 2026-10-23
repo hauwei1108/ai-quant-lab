@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Write the fixed seven-field paired Paper upgrade request; never deploys.
 
-The file is the exact object bound by PairedPaperUpgradeRequestKey/SHA256. This
-script only writes a new local file and prints its SHA-256. It never uploads,
-creates or executes a change set, and grants no Paper, Risk, Broker or Live
-authority. Go Upgrade re-verifies every field, derives the target Context and
+The file is the request the Owner hands to `install-control <conf> <request>`
+on the Paper host (and to `... <request> recover` after an unknown terminal).
+This script only writes a new local file and prints its SHA-256. It never
+installs anything and grants no Paper, Risk, Broker or Live authority. Go Upgrade re-verifies every field, derives the target Context and
 Program from the SHA-verified prepared candidate, and fails closed on expiry.
 """
 

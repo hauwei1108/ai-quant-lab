@@ -8,8 +8,6 @@ import tempfile
 import unittest
 
 from tests.cloud.test_host_control_bundle import ROOT, fixture_elf
-from tests.cloud.test_host_control_bundle import CloudFormationLoader
-import yaml
 
 BASH = shutil.which("bash") if os.name != "nt" else r"C:\Program Files\Git\bin\bash.exe"
 
@@ -22,21 +20,7 @@ class GoHostInstallTests(unittest.TestCase):
         self.assertNotIn("portfolio_recovery.py", source)
         self.assertNotRegex(source, r"(?m)^\s*(?:source|\.)\s")
 
-    def test_paired_upgrade_has_bounded_formal_request_and_long_enough_wait(self):
-        template = yaml.load((ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8"), Loader=CloudFormationLoader)
-        parameters = template["Parameters"]
-        for name in ("PairedPaperUpgradeRequestKey", "PairedPaperUpgradeRequestSHA256"):
-            self.assertEqual(parameters[name]["Default"], "")
-        association = template["Resources"]["HostControlAssociation"]
-        self.assertIn("ShioajiValidationAssociation", association["DependsOn"])
-        self.assertIn("RuntimeLayoutAssociation", association["DependsOn"])
-        properties = association["Properties"]
-        self.assertEqual(properties["WaitForSuccessTimeoutSeconds"], 3600)
-        self.assertEqual(properties["Parameters"]["executionTimeout"], ["3600"])
-        command = properties["Parameters"]["commands"][0]
-        self.assertIn("${PairedPaperUpgradeRequestSHA256}", command)
-        self.assertIn('"$request" | sha256sum --check --status', command)
-        self.assertIn('bash "$work/install-control" "$config" "$request"', command)
+    def test_paired_upgrade_routes_the_owner_request_through_the_go_installer(self):
         bootstrap = (ROOT / "deploy/host/install-control").read_text(encoding="utf-8")
         self.assertIn('upgrade-paper --bundle-root "$bundle_root" --config-source "$1" --request-file "$2"', bootstrap)
 

@@ -10,7 +10,7 @@
 
 - 判定一般檔案是否仍有用途，至少檢查：目前引用、Runtime reader、測試、現行流程。都找不到用途就刪除，不因檔名、年代或「以後可能有用」而保留。
 - Risk、Broker、Secret、Kill Switch、Live、fail-closed 與資料庫 migration 的項目不得靠機率刪除，條件以 `.claude/rules/trading-safety-code.md`「刪除與政策檔」為準。
-- 研究試驗的最小紀錄（身分、家族、參數與資料指紋、結果摘要、截止時間）是選擇偏誤分析要用的正式紀錄，存在 AWS append-only SQLite；清除回測明細不得讓它遺失（見 `strategy-research`）。
+- 研究試驗的最小紀錄（身分、家族、參數與資料指紋、結果摘要、截止時間）是選擇偏誤分析要用的正式紀錄，存在 Paper 主機 Development 環境的 append-only SQLite；清除回測明細不得讓它遺失（見 `strategy-research`）。
 
 ## 什麼可以進 Repository
 

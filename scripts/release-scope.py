@@ -46,8 +46,6 @@ def classify(path: str) -> set[str]:
         return {"host_control_bundle", "runtime_image", "dashboard_image", "shared_dependency_review"}
     if path.startswith(HOST):
         return {"host_control_bundle"}
-    if path == "deploy/aws/template.yaml" or path.startswith("deploy/aws/"):
-        return {"infrastructure_review"}
     if path in {"go.mod", "go.sum", "deploy/container/Dockerfile"}:
         return {"runtime_image", "dashboard_image", "shared_dependency_review"}
     if path in {"deploy/container/entrypoint.sh", "tools/research-requirements.txt"}:
@@ -86,7 +84,7 @@ def summarize(paths: list[str]) -> dict[str, object]:
         "routing_hints": dict(sorted(grouped.items())),
         "needs_scope_review": bool(set(grouped) & {
             "manual_scope_review", "binding_review", "shared_dependency_review",
-            "infrastructure_review", "control_plane_review"}),
+            "control_plane_review"}),
         "authorizes_build_or_deployment": False,
     }
 

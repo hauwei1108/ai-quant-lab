@@ -9,7 +9,7 @@
 ## 輸入
 
 - Candidate 原始定義與版本。
-- Run 與完整證據。正式 Validation 只接受 AWS Development Run（以 `backtest export` 取回並核對 SHA-256）；對本機 Run 的驗證只是探索參考。
+- Run 與完整證據。正式 Validation 只接受 Development Run（以 `backtest export` 取回並核對 SHA-256；2026-10-22 前的 AWS Development Run 是同一環境的歷史紀錄）；對本機 Run 的驗證只是探索參考。
 - 事前定義的 Validation Plan，以及 `rules/active-validation-policy.yaml` 指向的活動 Policy。
 - `rules/research-sample-recency.md` 與事前固定的樣本分工。
 - 研究選擇前的 Memory Recall 與試驗紀錄（[trials.md](trials.md)），用來檢查先前結果接觸、家族試驗、知識截止時間與未來資訊洩漏。Recall 本身不是績效證據。

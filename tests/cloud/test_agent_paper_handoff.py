@@ -8,33 +8,13 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-class CloudFormationLoader(yaml.SafeLoader):
-    pass
-
-
-def _construct_intrinsic(loader, _suffix, node):
-    if isinstance(node, yaml.ScalarNode):
-        return loader.construct_scalar(node)
-    if isinstance(node, yaml.SequenceNode):
-        return loader.construct_sequence(node)
-    return loader.construct_mapping(node)
-
-
-CloudFormationLoader.add_multi_constructor("!", _construct_intrinsic)
-
-
 class AgentPaperHandoffContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.template_path = ROOT / "deploy/aws/template.yaml"
         cls.runner_path = ROOT / "internal/paperday/worker.go"
         cls.ops_path = ROOT / "tools/ops/bin/ops.py"
 
     def test_openai_key_is_scoped_to_the_isolated_decision_container(self):
-        template = yaml.load(self.template_path.read_text(encoding="utf-8"), Loader=CloudFormationLoader)
-        resources = template["Resources"]
-        self.assertNotIn("GitHubPaperDecisionRole", resources)
-        self.assertNotIn("GitHubPaperQARole", resources)
         worker = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
         # The dedicated key is the Owner's root-only file; it travels to the proxy
         # on stdin only and no cloud service is asked for it.
@@ -51,12 +31,8 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertNotIn("/run/aiql-broker", worker)
         self.assertFalse((ROOT / "deploy/host/aiql-paper-tools").exists())
 
-    def test_aws_schedule_runs_pinned_official_codex_with_one_retry_and_fallback(self):
-        template = (
-            self.template_path.read_text(encoding="utf-8")
-            + "\n"
-            + (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
-        )
+    def test_scheduled_decision_runs_pinned_official_codex_with_one_retry_and_fallback(self):
+        template = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
         runner = self.runner_path.read_text(encoding="utf-8")
         dockerfile = (ROOT / "deploy/container/Dockerfile").read_text(encoding="utf-8")
         self.assertFalse((ROOT / ".github/workflows/agent-paper-decisions.yml").exists())
@@ -106,7 +82,6 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertFalse((ROOT / "workspace/automation/definitions/one-time-aws-diagnostic-paper.yaml").exists())
         self.assertFalse((ROOT / "workspace/decisions/2026-08-13-unattended-one-time-aws-diagnostic-paper-cycle.md").exists())
         for path in (
-            ROOT / "deploy/aws/template.yaml",
             ROOT / "cmd/quant-cloud-runtime/main.go",
             ROOT / "tools/REGISTRY.yaml",
         ):

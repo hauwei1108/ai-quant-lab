@@ -1,6 +1,6 @@
 # Paper 排程變更
 
-Paper 的排程是 AWS systemd timers，由 `internal/paperday` 從版本化的 day plan YAML 產生（`Plan.Timers()`），隨 Paper Release 安裝到 Host。排程是一項可驗證的營運能力，不是單一 timer 設定；timer `enabled`／`active` 或 Plan 雜湊一致，只代表設定狀態，不代表 Scheduler 已執行，也不代表投資流程、Paper 或 Live 已通過。
+Paper 的排程是 Paper 主機的 systemd timers，由 `internal/paperday` 從版本化的 day plan YAML 產生（`Plan.Timers()`），隨 Paper Release 安裝到 Host。排程是一項可驗證的營運能力，不是單一 timer 設定；timer `enabled`／`active` 或 Plan 雜湊一致，只代表設定狀態，不代表 Scheduler 已執行，也不代表投資流程、Paper 或 Live 已通過。
 
 ## 授權
 
