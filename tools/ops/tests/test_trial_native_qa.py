@@ -51,17 +51,22 @@ class NativeTrialReceiptTests(unittest.TestCase):
                 names=[n+" ("+suite+")" for n in sorted(PYTHON_REQUIRED_TESTS[suite])];stdout="";stderr="\n".join(n+" ... ok" for n in names)+"\nRan "+str(len(names))+" tests\nOK\n"
             output=self.write(self.base+"/"+suite+".json",{"exit_code":0,"test_names":names,"stdout":stdout,"stderr":stderr})
             tests.append({"suite":suite,"exit_code":0,"executed":len(names),"skipped":0,"test_names":names,"output":output})
-        self.observation={"trial_native_qa_observation_schema_version":2,"execution_scope":"candidate_isolated","release_id":"trial-test","plan":plan_ref,"active_context":active_ref,"rehearsal_context":rehearsal_ref,"run_root":self.base,"started_at":"2026-09-09T14:01:00Z","completed_at":"2026-09-09T14:02:00Z","before":states,"after":copy.deepcopy(states),"image":{"bound_digest":self.image,"bound_image_id":self.image,"qa_image_id":self.image},"qa_isolation":{"network_mode":"none","readonly_rootfs":True,"privileged":False,"mounts":[{"destination":dest,"source":"/srv/aiql/candidates/trial-test/"+"1"*32+"/"+source,"read_only":ro} for dest,source,ro in (("/run/aiql-candidate/request.json","request.json",True),("/opt/aiql/workspace/automation/runtime-control","runtime-control",False),("/opt/aiql/workspace/qa","qa",False),("/var/lib/aiql","runtime",False))]},"transaction_authority":False,"broker_access":False,"live_effect":"none","groups":{k:{"status":"passed"} for k in TRIAL_GROUPS},"native_smoke":{"event_id":"event","event_hash":"c"*64,"payload":payload},"database_verification":{"passed":True,"integrity_check":"ok","event_chain":{"passed":True},"foreign_key_failures":[],"foreign_keys":True,"journal_mode":"wal"},"release_verification":{"release_id":"trial-test","passed":True,"manifest_match":True,"fingerprint_match":True,"drift":[],"semantic_cross_bindings":{"passed":True}},"tests":tests,"day_trace":day_trace,"ssm_lineage":{"command_id":"12345678-1234-1234-1234-123456789abc","instance_id":"i-test"}}
+        self.observation={"trial_native_qa_observation_schema_version":2,"execution_scope":"candidate_isolated","release_id":"trial-test","plan":plan_ref,"active_context":active_ref,"rehearsal_context":rehearsal_ref,"run_root":self.base,"started_at":"2026-09-09T14:01:00Z","completed_at":"2026-09-09T14:02:00Z","before":states,"after":copy.deepcopy(states),"image":{"bound_digest":self.image,"bound_image_id":self.image,"qa_image_id":self.image},"qa_isolation":{"network_mode":"none","readonly_rootfs":True,"privileged":False,"mounts":[{"destination":dest,"source":"/srv/aiql/candidates/trial-test/"+"1"*32+"/"+source,"read_only":ro} for dest,source,ro in (("/run/aiql-candidate/request.json","request.json",True),("/opt/aiql/workspace/automation/runtime-control","runtime-control",False),("/opt/aiql/workspace/qa","qa",False),("/var/lib/aiql","runtime",False))]},"transaction_authority":False,"broker_access":False,"live_effect":"none","groups":{k:{"status":"passed"} for k in TRIAL_GROUPS},"native_smoke":{"event_id":"event","event_hash":"c"*64,"payload":payload},"database_verification":{"passed":True,"integrity_check":"ok","event_chain":{"passed":True},"foreign_key_failures":[],"foreign_keys":True,"journal_mode":"wal"},"release_verification":{"release_id":"trial-test","passed":True,"manifest_match":True,"fingerprint_match":True,"drift":[],"semantic_cross_bindings":{"passed":True}},"tests":tests,"day_trace":day_trace}
         self.receipt=self.attest(self.observation)
 
     def hash(self,value):return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
     def write(self,path,value):
         p=self.root/path;p.parent.mkdir(parents=True,exist_ok=True);raw=json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode();p.write_bytes(raw)
         return {"path":path,"sha256":hashlib.sha256(raw).hexdigest()}
-    def attest(self,observed):
+    def verification(self,observed,source,**changes):
+        """The host control plane's record beside the observation it hashed."""
+        value={"trial_candidate_verification_schema_version":1,"candidate":"trial-test/"+"1"*32,"release_id":"trial-test","request_sha256":"d"*64,"observation_sha256":source["sha256"],"image":dict(observed["image"]),"protected_paper_state_sha256":observed["before"]["protected_paper_state_sha256"],"qa_exit_code":0,"verified_at":"2026-09-09T14:03:00Z","host_control":{"bundle_sha256":"b"*64,"binary_sha256":"e"*64},"origin":"aiql-agent-paper verify-trial-candidate","status":"candidate_verified","timers_activated":False,"broker_access":False,"live_effect":"none"}
+        value.update(changes)
+        return value
+    def attest(self,observed,**changes):
         source=self.write(self.base+"/observation.json",observed)
-        terminal=self.write(self.base+"/provider.json",{"CommandId":observed["ssm_lineage"]["command_id"],"InstanceId":"i-test","Status":"Success","ResponseCode":0,"ExecutionEndDateTime":"2026-09-09T14:03:00Z","StandardOutputContent":source["sha256"]})
-        return {**observed,"trial_native_qa_receipt_schema_version":2,"source_observation":source,"provider_terminal":terminal,"finalize_snapshot":observed["after"]}
+        verification=self.write(self.base+"/verification.json",self.verification(observed,source,**changes))
+        return {**observed,"trial_native_qa_receipt_schema_version":2,"source_observation":source,"local_verification":verification,"finalize_snapshot":observed["after"]}
     def test_native_receipt_accepts_all_observed_facets(self):
         self.assertTrue(validate_native_receipt(self.receipt,self.plan,self.root,self.plan_hash))
     def test_native_receipt_rejects_false_or_missing_facets(self):
@@ -74,11 +79,16 @@ class NativeTrialReceiptTests(unittest.TestCase):
         plan=copy.deepcopy(self.plan);plan["plan_snapshot"]["scenarios"].append({"scenario_id":"never_executed","layer":"offline_replay","required":True})
         ref=self.write("workspace/qa/test-plans/extra.json",plan);observed=copy.deepcopy(self.observation);observed["plan"]=ref
         with self.assertRaises(TrialQAError):validate_native_receipt(self.attest(observed),plan,self.root,ref["sha256"])
-    def test_provider_failure_and_changed_finalization_are_rejected(self):
-        receipt=copy.deepcopy(self.receipt)
-        receipt["provider_terminal"]=self.write(self.base+"/failed.json",{"CommandId":self.observation["ssm_lineage"]["command_id"],"InstanceId":"i-test","Status":"Failed","ResponseCode":1})
-        with self.assertRaises(TrialQAError):validate_native_receipt(receipt,self.plan,self.root,self.plan_hash)
+    def test_host_verification_failure_and_changed_finalization_are_rejected(self):
+        for changes in ({"qa_exit_code":1},{"status":"candidate_failed"},{"observation_sha256":"0"*64},{"candidate":"other/"+"1"*32},{"protected_paper_state_sha256":"8"*64},{"host_control":{"bundle_sha256":"b"*64}},{"verified_at":"2026-09-09T14:01:30Z"},{"image":{**self.observation["image"],"qa_image_id":"sha256:"+"e"*64}}):
+            with self.subTest(changes=changes):
+                receipt=self.attest(self.observation,**changes)
+                with self.assertRaises(TrialQAError):validate_native_receipt(receipt,self.plan,self.root,self.plan_hash)
         receipt=copy.deepcopy(self.receipt);receipt["image"]["qa_image_id"]="sha256:"+"e"*64
+        with self.assertRaises(TrialQAError):validate_native_receipt(receipt,self.plan,self.root,self.plan_hash)
+        # A receipt whose verification record was replaced after the fact fails
+        # on the recorded hash.
+        receipt=copy.deepcopy(self.receipt);receipt["local_verification"]["sha256"]="0"*64
         with self.assertRaises(TrialQAError):validate_native_receipt(receipt,self.plan,self.root,self.plan_hash)
 
     def prepare_full_pipeline(self, canonical_smoke=True, frozen_yaml=False):
@@ -136,9 +146,7 @@ class NativeTrialReceiptTests(unittest.TestCase):
             with ops.connect(Path(db)) as connection,ops.immediate(connection):
                 event=ops.record_event(connection,event_type="paper.agent_control_smoke",release_id="trial-test",payload=self.observation["native_smoke"]["payload"])
             self.observation["native_smoke"].update(event_id=event["event_id"],event_hash=event["event_hash"])
-        receipt=self.attest(self.observation)
-        terminal=json.loads((self.root/receipt["provider_terminal"]["path"]).read_bytes());terminal["ExecutionEndDateTime"]=(timestamp+timedelta(seconds=2)).isoformat()
-        receipt["provider_terminal"]=self.write(receipt["provider_terminal"]["path"],terminal)
+        receipt=self.attest(self.observation,verified_at=(timestamp+timedelta(seconds=2)).isoformat())
         receipt.update(created_at=(timestamp+timedelta(seconds=3)).isoformat(),status="passed",decision="offline_release_ready",target="offline_release",offline_verified=True)
         receipt_ref=self.write(self.base+"/receipt.json",receipt)
         return ops,db,receipt_ref

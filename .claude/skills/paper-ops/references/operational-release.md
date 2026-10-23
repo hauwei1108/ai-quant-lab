@@ -2,7 +2,7 @@
 
 是否走完整 Operational Release，依下方「何時適用」判定；判定為是之後，才使用本文件其餘程序。首次單日、固定單一策略日常 Experimental Paper 與有界 Paper 策略名單是刻意保留的例外，依 `rules/experimental-paper-entry.md` 進場，不要求本文件的完整 QA，也不得宣稱 `operational_ready`。
 
-現行 AWS 入口（`paper-release.yml`、`paper-daily-prepare`、`paper-daily-migrate`、`paper-candidate-verify` 等）見 `docs/operations/aws-cloud-runtime.md`。`ops` 與 `report` CLI 仍是 Release、Cycle 與 QA Decision 狀態的唯一 SQLite 介面，不直接下 SQL；`tools/ops/CLI.md` 中 Windows Service 與舊排程控制面的命令範例是歷史相容契約，不是目前的部署或啟用步驟。
+現行 AWS 入口（`paper-release.yml`、`paper-daily-prepare`、`paper-daily-migrate`、`aiql-agent-paper verify-trial-candidate` 等）見 `docs/operations/aws-cloud-runtime.md`。`ops` 與 `report` CLI 仍是 Release、Cycle 與 QA Decision 狀態的唯一 SQLite 介面，不直接下 SQL；`tools/ops/CLI.md` 中 Windows Service 與舊排程控制面的命令範例是歷史相容契約，不是目前的部署或啟用步驟。
 
 ## 何時適用
 
@@ -61,7 +61,7 @@
 - QA 不得寫策略、選策略、配置資金，不得使用 Risk、Broker、Simulation 或 Live；故障注入固定零新增風險。
 - QA 不得直接讀寫 SQLite、呼叫第三方 API、補造 Cycle、回填 Ledger 或修改既有不可變 Evidence。
 - QA 通過只允許進入下一個 Release 階段，不授予策略、Risk、Broker、Paper 擴張或 Live 權限。QA 文字不得覆寫 `ops`、`report`、Risk Tool 或 Broker Tool 的結果；`ops`、`report` 任一驗證失敗不得以人工文字覆寫。
-- Trial 候選由程式拒絕 builder 與 `qa_owner` 相同（`tools/ops/lib/paper_trial_candidate.py`），六情境驗證由 `paper-candidate-verify` 執行（`tools/ops/lib/trial_qa.py`）。
+- Trial 候選由程式拒絕 builder 與 `qa_owner` 相同（`tools/ops/lib/paper_trial_candidate.py`），六情境驗證由 Paper 主機的 `aiql-agent-paper verify-trial-candidate` 執行（`internal/papercontrol/trial_candidate.go`；結果與主機 verification.json 由 `tools/ops/lib/trial_qa.py` 核對）。
 
 ### QA Finding Issue
 

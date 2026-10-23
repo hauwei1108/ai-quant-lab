@@ -134,9 +134,13 @@ func (c *Controller) startDevelopment(ctx context.Context) (bool, error) {
 }
 
 // ContainerStop stops one environment's container. Stopping the Live skeleton
-// only reduces risk and waits for nothing. Paper is not stopped under a
-// Recovery Gate (Status and Reconcile need it) nor while a trading tick holds
-// its lock, so no order step is cut.
+// only reduces risk and waits for nothing. Paper is stopped only from a
+// verified pause: the trading timers disabled and inactive, no trading or
+// failure-safety service running, no Recovery Gate (Status and Reconcile need
+// the container) and no tick holding its lock, so no order step is cut and no
+// tick can fail against the stopped container and raise a Gate that nothing
+// could then reach. The Gate is checked again under the tick lock, as heal
+// does, because failure safety does not take that lock.
 func (c *Controller) ContainerStop(ctx context.Context, environment string) (map[string]any, error) {
 	name, err := containerName(c.cfg, environment)
 	if err != nil {
@@ -153,11 +157,20 @@ func (c *Controller) ContainerStop(ctx context.Context, environment string) (map
 		if recoveryExists(c.recovery.gate) {
 			return nil, fail("recovery_gate_present")
 		}
+		if err := c.recovery.paused(ctx); err != nil {
+			return nil, err
+		}
+		if _, err := c.recovery.serviceState(ctx, false); err != nil {
+			return nil, err
+		}
 		tick, err := c.cfg.Locks.Lock(ctx, filepath.Join(c.cfg.StateDir, "portfolio-runtime.lock"), 0)
 		if err != nil {
 			return nil, fail("tick_in_progress")
 		}
 		defer tick()
+		if recoveryExists(c.recovery.gate) {
+			return nil, fail("recovery_gate_present")
+		}
 	}
 	if _, err := hostRun(ctx, c.cfg, "paper_container_stop_failed", 2*time.Minute, "docker", "stop", "-t", "20", name); err != nil {
 		return nil, err
@@ -252,8 +265,8 @@ func (d *Deployment) ReleaseDevelopment(ctx context.Context, image string) (Depl
 	if err != nil {
 		return nil, err
 	}
-	state, _ := hostRun(ctx, d.cfg, "paper_container_unknown", 30*time.Second, "docker", "inspect", "--format", "{{.State.Status}}", developmentContainer)
-	wasRunning := string(state) == "running"
+	state, stateErr := hostRun(ctx, d.cfg, "paper_container_unknown", 30*time.Second, "docker", "inspect", "--format", "{{.State.Status}}", developmentContainer)
+	existed, wasRunning := stateErr == nil, string(state) == "running"
 	err = d.deployDevelopment(ctx, image)
 	if err == nil {
 		if after, stateErr := d.protectedState(ctx); stateErr != nil || after != before {
@@ -263,7 +276,7 @@ func (d *Deployment) ReleaseDevelopment(ctx context.Context, image string) (Depl
 	if err == nil {
 		return DeploymentResult{"status": "deployed", "target": "development", "image": image, "protected_paper_state_unchanged": true, "live_effect": "none"}, nil
 	}
-	restored := d.restoreDevelopment(ctx, previous, wasRunning)
+	restored := d.restoreDevelopment(ctx, previous, existed, wasRunning)
 	return nil, &Failure{Code: safeReason(err, "development_release_failed"), Details: map[string]any{"original_restored": restored}}
 }
 
@@ -286,8 +299,10 @@ func (d *Deployment) deployDevelopment(ctx context.Context, image string) error 
 // restoreDevelopment puts the previous Development image back after a failed
 // release, running again only when it was running before, or removes the
 // container and its pointer when there was no previous image. It reports
-// whether the restored state was verified.
-func (d *Deployment) restoreDevelopment(ctx context.Context, previous string, wasRunning bool) bool {
+// whether the restored state was verified: a container that existed without a
+// pointer is gone, not restored, and a restored container whose health never
+// came is stopped and reported as not restored.
+func (d *Deployment) restoreDevelopment(ctx context.Context, previous string, existed, wasRunning bool) bool {
 	restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
 	defer cancel()
 	if previous == "" {
@@ -298,7 +313,7 @@ func (d *Deployment) restoreDevelopment(ctx context.Context, previous string, wa
 		if err := os.Remove(pointer); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return false
 		}
-		return !recoveryExists(pointer)
+		return !existed && !recoveryExists(pointer)
 	}
 	if d.createContainer(restoreCtx, "development", previous, false) != nil {
 		return false
@@ -307,6 +322,7 @@ func (d *Deployment) restoreDevelopment(ctx context.Context, previous string, wa
 		return false
 	}
 	if d.waitHealthy(restoreCtx, "development") != nil {
+		_, _ = hostRun(restoreCtx, d.cfg, "paper_container_stop_failed", 60*time.Second, "docker", "stop", "-t", "20", developmentContainer)
 		return false
 	}
 	running, err := hostRun(restoreCtx, d.cfg, "paper_container_unknown", 30*time.Second, "docker", "inspect", "--format", "{{.Image}}", developmentContainer)
@@ -771,7 +787,7 @@ func (c *Controller) historicalMarketRead(ctx context.Context, request string) (
 }
 
 // hostToolResult keeps only the Tool's one envelope; a failed run keeps its
-// exit class, never its text.
+// exit code (PublicDetails passes it bounded), never its text.
 func hostToolResult(route string, result CommandResult) (map[string]any, error) {
 	if result.ExitCode != 0 {
 		if result.ExitCode == 124 {
@@ -786,15 +802,19 @@ func hostToolResult(route string, result CommandResult) (map[string]any, error) 
 	return map[string]any{"status": "completed", "route": route, "envelope": envelope, "transaction_authority": false, "live_effect": "none"}, nil
 }
 
+// legacyHostTool runs the Owner's Broker or market request in the Paper image
+// against the Host Broker. The route stays reachable under a Recovery Gate:
+// Status, Reconcile and the Close the gateway admits are what a Gate waits
+// for, and the gateway itself refuses fresh exposure at the Broker boundary.
+// The Broker is (re)installed for the Paper image only without a Gate and only
+// under the tick lock, so no order step in flight is cut; under a Gate the
+// Broker must already be serving that image.
 func (c *Controller) legacyHostTool(ctx context.Context, request string) (map[string]any, error) {
 	unlock, err := c.recovery.lock(ctx, "control.lock")
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	if recoveryExists(c.recovery.gate) {
-		return nil, fail("recovery_gate_present")
-	}
 	image, err := deploymentPointer(c.cfg, "paper")
 	if err != nil {
 		return nil, err
@@ -805,7 +825,7 @@ func (c *Controller) legacyHostTool(ctx context.Context, request string) (map[st
 	if err := requireShioajiCopies(c.cfg); err != nil {
 		return nil, err
 	}
-	if _, err := hostBrokerInstall(ctx, c.cfg, image); err != nil {
+	if err := c.legacyHostBroker(ctx, image); err != nil {
 		return nil, err
 	}
 	paper := filepath.Join(c.cfg.Root, "paper")
@@ -830,6 +850,40 @@ func (c *Controller) legacyHostTool(ctx context.Context, request string) (map[st
 		return nil, fail("host_tool_failed")
 	}
 	return hostToolResult("legacy", result)
+}
+
+// legacyHostBroker makes sure the Host Broker serves the Paper image before a
+// legacy Tool request. Under a Recovery Gate nothing restarts the Broker (a
+// safety close may own it right now): it must already serve the image.
+// Otherwise the install runs under the tick lock like install-host-broker,
+// and the lock is released before the Tool runs.
+func (c *Controller) legacyHostBroker(ctx context.Context, image string) error {
+	broker := newHostBroker(c.cfg)
+	serving := func() bool {
+		target, err := os.Readlink(broker.current)
+		return err == nil && target == filepath.Join(broker.releases, strings.TrimPrefix(image, "sha256:")) && broker.active(ctx)
+	}
+	if recoveryExists(c.recovery.gate) {
+		if !serving() {
+			return fail("host_broker_unavailable")
+		}
+		return nil
+	}
+	tick, err := c.cfg.Locks.Lock(ctx, filepath.Join(c.cfg.StateDir, "portfolio-runtime.lock"), 10*time.Second)
+	if err != nil {
+		return fail("tick_in_progress")
+	}
+	defer tick()
+	// The Gate is re-checked under the tick lock: failure safety does not take
+	// that lock, and a Gate that appeared means a safety close owns the Broker.
+	if recoveryExists(c.recovery.gate) {
+		if !serving() {
+			return fail("host_broker_unavailable")
+		}
+		return nil
+	}
+	_, err = hostBrokerInstall(ctx, c.cfg, image)
+	return err
 }
 
 // StageLive rebuilds the stopped Live skeleton from the exact image the healthy

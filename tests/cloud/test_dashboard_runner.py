@@ -131,6 +131,17 @@ class DashboardRunnerBehaviour(unittest.TestCase):
         self.assertIn("AIQL_DASHBOARD_CONFIGURATION=unavailable", run["args"])
         self.assertFalse(any("/opt/aiql/strategies" in arg for arg in run["args"]))
 
+    def test_mount_strings_that_could_carry_options_are_reported_unavailable(self):
+        for mounts in ([{"source": "/srv/aiql/paper/configuration/strategies,type=volume", "target": "/opt/aiql/strategies"}],
+                       [{"source": "/srv/aiql/paper/configuration/strategies", "target": "relative/strategies"}],
+                       [{"source": "/srv/aiql/paper/configuration/strategies", "target": "/opt/aiql/strategies|/etc"}]):
+            with self.subTest(mounts=mounts):
+                result, observed = self.run_runner(configuration_mounts=mounts)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                (run,) = self.calls(observed, "docker", "run")
+                self.assertIn("AIQL_DASHBOARD_CONFIGURATION=unavailable", run["args"])
+                self.assertFalse(any("strategies" in arg for arg in run["args"]))
+
     def test_missing_secret_file_keeps_a_classified_reason_and_never_starts_the_dashboard(self):
         result, observed = self.run_runner(secret_missing=True)
         self.assertNotEqual(result.returncode, 0)

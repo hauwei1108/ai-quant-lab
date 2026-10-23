@@ -3,6 +3,7 @@ package papercontrol
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -48,20 +49,20 @@ func TestExecRunnerStartHandsTheInputOverBeforeReturningAndKeepsNothingElse(t *t
 	if strings.Contains(string(listing), lock.Name()) || strings.Contains(string(listing), "portfolio-runtime.lock") {
 		t.Fatalf("child inherited a trading lock descriptor:\n%s", listing)
 	}
-	// The shell's table holds exactly its three standard descriptors: an
-	// inherited descriptor without close-on-exec would show up here.
-	descriptors := []string{}
-	for _, line := range strings.Split(string(listing), "\n") {
-		fields := strings.Fields(line)
-		for i, field := range fields {
-			if field == "->" && i > 0 {
-				descriptors = append(descriptors, fields[i-1])
-			}
-		}
+	// The shell's table holds exactly what a plain child of this process
+	// holds (its three standard descriptors plus whatever the test runner
+	// itself leaked to every child): the lock descriptors lent to Run never
+	// reach a Start child.
+	baselineFds := filepath.Join(dir, "baseline-fds.txt")
+	if err := exec.Command("sh", "-c", `exec >"$1"; ls -l /proc/$$/fd`, "sh", baselineFds).Run(); err != nil {
+		t.Fatal(err)
 	}
-	sort.Strings(descriptors)
-	if strings.Join(descriptors, ",") != "0,1,2" {
-		t.Fatalf("child descriptors %v:\n%s", descriptors, listing)
+	baseline, err := os.ReadFile(baselineFds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := listedDescriptors(string(listing)), listedDescriptors(string(baseline)); got != want {
+		t.Fatalf("child descriptors %s, a plain child holds %s:\n%s", got, want, listing)
 	}
 	if _, err := runner.Start(context.Background(), Command{Name: "sh", Args: []string{"-c", "cat >/dev/null"}, Input: make([]byte, backgroundInputLimit+1), Timeout: time.Second}); err == nil || PublicError(err, nil).Code != "control_command_invalid" {
 		t.Fatalf("oversized input: %v", err)
@@ -120,4 +121,20 @@ func TestExecRunnerStartHandsTheInputOverBeforeReturningAndKeepsNothingElse(t *t
 	case <-time.After(10 * time.Second):
 		t.Fatal("Start hung on a child that never read its input")
 	}
+}
+
+// listedDescriptors returns the sorted descriptor numbers of an `ls -l
+// /proc/<pid>/fd` listing.
+func listedDescriptors(listing string) string {
+	descriptors := []string{}
+	for _, line := range strings.Split(listing, "\n") {
+		fields := strings.Fields(line)
+		for i, field := range fields {
+			if field == "->" && i > 0 {
+				descriptors = append(descriptors, fields[i-1])
+			}
+		}
+	}
+	sort.Strings(descriptors)
+	return strings.Join(descriptors, ",")
 }

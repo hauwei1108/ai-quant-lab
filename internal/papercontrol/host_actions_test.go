@@ -117,9 +117,35 @@ func TestContainerStartStopAndLogsKeepTheRetiredGuards(t *testing.T) {
 		t.Fatalf("development start: %s %v locked=%v", recoveryCanonical(value), err, locked)
 	}
 	f.commandHook = nil
-	// Stopping Paper takes the trading tick lock without waiting, so no order
-	// step is cut; a tick in flight refuses the stop.
+	// Stopping Paper needs a verified pause: active trading timers or a
+	// trading service still running refuse it before anything is stopped, and
+	// a Recovery Gate that appears while the pause is verified is caught again
+	// under the tick lock.
 	tick := filepath.Join(f.cfg.StateDir, "portfolio-runtime.lock")
+	f.timersActive = true
+	if _, err := c.ContainerStop(ctx, "paper"); err == nil || PublicError(err, nil).Code != "portfolio_timers_not_paused" {
+		t.Fatalf("active timers: %v", err)
+	}
+	f.timersActive, f.servicesActive = false, true
+	if _, err := c.ContainerStop(ctx, "paper"); err == nil || PublicError(err, nil).Code != "portfolio_service_not_idle" {
+		t.Fatalf("active service: %v", err)
+	}
+	f.servicesActive = false
+	f.commandHook = func(text string) {
+		if strings.HasPrefix(text, "systemctl show ") {
+			if err := os.WriteFile(c.recovery.gate, []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := c.ContainerStop(ctx, "paper"); err == nil || PublicError(err, nil).Code != "recovery_gate_present" || f.count("docker stop -t 20 aiql-operational") != 0 {
+		t.Fatalf("gate under the tick lock: %v calls=%v", err, f.calls)
+	}
+	if err := os.Remove(c.recovery.gate); err != nil {
+		t.Fatal(err)
+	}
+	// From a verified pause the stop takes the trading tick lock without
+	// waiting, so no order step is cut; a tick in flight refuses the stop.
 	f.commandHook = func(text string) {
 		if text == "docker stop -t 20 aiql-operational" && !f.locks.Owned(tick) {
 			t.Fatal("Paper stopped without the tick lock")
@@ -215,6 +241,31 @@ func TestReleaseDevelopmentProvesHealthStopsAndRollsBackToThePreviousImage(t *te
 	if err == nil || failure.Details["original_restored"] != true || f.containers[developmentContainer] != "" || recoveryExists(filepath.Join(f.cfg.Root, "deployments", "development.current")) {
 		t.Fatalf("first release failure: %v %v state=%q", err, failure.Details, f.containers[developmentContainer])
 	}
+	// A container that existed without a pointer is gone after the failed
+	// first release, which is not the original state: the restore is reported
+	// as not verified.
+	f.containers[developmentContainer], f.containerImages[developmentContainer] = "exited", f.other
+	_, err = d.ReleaseDevelopment(ctx, third)
+	failure = PublicError(err, nil)
+	if err == nil || failure.Details["original_restored"] != false || f.containers[developmentContainer] != "" {
+		t.Fatalf("unpointed container: %v %v state=%q", err, failure.Details, f.containers[developmentContainer])
+	}
+	// A restored container whose health never comes back is stopped and the
+	// restore reported as not verified.
+	f.pointer("development", f.other)
+	f.containers[developmentContainer], f.containerImages[developmentContainer] = "exited", f.other
+	f.healthHook = func(name string) string {
+		if name == developmentContainer {
+			return "running starting"
+		}
+		return "running healthy"
+	}
+	_, err = d.ReleaseDevelopment(ctx, third)
+	failure = PublicError(err, nil)
+	if err == nil || failure.Details["original_restored"] != false || f.containers[developmentContainer] != "exited" || f.containerImages[developmentContainer] != f.other {
+		t.Fatalf("unhealthy restore: %v %v state=%q image=%q", err, failure.Details, f.containers[developmentContainer], f.containerImages[developmentContainer])
+	}
+	f.healthHook = nil
 	assertPaperUntouched(t, f)
 	f.assertNoPrivateOutput()
 }
@@ -463,22 +514,35 @@ func TestRunHostToolRoutesHistoricalReadsToTheBoundedWorkerAndTheRestToThePaperI
 	f.systemdRun = func(cmd Command) (CommandResult, bool) {
 		return CommandResult{ExitCode: 2, Stderr: []byte("historical_market_PRIVATE")}, true
 	}
-	if _, err := c.RunHostTool(ctx, request); err == nil || PublicError(err, nil).Code != "host_tool_failed" {
-		t.Fatalf("failed worker: %v", err)
+	if _, err := c.RunHostTool(ctx, request); err == nil || PublicError(err, nil).Code != "host_tool_failed" || PublicError(err, nil).Details["exit_code"] != int64(2) {
+		t.Fatalf("failed worker: %v %v", err, PublicError(err, nil).Details)
 	}
 	// The legacy route: the Paper image against the Host Broker socket, under
-	// the control lock, after the Broker release for the image is installed.
+	// the control lock, after the Broker release for the image is installed
+	// under the trading tick lock (no Broker call in flight is cut) and that
+	// lock is released again before the Tool runs.
 	f.route = "legacy"
 	f.copy("SHIOAJI_API_KEY", "fixture-key")
 	f.copy("SHIOAJI_SECRET_KEY", "fixture-secret")
 	snapshot := hostToolRequest("broker", "snapshot")
-	controlLock := filepath.Join(f.cfg.StateDir, "control.lock")
+	controlLock, tick := filepath.Join(f.cfg.StateDir, "control.lock"), filepath.Join(f.cfg.StateDir, "portfolio-runtime.lock")
+	fixtureInstall := hostBrokerInstall
+	hostBrokerInstall = func(ctx context.Context, cfg Config, image string) (map[string]any, error) {
+		if !f.locks.Owned(tick) || !f.locks.Owned(controlLock) {
+			t.Fatal("the Broker was installed for the legacy route without the tick and control locks")
+		}
+		return fixtureInstall(ctx, cfg, image)
+	}
+	defer func() { hostBrokerInstall = fixtureInstall }()
 	f.runs = func(cmd Command) (CommandResult, bool) {
 		if decisionArg(cmd.Args, "--name") != hostToolContainer {
 			return CommandResult{}, false
 		}
 		if !f.locks.Owned(controlLock) {
 			t.Fatal("legacy Host Tool ran without the control lock")
+		}
+		if f.locks.Owned(tick) {
+			t.Fatal("legacy Host Tool ran holding the trading tick lock")
 		}
 		return CommandResult{Stdout: []byte(`{"tool":"broker","command":"snapshot","status":"ok","data":{"simulation":true}}` + "\n")}, true
 	}
@@ -495,13 +559,38 @@ func TestRunHostToolRoutesHistoricalReadsToTheBoundedWorkerAndTheRestToThePaperI
 	if f.count("docker rm -f aiql-host-tool") != 2 {
 		t.Fatalf("legacy cleanup: %v", f.calls)
 	}
-	// A Recovery Gate closes the legacy route; the historical read does not
-	// need the Paper lock and stays open.
+	// Under a Recovery Gate the legacy route stays open for the Status,
+	// Reconcile and Close the Gate waits for (the gateway refuses fresh
+	// exposure), but nothing restarts the Broker: it serves the Paper image
+	// already or the request is refused without an install.
 	if err := os.WriteFile(c.recovery.gate, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.RunHostTool(ctx, snapshot); err == nil || PublicError(err, nil).Code != "recovery_gate_present" {
-		t.Fatalf("gated legacy: %v", err)
+	runs := f.count("docker run --rm --pull never --name aiql-host-tool ")
+	if value, err := c.RunHostTool(ctx, snapshot); err != nil || value["route"] != "legacy" || len(f.installs) != 1 || f.count("docker run --rm --pull never --name aiql-host-tool ") != runs+1 {
+		t.Fatalf("gated legacy with a serving Broker: %s %v installs=%v", recoveryCanonical(value), err, f.installs)
+	}
+	f.brokerActive = false
+	if _, err := c.RunHostTool(ctx, snapshot); err == nil || PublicError(err, nil).Code != "host_broker_unavailable" || len(f.installs) != 1 || f.count("docker run --rm --pull never --name aiql-host-tool ") != runs+1 {
+		t.Fatalf("gated legacy without a Broker: %v installs=%v", err, f.installs)
+	}
+	f.brokerActive = true
+	// A tick in flight refuses the install the route would need.
+	if err := os.Remove(c.recovery.gate); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(f.brokerDir, "current"))
+	f.cfg.Locks = &busyLocks{recoveryTestLocks: f.locks, busy: map[string]bool{"portfolio-runtime.lock": true}}
+	busy, err = NewController(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := busy.RunHostTool(ctx, snapshot); err == nil || PublicError(err, nil).Code != "tick_in_progress" || len(f.installs) != 1 {
+		t.Fatalf("legacy during a tick: %v installs=%v", err, f.installs)
+	}
+	f.cfg.Locks = f.locks
+	if err := os.WriteFile(c.recovery.gate, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	f.route = "historical"
 	f.systemdRun = func(cmd Command) (CommandResult, bool) { return CommandResult{Stdout: []byte(envelope + "\n")}, true }

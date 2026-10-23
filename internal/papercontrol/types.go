@@ -117,6 +117,11 @@ func (f *Failure) PublicDetails() map[string]any {
 	if value, ok := f.Details["snapshot_error_code"].(string); ok && publicCodePattern.MatchString(value) {
 		result["snapshot_error_code"] = value
 	}
+	// A failed host Tool run keeps its exit code: the class of the failure,
+	// never the Tool's text.
+	if value, ok := recoveryInt(f.Details["exit_code"]); ok && value >= 0 && value <= 255 {
+		result["exit_code"] = value
+	}
 	for _, key := range snapshotCountKeys {
 		if value, ok := recoveryInt(f.Details[key]); ok && value >= 0 && value <= 10000 {
 			result[key] = value

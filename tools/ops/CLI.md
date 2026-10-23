@@ -79,9 +79,9 @@ ops provisional-paper assess --candidate <workspace/...yaml> --output <workspace
 
 `paper-decision submit` 只把 Agent 已明確做出的 Paper 選擇寫成 Runner 內的不可變 JSON；它不選策略、不批准 Risk、不執行 Broker，也不自行觸發 GitHub 或 AWS。正式 Workflow 另由 fresh runner 核對 Input Snapshot 後才可用 OIDC 發布。`enter` 必須提供正式 Signal Artifact；`hold` 必須提供 SHA-256 相符的同日盤前 enter 決策並原樣繼承策略、方向與 Signal 綁定。盤中禁止 switch。AWS Runtime 會再次核對活動 Context、策略、訊號、模擬隔離與硬上限。這條 CLI 不呼叫 AWS／SSO，不讀 Git credential，也不建立長期 AWS Access Key。
 
-paper-trial preview 與 preview-context 不安裝 Context。完整候選 QA 使用正式 paper-candidate-verify 操作：固定 container 的 /run/aiql-candidate/request.json 接收既有 trial_prepare envelope，qa-candidate 由凍結檔案建立 Plan、驗證 bindings，以私有 SQLite 做真正控制生命週期及既有六情境測試。它不讀正式 Paper SQLite、不要求 Paper 暫停，也不建立候選 Release 狀態機。固定測試只保留一份內部實作。
+paper-trial preview 與 preview-context 不安裝 Context。完整候選 QA 由 Owner 在 Paper 主機執行 `aiql-agent-paper verify-trial-candidate <request.json>`：固定 container 的 /run/aiql-candidate/request.json 接收 `paper-trial prepare` 的 trial_prepare envelope，qa-candidate 由凍結檔案建立 Plan、驗證 bindings，以私有 SQLite 做真正控制生命週期及既有六情境測試；主機在程序結束後把實測 image、隔離與 Paper 保護狀態寫進 observation.json，並在旁邊寫下 SHA 綁定的 verification.json。`aiql-agent-paper finalize-trial-candidate <release>/<nonce> <verification_sha256> <qa-owner>` 以同一候選 image 隔離執行 qa-finalize，receipt 的 `local_verification` 只接受這份主機紀錄。它不讀正式 Paper SQLite、不要求 Paper 暫停，也不建立候選 Release 狀態機。固定測試只保留一份內部實作。
 
-paper-candidate-finalize 綁定前一步 SSM 原始 Success／exit 0、觀察 SHA 與獨立 QA owner。qa-finalize 只產生候選 QA Decision，重試同一 receipt 不啟用 Canary 或 timers。正式准入另須同一候選的 canonical Paper 短演練；候選內的 SQLite event 不能冒充正式 Paper event。沒有真實成交／歸零的層仍為未觀察。
+finalize-trial-candidate 綁定前一步主機 verification.json 的 SHA（qa_exit_code 0、觀察 SHA）與獨立 QA owner。qa-finalize 只產生候選 QA Decision，重試同一 receipt 不啟用 Canary 或 timers。正式准入另須同一候選的 canonical Paper 短演練；候選內的 SQLite event 不能冒充正式 Paper event。沒有真實成交／歸零的層仍為未觀察。
 
 prepare 在目標 executable 的 AWS Development 環境，從指定的 provisional 版本及 admission 機械產生既有候選 envelope，封裝 definition、state、admission、signal config、data contract 五個 exact-byte 資料檔；缺漏或 SHA 不符立即失敗。它不補做研究、不改變退出或成本，也不產生 QA 批准。三檔舊候選只可讀取既有 QA，不能用於新切換。
 

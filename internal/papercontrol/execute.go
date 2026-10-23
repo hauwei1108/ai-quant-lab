@@ -315,6 +315,22 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 				return d.VerifyRuntime(ctx, values[0])
 			}
 		}
+	case "verify-trial-candidate":
+		if count(1) {
+			d, err := NewDeployment(c.cfg)
+			if err != nil {
+				return nil, err
+			}
+			return d.VerifyTrialCandidate(ctx, values[0])
+		}
+	case "finalize-trial-candidate":
+		if count(3) {
+			d, err := NewDeployment(c.cfg)
+			if err != nil {
+				return nil, err
+			}
+			return d.FinalizeTrialCandidate(ctx, values[0], values[1], values[2])
+		}
 	case "stage-live", "configuration-mounts":
 		if count(0) {
 			d, err := NewDeployment(c.cfg)

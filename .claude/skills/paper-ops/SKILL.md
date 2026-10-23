@@ -41,7 +41,7 @@ effort: xhigh
 | Go Paper 首次接手 | 寫程式那個 session 以外的檢查：Owner 本人，或 Owner 另外啟動的獨立審查（例如 `/code-review ultra`） |
 | 任何 Live 相關工作 | 同上；Live 最終批准由 Owner 親自執行 |
 | 其他變更（文件、測試、一般程式與工具） | 目標測試，不另找審查 |
-| 單日 Trial 候選（`ops paper-trial prepare --builder … --qa-owner …`） | `--builder` 填建置候選的 session；`--qa-owner` 填實際核對 `paper-candidate-verify` 六情境結果並執行 `qa-finalize` 的一方：`safety-reviewer`（附其審查紀錄）或 Owner 本人。只把同一 session 換個名稱填入不算獨立 |
+| 單日 Trial 候選（`ops paper-trial prepare --builder … --qa-owner …`） | `--builder` 填建置候選的 session；`--qa-owner` 填實際核對 `aiql-agent-paper verify-trial-candidate` 六情境結果並執行 `finalize-trial-candidate` 的一方：`safety-reviewer`（附其審查紀錄）或 Owner 本人。只把同一 session 換個名稱填入不算獨立 |
 
 - 交給 `safety-reviewer` 的只有：diff 範圍、目標與完成條件、已跑測試的原始結果。不得替它選結論、降低門檻或要求忽略失敗情境。
 - 同一 session 自己重看不算獨立；檢查者不得檢查自己寫的程式。

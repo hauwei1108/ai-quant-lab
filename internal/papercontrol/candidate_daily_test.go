@@ -151,7 +151,7 @@ func TestPrepareDailyMaterializesTheCandidateInAnIsolatedContainerAndFreezesIt(t
 		t.Fatalf("helper cleanup: %v", f.calls)
 	}
 	// Every file 0440 and every directory 0550, root with the Runtime group.
-	for _, name := range []string{"prepared.json", "selector.json", "prepare-output.json", "runtime-control/contexts/daily-r7.json"} {
+	for _, name := range []string{"prepared.json", "selector.json", "prepare-output.json", dailyVerifiedMarker, "runtime-control/contexts/daily-r7.json"} {
 		if info, err := os.Lstat(filepath.Join(directory, filepath.FromSlash(name))); err != nil || info.Mode().Perm() != 0o440 {
 			t.Fatalf("%s: %v %v", name, info, err)
 		}
@@ -167,7 +167,7 @@ func TestPrepareDailyMaterializesTheCandidateInAnIsolatedContainerAndFreezesIt(t
 			owned[record.path] = true
 		}
 	}
-	for _, name := range []string{"prepared.json", "prepare-output.json", "runtime-control", "runtime-control/contexts/daily-r7.json", "."} {
+	for _, name := range []string{"prepared.json", "prepare-output.json", dailyVerifiedMarker, "runtime-control", "runtime-control/contexts/daily-r7.json", "."} {
 		if !owned[filepath.Clean(filepath.Join(directory, filepath.FromSlash(name)))] {
 			t.Fatalf("%s not handed to root:runtime: %v", name, f.chowns)
 		}
@@ -180,6 +180,23 @@ func TestPrepareDailyMaterializesTheCandidateInAnIsolatedContainerAndFreezesIt(t
 	value, err = d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r7", "image_digest": f.image}))
 	if err != nil || value["status"] != "portfolio_candidate_prepared" || fake.runs != 1 || f.count(seed) != 2 {
 		t.Fatalf("reuse: value=%s err=%v runs=%d seeds=%d", recoveryCanonical(value), err, fake.runs, f.count(seed))
+	}
+	verified, err := os.ReadFile(filepath.Join(directory, dailyVerifiedMarker))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if marker, _ := recoveryJSON(verified); marker["release_id"] != "daily-r7" || marker["image"] != f.image || !recoverySHA.MatchString(recoveryString(marker, "protected_paper_state_sha256")) {
+		t.Fatalf("host marker: %s", verified)
+	}
+	// A prepared.json without the host's own verification is an interrupted
+	// or failed run: it is replaced and the Tool runs again, never reused.
+	unfreeze(directory)
+	if err := os.Remove(filepath.Join(directory, dailyVerifiedMarker)); err != nil {
+		t.Fatal(err)
+	}
+	value, err = d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r7", "image_digest": f.image}))
+	if err != nil || value["status"] != "portfolio_candidate_prepared" || fake.runs != 2 || !recoveryExists(filepath.Join(directory, dailyVerifiedMarker)) {
+		t.Fatalf("unverified candidate: value=%s err=%v runs=%d", recoveryCanonical(value), err, fake.runs)
 	}
 	f.assertNoPrivateOutput()
 }

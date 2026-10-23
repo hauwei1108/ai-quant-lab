@@ -13,6 +13,10 @@ import (
 	"time"
 )
 
+// dailyVerifiedMarker is the host's own record that a prepared daily candidate
+// passed its checks; a candidate without it is never reused.
+const dailyVerifiedMarker = "host-verified.json"
+
 // The daily release candidate is materialized here, the Go owner of the bash
 // host's prepare_daily_candidate. An isolated container of the exact candidate
 // image runs the Repository's own preparation (ops paper-daily-prepare) with the
@@ -108,13 +112,16 @@ func (d *Deployment) prepareDailyCandidate(ctx context.Context, encoded string) 
 	if err != nil {
 		return nil, err
 	}
-	if info, err := os.Lstat(filepath.Join(directory, "prepared.json")); err == nil && info.Mode().IsRegular() {
+	// Only a candidate the host itself verified (exit code, image, links and
+	// the protected state) is reused; a prepared.json without the host's
+	// marker is an interrupted or failed run and is replaced.
+	if info, err := os.Lstat(filepath.Join(directory, dailyVerifiedMarker)); err == nil && info.Mode().IsRegular() {
 		return d.reusePreparedCandidate(ctx, request)
 	}
 	if info, err := os.Lstat(directory); err == nil {
 		// An unfinished directory holds nothing the Host trusts; it is replaced
 		// only when it is an ordinary tree without links.
-		if !info.IsDir() || recoveryExists(filepath.Join(directory, "prepared.json")) || !symlinkFree(directory) {
+		if !info.IsDir() || !symlinkFree(directory) {
 			return nil, fail("paper_candidate_directory_invalid")
 		}
 		if err := os.RemoveAll(directory); err != nil || recoveryExists(directory) {
@@ -185,6 +192,12 @@ func (d *Deployment) prepareDailyCandidate(ctx context.Context, encoded string) 
 		_ = os.RemoveAll(directory)
 		return nil, fail("paper_candidate_protected_state_changed")
 	}
+	// The host's own verification is recorded with the candidate; only a
+	// candidate carrying it is reused later.
+	verified := recoveryCanonical(recoveryObject{"daily_candidate_verified_schema_version": 1, "release_id": request.release, "image": request.image, "protected_paper_state_sha256": before, "verified_at": time.Now().UTC().Format(time.RFC3339)})
+	if err := writeOwned(filepath.Join(directory, dailyVerifiedMarker), verified, 0o440, 0, runtimeImageUID); err != nil {
+		return nil, fail("paper_candidate_storage_unavailable")
+	}
 	// The candidate is frozen before the auxiliary seed runs, so a seeding
 	// refusal never leaves a finished candidate writable for the retry.
 	if err := freezeCandidate(directory); err != nil {
@@ -207,7 +220,7 @@ func (d *Deployment) removeHelperContainer(ctx context.Context, name string) err
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	_, _ = hostRun(cleanupCtx, d.cfg, "paper_candidate_container_unknown", 30*time.Second, "docker", "rm", "-f", name)
-	found, err := hostRun(cleanupCtx, d.cfg, "paper_candidate_container_unknown", 30*time.Second, "docker", "ps", "-a", "--filter", "name=^/"+name+"$", "--format", "{{.Names}}")
+	found, err := hostRun(cleanupCtx, d.cfg, "paper_candidate_container_unknown", 30*time.Second, "docker", "ps", "-a", "--filter", "name=^/"+regexp.QuoteMeta(name)+"$", "--format", "{{.Names}}")
 	if err != nil || len(found) != 0 {
 		return fail("paper_candidate_container_unknown")
 	}

@@ -25,7 +25,8 @@ if name == "aiql-agent-paper":
         print(json.dumps({"stage": "host.control", "status": "observed", "occurred_at": "2026-10-23T09:00:00+08:00"}))
         if state.get("configuration_fails"):
             done(1, json.dumps({"status": "error", "error_code": "paper_configuration_pointer_changed", "transaction_authority": False, "live_effect": "none"}))
-        done(value=json.dumps({"status": "ok", "mounts": [{"source": "/srv/aiql/paper/configuration/strategies", "target": "/opt/aiql/strategies"}], "transaction_authority": False, "live_effect": "none"}))
+        mounts = state.get("configuration_mounts", [{"source": "/srv/aiql/paper/configuration/strategies", "target": "/opt/aiql/strategies"}])
+        done(value=json.dumps({"status": "ok", "mounts": mounts, "transaction_authority": False, "live_effect": "none"}))
     done(2)
 
 if name == "docker":

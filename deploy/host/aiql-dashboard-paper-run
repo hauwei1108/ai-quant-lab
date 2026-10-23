@@ -69,7 +69,10 @@ if configuration_json=$(/usr/local/bin/aiql-agent-paper configuration-mounts | t
    configuration_lines=$(printf '%s' "$configuration_json" | python3 -B -c 'import json,sys
 value=json.loads(sys.stdin.read())
 if value.get("status")!="ok" or not isinstance(value.get("mounts"),list): raise SystemExit(1)
-for mount in value["mounts"]: print(mount["source"]+"|"+mount["target"])'); then
+for mount in value["mounts"]:
+    source,target=mount["source"],mount["target"]
+    if not (isinstance(source,str) and isinstance(target,str) and source.startswith("/") and target.startswith("/")) or any(ch in source+target for ch in ",|\n\r\t "): raise SystemExit(1)
+    print(source+"|"+target)'); then
   while IFS='|' read -r source target; do
     test -n "$source" || continue
     configuration_args+=(--mount "type=bind,src=$source,dst=$target,readonly")

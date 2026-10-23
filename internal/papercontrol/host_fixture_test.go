@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -331,8 +332,9 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			}
 			return out("[]")
 		case c.Args[0] == "ps":
-			// A name filter answers only that container.
-			if filter := strings.TrimSuffix(strings.TrimPrefix(decisionArg(c.Args, "--filter"), "name=^/"), "$"); filter != "" && filter != f.psNames {
+			// A name filter is a regular expression over "/<name>" and answers
+			// only the containers it matches.
+			if filter := strings.TrimPrefix(decisionArg(c.Args, "--filter"), "name="); filter != "" && (f.psNames == "" || !regexp.MustCompile(filter).MatchString("/"+f.psNames)) {
 				return out("")
 			}
 			return out(f.psNames)
@@ -471,10 +473,12 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 				}
 				return out("running healthy")
 			default:
+				// Like docker: a container the fixture never created or
+				// registered is no such object.
 				if state := f.containers[last]; state != "" {
 					return out(state)
 				}
-				return out("created")
+				return CommandResult{ExitCode: 1, Stderr: []byte("Error: No such object: " + last)}, nil
 			}
 		}
 	case "systemctl":

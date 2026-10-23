@@ -7,9 +7,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
+
+// dashboardTokenPattern bounds the Dashboard health strings the status repeats.
+var dashboardTokenPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$`)
 
 // hostStatus is the host half of status, the Go owner of the retired bash
 // status rows: the control bundle, the Host Broker release, the three
@@ -125,10 +129,14 @@ func (c *Controller) dashboardStatus(ctx context.Context) map[string]any {
 	url := dashboardURL(c.cfg)
 	answer, healthy := dashboardHealth(ctx, url, 5*time.Second)
 	health := map[string]any{"endpoint": url, "reachable": answer != nil, "healthy": healthy}
-	for _, key := range []string{"status", "mode", "read_only", "configuration", "data_source"} {
-		if value, ok := answer[key]; ok {
+	// The endpoint's strings are passed through as bounded tokens only.
+	for _, key := range []string{"status", "mode", "configuration", "data_source"} {
+		if value, ok := answer[key].(string); ok && dashboardTokenPattern.MatchString(value) {
 			health[key] = value
 		}
+	}
+	if value, ok := answer["read_only"].(bool); ok {
+		health["read_only"] = value
 	}
 	files := map[string]any{"runner": filePresence(paths.runner), "unit": filePresence(paths.unit), "root_avail_kib": "unknown", "data_avail_kib": "unknown"}
 	if kib, ok := availableKiB(filepath.Dir(paths.runner)); ok {

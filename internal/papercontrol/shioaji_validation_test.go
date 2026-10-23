@@ -168,6 +168,9 @@ func TestValidateShioajiFailsClosedOnEachProbeAndExposesOnlyTheStageAndCode(t *t
 func TestShioajiValidationCommandRequiresAPausedIdlePaperHost(t *testing.T) {
 	f := validationHost(t)
 	f.pointer("paper", f.image)
+	// A bootstrapped host: the Paper container runs and the Live skeleton is
+	// created, never started.
+	f.containers["aiql-operational"], f.containers["aiql-live"] = "running", "created"
 	f.brokerActive, f.listening = true, true
 	c, err := NewController(f.cfg)
 	if err != nil {
