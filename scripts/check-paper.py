@@ -2,7 +2,9 @@
 """Run every independent Paper validation group and print one truthful result.
 
 No AWS, Broker, Risk or scheduler operation is dispatched by this local command.
-Linux/CI runs the complete batch, including the Go Host control and adapter tests.
+Linux/CI runs the complete batch, including the Go Host control and adapter tests
+and the local host layer (an image named by its local ID, no registry, and a Host
+control bundle for linux/amd64 and linux/arm64).
 """
 from __future__ import annotations
 import argparse
@@ -165,6 +167,7 @@ def main():
         ("portfolio_lifecycle",["go","test","-json","./cmd/quant-cloud-runtime","-run",REPLAY_TESTS,"-count=1","-timeout=360s"],True),
         ("sdk_and_worker",[sys.executable,"-B","-m","unittest","tools.broker.tests.test_snapshot_failures","tests.cloud.test_snapshot_worker","tests.cloud.test_host_broker_gateway","tests.cloud.test_check_paper"],False),
         ("host_go_control",["go","test","-json","./internal/papercontrol","-run","^("+"|".join(HOST_TESTS)+")$","-count=1","-timeout=360s"],False),
+        ("host_layer",[sys.executable,"-B","-m","unittest","tests.cloud.test_host_layer","tests.cloud.test_deployment_contract","tests.cloud.test_host_control_bundle","tests.cloud.test_go_host_install"],False),
     ]
     if args.native:
         groups=[("portfolio_lifecycle",[args.native_binary,"-test.v","-test.run="+REPLAY_TESTS,"-test.timeout=360s"],True)]

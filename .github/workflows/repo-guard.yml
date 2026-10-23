@@ -50,3 +50,30 @@ jobs:
         run: go test ./... -count=1
       - name: Formatting
         run: test -z "$(gofmt -l ./cmd ./internal ./tests)"
+  # The Paper host builds its Runtime image locally and names it by image ID
+  # (docs/operations/local-paper-host.md). This job proves the image still
+  # builds for linux/amd64 from public sources alone, without a registry and
+  # without pushing, whenever an input of the image build changes.
+  image-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Decide whether an image build input changed
+        id: inputs
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          inputs=(deploy/container deploy/host-broker .dockerignore go.mod go.sum tools/research-requirements.txt frontend/package.json frontend/package-lock.json scripts/build-runtime-image.sh .github/workflows/repo-guard.yml)
+          if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]] || [[ "$BASE" =~ ^0{40}$ ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BASE" "$GITHUB_SHA" -- "${inputs[@]}"; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build the Runtime image for linux/amd64 without pushing
+        if: steps.inputs.outputs.build == 'true'
+        run: docker buildx build --platform linux/amd64 --target runtime --file deploy/container/Dockerfile .

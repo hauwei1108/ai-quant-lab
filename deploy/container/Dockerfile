@@ -56,8 +56,8 @@ USER 0
 ENV BASH_ENV="" ENV="" PROMPT_COMMAND="" APP_ROOT="" HOME=/root \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 WORKDIR /root
-# Refresh signed UBI packages for each candidate. ECR still gates the exact
-# ARM64 child, while the targeted zlib probe covers a vendor-advisory gap.
+# Refresh signed UBI packages for each candidate; the targeted zlib probe
+# covers a vendor-advisory gap.
 # UBI minimal removes zoneinfo files while retaining tzdata's RPM metadata;
 # reinstall restores the actual database needed by Python and Go.
 RUN microdnf -y update && \

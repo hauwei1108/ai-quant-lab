@@ -156,4 +156,4 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 
 ## 驗證批次
 
-`python -B scripts/check-paper.py --json` 一次執行 Portfolio 生命週期、SDK／Snapshot worker 與 Go Host 控制三組測試；缺測、跳過或沒有測試摘要不算通過。`paper-validation.yml` 可在 GitHub 手動執行同一批次與真 systemd 測試；同 Runtime 的零委託演練是 Owner 在主機上的 `rehearse portfolio-validation-<image hex>`。合成成交、真實唯讀相依與正式交易週期分開回報；整批始終 `full_cycle_completed=false`，不能取代實盤時段觀察或授予 Paper／Live 權限。
+`python -B scripts/check-paper.py --json` 一次執行 Portfolio 生命週期、SDK／Snapshot worker、Go Host 控制與主機層（映像以本機 image ID 命名、建置與控制路徑不含 registry、Host 控制包可建出 amd64 與 arm64）四組測試；缺測、跳過或沒有測試摘要不算通過。`paper-validation.yml` 可在 GitHub 手動執行同一批次與真 systemd 測試；同 Runtime 的零委託演練是 Owner 在主機上的 `rehearse portfolio-validation-<image hex>`。合成成交、真實唯讀相依與正式交易週期分開回報；整批始終 `full_cycle_completed=false`，不能取代實盤時段觀察或授予 Paper／Live 權限。
