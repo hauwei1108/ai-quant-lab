@@ -219,12 +219,6 @@ require_secret_file() {
   test -s "$1" || { echo "$2 is not in /run/aiql-secrets; run aiql-agent-paper refresh-secrets" >&2; return 1; }
 }
 
-reclaim_unused_docker_images() {
-  # Containers retain every image they still need. Remove only
-  # unreferenced historical images and incomplete pull layers.
-  docker image prune --all --force >/dev/null
-}
-
 deploy_container() {
   local environment="$1" image="$2" name base restart memory current previous initialize container_environment
   local configuration_only="${3:-false}"
@@ -360,25 +354,7 @@ install_agent_paper_host_control() {
   /usr/local/bin/aiql-agent-paper install
 }
 
-validate_shioaji_candidate() {
-  local image="$1"
-  require_image_digest "$image"
-  test -x /usr/local/bin/aiql-validate-shioaji || { echo "Shioaji validator is unavailable" >&2; return 1; }
-  require_secret_file /run/aiql-secrets/SHIOAJI_API_KEY "Shioaji API key" || return 1
-  require_secret_file /run/aiql-secrets/SHIOAJI_SECRET_KEY "Shioaji secret key" || return 1
-  /usr/local/bin/aiql-validate-shioaji "$image"
-}
 
-apply_paper_image() {
-  local image="$1"
-  require_image_digest "$image"
-  /usr/local/bin/aiql-agent-paper authorize-paper-image "$image" >/dev/null
-  reclaim_unused_docker_images
-  validate_shioaji_candidate "$image"
-  deploy_container paper "$image"
-  wait_healthy paper
-  printf '{"status":"paper_image_applied","image_digest":"%s","transaction_authority":false,"live_effect":"none"}\n' "$image"
-}
 
 component_protected_state() {
   local unit path
@@ -958,7 +934,7 @@ stage_live_from_paper() {
 action="$1"
 shift
 case "$action" in
-  status|logs|container-name|configuration-mounts|release|migrate-daily|switch-paper|recover-agent-paper-context|complete-recovery|install-agent-paper|apply-paper-image|apply-paper-configuration) ;;
+  status|logs|container-name|configuration-mounts|release|migrate-daily|switch-paper|recover-agent-paper-context|complete-recovery|install-agent-paper) ;;
   run-tool|release-development|sync-data|upload-artifact)
     exec 9>/var/lib/aiql-host/development-control.lock
     flock -x 9
@@ -1015,19 +991,9 @@ case "$action" in
     test "$#" -eq 0 || exit 2
     paper_configuration_mounts
     ;;
-  apply-paper-configuration)
-    test "$#" -eq 0 || exit 2
-    /usr/local/bin/aiql-agent-paper authorize-paper-image "$(cat /srv/aiql/deployments/paper.current)" >/dev/null
-    deploy_container paper "$(cat /srv/aiql/deployments/paper.current)" true
-    wait_healthy paper
-    ;;
   switch-paper)
     test "$#" -eq 1 || exit 2
     exec /usr/local/bin/aiql-agent-paper switch-paper "$1"
-    ;;
-  apply-paper-image)
-    test "$#" -eq 1 || exit 2
-    apply_paper_image "$1"
     ;;
   verify-runtime)
     test "$#" -eq 1 || exit 2
@@ -1065,10 +1031,6 @@ case "$action" in
   stage-live)
     test "$#" -eq 0 || { echo "usage: aiql-host stage-live" >&2; exit 2; }
     stage_live_from_paper
-    ;;
-  validate-shioaji)
-    test "$#" -eq 1 || { echo "usage: aiql-host validate-shioaji IMAGE_DIGEST" >&2; exit 2; }
-    validate_shioaji_candidate "$1"
     ;;
   install-agent-paper)
     test "$#" -eq 0 || { echo "usage: aiql-host install-agent-paper" >&2; exit 2; }
@@ -1173,7 +1135,7 @@ case "$action" in
     aws s3 cp "$source_path" "s3://$ARTIFACT_BUCKET/transfers/$2" --only-show-errors
     ;;
   *)
-    echo "action must be deploy, release, stage-live, validate-shioaji, install-agent-paper, recover-agent-paper-context, container-name, status, start, stop, logs, run-tool, run-host-tool, sync-data, upload-artifact, or complete-recovery" >&2
+    echo "action must be deploy, release, stage-live, install-agent-paper, recover-agent-paper-context, container-name, status, start, stop, logs, run-tool, run-host-tool, sync-data, upload-artifact, or complete-recovery" >&2
     exit 2
     ;;
 esac

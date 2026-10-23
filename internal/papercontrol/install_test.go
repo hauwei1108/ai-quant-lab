@@ -53,11 +53,21 @@ func installerPlans(t *testing.T) ([]byte, []byte) {
 	}
 	return daily, trial
 }
+
+// The fixture bundle targets the architecture the tests run on, as a real
+// bundle built for this host would; the other one is the wrong machine.
+func controlMachines() (own, other uint16) {
+	if runtime.GOARCH == "arm64" {
+		return 183, 62
+	}
+	return 62, 183
+}
 func fixtureControlELF() []byte {
 	raw := make([]byte, 64)
 	copy(raw, []byte{0x7f, 'E', 'L', 'F', 2, 1, 1})
 	binary.LittleEndian.PutUint16(raw[16:18], 2)
-	binary.LittleEndian.PutUint16(raw[18:20], 183)
+	own, _ := controlMachines()
+	binary.LittleEndian.PutUint16(raw[18:20], own)
 	return append(raw, []byte("binary\r\nexact\x00bytes")...)
 }
 func newInstallFixture(t *testing.T) *installFixture {
@@ -131,15 +141,15 @@ func (p *installFixture) manifest() {
 		}
 		files[name] = recoveryHash(raw)
 	}
-	value := installBuild{Version: 1, Target: "linux/arm64", SourceRevision: p.revision, BinarySHA: files["aiql-agent-paper"], Files: files}
+	value := installBuild{Version: 1, Target: "linux/" + runtime.GOARCH, SourceRevision: p.revision, BinarySHA: files["aiql-agent-paper"], Files: files}
 	p.write(filepath.Join(p.bundle, "host-control-build.json"), recoveryCanonical(value))
 }
 func (p *installFixture) run(_ context.Context, c Command) (CommandResult, error) {
 	p.calls = append(p.calls, c)
 	if c.Name == filepath.Join(p.bundle, "aiql-agent-paper") {
-		arch := "arm64"
+		arch := runtime.GOARCH
 		if p.selfCheckBad {
-			arch = "amd64"
+			arch = "wrong64"
 		}
 		return recoveryTestObject(recoveryObject{"status": "ok", "os": "linux", "arch": arch, "source_revision": p.selfRevision, "transaction_authority": false, "live_effect": "none"}), nil
 	}
@@ -354,7 +364,8 @@ func TestInstallRejectsWrongArchitectureAndSelfCheckBeforeMutation(t *testing.T)
 			before := p.snapshot()
 			if wrong == "architecture" {
 				raw := fixtureControlELF()
-				binary.LittleEndian.PutUint16(raw[18:20], 62)
+				_, other := controlMachines()
+				binary.LittleEndian.PutUint16(raw[18:20], other)
 				p.write(filepath.Join(p.bundle, "aiql-agent-paper"), raw)
 				p.manifest()
 			} else {

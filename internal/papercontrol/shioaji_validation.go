@@ -105,6 +105,13 @@ func validateShioaji(ctx context.Context, cfg Config, image string, restore bool
 		// interrupted probe must not leave the candidate gateway in service.
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
 		defer cancel()
+		// The stop is the last resort and keeps its own time, so a slow reinstall
+		// cannot use up the budget it needs.
+		stop := func() {
+			stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			defer cancelStop()
+			_, _ = hostRun(stopCtx, cfg, "shioaji_validation_cleanup", 60*time.Second, "systemctl", "stop", hostBrokerUnit)
+		}
 		for _, name := range containers {
 			_, _ = hostRun(cleanupCtx, cfg, "shioaji_validation_cleanup", 30*time.Second, "docker", "rm", "-f", name)
 		}
@@ -118,10 +125,10 @@ func validateShioaji(ctx context.Context, cfg Config, image string, restore bool
 		// no prior release it stops, so no unvalidated SDK keeps a session.
 		if prior != "" && prior != image {
 			if _, installErr := hostBrokerInstall(cleanupCtx, cfg, prior); installErr != nil {
-				_, _ = hostRun(cleanupCtx, cfg, "shioaji_validation_cleanup", 60*time.Second, "systemctl", "stop", hostBrokerUnit)
+				stop()
 			}
 		} else if prior == "" {
-			_, _ = hostRun(cleanupCtx, cfg, "shioaji_validation_cleanup", 60*time.Second, "systemctl", "stop", hostBrokerUnit)
+			stop()
 		}
 	}()
 	_ = os.RemoveAll(validationDir)

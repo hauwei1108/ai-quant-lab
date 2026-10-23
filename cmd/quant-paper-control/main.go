@@ -20,7 +20,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/papercontrol"
 )
 
-// sourceRevision is set at link time by deploy/aws/prepare-host-control.py to
+// sourceRevision is set at link time by scripts/build-host-control.py to
 // the SHA-256 content address of the Go build inputs, never the git commit.
 var sourceRevision = "unbuilt"
 

@@ -191,17 +191,28 @@ func (d *Deployment) recoverOperation(ctx context.Context, pending recoveryObjec
 		}
 	}
 	currentID, err := d.imageContainerID(ctx)
+	absent := false
 	if err != nil {
-		return nil, err
+		// The image mutation removes the container before it creates the next
+		// one. A Paper that is simply gone while that mutation was pending is a
+		// stopped generation; the rebuild below recreates the prior image.
+		names, listErr := d.recovery.command(ctx, []string{"docker", "ps", "-a", "--filter", "name=^/" + d.cfg.Paper + "$", "--format", "{{.Names}}"}, "runtime_generation_unknown", 10*time.Second)
+		if listErr != nil || strings.TrimSpace(string(names)) != "" || operation["image_mutation_pending"] != true {
+			return nil, err
+		}
+		absent = true
 	}
-	if !recoveryHas(ids, currentID) {
+	if !absent && !recoveryHas(ids, currentID) {
 		ids = append(ids, currentID)
 	}
-	imageRaw, err := d.recovery.command(ctx, []string{"docker", "inspect", "--format", "{{.Image}}", d.cfg.Paper}, "paper_image_unknown", 3*time.Second)
-	if err != nil {
-		return nil, err
+	currentImage := recoveryString(before, "image")
+	if !absent {
+		imageRaw, err := d.recovery.command(ctx, []string{"docker", "inspect", "--format", "{{.Image}}", d.cfg.Paper}, "paper_image_unknown", 3*time.Second)
+		if err != nil {
+			return nil, err
+		}
+		currentImage = strings.TrimSpace(string(imageRaw))
 	}
-	currentImage := strings.TrimSpace(string(imageRaw))
 	targetImage := recoveryString(recoveryMap(pending["daily_target"]), "image_digest")
 	if key == "release_target" {
 		targetImage = recoveryString(operation, "image_digest")

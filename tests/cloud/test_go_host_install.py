@@ -46,9 +46,7 @@ class GoHostInstallTests(unittest.TestCase):
             self.assertNotIn(retired, source)
         for action in ("release", "migrate-daily", "switch-paper", "complete-recovery", "recover-stale-context"):
             self.assertIn("exec /usr/local/bin/aiql-agent-paper " + action, source)
-        adapter = source.split("apply_paper_image() {", 1)[1].split("\n}\n", 1)[0]
-        self.assertLess(adapter.index("authorize-paper-image"), adapter.index("deploy_container"))
-        self.assertNotIn("systemctl", adapter)
+        self.assertNotIn("apply_paper_image() {", source)
         self.assertIn("-o root -g aiql-broker -m 0710 /var/lib/aiql-host", source)
 
     @unittest.skipUnless(BASH and Path(BASH).exists(), "Bash required")
@@ -60,7 +58,7 @@ class GoHostInstallTests(unittest.TestCase):
             checked = subprocess.run([BASH, "-n", str(script)], capture_output=True, timeout=5)
             self.assertEqual(checked.returncode, 0, checked.stderr)
             raw = bytearray(fixture_elf())
-            struct.pack_into("<H", raw, 18, 62)
+            struct.pack_into("<H", raw, 18, 40)  # ARM32: no Paper host runs it
             (root / "aiql-agent-paper").write_bytes(raw)
             (root / "host-control.conf").write_text("fixture\n", encoding="utf-8")
             rejected = subprocess.run([BASH, str(script), str(root / "host-control.conf")], capture_output=True, timeout=10)

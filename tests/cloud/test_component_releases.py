@@ -19,7 +19,7 @@ class ComponentReleaseContracts(unittest.TestCase):
         self.assertEqual(set(triggers),{'workflow_dispatch'})
         jobs=workflow['jobs']
         self.assertIn('test "$GITHUB_SHA" = "$EXPECTED_SHA"',str(jobs['source']['steps']))
-        self.assertIn('prepare-host-control.py',str(jobs['source']['steps']))
+        self.assertIn('build-host-control.py',str(jobs['source']['steps']))
         go_setup = [step for step in jobs['source']['steps'] if str(step.get('uses','')).startswith('actions/setup-go@')]
         self.assertEqual(len(go_setup),1)
         self.assertEqual(go_setup[0]['with']['go-version'],'1.26.5')

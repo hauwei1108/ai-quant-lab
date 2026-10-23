@@ -57,7 +57,7 @@ jobs:
         id: host
         run: |
           set -euo pipefail
-          python -B deploy/aws/prepare-host-control.py --output "$RUNNER_TEMP/host-control.tar.gz" >"$RUNNER_TEMP/host-control.json"
+          python -B scripts/build-host-control.py --arch arm64 --output "$RUNNER_TEMP/host-control.tar.gz" >"$RUNNER_TEMP/host-control.json"
           sha=$(jq -er '.sha256 | select(test("^[a-f0-9]{64}$"))' "$RUNNER_TEMP/host-control.json")
           printf 'sha256=%s\n' "$sha" >> "$GITHUB_OUTPUT"
 

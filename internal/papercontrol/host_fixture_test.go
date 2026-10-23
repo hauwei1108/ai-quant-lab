@@ -43,6 +43,7 @@ type hostFixture struct {
 	systemd                 string
 	runningImage            string
 	restartHook             func(kind string)
+	createFail              bool
 }
 
 func newHostFixture(t *testing.T) *hostFixture {
@@ -212,6 +213,9 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			return out("")
 		case c.Args[0] == "create":
 			name := decisionArg(c.Args, "--name")
+			if f.createFail && name == f.cfg.Paper {
+				return failed(125)
+			}
 			if !strings.HasPrefix(name, "aiql-seed-") && !strings.HasPrefix(name, "aiql-host-broker-extract-") {
 				f.containers[name] = "created"
 			}

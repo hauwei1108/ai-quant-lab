@@ -122,8 +122,30 @@ func (i *Installer) target(path string) (string, error) {
 	}
 	return resolved, nil
 }
+
+// controlELFArch is the Go architecture of a 64-bit little-endian Linux ELF
+// executable a Paper host may run: amd64 (machine 62) or arm64 (machine 183).
+func controlELFArch(raw []byte) (string, error) {
+	if len(raw) < 64 || !bytes.Equal(raw[:4], []byte{0x7f, 'E', 'L', 'F'}) || raw[4] != 2 || raw[5] != 1 || raw[6] != 1 || !recoveryHas([]string{"2", "3"}, fmt.Sprint(binary.LittleEndian.Uint16(raw[16:18]))) {
+		return "", fail("install_binary_platform_invalid")
+	}
+	switch binary.LittleEndian.Uint16(raw[18:20]) {
+	case 62:
+		return "amd64", nil
+	case 183:
+		return "arm64", nil
+	}
+	return "", fail("install_binary_platform_invalid")
+}
+
+// ValidateControlELF accepts only an executable for this host's own
+// architecture: the installer is the bundle's binary running on the host.
 func ValidateControlELF(raw []byte) error {
-	if len(raw) < 64 || !bytes.Equal(raw[:4], []byte{0x7f, 'E', 'L', 'F'}) || raw[4] != 2 || raw[5] != 1 || raw[6] != 1 || binary.LittleEndian.Uint16(raw[18:20]) != 183 || !recoveryHas([]string{"2", "3"}, fmt.Sprint(binary.LittleEndian.Uint16(raw[16:18]))) {
+	arch, err := controlELFArch(raw)
+	if err != nil {
+		return err
+	}
+	if arch != runtime.GOARCH {
 		return fail("install_binary_platform_invalid")
 	}
 	return nil
@@ -197,7 +219,7 @@ func (i *Installer) bundleFiles(ctx context.Context, root, configSource string) 
 	if err != nil {
 		return nil, build, err
 	}
-	if json.Unmarshal(raw, &build) != nil || build.Version != 1 || build.Target != "linux/arm64" || !recoverySHA.MatchString(build.SourceRevision) || !recoverySHA.MatchString(build.BinarySHA) {
+	if json.Unmarshal(raw, &build) != nil || build.Version != 1 || build.Target != "linux/"+runtime.GOARCH || !recoverySHA.MatchString(build.SourceRevision) || !recoverySHA.MatchString(build.BinarySHA) {
 		return nil, build, fail("install_build_metadata_invalid")
 	}
 	binaryPath := filepath.Join(root, "aiql-agent-paper")
@@ -216,7 +238,7 @@ func (i *Installer) bundleFiles(ctx context.Context, root, configSource string) 
 		return nil, build, fail("install_binary_self_check_failed")
 	}
 	value, err := recoveryJSON(bytes.TrimSpace(result.Stdout))
-	if err != nil || value["status"] != "ok" || value["os"] != "linux" || value["arch"] != "arm64" || value["source_revision"] != build.SourceRevision || value["transaction_authority"] != false || value["live_effect"] != "none" {
+	if err != nil || value["status"] != "ok" || value["os"] != "linux" || value["arch"] != runtime.GOARCH || value["source_revision"] != build.SourceRevision || value["transaction_authority"] != false || value["live_effect"] != "none" {
 		return nil, build, fail("install_binary_self_check_failed")
 	}
 	files := map[string]UnitReplacement{}

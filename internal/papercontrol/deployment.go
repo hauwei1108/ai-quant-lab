@@ -468,17 +468,25 @@ func (d *Deployment) liveStopped(ctx context.Context) error {
 var applyPaper = (*Deployment).applyPaperHost
 
 // applyPaperHost proves a new image with the simulation account (the Broker is
-// left serving it for the container created next; on failure the prior
-// release comes back), recreates the Paper container from the exact image or,
-// for a configuration apply, from the same image with the saved FinMind state,
-// and waits for it to be healthy. A deadline or cancellation in the middle of
-// the mutation leaves the container generation unknown: hold, never roll back.
+// left serving it for the container created next), recreates the Paper
+// container from the exact image or, for a configuration apply, from the same
+// image with the saved FinMind state, and waits for it to be healthy. A
+// deadline or cancellation, or any failure once the pointer has moved and the
+// container is being replaced, leaves the generation unknown: hold, never roll
+// back. A known failure before that point leaves the prior container in
+// service, so the Broker goes back to the prior release (the probe left it on
+// the candidate); when it cannot, the operation holds as well.
 func (d *Deployment) applyPaperHost(ctx context.Context, image string, configurationOnly bool) error {
+	prior, err := deploymentPointer(d.cfg, "paper")
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	var err error
+	validated := false
 	if !configurationOnly {
 		_, err = validateShioaji(ctx, d.cfg, image, false)
+		validated = err == nil
 	}
 	if err == nil {
 		err = d.createContainer(ctx, "paper", image, configurationOnly)
@@ -486,8 +494,26 @@ func (d *Deployment) applyPaperHost(ctx context.Context, image string, configura
 	if err == nil {
 		err = d.waitHealthy(ctx, "paper")
 	}
-	if err != nil && ctx.Err() != nil {
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
 		return unsafeDeployment("paper_release_terminal_unknown")
+	}
+	if deploymentUnsafeError(err) {
+		return err
+	}
+	// A failed probe restores the Broker itself; a failure after it is ours.
+	if validated && prior != "" && prior != image {
+		current, pointerErr := deploymentPointer(d.cfg, "paper")
+		if pointerErr != nil || current != prior {
+			return unsafeDeployment("paper_release_terminal_unknown")
+		}
+		restoreCtx, cancelRestore := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+		defer cancelRestore()
+		if _, restoreErr := hostBrokerInstall(restoreCtx, d.cfg, prior); restoreErr != nil {
+			return unsafeDeployment("paper_release_terminal_unknown")
+		}
 	}
 	return err
 }

@@ -6,7 +6,7 @@ on:
     paths:
       - 'deploy/host/**'
       - 'deploy/host-broker/**'
-      - 'deploy/aws/prepare-host-control.py'
+      - 'scripts/build-host-control.py'
       - 'deploy/aws/template.yaml'
       - 'deploy/aws/infrastructure-*'
       - '.github/workflows/infrastructure-change-set.yml'
@@ -39,7 +39,7 @@ on:
     paths:
       - 'deploy/host/**'
       - 'deploy/host-broker/**'
-      - 'deploy/aws/prepare-host-control.py'
+      - 'scripts/build-host-control.py'
       - 'deploy/aws/template.yaml'
       - 'deploy/aws/infrastructure-*'
       - '.github/workflows/infrastructure-change-set.yml'

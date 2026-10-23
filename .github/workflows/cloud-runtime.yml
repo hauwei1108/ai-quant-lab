@@ -69,7 +69,7 @@ jobs:
       - name: Build the verified Linux ARM64 Host control archive
         if: inputs.component == 'host-control'
         run: |
-          python -B deploy/aws/prepare-host-control.py --output "$RUNNER_TEMP/host-control.tar.gz"
+          python -B scripts/build-host-control.py --arch arm64 --output "$RUNNER_TEMP/host-control.tar.gz"
           # The binary must embed the bundle's Go source content address, not the commit.
           tar -xOf "$RUNNER_TEMP/host-control.tar.gz" host-control-build.json > "$RUNNER_TEMP/host-control-build.json"
           revision=$(python -c 'import json,re,sys; v=json.load(open(sys.argv[1])); r=v["source_revision"]; assert re.fullmatch("[a-f0-9]{64}", r); print(r)' "$RUNNER_TEMP/host-control-build.json")

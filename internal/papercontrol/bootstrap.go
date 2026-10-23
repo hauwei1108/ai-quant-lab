@@ -204,6 +204,7 @@ func Bootstrap(ctx context.Context, cfg Config, image, initialContext string) (r
 		if contextState == "installed" {
 			_ = os.Remove(contextPath)
 		}
+		_ = os.Remove(filepath.Join(cfg.Root, "paper", "workspace", ".seeded-from-image"))
 		_, _ = hostRun(cleanupCtx, cfg, "bootstrap_cleanup_failed", 60*time.Second, "systemctl", "stop", hostBrokerUnit)
 	}()
 	secrets, err := RefreshSecrets(cfg)

@@ -17,7 +17,7 @@ Owner 輸入 `/deploy` 就是這次正式部署的決定，範圍以 Owner 指�
 - `docs/operations/aws-cloud-runtime.md`
 - `deploy/aws/template.yaml`、`deploy/container/Dockerfile`
 - `.github/workflows/cloud-runtime.yml`、`cloud-deploy.yml`、`cloud-operations.yml`、`paper-release.yml`
-- `deploy/aws/prepare-host-control.py` 與 `deploy/host/install-control`；修改 Host 行為時才讀 Go 編排器 `cmd/quant-paper-control`／`internal/papercontrol`，以及 Adapter `deploy/host/aiql-host`、`deploy/host/aiql-paper-tools`、`deploy/host/aiql-watchdog`。
+- `scripts/build-host-control.py` 與 `deploy/host/install-control`；修改 Host 行為時才讀 Go 編排器 `cmd/quant-paper-control`／`internal/papercontrol`，以及 Adapter `deploy/host/aiql-host`、`deploy/host/aiql-paper-tools`、`deploy/host/aiql-watchdog`。
 - 排程變更：[references/schedules.md](references/schedules.md)
 
 ## 不可突破的邊界
@@ -76,7 +76,7 @@ Dispatch 前依 tracked diff 分類；分類邏輯不塞進 Workflow。
 Host 包由 `infrastructure-change-set.yml` 安裝：
 - 先依 `paper-ops` 讓 Paper 暫停且空手，並記錄 `paper_was_active`。
 - dispatch `-f mode=dry-run -f template=previous -f expected_sha=<main HEAD> -f parameters='{"HostControlBundleSHA256":"<sha>"}'`，讀 summary，確認只有 `HostControlAssociation` 一列。
-- 以相同輸入 dispatch `execute`。workflow 會用 `deploy/aws/prepare-host-control.py` 從同一 commit 重建包、上傳 `infrastructure/host-control/<sha>.tar.gz`、執行 change set，再以 `status` 驗證主機 SHA。
+- 以相同輸入 dispatch `execute`。workflow 會用 `scripts/build-host-control.py` 從同一 commit 重建包、上傳 `infrastructure/host-control/<sha>.tar.gz`、執行 change set，再以 `status` 驗證主機 SHA。
 - 完成後依 `paper-ops` 在同任務恢復 Paper。
 
 短 bootstrap 先驗包的 SHA，再執行原子 installer。不把控制程式塞回 SSM 參數，也不為了 Host 程式包重建 Paper 映像。保留仍被活動 Stack 引用的包。

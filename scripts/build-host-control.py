@@ -1,4 +1,10 @@
-"""Build reproducible Linux ARM64 Host control; no AWS or trading effects."""
+"""Build the reproducible Linux Host control bundle for amd64 or arm64; no trading effects.
+
+The bundle is the tar.gz the Owner unpacks on the Paper host and installs with
+`install-control`. Its identity is the SHA-256 of the archive; the binary's
+`source_revision` is the content address of the Go build inputs, never the git
+commit, so a docs-only commit keeps the same bundle SHA.
+"""
 from __future__ import annotations
 import argparse
 import gzip
@@ -7,6 +13,7 @@ import io
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import struct
 import subprocess
@@ -14,7 +21,7 @@ import tarfile
 import tempfile
 from typing import NamedTuple
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 BINARY = "aiql-agent-paper"
 BUILD = "host-control-build.json"
 DAILY_PLAN = "paper-day-plan-3.0.0.yaml"
@@ -24,12 +31,22 @@ FILES = ("aiql-host", BINARY, "aiql-paper-tools", "market_input_diagnostics.py",
          "paper_signal_evidence.py", "aiql-watchdog", "aiql-watchdog.service",
          "aiql-watchdog.timer", "aiql-daily-review.service", "aiql-daily-review.timer", "aiql-boot-secrets.service", "aiql-host-broker.service",
          DAILY_PLAN, TRIAL_PLAN, BUILD, "install-control")
+# ELF e_machine of the two Linux architectures a Paper host may have.
+MACHINES = {"amd64": 62, "arm64": 183}
 
 class CompiledBinary(NamedTuple):
     """source_revision is the SHA-256 content address of the Go build inputs,
     never the git commit, so docs-only commits keep the same bundle SHA."""
     content: bytes
     source_revision: str
+
+def host_arch() -> str:
+    machine = platform.machine().lower()
+    if machine in {"x86_64", "amd64"}:
+        return "amd64"
+    if machine in {"aarch64", "arm64"}:
+        return "arm64"
+    raise ValueError("unsupported host architecture: " + machine)
 
 def source_path(root: Path, name: str) -> Path:
     if name == "paper_configuration.py":
@@ -40,15 +57,22 @@ def source_path(root: Path, name: str) -> Path:
         raise ValueError("compiled artifacts have no text source path")
     return root / "deploy/host" / name
 
-def validate_binary(value: CompiledBinary) -> None:
-    raw = value.content
+def binary_arch(raw: bytes) -> str:
+    """The Go architecture of a Linux ELF executable, or ValueError."""
     if (not isinstance(raw, bytes) or len(raw) < 64 or len(raw) > 64 * 1024 * 1024
             or raw[:7] != b"\x7fELF\x02\x01\x01"
-            or struct.unpack_from("<H", raw, 16)[0] not in {2, 3}
-            or struct.unpack_from("<H", raw, 18)[0] != 183
-            or not isinstance(value.source_revision, str)
-            or re.fullmatch(r"[a-f0-9]{64}", value.source_revision) is None):
-        raise ValueError("Host control binary must be a source-bound Linux ARM64 ELF")
+            or struct.unpack_from("<H", raw, 16)[0] not in {2, 3}):
+        raise ValueError("Host control binary must be a 64-bit little-endian Linux ELF executable")
+    machine = struct.unpack_from("<H", raw, 18)[0]
+    for arch, code in MACHINES.items():
+        if machine == code:
+            return arch
+    raise ValueError("Host control binary must target linux/amd64 or linux/arm64")
+
+def validate_binary(value: CompiledBinary) -> None:
+    binary_arch(value.content)
+    if not isinstance(value.source_revision, str) or re.fullmatch(r"[a-f0-9]{64}", value.source_revision) is None:
+        raise ValueError("Host control binary must be source-bound by a SHA-256 content address")
 
 def _package_objects(raw: str):
     decoder = json.JSONDecoder()
@@ -61,9 +85,16 @@ def _package_objects(raw: str):
         value, position = decoder.raw_decode(raw, position)
         yield value
 
-def compile_binary(root: Path = ROOT) -> CompiledBinary:
+def go_environment(arch: str) -> dict[str, str]:
+    """The reproducible cross-compilation environment for one target architecture."""
+    return dict(os.environ, GOOS="linux", GOARCH=arch, CGO_ENABLED="0", GOWORK="off", GOFLAGS="", GOTOOLCHAIN="local")
+
+def compile_binary(root: Path = ROOT, arch: str | None = None) -> CompiledBinary:
     root = root.resolve()
-    environment = dict(os.environ, GOOS="linux", GOARCH="arm64", CGO_ENABLED="0", GOWORK="off", GOFLAGS="", GOTOOLCHAIN="local")
+    arch = host_arch() if arch is None else arch
+    if arch not in MACHINES:
+        raise ValueError("arch must be amd64 or arm64")
+    environment = go_environment(arch)
     packages = subprocess.check_output(["go", "list", "-mod=readonly", "-deps", "-json", "./cmd/quant-paper-control"],
                                       cwd=root, env=environment, text=True, encoding="utf-8")
     sources = {"go.mod", "go.sum"}
@@ -94,6 +125,8 @@ def compile_binary(root: Path = ROOT) -> CompiledBinary:
             raise ValueError("source changed while building Host control")
         value = CompiledBinary(output.read_bytes(), revision)
     validate_binary(value)
+    if binary_arch(value.content) != arch:
+        raise ValueError("the Go toolchain produced a binary for another architecture")
     return value
 
 def build_bundle(root: Path = ROOT, *, binary: CompiledBinary | None = None) -> bytes:
@@ -109,7 +142,7 @@ def build_bundle(root: Path = ROOT, *, binary: CompiledBinary | None = None) -> 
         if path.is_symlink() or not path.is_file():
             raise ValueError("Host artifact source must be a regular file: " + name)
         contents[name] = path.read_bytes().replace(b"\r\n", b"\n")
-    manifest = {"host_control_build_schema_version": 1, "target": "linux/arm64",
+    manifest = {"host_control_build_schema_version": 1, "target": "linux/" + binary_arch(binary.content),
                 "source_revision": binary.source_revision,
                 "binary_sha256": hashlib.sha256(binary.content).hexdigest(),
                 "files": {name: hashlib.sha256(contents[name]).hexdigest()
@@ -130,17 +163,17 @@ def build_bundle(root: Path = ROOT, *, binary: CompiledBinary | None = None) -> 
     return output.getvalue()
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description="Build the Host control bundle for a Linux Paper host.")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--arch", choices=sorted(MACHINES), default=None, help="target architecture (default: this machine)")
     args = parser.parse_args()
-    binary = compile_binary()
+    binary = compile_binary(arch=args.arch)
     raw = build_bundle(binary=binary)
     with args.output.open("xb") as output:
         output.write(raw)
     checksum = hashlib.sha256(raw).hexdigest()
-    print(json.dumps({"sha256": checksum, "bytes": len(raw), "target": "linux/arm64",
-                      "source_revision": binary.source_revision,
-                      "object_key": "infrastructure/host-control/" + checksum + ".tar.gz"}))
+    print(json.dumps({"sha256": checksum, "bytes": len(raw), "target": "linux/" + binary_arch(binary.content),
+                      "source_revision": binary.source_revision}))
 
 if __name__ == "__main__":
     main()

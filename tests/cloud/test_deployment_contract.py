@@ -410,32 +410,6 @@ sleep() { return 0; }
                 result=subprocess.run([bash,"-s"],input=harness,text=True,capture_output=True,cwd=directory,env=env,timeout=20)
                 self.assertEqual(result.returncode==0,accepted,result.stdout+result.stderr)
 
-    def test_release_reclaims_only_unused_docker_images_before_candidate_pull(self) -> None:
-        script = self.host_control_script
-        self.assertIn("reclaim_unused_docker_images()", script)
-        reclaim = script.split("reclaim_unused_docker_images()", 1)[1].split("deploy_container()", 1)[0]
-        self.assertIn("docker image prune --all --force", reclaim)
-        self.assertNotIn("docker container prune", reclaim)
-        self.assertNotIn("/srv/aiql", reclaim)
-        release = script.split("apply_paper_image()", 1)[1].split("\n}\n", 1)[0]
-        self.assertLess(
-            release.index("reclaim_unused_docker_images"),
-            release.index('validate_shioaji_candidate "$image"'),
-        )
-        self.assertNotIn("AWS_ACCESS_KEY_ID", self.workflow)
-        self.assertNotIn("AWS_SECRET_ACCESS_KEY", self.workflow)
-        trust = self.resources["GitHubDeployRole"]["Properties"]["AssumeRolePolicyDocument"]
-        self.assertIn("environment:runtime-release", str(trust))
-        self.assertIn("GitHubOwnerId", str(trust))
-        self.assertIn("GitHubRepositoryId", str(trust))
-        role_policy = str(self.resources["GitHubDeployRole"]["Properties"]["Policies"])
-        self.assertNotIn("AWS-RunShellScript", role_policy)
-        self.assertIn("ecr:BatchGetImage", role_policy)
-        self.assertIn("ecr:StartImageScan", role_policy)
-        release_document = self.resources["RuntimeReleaseDocument"]
-        self.assertIn("release", str(release_document))
-        self.assertNotIn("AWS-RunShellScript", self.workflow)
-
     def test_infrastructure_changes_are_on_demand_and_broker_is_retired(self) -> None:
         for retired_path in (
             ".github/workflows/infrastructure-change.yml",
@@ -917,10 +891,10 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
     def test_paper_image_adapter_is_only_reachable_through_go_authorization(self) -> None:
         script = self.host_control_script
         self.assertIn('exec /usr/local/bin/aiql-agent-paper release "$1"', script)
-        adapter = script.split('apply_paper_image() {', 1)[1].split('\n}\n', 1)[0]
-        self.assertLess(adapter.index('authorize-paper-image'), adapter.index('deploy_container paper'))
-        self.assertNotIn('systemctl', adapter)
-        self.assertNotIn('rm -f "$RECOVERY_GATE"', adapter)
+        # The image apply and the Shioaji validation have one Go owner; the bash
+        # host no longer carries a second, callable copy of either.
+        for retired in ('apply_paper_image', 'apply-paper-image', 'apply-paper-configuration', 'validate_shioaji_candidate', 'aiql-validate-shioaji', 'reclaim_unused_docker_images'):
+            self.assertNotIn(retired, script)
         self.assertIn('HOST_TOOL_ROUTE=$(python3 -B /usr/local/bin/historical_market.py --route "$1")', script)
         self.assertIn('acquire_host_tool_lock "$HOST_TOOL_ROUTE"', script)
         self.assertIn('if test "$action" = start && test "$1" = paper && test -e "$RECOVERY_GATE"; then', script)
@@ -1008,7 +982,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         installer = self.host_control_script.split("install_agent_paper_host_control()", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("/usr/local/bin/aiql-agent-paper install", installer)
         self.assertNotIn("docker cp", installer)
-        self.assertIn("aiql-agent-paper", (ROOT / "deploy/aws/prepare-host-control.py").read_text())
+        self.assertIn("aiql-agent-paper", (ROOT / "scripts/build-host-control.py").read_text())
 
     def test_agent_paper_has_bounded_release_gated_control_actions(self) -> None:
         operations = self.resources['CloudOperationsDocument']['Properties']['Content']

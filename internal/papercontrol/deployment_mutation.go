@@ -29,10 +29,15 @@ func (d *Deployment) recordImageMutation(ctx context.Context, started bool) erro
 	}
 	if started {
 		id, err := d.imageContainerID(ctx)
-		if err != nil {
+		switch {
+		case err == nil:
+			operation["image_container_id"] = id
+		case operation["image_mutation_pending"] == true:
+			// The recovery of a mutation that removed the container keeps the
+			// identity recorded when that mutation started.
+		default:
 			return err
 		}
-		operation["image_container_id"] = id
 	}
 	operation["image_mutation_pending"] = started
 	pending[key] = operation

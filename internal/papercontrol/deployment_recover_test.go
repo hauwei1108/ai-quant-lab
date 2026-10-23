@@ -136,3 +136,52 @@ func TestReleaseImageOnlyRecoveryProvesZeroWithoutInventingContext(t *testing.T)
 	}
 	p.assertNoRisk(t)
 }
+
+// The image mutation removes the container before it creates the next one. A
+// mutation that failed in between leaves no Paper container at all; the formal
+// recovery must still rebuild the prior image instead of failing on the
+// container it cannot find.
+func TestReleaseRecoveryRebuildsThePriorImageWhenTheMutationLeftNoContainer(t *testing.T) {
+	p, _, _ := newUpgradeFixture(t)
+	p.paused()
+	base := applyPaper
+	lost := false
+	applyPaper = func(d *Deployment, ctx context.Context, image string, configurationOnly bool) error {
+		err := base(d, ctx, image, configurationOnly)
+		if !lost && !configurationOnly {
+			lost = true
+			return unsafeDeployment("paper_release_terminal_unknown")
+		}
+		return err
+	}
+	t.Cleanup(func() { applyPaper = base })
+	target := recoveryString(p.metadata, "image_digest")
+	if _, err := p.d.Release(context.Background(), target); err == nil {
+		t.Fatal("missing lost response")
+	}
+	absent := true
+	previous := p.f.override
+	p.f.override = func(c Command) (CommandResult, bool) {
+		if absent && c.Name == "docker" && len(c.Args) > 0 && c.Args[0] == "inspect" && c.Args[len(c.Args)-1] == p.d.cfg.Paper {
+			return CommandResult{ExitCode: 1, Stderr: []byte("Error: No such object")}, true
+		}
+		if absent && c.Name == "docker" && len(c.Args) > 0 && c.Args[0] == "ps" {
+			return CommandResult{}, true
+		}
+		return previous(c)
+	}
+	applyPaper = func(d *Deployment, ctx context.Context, image string, configurationOnly bool) error {
+		if image != recoveryTestImage {
+			t.Fatal("recovery rebuilt an image other than the prior one", image)
+		}
+		absent = false
+		return base(d, ctx, image, configurationOnly)
+	}
+	p.d.processStopped = func(recoveryObject) (bool, error) { return true, nil }
+	releases := p.releases
+	result, err := p.d.RecoverRelease(context.Background(), target)
+	if err != nil || result["paper_was_active"] != false || p.releases != releases+1 || p.f.image != recoveryTestImage {
+		t.Fatalf("result=%v err=%v releases=%d image=%s", result, err, p.releases, p.f.image)
+	}
+	p.assertNoRisk(t)
+}

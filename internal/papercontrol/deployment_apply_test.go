@@ -114,3 +114,65 @@ func TestApplyConfigurationRecreatesTheSameImageWithTheSavedFinMindState(t *test
 		t.Fatalf("err=%v", err)
 	}
 }
+
+func TestReleaseKnownFailureAfterTheProbesPutsThePriorBrokerBack(t *testing.T) {
+	f, d := applyHost(t)
+	// A symlinked configuration pointer is a known failure that happens after
+	// the probes and before the image pointer moves.
+	if err := os.Symlink(filepath.Join(f.root, "elsewhere.json"), d.pointer); err != nil {
+		t.Fatal(err)
+	}
+	err := d.release(context.Background(), f.other)
+	if err == nil || deploymentUnsafeError(err) || PublicError(err, nil).Code != "paper_configuration_pointer_invalid" {
+		t.Fatalf("err=%v", err)
+	}
+	// The prior container keeps running, so the Broker serves its image again.
+	if len(f.installs) < 2 || f.installs[len(f.installs)-1] != f.image || f.count("docker stop") != 0 {
+		t.Fatalf("installs=%v calls=%v", f.installs, f.calls)
+	}
+	if current, _ := os.ReadFile(filepath.Join(f.cfg.Root, "deployments", "paper.current")); string(current) != f.image+"\n" {
+		t.Fatalf("pointer moved: %q", current)
+	}
+	// When the prior Broker cannot come back, the operation holds instead.
+	baseInstall := hostBrokerInstall
+	hostBrokerInstall = func(ctx context.Context, cfg Config, image string) (map[string]any, error) {
+		if image == f.image {
+			return nil, fail("host_broker_install_failed")
+		}
+		return baseInstall(ctx, cfg, image)
+	}
+	t.Cleanup(func() { hostBrokerInstall = baseInstall })
+	err = d.release(context.Background(), f.other)
+	if err == nil || !deploymentUnsafeError(err) || deploymentCode(err) != "paper_release_terminal_unknown" {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestReleaseFailureAfterThePointerMovedHoldsAsTerminalUnknown(t *testing.T) {
+	f, d := applyHost(t)
+	f.createFail = true
+	err := d.release(context.Background(), f.other)
+	if err == nil || !deploymentUnsafeError(err) || deploymentCode(err) != "paper_release_terminal_unknown" {
+		t.Fatalf("a replaced container with no successor must hold: %v", err)
+	}
+	if current, _ := os.ReadFile(filepath.Join(f.cfg.Root, "deployments", "paper.current")); string(current) != f.other+"\n" {
+		t.Fatalf("pointer %q", current)
+	}
+	// The same hold protects a configuration apply, whose container is replaced too.
+	f.createFail = false
+	if err := os.MkdirAll(f.cfg.StateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	units, err := d.unitFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.cfg.StateDir, "paper-switch.pending.json"), recoveryCanonical(recoveryObject{"finmind_mounted": false, "unit_files": units}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.pointer("paper", f.image)
+	f.createFail = true
+	if err := d.applyConfiguration(context.Background()); err == nil || !deploymentUnsafeError(err) {
+		t.Fatalf("configuration apply with a lost container reported as known: %v", err)
+	}
+}

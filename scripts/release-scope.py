@@ -28,7 +28,7 @@ HOST = (
     "deploy/host/paper_candidate.py",
     "deploy/host/aiql-watchdog", "deploy/host/install-control",
     "deploy/host/historical_market.py", "tools/ops/lib/paper_configuration.py",
-    "deploy/aws/prepare-host-control.py", "deploy/host/aiql-daily-review.",
+    "scripts/build-host-control.py", "deploy/host/aiql-daily-review.",
 )
 DASHBOARD = ("frontend/", "cmd/aiql-dashboard/", "internal/dashboard/",
              "deploy/host/aiql-dashboard")

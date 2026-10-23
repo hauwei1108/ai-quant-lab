@@ -286,6 +286,9 @@ func TestBootstrapFailureLeavesAnEmptyHostThatCanBeBootstrappedAgain(t *testing.
 	if _, err := os.Lstat(filepath.Join(f.cfg.Root, "paper", "runtime", "agent-paper-runtime-context.json")); !os.IsNotExist(err) {
 		t.Fatal("Context left behind")
 	}
+	if _, err := os.Lstat(filepath.Join(f.cfg.Root, "paper", "workspace", ".seeded-from-image")); !os.IsNotExist(err) {
+		t.Fatal("seed marker left behind")
+	}
 	if f.count("docker rm -f aiql-operational") < 2 || f.count("docker rm -f aiql-live") != 1 || f.stops != 1 {
 		t.Fatalf("cleanup incomplete: calls=%v stops=%d", f.calls, f.stops)
 	}

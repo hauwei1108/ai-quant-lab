@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -38,5 +39,43 @@ func TestBrokerListeningTellsAListenerFromAStaleSocketFile(t *testing.T) {
 	}
 	if brokerListening(plain) {
 		t.Fatal("regular file reported listening")
+	}
+}
+
+// A gateway whose accept queue is full is alive and must not be restarted:
+// /proc/net/unix still flags it as listening.
+func TestBrokerListeningCountsAListenerWithAFullAcceptQueue(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "busy.sock")
+	fd, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(fd)
+	if err := syscall.Bind(fd, &syscall.SockaddrUnix{Name: path}); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Listen(fd, 1); err != nil {
+		t.Fatal(err)
+	}
+	clients := []int{}
+	defer func() {
+		for _, client := range clients {
+			_ = syscall.Close(client)
+		}
+	}()
+	// Nobody accepts: the pending connects fill the backlog.
+	for i := 0; i < 4; i++ {
+		client, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_NONBLOCK|syscall.SOCK_CLOEXEC, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clients = append(clients, client)
+		if err := syscall.Connect(client, &syscall.SockaddrUnix{Name: path}); err != nil && err != syscall.EAGAIN && err != syscall.EINPROGRESS {
+			t.Fatalf("connect %d: %v", i, err)
+		}
+	}
+	if !brokerListening(path) {
+		t.Fatal("a listener with a full accept queue was reported as not listening")
 	}
 }

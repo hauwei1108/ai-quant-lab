@@ -117,6 +117,15 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 	if err := writePointer(current, image); err != nil {
 		return err
 	}
+	// From here the pointer names the new image and the container is replaced:
+	// a failed or cut command leaves the Paper generation unknown, which is a
+	// hold for the formal recovery path, never a known failure a rollback acts on.
+	hold := func(err error) error {
+		if environment == "paper" {
+			return unsafeDeployment("paper_release_terminal_unknown")
+		}
+		return err
+	}
 	if environment == "paper" {
 		_, _ = hostRun(ctx, d.cfg, "paper_container_stop_failed", 60*time.Second, "docker", "stop", "-t", "20", name)
 	}
@@ -137,14 +146,14 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 	args = append(args, mounts...)
 	args = append(args, image)
 	if _, err := hostRun(ctx, d.cfg, "paper_container_create_failed", 2*time.Minute, "docker", args...); err != nil {
-		return err
+		return hold(err)
 	}
 	if environment == "paper" {
 		if _, err := hostRun(ctx, d.cfg, "paper_container_start_failed", 2*time.Minute, "docker", "start", name); err != nil {
-			return err
+			return hold(err)
 		}
 		if err := os.WriteFile(filepath.Join(d.deployments, "paper.host-broker-required"), nil, 0o644); err != nil {
-			return fail("paper_container_start_failed")
+			return hold(fail("paper_container_start_failed"))
 		}
 	}
 	return nil
