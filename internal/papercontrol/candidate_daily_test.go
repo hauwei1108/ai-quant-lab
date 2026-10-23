@@ -139,8 +139,16 @@ func TestPrepareDailyMaterializesTheCandidateInAnIsolatedContainerAndFreezesIt(t
 	}
 	label := "docker image inspect --format {{index .Config.Labels \"org.aiql.component\"}} " + f.image
 	seed := "python3 -B " + candidateSeeder + " --seed-market daily-r7"
-	if !(f.index(label) < f.index("docker run --rm --pull never --name aiql-daily-prepare-") && f.index("docker run --rm --pull never --name aiql-daily-prepare-") < f.index(seed)) {
+	run := "docker run --rm --pull never --name aiql-daily-prepare-daily-r7 "
+	if !(f.index(label) < f.index(run) && f.index(run) < f.index(seed)) {
 		t.Fatalf("order: %v", f.calls)
+	}
+	// The release-named helper is removed and proven gone before the
+	// directory is touched and again after the run, before anything it wrote
+	// is read or frozen.
+	remove, gone := "docker rm -f aiql-daily-prepare-daily-r7", "docker ps -a --filter name=^/aiql-daily-prepare-daily-r7$ --format {{.Names}}"
+	if f.count(remove) != 2 || f.count(gone) != 2 || f.index(gone) > f.index(run) || f.findLast(gone) == "" || f.indexLast(gone) < f.index(run) || f.indexLast(gone) > f.index(seed) {
+		t.Fatalf("helper cleanup: %v", f.calls)
 	}
 	// Every file 0440 and every directory 0550, root with the Runtime group.
 	for _, name := range []string{"prepared.json", "selector.json", "prepare-output.json", "runtime-control/contexts/daily-r7.json"} {
@@ -349,7 +357,7 @@ func TestPrepareDailyFailsClosedOnBadRequestsToolFailuresAndMovedProtectedState(
 	}
 	fake.plant = nil
 	f.commandHook = func(text string) {
-		if strings.Contains(text, "aiql-daily-prepare-") {
+		if strings.HasPrefix(text, "docker run ") && strings.Contains(text, "aiql-daily-prepare-") {
 			f.timersActive = true
 		}
 	}
@@ -357,15 +365,40 @@ func TestPrepareDailyFailsClosedOnBadRequestsToolFailuresAndMovedProtectedState(
 		t.Fatalf("moved state: %v", err)
 	}
 	f.commandHook, f.timersActive = nil, false
-	// A seeding refusal keeps the prepared candidate for the same request's retry.
+	// A seeding refusal keeps the prepared candidate, already frozen, for the
+	// same request's retry.
 	f.seedFails = true
-	if _, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r4", "image_digest": f.image})); err == nil || PublicError(err, nil).Code != "paper_candidate_seed_failed" || !recoveryExists(filepath.Join(f.cfg.Root, "daily-candidates", "daily-r4", "prepared.json")) {
+	prepared := filepath.Join(f.cfg.Root, "daily-candidates", "daily-r4", "prepared.json")
+	if _, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r4", "image_digest": f.image})); err == nil || PublicError(err, nil).Code != "paper_candidate_seed_failed" || !recoveryExists(prepared) {
 		t.Fatalf("seed failure: %v", err)
+	}
+	if info, err := os.Lstat(prepared); err != nil || info.Mode().Perm() != 0o440 {
+		t.Fatalf("candidate left writable after the seed failure: %v %v", info, err)
 	}
 	f.seedFails = false
 	runs := fake.runs
 	if value, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r4", "image_digest": f.image})); err != nil || value["status"] != "portfolio_candidate_prepared" || fake.runs != runs {
 		t.Fatalf("seed retry: value=%s err=%v", recoveryCanonical(value), err)
 	}
+	// A helper container that cannot be proven gone stops the attempt before
+	// the directory exists; nothing runs.
+	f.psNames = "aiql-daily-prepare-daily-r5"
+	if _, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r5", "image_digest": f.image})); err == nil || PublicError(err, nil).Code != "paper_candidate_container_unknown" || fake.runs != runs || recoveryExists(filepath.Join(f.cfg.Root, "daily-candidates", "daily-r5")) {
+		t.Fatalf("lingering helper: %v", err)
+	}
+	f.psNames = ""
+	// A new build whose Tool did not rehearse the requested proposal is refused
+	// and kept frozen; the same request stays refused on reuse.
+	fake.rehearsal = recoveryObject{"status": "passed", "proposal_sha256": strings.Repeat("0", 64)}
+	replay := dailyEncoded(recoveryObject{"release_id": "daily-r6", "image_digest": f.image, "replay_proposal": recoveryObject{"strategy_id": "A"}})
+	for attempt := 0; attempt < 2; attempt++ {
+		if _, err := d.prepareDailyCandidate(context.Background(), replay); err == nil || PublicError(err, nil).Code != "paper_candidate_rehearsal_mismatch" || fake.runs != runs+1 {
+			t.Fatalf("rehearsal mismatch (attempt %d): %v runs=%d", attempt, err, fake.runs)
+		}
+	}
+	if info, err := os.Lstat(filepath.Join(f.cfg.Root, "daily-candidates", "daily-r6", "prepared.json")); err != nil || info.Mode().Perm() != 0o440 {
+		t.Fatalf("mismatched candidate not frozen: %v %v", info, err)
+	}
+	fake.rehearsal = nil
 	f.assertNoPrivateOutput()
 }

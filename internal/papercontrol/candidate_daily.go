@@ -97,6 +97,13 @@ func (d *Deployment) prepareDailyCandidate(ctx context.Context, encoded string) 
 		return nil, err
 	}
 	directory := filepath.Join(d.dailyCandidates, request.release)
+	// The helper container is named by its release, so one a lost earlier
+	// attempt left behind is removed and proven gone before the directory it
+	// may still be writing is reused or replaced.
+	name := "aiql-daily-prepare-" + request.release
+	if err := d.removeHelperContainer(ctx, name); err != nil {
+		return nil, err
+	}
 	before, err := d.protectedState(ctx)
 	if err != nil {
 		return nil, err
@@ -126,7 +133,6 @@ func (d *Deployment) prepareDailyCandidate(ctx context.Context, encoded string) 
 			return nil, fail("paper_candidate_storage_unavailable")
 		}
 	}
-	name := "aiql-daily-prepare-" + recoveryNonce()[:12]
 	run := []string{"run", "--rm", "--pull", "never", "--name", name, "--network", "none", "--read-only", "--user", "10001:10001",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--memory", "512m", "--pids-limit", "128",
 		"--tmpfs", "/tmp:rw,nosuid,nodev,size=128m", "--env", "AIQL_IMAGE_DIGEST=" + request.image, "--env", "AIQL_DAILY_REHEARSAL_ISOLATED=1",
@@ -147,12 +153,13 @@ func (d *Deployment) prepareDailyCandidate(ctx context.Context, encoded string) 
 		run = append(run, "--replay-proposal", dailyCandidateMount+"/replay-proposal.json")
 	}
 	result, runErr := d.cfg.Runner.Run(ctx, Command{Name: "docker", Args: run, Timeout: dailyPrepareTimeout, ExtraFiles: []*os.File{}})
+	// Whatever the outcome, the container is removed and proven gone before
+	// anything below reads or freezes what it wrote. It has no Broker, no
+	// network and no Paper mount it can write.
+	if err := d.removeHelperContainer(ctx, name); err != nil {
+		return nil, err
+	}
 	if runErr != nil {
-		// The container has no Broker, no network and no Paper mount it can
-		// write; whatever is left of it is removed and the attempt has failed.
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-		defer cancel()
-		_, _ = hostRun(cleanupCtx, d.cfg, "paper_prepare_failed", 30*time.Second, "docker", "rm", "-f", name)
 		return nil, fail("paper_prepare_failed")
 	}
 	// The Tool's own output stays with the candidate as its evidence.
@@ -178,19 +185,43 @@ func (d *Deployment) prepareDailyCandidate(ctx context.Context, encoded string) 
 		_ = os.RemoveAll(directory)
 		return nil, fail("paper_candidate_protected_state_changed")
 	}
+	// The candidate is frozen before the auxiliary seed runs, so a seeding
+	// refusal never leaves a finished candidate writable for the retry.
+	if err := freezeCandidate(directory); err != nil {
+		return nil, fail("paper_candidate_storage_unavailable")
+	}
+	if !dailyRehearsalMatches(metadata, request) {
+		return nil, fail("paper_candidate_rehearsal_mismatch")
+	}
 	seed, err := d.seedCandidateMarket(ctx, request.release)
 	if err != nil {
 		return nil, err
 	}
-	if err := freezeCandidate(directory); err != nil {
-		return nil, fail("paper_candidate_storage_unavailable")
-	}
 	return dailySummary(metadata, seed), nil
 }
 
-// reusePreparedCandidate re-verifies a frozen candidate for the same image and
-// the same requested rehearsal and seeds its market inputs again.
+// removeHelperContainer removes a helper container and proves it is gone. One
+// that cannot be proven gone may still be writing, so the caller stops before
+// it touches the directory.
+func (d *Deployment) removeHelperContainer(ctx context.Context, name string) error {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	_, _ = hostRun(cleanupCtx, d.cfg, "paper_candidate_container_unknown", 30*time.Second, "docker", "rm", "-f", name)
+	found, err := hostRun(cleanupCtx, d.cfg, "paper_candidate_container_unknown", 30*time.Second, "docker", "ps", "-a", "--filter", "name=^/"+name+"$", "--format", "{{.Names}}")
+	if err != nil || len(found) != 0 {
+		return fail("paper_candidate_container_unknown")
+	}
+	return nil
+}
+
+// reusePreparedCandidate re-verifies a prepared candidate for the same image
+// and the same requested rehearsal, freezes it again (a freeze the host lost
+// power during is completed here) and seeds its market inputs again.
 func (d *Deployment) reusePreparedCandidate(ctx context.Context, request dailyRequest) (DeploymentResult, error) {
+	directory := filepath.Join(d.dailyCandidates, request.release)
+	if !symlinkFree(directory) {
+		return nil, fail("paper_candidate_directory_invalid")
+	}
 	metadata, err := d.dailyMetadata(request.release)
 	if err != nil {
 		return nil, err
@@ -198,12 +229,15 @@ func (d *Deployment) reusePreparedCandidate(ctx context.Context, request dailyRe
 	if recoveryString(metadata, "image_digest") != request.image {
 		return nil, fail("paper_candidate_image_mismatch")
 	}
+	if !dailyRehearsalMatches(metadata, request) {
+		return nil, fail("paper_candidate_rehearsal_mismatch")
+	}
+	if err := freezeCandidate(directory); err != nil {
+		return nil, fail("paper_candidate_storage_unavailable")
+	}
 	seed, err := d.seedCandidateMarket(ctx, request.release)
 	if err != nil {
 		return nil, err
-	}
-	if !dailyRehearsalMatches(metadata, request) {
-		return nil, fail("paper_candidate_rehearsal_mismatch")
 	}
 	return dailySummary(metadata, seed), nil
 }
@@ -311,7 +345,8 @@ func (d *Deployment) dailyOriginalContext(request dailyRequest) (string, error) 
 	version, versionOK := recoveryInt(value["daily_context_schema_version"])
 	contracts, contractsOK := recoveryInt(value["maximum_total_contracts"])
 	loss, lossOK := recoveryInt(value["maximum_planned_loss_twd"])
-	if !versionOK || version != 1 || value["context_id"] != "paper-daily-selection" || value["task_id"] != "paper-daily-selection" || value["mode"] != "paper" || value["status"] != "active" || value["product"] != "TMF" || !contractsOK || contracts != 1 || !lossOK || loss != 4000 || value["operational_release_id"] != source || value["exact_image_digest"] != metadata["image_digest"] || value["simulation"] != true || value["live_effect"] != "none" {
+	image := recoveryString(metadata, "image_digest")
+	if !versionOK || version != 1 || value["context_id"] != "paper-daily-selection" || value["task_id"] != "paper-daily-selection" || value["mode"] != "paper" || value["status"] != "active" || value["product"] != "TMF" || !contractsOK || contracts != 1 || !lossOK || loss != 4000 || value["operational_release_id"] != source || !recoveryImage.MatchString(image) || recoveryString(value, "exact_image_digest") != image || value["simulation"] != true || value["live_effect"] != "none" {
 		return "", fail("paper_candidate_source_invalid")
 	}
 	return path, nil
@@ -412,12 +447,27 @@ func freezeCandidate(directory string) error {
 		return err
 	}
 	for i := len(directories) - 1; i >= 0; i-- {
-		if err := os.Chmod(directories[i], 0o550); err != nil {
-			return err
-		}
-		if err := hostChown(directories[i], 0, runtimeImageUID); err != nil {
+		if err := freezeDirectory(directories[i]); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// freezeDirectory applies the directory's owner and mode through a no-follow
+// descriptor that must be a directory, never through a path a link could redirect.
+func freezeDirectory(path string) error {
+	file, err := openNoFollow(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.IsDir() {
+		return errors.New("candidate directory is not a directory")
+	}
+	if err := hostFchown(file, 0, runtimeImageUID); err != nil {
+		return err
+	}
+	return file.Chmod(0o550)
 }

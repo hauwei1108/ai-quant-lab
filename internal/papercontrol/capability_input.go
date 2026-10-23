@@ -73,11 +73,14 @@ func (c *Controller) captureInputs(ctx context.Context, phase, contextPath, inbo
 			mode = "candidate-isolated"
 		}
 		synced, err := c.syncMarketRoots(ctx, roots, previous, mode, diag)
+		if c.commandLost {
+			// A command the runner lost may still be writing a root, whatever
+			// the sync concluded: nothing is captured or published beside it.
+			return nil, fail("paper_input_market_sync_failed")
+		}
 		if err != nil {
-			// A provider failure gives the daily Context a cash-only input; a
-			// command the runner lost may still be writing a root, so nothing is
-			// captured or published beside it.
-			if !daily || c.commandLost {
+			// A provider failure gives the daily Context a cash-only input.
+			if !daily {
 				return nil, fail("paper_input_market_sync_failed")
 			}
 			cashReason = "market_data_unavailable"

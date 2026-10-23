@@ -260,6 +260,15 @@ func (f *hostFixture) index(prefix string) int {
 	return -1
 }
 
+func (f *hostFixture) indexLast(prefix string) int {
+	for i := len(f.calls) - 1; i >= 0; i-- {
+		if strings.HasPrefix(f.calls[i], prefix) {
+			return i
+		}
+	}
+	return -1
+}
+
 func (f *hostFixture) count(prefix string) int {
 	n := 0
 	for _, call := range f.calls {
@@ -304,6 +313,10 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			}
 			return out("[]")
 		case c.Args[0] == "ps":
+			// A name filter answers only that container.
+			if filter := strings.TrimSuffix(strings.TrimPrefix(decisionArg(c.Args, "--filter"), "name=^/"), "$"); filter != "" && filter != f.psNames {
+				return out("")
+			}
 			return out(f.psNames)
 		case c.Args[0] == "run" && !strings.HasPrefix(decisionArg(c.Args, "--name"), "aiql-shioaji-"):
 			if name := decisionArg(c.Args, "--name"); name != "" {

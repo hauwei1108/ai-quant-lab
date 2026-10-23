@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -46,6 +47,21 @@ func TestExecRunnerStartHandsTheInputOverBeforeReturningAndKeepsNothingElse(t *t
 	}
 	if strings.Contains(string(listing), lock.Name()) || strings.Contains(string(listing), "portfolio-runtime.lock") {
 		t.Fatalf("child inherited a trading lock descriptor:\n%s", listing)
+	}
+	// The shell's table holds exactly its three standard descriptors: an
+	// inherited descriptor without close-on-exec would show up here.
+	descriptors := []string{}
+	for _, line := range strings.Split(string(listing), "\n") {
+		fields := strings.Fields(line)
+		for i, field := range fields {
+			if field == "->" && i > 0 {
+				descriptors = append(descriptors, fields[i-1])
+			}
+		}
+	}
+	sort.Strings(descriptors)
+	if strings.Join(descriptors, ",") != "0,1,2" {
+		t.Fatalf("child descriptors %v:\n%s", descriptors, listing)
 	}
 	if _, err := runner.Start(context.Background(), Command{Name: "sh", Args: []string{"-c", "cat >/dev/null"}, Input: make([]byte, backgroundInputLimit+1), Timeout: time.Second}); err == nil || PublicError(err, nil).Code != "control_command_invalid" {
 		t.Fatalf("oversized input: %v", err)
