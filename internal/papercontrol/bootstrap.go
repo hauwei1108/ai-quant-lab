@@ -184,6 +184,11 @@ func Bootstrap(ctx context.Context, cfg Config, image, initialContext string) (r
 	}
 	contextPath := filepath.Join(d.runtime, deploymentContexts[0])
 	contextState := "absent"
+	// A workspace the Owner restored onto this host keeps its seed marker: only
+	// a marker this attempt wrote is removed again, so a retry never re-copies
+	// the image's state directories over restored files.
+	seedMarker := filepath.Join(cfg.Root, "paper", "workspace", ".seeded-from-image")
+	seedMarkerExisted := recoveryExists(seedMarker)
 	// Everything below runs on a host that had no Paper, so a failure gives the
 	// host back as empty: the containers, pointers and Context of this attempt
 	// go, the Broker stops as it would after a probe on an empty host, and the
@@ -204,8 +209,15 @@ func Bootstrap(ctx context.Context, cfg Config, image, initialContext string) (r
 		if contextState == "installed" {
 			_ = os.Remove(contextPath)
 		}
-		_ = os.Remove(filepath.Join(cfg.Root, "paper", "workspace", ".seeded-from-image"))
+		if !seedMarkerExisted {
+			_ = os.Remove(seedMarker)
+		}
 		_, _ = hostRun(cleanupCtx, cfg, "bootstrap_cleanup_failed", 60*time.Second, "systemctl", "stop", hostBrokerUnit)
+		// Bootstrap leaves no pending operation and no Gate behind, so a lost
+		// container is reported as its own failure, not as a held release.
+		if deploymentUnsafeError(err) {
+			err = fail("bootstrap_container_failed")
+		}
 	}()
 	secrets, err := RefreshSecrets(cfg)
 	if err != nil {

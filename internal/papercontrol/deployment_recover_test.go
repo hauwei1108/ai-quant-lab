@@ -185,3 +185,79 @@ func TestReleaseRecoveryRebuildsThePriorImageWhenTheMutationLeftNoContainer(t *t
 	}
 	p.assertNoRisk(t)
 }
+
+// A target that never becomes healthy on this host holds the release. The
+// formal recovery cannot make that target healthy either, so it rebuilds the
+// original image directly instead of holding again on every attempt.
+func TestReleaseRecoveryRebuildsThePriorImageWhenTheTargetNeverBecomesHealthy(t *testing.T) {
+	p, _, _ := newUpgradeFixture(t)
+	p.paused()
+	base := applyPaper
+	target := recoveryString(p.metadata, "image_digest")
+	released := false
+	rebuilt := []string{}
+	applyPaper = func(d *Deployment, ctx context.Context, image string, configurationOnly bool) error {
+		if configurationOnly {
+			return base(d, ctx, image, configurationOnly)
+		}
+		rebuilt = append(rebuilt, image)
+		if image != target {
+			return base(d, ctx, image, configurationOnly)
+		}
+		if !released {
+			// The pointer moves and the container is replaced, then the target
+			// never reports healthy: the release holds as terminal unknown.
+			released = true
+			_ = base(d, ctx, image, configurationOnly)
+			return unsafeDeployment("paper_release_terminal_unknown")
+		}
+		// Rebuilding the same target fails the same known way every time.
+		return fail("paper_container_unhealthy")
+	}
+	t.Cleanup(func() { applyPaper = base })
+	if _, err := p.d.Release(context.Background(), target); err == nil || !deploymentUnsafeError(err) {
+		t.Fatalf("release must hold: %v", err)
+	}
+	p.d.processStopped = func(recoveryObject) (bool, error) { return true, nil }
+	result, err := p.d.RecoverRelease(context.Background(), target)
+	if err != nil || result["status"] != "paper_release_recovered_paused" || result["original_restored"] != true || result["paper_was_active"] != false || p.f.image != recoveryTestImage {
+		t.Fatalf("result=%v err=%v image=%s", result, err, p.f.image)
+	}
+	if strings.Join(rebuilt, ",") != target+","+target+","+recoveryTestImage {
+		t.Fatalf("rebuilt=%v", rebuilt)
+	}
+	if recoveryExists(p.d.pendingPath) {
+		t.Fatal("recovery left the pending operation")
+	}
+	p.assertNoRisk(t)
+}
+
+// A container that is listed but cannot be inspected is not a gone container:
+// the recorded identity is kept only when the mutation left no container.
+func TestRecordImageMutationKeepsTheRecordedIdentityOnlyWhenTheContainerIsGone(t *testing.T) {
+	f := newHostFixture(t)
+	if err := os.MkdirAll(f.cfg.StateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d, err := NewDeployment(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded := strings.Repeat("e", 64)
+	if err := d.savePending(recoveryObject{"release_target": recoveryObject{"image_digest": f.other, "image_mutation_pending": true, "image_container_id": recorded}}); err != nil {
+		t.Fatal(err)
+	}
+	// The fixture answers the identity inspect with a bare state, so inspect fails.
+	f.psNames = "aiql-operational"
+	if err := d.recordImageMutation(context.Background(), true); err == nil || PublicError(err, nil).Code != "runtime_generation_unknown" {
+		t.Fatalf("listed container accepted as gone: %v", err)
+	}
+	f.psNames = ""
+	if err := d.recordImageMutation(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := d.pending()
+	if err != nil || recoveryMap(pending["release_target"])["image_container_id"] != recorded {
+		t.Fatalf("pending=%v err=%v", pending, err)
+	}
+}

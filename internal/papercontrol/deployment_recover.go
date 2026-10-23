@@ -223,7 +223,16 @@ func (d *Deployment) recoverOperation(ctx context.Context, pending recoveryObjec
 	// Rebuilding is a bounded stop of the uncertain generation, not replay of
 	// release/admit/activate. Both source and target were fixed before mutation.
 	if err = d.release(ctx, currentImage); err != nil {
-		return nil, err
+		// A target that never starts or never becomes healthy on this host fails
+		// its rebuild as a known failure every time; the recovery then rebuilds
+		// the original image directly, which is what the rollback below does
+		// after a healthy target. An unknown generation still holds.
+		if deploymentUnsafeError(err) || currentImage == before["image"] {
+			return nil, err
+		}
+		if err = d.release(ctx, recoveryString(before, "image")); err != nil {
+			return nil, err
+		}
 	}
 	if _, err = d.recovery.proveRuntimeGeneration(ctx, ids); err != nil {
 		return nil, err

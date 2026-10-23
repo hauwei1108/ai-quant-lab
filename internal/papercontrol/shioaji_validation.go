@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -107,10 +108,11 @@ func validateShioaji(ctx context.Context, cfg Config, image string, restore bool
 		defer cancel()
 		// The stop is the last resort and keeps its own time, so a slow reinstall
 		// cannot use up the budget it needs.
-		stop := func() {
+		stop := func() error {
 			stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 			defer cancelStop()
-			_, _ = hostRun(stopCtx, cfg, "shioaji_validation_cleanup", 60*time.Second, "systemctl", "stop", hostBrokerUnit)
+			_, stopErr := hostRun(stopCtx, cfg, "shioaji_validation_cleanup", 60*time.Second, "systemctl", "stop", hostBrokerUnit)
+			return stopErr
 		}
 		for _, name := range containers {
 			_, _ = hostRun(cleanupCtx, cfg, "shioaji_validation_cleanup", 30*time.Second, "docker", "rm", "-f", name)
@@ -123,12 +125,27 @@ func validateShioaji(ctx context.Context, cfg Config, image string, restore bool
 		}
 		// The Broker goes back to the release it served before the probe; with
 		// no prior release it stops, so no unvalidated SDK keeps a session.
+		var restoreErr error
 		if prior != "" && prior != image {
 			if _, installErr := hostBrokerInstall(cleanupCtx, cfg, prior); installErr != nil {
-				stop()
+				restoreErr = stop()
 			}
 		} else if prior == "" {
-			stop()
+			restoreErr = stop()
+		}
+		// A Broker that neither returned to the prior release nor stopped is the
+		// result the caller must act on, whatever the probe itself found: the
+		// gateway may still serve the candidate next to the prior container.
+		if restoreErr != nil {
+			details := map[string]any{}
+			var failure *Failure
+			if errors.As(err, &failure) {
+				for key, value := range failure.Details {
+					details[key] = value
+				}
+			}
+			err = &Failure{Code: "shioaji_validation_restore_failed", Details: details}
+			result = nil
 		}
 	}()
 	_ = os.RemoveAll(validationDir)

@@ -269,3 +269,40 @@ func TestValidateShioajiFailsWhenAnotherReleaseServedTheProbes(t *testing.T) {
 		t.Fatalf("installs=%v", f.installs)
 	}
 }
+
+func TestValidateShioajiReportsABrokerThatNeitherRestoredNorStopped(t *testing.T) {
+	f := validationHost(t)
+	f.pointer("paper", f.image)
+	f.brokerActive, f.listening = true, true
+	healthyBroker := f.probes["broker"]
+	baseInstall := hostBrokerInstall
+	hostBrokerInstall = func(ctx context.Context, cfg Config, image string) (map[string]any, error) {
+		if image == f.image {
+			return nil, fail("host_broker_install_failed")
+		}
+		return baseInstall(ctx, cfg, image)
+	}
+	t.Cleanup(func() { hostBrokerInstall = baseInstall })
+	f.stopFails = true
+	// A failed probe whose restore and stop both fail names the restore, and
+	// still carries the probe's stage and code.
+	f.probes["broker"] = CommandResult{ExitCode: 6, Stdout: recoveryCanonical(recoveryObject{"schema_version": "1", "status": "error", "error": recoveryObject{"code": "login_failed", "message": "PRIVATE"}})}
+	_, err := ValidateShioaji(context.Background(), f.cfg, f.other)
+	failure := PublicError(err, nil)
+	if err == nil || failure.Code != "shioaji_validation_restore_failed" || failure.Details["validation_stage"] != "broker" || failure.Details["validation_code"] != "login_failed" {
+		t.Fatalf("err=%v details=%v", err, failure.Details)
+	}
+	// A successful probe with a failed restore is a failure too: the result
+	// would otherwise say the candidate is usable while the gateway is unknown.
+	f.probes["broker"] = healthyBroker
+	result, err := ValidateShioaji(context.Background(), f.cfg, f.other)
+	if err == nil || result != nil || PublicError(err, nil).Code != "shioaji_validation_restore_failed" {
+		t.Fatalf("result=%v err=%v", result, err)
+	}
+	// When the stop works, the probe's own failure is what comes back.
+	f.stopFails = false
+	f.probes["broker"] = CommandResult{ExitCode: 6, Stdout: recoveryCanonical(recoveryObject{"schema_version": "1", "status": "error", "error": recoveryObject{"code": "login_failed", "message": "PRIVATE"}})}
+	if _, err := ValidateShioaji(context.Background(), f.cfg, f.other); err == nil || PublicError(err, nil).Code != "shioaji_validation_failed" {
+		t.Fatalf("err=%v", err)
+	}
+}

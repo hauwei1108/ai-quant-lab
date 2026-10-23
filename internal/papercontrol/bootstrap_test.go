@@ -298,3 +298,29 @@ func TestBootstrapFailureLeavesAnEmptyHostThatCanBeBootstrappedAgain(t *testing.
 		t.Fatalf("retry refused: %v %v", result, err)
 	}
 }
+
+func TestBootstrapKeepsARestoredSeedMarkerAndNamesALostContainer(t *testing.T) {
+	f := newHostFixture(t)
+	f.secret("SHIOAJI_API_KEY", "PRIVATE_API_KEY_VALUE")
+	f.secret("SHIOAJI_SECRET_KEY", "PRIVATE_SECRET_KEY_VALUE")
+	f.unit()
+	// The Owner restored an earlier Paper workspace onto this host.
+	marker := filepath.Join(f.cfg.Root, "paper", "workspace", ".seeded-from-image")
+	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.createFail = true
+	_, err := Bootstrap(context.Background(), f.cfg, f.image, "")
+	if err == nil || deploymentUnsafeError(err) || PublicError(err, nil).Code != "bootstrap_container_failed" {
+		t.Fatalf("a lost first container is bootstrap's own failure: %v", err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("restored seed marker removed by a failed bootstrap")
+	}
+	if f.count("docker cp aiql-seed-paper:/opt/aiql/workspace/risk/.") != 0 {
+		t.Fatal("restored state directories re-copied from the image")
+	}
+}

@@ -497,21 +497,47 @@ func (d *Deployment) applyPaperHost(ctx context.Context, image string, configura
 	if err == nil {
 		return nil
 	}
+	// The prior container is still in service only while the pointer still
+	// names the prior image; the probe left the Broker on the candidate.
+	priorInService := func() bool {
+		if !validated || prior == "" || prior == image {
+			return false
+		}
+		current, pointerErr := deploymentPointer(d.cfg, "paper")
+		return pointerErr == nil && current == prior
+	}
 	if ctx.Err() != nil {
+		// The hold stands whatever happens here, but the prior container should
+		// not keep running against the candidate gateway until the recovery.
+		if priorInService() {
+			restoreCtx, cancelRestore := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+			defer cancelRestore()
+			_, _ = hostBrokerInstall(restoreCtx, d.cfg, prior)
+		}
 		return unsafeDeployment("paper_release_terminal_unknown")
 	}
 	if deploymentUnsafeError(err) {
 		return err
 	}
+	// A probe whose own Broker restore failed leaves the gateway in an unknown
+	// state next to the running prior container: hold, never restore onto it.
+	var failure *Failure
+	if errors.As(err, &failure) && failure.Code == "shioaji_validation_restore_failed" {
+		return unsafeDeployment("paper_release_terminal_unknown")
+	}
 	// A failed probe restores the Broker itself; a failure after it is ours.
 	if validated && prior != "" && prior != image {
-		current, pointerErr := deploymentPointer(d.cfg, "paper")
-		if pointerErr != nil || current != prior {
+		if !priorInService() {
 			return unsafeDeployment("paper_release_terminal_unknown")
 		}
 		restoreCtx, cancelRestore := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
 		defer cancelRestore()
 		if _, restoreErr := hostBrokerInstall(restoreCtx, d.cfg, prior); restoreErr != nil {
+			return unsafeDeployment("paper_release_terminal_unknown")
+		}
+		// The candidate's seeded automation and QA definitions go back to the
+		// prior image's, which the prior container keeps reading.
+		if seedErr := d.seedWorkspace(restoreCtx, "paper", prior); seedErr != nil {
 			return unsafeDeployment("paper_release_terminal_unknown")
 		}
 	}

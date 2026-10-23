@@ -34,7 +34,12 @@ func (d *Deployment) recordImageMutation(ctx context.Context, started bool) erro
 			operation["image_container_id"] = id
 		case operation["image_mutation_pending"] == true:
 			// The recovery of a mutation that removed the container keeps the
-			// identity recorded when that mutation started.
+			// identity recorded when that mutation started, and only then: a
+			// container that is listed but cannot be inspected fails closed.
+			names, listErr := d.recovery.command(ctx, []string{"docker", "ps", "-a", "--filter", "name=^/" + d.cfg.Paper + "$", "--format", "{{.Names}}"}, "runtime_generation_unknown", 10*time.Second)
+			if listErr != nil || strings.TrimSpace(string(names)) != "" {
+				return err
+			}
 		default:
 			return err
 		}

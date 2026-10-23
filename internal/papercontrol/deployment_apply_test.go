@@ -126,9 +126,13 @@ func TestReleaseKnownFailureAfterTheProbesPutsThePriorBrokerBack(t *testing.T) {
 	if err == nil || deploymentUnsafeError(err) || PublicError(err, nil).Code != "paper_configuration_pointer_invalid" {
 		t.Fatalf("err=%v", err)
 	}
-	// The prior container keeps running, so the Broker serves its image again.
+	// The prior container keeps running, so the Broker serves its image again
+	// and the definitions seeded from the candidate go back to the prior image's.
 	if len(f.installs) < 2 || f.installs[len(f.installs)-1] != f.image || f.count("docker stop") != 0 {
 		t.Fatalf("installs=%v calls=%v", f.installs, f.calls)
+	}
+	if seed := f.findLast("docker create --pull never --name aiql-seed-paper "); !strings.HasSuffix(seed, " "+f.image+" true") || f.count("docker create --pull never --name aiql-seed-paper ") != 2 {
+		t.Fatalf("prior definitions not re-seeded: %v", f.calls)
 	}
 	if current, _ := os.ReadFile(filepath.Join(f.cfg.Root, "deployments", "paper.current")); string(current) != f.image+"\n" {
 		t.Fatalf("pointer moved: %q", current)
@@ -174,5 +178,54 @@ func TestReleaseFailureAfterThePointerMovedHoldsAsTerminalUnknown(t *testing.T) 
 	f.createFail = true
 	if err := d.applyConfiguration(context.Background()); err == nil || !deploymentUnsafeError(err) {
 		t.Fatalf("configuration apply with a lost container reported as known: %v", err)
+	}
+}
+
+func TestReleaseCancelledAfterTheProbesPutsThePriorBrokerBackAndHolds(t *testing.T) {
+	f, d := applyHost(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// The request ends after the successful probe, before the pointer moves.
+	f.commandHook = func(text string) {
+		if strings.HasPrefix(text, "docker create --pull never --name aiql-seed-paper ") {
+			cancel()
+		}
+	}
+	err := d.release(ctx, f.other)
+	if err == nil || !deploymentUnsafeError(err) || deploymentCode(err) != "paper_release_terminal_unknown" {
+		t.Fatalf("a cut release must hold: %v", err)
+	}
+	// The prior container was never touched and its Broker is back; the hold stands.
+	if f.installs[len(f.installs)-1] != f.image || f.count("docker stop") != 0 || f.count("docker create --pull never --name aiql-operational") != 0 {
+		t.Fatalf("installs=%v calls=%v", f.installs, f.calls)
+	}
+	if current, _ := os.ReadFile(filepath.Join(f.cfg.Root, "deployments", "paper.current")); string(current) != f.image+"\n" {
+		t.Fatalf("pointer moved: %q", current)
+	}
+}
+
+func TestReleaseHoldsWhenTheProbeCannotRestoreOrStopTheBroker(t *testing.T) {
+	f, d := applyHost(t)
+	f.probes["broker"] = CommandResult{ExitCode: 6, Stdout: recoveryCanonical(recoveryObject{"schema_version": "1", "status": "error", "error": recoveryObject{"code": "login_failed", "message": "PRIVATE"}})}
+	baseInstall := hostBrokerInstall
+	hostBrokerInstall = func(ctx context.Context, cfg Config, image string) (map[string]any, error) {
+		if image == f.image {
+			return nil, fail("host_broker_install_failed")
+		}
+		return baseInstall(ctx, cfg, image)
+	}
+	t.Cleanup(func() { hostBrokerInstall = baseInstall })
+	f.stopFails = true
+	// The gateway may still serve the candidate next to the running prior
+	// container: never a known failure that a restore would build on.
+	err := d.release(context.Background(), f.other)
+	if err == nil || !deploymentUnsafeError(err) || deploymentCode(err) != "paper_release_terminal_unknown" {
+		t.Fatalf("err=%v", err)
+	}
+	if f.count("docker stop -t 20 aiql-operational") != 0 || f.count("docker create --pull never --name aiql-operational") != 0 {
+		t.Fatalf("prior container touched: %v", f.calls)
+	}
+	if current, _ := os.ReadFile(filepath.Join(f.cfg.Root, "deployments", "paper.current")); string(current) != f.image+"\n" {
+		t.Fatalf("pointer moved: %q", current)
 	}
 }

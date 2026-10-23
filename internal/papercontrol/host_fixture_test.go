@@ -44,6 +44,8 @@ type hostFixture struct {
 	runningImage            string
 	restartHook             func(kind string)
 	createFail              bool
+	stopFails               bool
+	commandHook             func(text string)
 }
 
 func newHostFixture(t *testing.T) *hostFixture {
@@ -147,6 +149,15 @@ func (f *hostFixture) find(prefix string) string {
 	return ""
 }
 
+func (f *hostFixture) findLast(prefix string) string {
+	for i := len(f.calls) - 1; i >= 0; i-- {
+		if strings.HasPrefix(f.calls[i], prefix) {
+			return f.calls[i]
+		}
+	}
+	return ""
+}
+
 func (f *hostFixture) index(prefix string) int {
 	for i, call := range f.calls {
 		if strings.HasPrefix(call, prefix) {
@@ -169,6 +180,13 @@ func (f *hostFixture) count(prefix string) int {
 func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error) {
 	text := strings.Join(append([]string{c.Name}, c.Args...), " ")
 	f.calls = append(f.calls, text)
+	if f.commandHook != nil {
+		f.commandHook(text)
+	}
+	// Like the real runner, a command under a finished context does not run.
+	if ctx.Err() != nil {
+		return CommandResult{ExitCode: 1}, fail("control_command_timeout")
+	}
 	out := func(s string) (CommandResult, error) { return CommandResult{Stdout: []byte(s)}, nil }
 	failed := func(code int) (CommandResult, error) {
 		return CommandResult{ExitCode: code, Stderr: []byte("PRIVATE_HOST_TRACE")}, nil
@@ -267,6 +285,9 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			}
 			return out("")
 		case "stop":
+			if f.stopFails {
+				return failed(1)
+			}
 			f.stops++
 			f.brokerActive, f.listening = false, false
 			return out("")
