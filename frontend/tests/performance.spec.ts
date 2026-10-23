@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { HistoricalTradesResponse, PortfolioEquityResponse } from "../src/types";
+import type { HistoricalPerformanceResponse, HistoricalTradesResponse, PortfolioEquityResponse } from "../src/types";
 import { boxOf, expect, noHorizontalScroll, section, sectionsIn, test } from "./support";
 
 // The performance page (FreqUI's Dashboard): the 8 + 4 column stacks, the 日｜週｜月 bars
@@ -20,6 +20,7 @@ const changeResponse = <T>(page: Page, path: string, change: (body: T) => void) 
   await route.fulfill({ response, json: body });
 });
 const changeEquity = (page: Page, change: (equity: PortfolioEquityResponse) => void) => changeResponse(page, "/api/portfolio/equity", change);
+const summaryFits = (page: Page) => section(page, "performance-summary").locator(".panel-body").evaluate(element => element.scrollHeight <= element.clientHeight);
 
 test("at 1440px the summary, trades, scatter and periods fill the left 8 columns, the bars, cumulative, equity and distribution the right 4, both ending together", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -44,9 +45,11 @@ test("at 1440px the summary, trades, scatter and periods fill the left 8 columns
   // The twelve facts fit their frame: model equity first, nothing scrolls.
   await expect(section(page, "performance-summary").locator(".fact dt")).toHaveText(["模型權益（期末）", "區間模型報酬", "本區間最大回撤", "目前回撤", "區間淨損益", "完整交易",
     "勝率", "Profit Factor", "平均淨獲利／虧損", "交易費用", "最大已實現回撤", "觀察日"]);
-  expect(await section(page, "performance-summary").locator(".panel-body").evaluate(element => element.scrollHeight <= element.clientHeight)).toBe(true);
+  expect(await summaryFits(page)).toBe(true);
   await expect(factValue(page, "區間淨損益").locator(".pnl-tag.pnl-up")).toHaveText("+11,610 TWD");
   await expect(factNote(page, "區間淨損益")).toHaveText("已實現損益 − 已知費用");
+  // Holding: the cumulative line ends in a dotted tail to the broker-reported unrealized P&L.
+  await expect(page.getByTestId("cumulative-note")).toContainText("券商回報未實現 +3,680 TWD");
 
   // Closed trades: ten a page, the pager at the bottom right.
   const trades = section(page, "closed-trades");
@@ -82,7 +85,7 @@ test("日｜週｜月 toggles the bars and the period table together without rea
   await expect(trend.locator(".chart-toolbar-note")).toHaveText("每日淨損益");
   await expect(page.locator('[data-chart="pnl-trend"]')).toHaveAttribute("aria-label", "每日淨損益，共 37 個期間：已確認 36、部分 0、未知 0；最近 08/26 進行中 —");
   const reads: string[] = [];
-  page.on("request", request => { if (new URL(request.url()).pathname.startsWith("/api/history/")) reads.push(request.url()); });
+  page.on("request", request => { if (new URL(request.url()).pathname.startsWith("/api/")) reads.push(request.url()); });
 
   await group.getByRole("button", { name: "週" }).click();
   await expect(group.getByRole("button", { name: "週" })).toHaveAttribute("aria-pressed", "true");
@@ -182,7 +185,11 @@ test("degraded: a stale end and missed observations make the drawdown a lower bo
   await expect(factNote(page, "模型權益（期末）")).toContainText("之後漏觀測，不是目前權益");
   await expect(page.getByTestId("equity-note")).toContainText("漏觀測 2 段（斷線）");
   await expect(page.locator('[data-chart="model-equity"]')).toHaveAttribute("aria-label", /（已過期）.*至少 4,140 TWD（下限）.*漏觀測 2 段$/);
-  expect(await section(page, "performance-summary").locator(".panel-body").evaluate(element => element.scrollHeight <= element.clientHeight)).toBe(true);
+  expect(await summaryFits(page)).toBe(true);
+  // The longest notes still fit the frame on a laptop.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(factValue(page, "本區間最大回撤")).toHaveText(/^至少 4,140 TWD/);
+  expect(await summaryFits(page)).toBe(true);
 });
 
 test("an end snapshot after now leaves the end equity and the period return —", async ({ page }) => {
@@ -208,6 +215,37 @@ test("a past custom window that ends current shows 期末回撤 at its end, neve
   await expect(page.getByTestId("performance-counts")).toContainText("2026-08-20 — 2026-08-20");
   await expect(fact(page, "期末回撤（截至 2026/08/20 13:46）").locator(".fact-value")).toHaveText("1,510 TWD");
   await expect(fact(page, "目前回撤")).toHaveCount(0);
+});
+
+test("while the trading day is unconfirmed a current end shows 期末回撤 at its time, never a current drawdown", async ({ page }) => {
+  await page.route("**/api/status", async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    Object.assign(body.clock, { current_trading_date: null, calendar: "unavailable" });
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto("/?scenario=holding#/performance");
+  await expect(factValue(page, "模型權益（期末）")).toHaveText("215,290 TWD");
+  await expect(fact(page, "目前回撤")).toHaveCount(0);
+  const end = section(page, "performance-summary").locator(".fact").filter({ has: page.locator("dt", { hasText: /^期末回撤（截至 .+）$/ }) });
+  await expect(end.locator(".fact-value")).toHaveText("0 TWD");
+});
+
+test("the equity note names excluded pre-ledger days, other programs' days and the server's downsampling", async ({ page }) => {
+  let status: PortfolioEquityResponse["downsampling"]["status"] = "budget_raised";
+  await changeEquity(page, equity => {
+    equity.data_status = "partial";
+    equity.unknown_fields = [...equity.unknown_fields, "equity.pre_ledger_days_excluded", "equity.non_portfolio_activity"];
+    equity.downsampling = { ...equity.downsampling, status, source_points: 9000, returned_points: 500, applied: true };
+  });
+  const note = page.getByTestId("equity-note");
+  await page.goto("/?scenario=holding#/performance");
+  await expect(note).toHaveText("帳本自 2026-07-06 起，之前不列入 · 排除帳本前的日子 · 含其他程式交易日 · 伺服器降採樣 500/9000 點");
+  await expect(page.locator('[data-chart="model-equity"] canvas').first()).toBeVisible();
+  status = "daily_fallback";
+  await page.reload();
+  await expect(note).toContainText("長區間改為每日高低點");
+  await expect(note).not.toContainText("伺服器降採樣");
 });
 
 test("an unavailable equity names its cause in one line instead of a chart", async ({ page }) => {
@@ -313,6 +351,21 @@ test("a counted trade without a direction is named in the scatter note; when non
   await expect(page.locator('[data-chart="pnl-distribution"] canvas').first()).toBeVisible();
 });
 
+test("an unconfirmed first trading day leaves both trade charts unknown, never 0 trades", async ({ page }) => {
+  await changeResponse<HistoricalPerformanceResponse>(page, "/api/history/performance", performance => { performance.metrics.known_through_trading_date = null; });
+  await page.goto("/?scenario=holding#/performance");
+  await expect(section(page, "distribution").locator(".chart-empty")).toHaveText("第一個交易日未確認：分布未知");
+  await expect(section(page, "trade-scatter").locator(".chart-empty")).toHaveText("第一個交易日未確認：逐筆損益未知");
+  for (const name of ["distribution", "trade-scatter"]) await expect(section(page, name).locator("canvas")).toHaveCount(0);
+});
+
+test("a capped trades read says the trade charts use only the loaded trades, labelled 部分", async ({ page }) => {
+  await changeResponse<HistoricalTradesResponse>(page, "/api/history/trades", history => { history.total_records = 900; });
+  await page.goto("/?scenario=holding#/performance");
+  for (const id of ["distribution-note", "scatter-note"]) await expect(page.getByTestId(id)).toContainText("只用最近 29 筆，共 900 筆（部分）");
+  await expect(section(page, "closed-trades").locator(".table-footnote-text")).toHaveText("只列出最近 29 筆，共 900 筆");
+});
+
 test("a trades read failure shows its line in both trade charts while the summary renders", async ({ page }) => {
   await page.route("**/api/history/trades?*", route => route.fulfill({ status: 503, body: '{"error":"dashboard_unavailable"}' }));
   await page.goto("/?scenario=holding#/performance");
@@ -354,6 +407,9 @@ test("at 800px the same order, with the bars beside the cumulative line and the 
   const order = ["performance-summary", "pnl-trend", "equity", "distribution", "closed-trades", "periods"];
   const tops = await Promise.all(order.map(async name => (await boxOf(section(page, name))).y));
   expect([...tops].sort((a, b) => a - b)).toEqual(tops);
+  // The full-width summary sets its facts two a row, so all twelve fit its frame.
+  await expect(section(page, "performance-summary").locator(".fact")).toHaveCount(12);
+  expect(await summaryFits(page)).toBe(true);
   for (const [first, second] of [["pnl-trend", "cumulative"], ["distribution", "trade-scatter"]]) {
     const [a, b] = [await boxOf(section(page, first)), await boxOf(section(page, second))];
     expect(Math.abs(a.y - b.y)).toBeLessThan(1);

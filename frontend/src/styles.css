@@ -452,6 +452,14 @@ input:hover, select:hover { border-color: var(--accent); }
   .compact-only, .menu-status .theme-toggle.compact-only { display: none !important; }
 }
 
+/* From 640px (a full-width panel under 980px): two facts a row; a narrower name and
+   tighter lines keep the performance summary's twelve facts inside its frame. */
+@media (min-width: 640px) {
+  .facts-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; line-height: 1.4; }
+  .facts-columns .fact { grid-template-columns: minmax(84px, 30%) minmax(0, 1fr); padding: 4px 0; }
+  .facts-columns .fact:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
+}
+
 /* Wide screens. */
 @media (min-width: 980px) {
   .grid > .settings-panel { grid-column: 4 / span 6; }
@@ -462,10 +470,6 @@ input:hover, select:hover { border-color: var(--accent); }
      so both columns end together. */
   .page-column > .panel.panel-stretch[data-section="equity"] { min-height: 400px; }
   .panel.column-fill { contain: size; min-height: 400px; }
-  .facts-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
-  /* Two facts a row: a narrower name keeps each note on one line, so the summary fits its frame. */
-  .facts-columns .fact { grid-template-columns: minmax(84px, 30%) minmax(0, 1fr); }
-  .facts-columns .fact:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
   .trade-detail-panel .detail-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
   .trade-detail-panel .detail-facts .fact:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
   /* Pages that end at the bottom of the window (trades, logs): the page is a column whose
