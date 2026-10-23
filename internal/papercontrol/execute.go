@@ -282,6 +282,52 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 			defer unlock()
 			return Bootstrap(ctx, c.cfg, values[0], initialContext)
 		}
+	case "logs":
+		if count(2) {
+			return c.ContainerLogs(ctx, values[0], values[1])
+		}
+	case "start":
+		if count(1) {
+			return c.ContainerStart(ctx, values[0])
+		}
+	case "stop":
+		if count(1) {
+			return c.ContainerStop(ctx, values[0])
+		}
+	case "run-tool":
+		if count(1) {
+			return c.RunTool(ctx, values[0])
+		}
+	case "run-host-tool":
+		if count(1) {
+			return c.RunHostTool(ctx, values[0])
+		}
+	case "release-development", "release-dashboard", "verify-runtime":
+		if count(1) {
+			d, err := NewDeployment(c.cfg)
+			if err != nil {
+				return nil, err
+			}
+			switch action {
+			case "release-development":
+				return d.ReleaseDevelopment(ctx, values[0])
+			case "release-dashboard":
+				return d.ReleaseDashboard(ctx, values[0])
+			default:
+				return d.VerifyRuntime(ctx, values[0])
+			}
+		}
+	case "stage-live", "configuration-mounts":
+		if count(0) {
+			d, err := NewDeployment(c.cfg)
+			if err != nil {
+				return nil, err
+			}
+			if action == "stage-live" {
+				return d.StageLive(ctx)
+			}
+			return d.ConfigurationMounts()
+		}
 	case "acknowledge-alerts":
 		if count(0) {
 			return c.AcknowledgeAlerts(ctx, "")

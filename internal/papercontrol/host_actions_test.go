@@ -1,0 +1,655 @@
+package papercontrol
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// dashboardEndpoint is the test's hand on the Dashboard health endpoint: the
+// Dashboard answers healthy unless it runs the bad image or the endpoint is down.
+type dashboardEndpoint struct {
+	bad  string
+	down bool
+}
+
+// hostActionsHost is a Paper host with the Dashboard runner path and health
+// endpoint under the test's control.
+func hostActionsHost(t *testing.T) (*hostFixture, *Controller, *Deployment, *dashboardEndpoint) {
+	t.Helper()
+	f, c := capabilityHost(t)
+	endpoint := &dashboardEndpoint{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if endpoint.down || endpoint.bad != "" && f.containerImages[dashboardContainer] == endpoint.bad {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"ok","mode":"paper","read_only":true,"configuration":"available"}`))
+	}))
+	t.Cleanup(server.Close)
+	f.cfg.Configuration["dashboard_healthz"] = server.URL
+	f.cfg.Configuration["dashboard_runner"] = filepath.Join(f.root, "usr/local/bin/aiql-dashboard-paper-run")
+	f.cfg.Configuration["CONTROL_BUNDLE_SHA256"] = strings.Repeat("b", 64)
+	// The installed host has its state directory and an initialized Development
+	// database behind the Development pointer.
+	if err := os.MkdirAll(f.cfg.StateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(f.cfg.Root, "development", "runtime"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.cfg.Root, "development", "runtime", "runtime.sqlite3"), []byte("fixture"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d, err := NewDeployment(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, c, d, endpoint
+}
+
+// assertPaperUntouched fails when any command changed the Paper or Live
+// container: the host actions only read them.
+func assertPaperUntouched(t *testing.T, f *hostFixture) {
+	t.Helper()
+	for _, call := range f.calls {
+		for _, verb := range []string{"docker stop ", "docker rm ", "docker start ", "docker create ", "docker restart "} {
+			if strings.HasPrefix(call, verb) && (strings.Contains(call, " aiql-operational") || strings.Contains(call, " aiql-live")) {
+				t.Fatalf("Paper or Live touched: %s", call)
+			}
+		}
+	}
+}
+
+func TestContainerStartStopAndLogsKeepTheRetiredGuards(t *testing.T) {
+	f, c, _, _ := hostActionsHost(t)
+	ctx := context.Background()
+	if _, err := c.ContainerStart(ctx, "live"); err == nil || PublicError(err, nil).Code != "live_start_forbidden" {
+		t.Fatalf("live start: %v", err)
+	}
+	if _, err := c.ContainerStart(ctx, "staging"); err == nil || PublicError(err, nil).Code != "paper_environment_invalid" {
+		t.Fatalf("unknown environment: %v", err)
+	}
+	// A Recovery Gate refuses to start or stop Paper; stopping the Live
+	// skeleton only reduces risk and is never refused.
+	if err := os.WriteFile(c.recovery.gate, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ContainerStart(ctx, "paper"); err == nil || PublicError(err, nil).Code != "recovery_gate_present" {
+		t.Fatalf("gated start: %v", err)
+	}
+	if _, err := c.ContainerStop(ctx, "paper"); err == nil || PublicError(err, nil).Code != "recovery_gate_present" {
+		t.Fatalf("gated stop: %v", err)
+	}
+	if value, err := c.ContainerStop(ctx, "live"); err != nil || value["status"] != "stopped" || f.count("docker stop -t 20 aiql-live") != 1 {
+		t.Fatalf("live stop: %s %v", recoveryCanonical(value), err)
+	}
+	if err := os.Remove(c.recovery.gate); err != nil {
+		t.Fatal(err)
+	}
+	// An absent Paper container is not rebuilt here: the release path owns that.
+	delete(f.containers, "aiql-operational")
+	if _, err := c.ContainerStart(ctx, "paper"); err == nil || PublicError(err, nil).Code != "paper_container_absent" || f.count("docker create") != 0 {
+		t.Fatalf("absent paper: %v calls=%v", err, f.calls)
+	}
+	f.containers["aiql-operational"] = "running"
+	if value, err := c.ContainerStart(ctx, "paper"); err != nil || value["status"] != "started" || value["recreated"] != false {
+		t.Fatalf("paper start: %s %v", recoveryCanonical(value), err)
+	}
+	// An absent Development container is rebuilt from its own pointer, under
+	// the Development lock, and started.
+	f.pointer("development", f.image)
+	lock := filepath.Join(f.cfg.StateDir, "development-control.lock")
+	locked := false
+	f.commandHook = func(text string) {
+		if strings.HasPrefix(text, "docker create --pull never --name aiql-development ") && f.locks.Owned(lock) && !f.locks.Owned(filepath.Join(f.cfg.StateDir, "control.lock")) {
+			locked = true
+		}
+	}
+	value, err := c.ContainerStart(ctx, "development")
+	if err != nil || value["recreated"] != true || !locked || !strings.Contains(f.find("docker create --pull never --name aiql-development "), " --restart no --memory 1200m ") || f.containers[developmentContainer] != "running" {
+		t.Fatalf("development start: %s %v locked=%v", recoveryCanonical(value), err, locked)
+	}
+	f.commandHook = nil
+	// Stopping Paper takes the trading tick lock without waiting, so no order
+	// step is cut; a tick in flight refuses the stop.
+	tick := filepath.Join(f.cfg.StateDir, "portfolio-runtime.lock")
+	f.commandHook = func(text string) {
+		if text == "docker stop -t 20 aiql-operational" && !f.locks.Owned(tick) {
+			t.Fatal("Paper stopped without the tick lock")
+		}
+	}
+	if value, err := c.ContainerStop(ctx, "paper"); err != nil || value["status"] != "stopped" {
+		t.Fatalf("paper stop: %s %v", recoveryCanonical(value), err)
+	}
+	f.commandHook = nil
+	f.cfg.Locks = &busyLocks{recoveryTestLocks: f.locks, busy: map[string]bool{"portfolio-runtime.lock": true}}
+	busy, err := NewController(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := busy.ContainerStop(ctx, "paper"); err == nil || PublicError(err, nil).Code != "tick_in_progress" {
+		t.Fatalf("busy tick: %v", err)
+	}
+	// Logs: a bounded line count, the container's output as lines.
+	for _, lines := range []string{"0", "10000", "-1", "x"} {
+		if _, err := c.ContainerLogs(ctx, "paper", lines); err == nil || PublicError(err, nil).Code != "control_arguments_invalid" {
+			t.Fatalf("lines %q: %v", lines, err)
+		}
+	}
+	f.logs = "first line\nsecond line\n"
+	value, err = c.ContainerLogs(ctx, "paper", "50")
+	if err != nil || f.count("docker logs --tail 50 aiql-operational") != 1 {
+		t.Fatalf("logs: %v", err)
+	}
+	if lines, _ := value["stdout"].([]string); len(lines) != 2 || lines[1] != "second line" {
+		t.Fatalf("log lines: %s", recoveryCanonical(value))
+	}
+}
+
+func TestReleaseDevelopmentProvesHealthStopsAndRollsBackToThePreviousImage(t *testing.T) {
+	f, _, d, _ := hostActionsHost(t)
+	ctx := context.Background()
+	f.pointer("development", f.image)
+	f.containers[developmentContainer] = "exited"
+	lock := filepath.Join(f.cfg.StateDir, "development-control.lock")
+	locked := false
+	f.commandHook = func(text string) {
+		if strings.HasPrefix(text, "docker create --pull never --name aiql-development ") && f.locks.Owned(lock) {
+			locked = true
+		}
+	}
+	value, err := d.ReleaseDevelopment(ctx, f.other)
+	if err != nil || value["status"] != "deployed" || value["target"] != "development" || value["protected_paper_state_unchanged"] != true || !locked {
+		t.Fatalf("value=%s err=%v locked=%v", recoveryCanonical(value), err, locked)
+	}
+	create := f.find("docker create --pull never --name aiql-development ")
+	if !strings.Contains(create, " --restart no --memory 1200m ") || !strings.HasSuffix(create, " "+f.other) || f.index(create) > f.index("docker start aiql-development") || f.index("docker start aiql-development") > f.index("docker stop -t 20 aiql-development") {
+		t.Fatalf("development release order: %v", f.calls)
+	}
+	if pointer, _ := deploymentPointer(f.cfg, "development"); pointer != f.other || f.containers[developmentContainer] != "exited" {
+		t.Fatalf("pointer=%s state=%s", pointer, f.containers[developmentContainer])
+	}
+	assertPaperUntouched(t, f)
+	f.commandHook = nil
+	// A release whose container never gets healthy goes back to the previous
+	// image, stopped as it was, and reports the verified restore.
+	third := "sha256:" + strings.Repeat("e", 64)
+	f.images[third] = "runtime"
+	f.healthHook = func(name string) string {
+		if name == developmentContainer && f.containerImages[name] == third {
+			return "running starting"
+		}
+		return "running healthy"
+	}
+	_, err = d.ReleaseDevelopment(ctx, third)
+	failure := PublicError(err, nil)
+	if err == nil || failure.Code != "paper_container_unhealthy" || failure.Details["original_restored"] != true {
+		t.Fatalf("failed release: %v %v", err, failure.Details)
+	}
+	if pointer, _ := deploymentPointer(f.cfg, "development"); pointer != f.other || f.containerImages[developmentContainer] != f.other || f.containers[developmentContainer] != "exited" {
+		t.Fatalf("restore: pointer=%s image=%s state=%s", pointer, f.containerImages[developmentContainer], f.containers[developmentContainer])
+	}
+	assertPaperUntouched(t, f)
+	f.healthHook = nil
+	// Without a previous image the failed release leaves no Development
+	// container and no pointer.
+	if err := os.Remove(filepath.Join(f.cfg.Root, "deployments", "development.current")); err != nil {
+		t.Fatal(err)
+	}
+	delete(f.containers, developmentContainer)
+	f.healthHook = func(name string) string {
+		if name == developmentContainer {
+			return "running starting"
+		}
+		return "running healthy"
+	}
+	_, err = d.ReleaseDevelopment(ctx, third)
+	failure = PublicError(err, nil)
+	if err == nil || failure.Details["original_restored"] != true || f.containers[developmentContainer] != "" || recoveryExists(filepath.Join(f.cfg.Root, "deployments", "development.current")) {
+		t.Fatalf("first release failure: %v %v state=%q", err, failure.Details, f.containers[developmentContainer])
+	}
+	assertPaperUntouched(t, f)
+	f.assertNoPrivateOutput()
+}
+
+func TestReleaseDashboardInstallsTheImageFilesAndRestoresThemOnFailure(t *testing.T) {
+	f, _, d, endpoint := hostActionsHost(t)
+	ctx := context.Background()
+	paths := dashboardPaths(f.cfg)
+	first, second := "sha256:"+strings.Repeat("d", 64), "sha256:"+strings.Repeat("e", 64)
+	f.images[first], f.images[second] = "dashboard", "dashboard"
+	// Not a Dashboard image: refused before anything is read or changed.
+	if _, err := d.ReleaseDashboard(ctx, f.other); err == nil || PublicError(err, nil).Code != "paper_image_component_mismatch" || len(f.find("docker create")) != 0 {
+		t.Fatalf("runtime image: %v", err)
+	}
+	// A first install: no files, no unit, no service.
+	lock := filepath.Join(f.cfg.StateDir, "dashboard-control.lock")
+	locked := false
+	f.commandHook = func(text string) {
+		if text == "systemctl restart "+dashboardUnit && f.locks.Owned(lock) {
+			locked = true
+		}
+	}
+	value, err := d.ReleaseDashboard(ctx, first)
+	if err != nil || value["status"] != "deployed" || value["target"] != "dashboard" || value["protected_paper_state_unchanged"] != true || !locked {
+		t.Fatalf("value=%s err=%v locked=%v", recoveryCanonical(value), err, locked)
+	}
+	runner, err := os.ReadFile(paths.runner)
+	if err != nil || string(runner) != "#!/bin/bash\nnew-runner\n" {
+		t.Fatalf("runner %q %v", runner, err)
+	}
+	if info, err := os.Lstat(paths.runner); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("runner mode %v %v", info, err)
+	}
+	if unit, err := os.ReadFile(paths.unit); err != nil || !strings.Contains(string(unit), "new-unit") {
+		t.Fatalf("unit %q %v", unit, err)
+	}
+	if pointer, err := os.ReadFile(paths.pointer); err != nil || strings.TrimSpace(string(pointer)) != first || !f.dashboardEnabled || !f.dashboardActive || f.containerImages[dashboardContainer] != first {
+		t.Fatalf("pointer %q %v enabled=%v active=%v image=%s", pointer, err, f.dashboardEnabled, f.dashboardActive, f.containerImages[dashboardContainer])
+	}
+	if f.count("systemctl stop "+dashboardUnit) != 0 || f.index("systemctl daemon-reload") > f.index("systemctl enable "+dashboardUnit) || f.index("systemctl enable "+dashboardUnit) > f.index("systemctl restart "+dashboardUnit) {
+		t.Fatalf("first install order: %v", f.calls)
+	}
+	carrier := f.find("docker create --pull never --name aiql-dashboard-release-")
+	if !strings.Contains(carrier, " --network none --entrypoint /bin/true "+first) || f.count("docker rm -f aiql-dashboard-release-") != 1 {
+		t.Fatalf("carrier: %v", f.calls)
+	}
+	assertPaperUntouched(t, f)
+	f.commandHook = nil
+	// A release whose Dashboard never answers healthy on the new image puts the
+	// previous runner, unit and pointer back, keeps the service enabled and
+	// restarts it on the previous image, which answers healthy again.
+	endpoint.bad = second
+	f.calls = nil
+	_, err = d.ReleaseDashboard(ctx, second)
+	failure := PublicError(err, nil)
+	if err == nil || failure.Code != "dashboard_unhealthy" || failure.Details["original_restored"] != true {
+		t.Fatalf("failed release: %v %v", err, failure.Details)
+	}
+	if pointer, err := os.ReadFile(paths.pointer); err != nil || strings.TrimSpace(string(pointer)) != first || !f.dashboardEnabled || !f.dashboardActive || f.containerImages[dashboardContainer] != first {
+		t.Fatalf("restore: pointer %q %v enabled=%v active=%v image=%s", pointer, err, f.dashboardEnabled, f.dashboardActive, f.containerImages[dashboardContainer])
+	}
+	if runner, err := os.ReadFile(paths.runner); err != nil || string(runner) != "#!/bin/bash\nnew-runner\n" {
+		t.Fatalf("restored runner %q %v", runner, err)
+	}
+	if f.index("systemctl stop "+dashboardUnit) > f.index("systemctl daemon-reload") || f.count("systemctl restart "+dashboardUnit) != 2 {
+		t.Fatalf("restore order: %v", f.calls)
+	}
+	assertPaperUntouched(t, f)
+	// The restore itself is verified: with the endpoint down, the previous
+	// image does not answer either and the restore is reported as not verified.
+	endpoint.down = true
+	_, err = d.ReleaseDashboard(ctx, second)
+	if failure = PublicError(err, nil); err == nil || failure.Code != "dashboard_unhealthy" || failure.Details["original_restored"] != false {
+		t.Fatalf("second failed release: %v %v", err, failure.Details)
+	}
+	endpoint.down = false
+	if pointer, err := os.ReadFile(paths.pointer); err != nil || strings.TrimSpace(string(pointer)) != first {
+		t.Fatalf("pointer after the unverified restore %q %v", pointer, err)
+	}
+	// A service that cannot be stopped is not released over; nothing changed.
+	f.dashboardStopFails = true
+	_, err = d.ReleaseDashboard(ctx, second)
+	if failure = PublicError(err, nil); err == nil || failure.Code != "dashboard_service_stop_failed" {
+		t.Fatalf("stop failure: %v", err)
+	}
+	if runner, err := os.ReadFile(paths.runner); err != nil || string(runner) != "#!/bin/bash\nnew-runner\n" {
+		t.Fatalf("runner after the stop failure %q %v", runner, err)
+	}
+	f.dashboardStopFails = false
+	// A first install that fails removes everything it added and leaves no
+	// enabled or running service.
+	g, _, e, other := hostActionsHost(t)
+	other.bad = first
+	g.images[first] = "dashboard"
+	gPaths := dashboardPaths(g.cfg)
+	_, err = e.ReleaseDashboard(ctx, first)
+	failure = PublicError(err, nil)
+	if err == nil || failure.Code != "dashboard_unhealthy" || failure.Details["original_restored"] != true {
+		t.Fatalf("first install failure: %v %v", err, failure.Details)
+	}
+	for _, path := range []string{gPaths.runner, gPaths.unit, gPaths.pointer} {
+		if recoveryExists(path) {
+			t.Fatalf("%s left behind by the failed first install", path)
+		}
+	}
+	if g.dashboardEnabled || g.dashboardActive || g.containers[dashboardContainer] != "" || g.count("systemctl disable "+dashboardUnit) != 1 {
+		t.Fatalf("first install service state: enabled=%v active=%v", g.dashboardEnabled, g.dashboardActive)
+	}
+	assertPaperUntouched(t, g)
+	// An image without the host-control files changes nothing.
+	g.dashboardImageBare = true
+	g.calls = nil
+	if _, err := e.ReleaseDashboard(ctx, first); err == nil || PublicError(err, nil).Code != "dashboard_release_extract_failed" {
+		t.Fatalf("bare image: %v calls=%v", err, g.calls)
+	}
+	for _, verb := range []string{"systemctl stop ", "systemctl disable ", "systemctl enable ", "systemctl restart ", "systemctl daemon-reload"} {
+		if g.count(verb) != 0 {
+			t.Fatalf("bare image changed the service: %v", g.calls)
+		}
+	}
+	f.assertNoPrivateOutput()
+	g.assertNoPrivateOutput()
+}
+
+func TestVerifyRuntimeRunsTheCandidateIsolatedAndRemovesIt(t *testing.T) {
+	f, _, d, _ := hostActionsHost(t)
+	ctx := context.Background()
+	attempts := 0
+	f.exec = func(c Command) (CommandResult, bool) {
+		if strings.Contains(execText(c), " quant-cloud-runtime check --environment development --db /var/lib/aiql/runtime.sqlite3") {
+			attempts++
+			if attempts < 3 {
+				return CommandResult{ExitCode: 1, Stderr: []byte("PRIVATE_RUNTIME_TRACE")}, true
+			}
+			return CommandResult{}, true
+		}
+		return CommandResult{}, false
+	}
+	value, err := d.VerifyRuntime(ctx, f.other)
+	if err != nil || value["status"] != "candidate_verified" || value["protected_paper_state_unchanged"] != true || value["broker_access"] != false || attempts != 3 {
+		t.Fatalf("value=%s err=%v attempts=%d", recoveryCanonical(value), err, attempts)
+	}
+	create := f.find("docker create --pull never --name aiql-runtime-candidate-")
+	for _, want := range []string{" --network none --read-only --user 10001:10001 --memory 512m --cpus 1 --pids-limit 128 --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp:rw,nosuid,nodev,size=256m --tmpfs /run/aiql:rw,nosuid,nodev,uid=10001,gid=10001 --env AIQL_ENVIRONMENT=development --env AIQL_INITIALIZE_DB=true --env AIQL_TRANSACTION_AUTHORITY=false --env AIQL_LIVE_EFFECT=none --mount type=bind,source=" + filepath.Join(f.cfg.StateDir, "candidate."), ",target=/var/lib/aiql " + f.other} {
+		if !strings.Contains(create, want) {
+			t.Fatalf("create lacks %q:\n%s", want, create)
+		}
+	}
+	for _, forbidden := range []string{"/run/aiql-broker", "aiql-secrets", f.paper()} {
+		if strings.Contains(create, forbidden) {
+			t.Fatalf("candidate reaches %q", forbidden)
+		}
+	}
+	directory := strings.TrimSuffix(strings.TrimPrefix(create[strings.Index(create, "type=bind,source=")+len("type=bind,source="):], ""), ",target=/var/lib/aiql "+f.other)
+	owned := false
+	for _, record := range f.chowns {
+		if record.path == directory && record.uid == runtimeImageUID && record.gid == runtimeImageUID {
+			owned = true
+		}
+	}
+	if !owned || recoveryExists(directory) || f.count("docker rm -f aiql-runtime-candidate-") != 1 {
+		t.Fatalf("candidate directory owned=%v exists=%v calls=%v", owned, recoveryExists(directory), f.calls)
+	}
+	assertPaperUntouched(t, f)
+	// A candidate that never passes its check fails closed and is removed too.
+	f.exec = func(c Command) (CommandResult, bool) {
+		if strings.Contains(execText(c), " quant-cloud-runtime check ") {
+			return CommandResult{ExitCode: 1}, true
+		}
+		return CommandResult{}, false
+	}
+	if _, err := d.VerifyRuntime(ctx, f.other); err == nil || PublicError(err, nil).Code != "paper_candidate_unhealthy" || f.count("docker rm -f aiql-runtime-candidate-") != 2 {
+		t.Fatalf("unhealthy candidate: %v", err)
+	}
+	if matches, _ := filepath.Glob(filepath.Join(f.cfg.StateDir, "candidate.*")); len(matches) != 0 {
+		t.Fatalf("candidate directories left: %v", matches)
+	}
+	// Protected state that moves while the candidate runs discards the proof.
+	f.exec = nil
+	f.commandHook = func(text string) {
+		if strings.HasPrefix(text, "docker start aiql-runtime-candidate-") {
+			f.timersActive = true
+		}
+	}
+	if _, err := d.VerifyRuntime(ctx, f.other); err == nil || PublicError(err, nil).Code != "paper_candidate_protected_state_changed" {
+		t.Fatalf("moved state: %v", err)
+	}
+	f.assertNoPrivateOutput()
+}
+
+func hostToolRequest(tool string, arguments ...string) string {
+	raw, _ := json.Marshal(map[string]any{"schema_version": 1, "tool": tool, "arguments": arguments})
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func TestRunHostToolRoutesHistoricalReadsToTheBoundedWorkerAndTheRestToThePaperImage(t *testing.T) {
+	f, c, _, _ := hostActionsHost(t)
+	ctx := context.Background()
+	request := hostToolRequest("market", "data", "sync", "--source", "shioaji", "--dataset", "futures-kbars", "--product", "TX", "--start", "2026-10-01", "--end", "2026-10-20")
+	// The worker refuses the request: nothing runs.
+	if _, err := c.RunHostTool(ctx, request); err == nil || PublicError(err, nil).Code != "host_tool_request_invalid" || f.count("systemd-run") != 0 {
+		t.Fatalf("refused route: %v", err)
+	}
+	if _, err := c.RunHostTool(ctx, strings.Repeat("a", hostToolRequestBound+1)); err == nil || PublicError(err, nil).Code != "host_tool_request_invalid" || f.count("python3") != 1 {
+		t.Fatalf("oversized request: %v", err)
+	}
+	// The historical read: a transient service under the Broker account with
+	// the Development data root writable, no Broker install, no container.
+	f.route = "historical"
+	envelope := `{"tool":"market","command":"data sync","status":"ok","data":{"record_count":30,"order_effect":"none"}}`
+	marketLock := filepath.Join(f.cfg.StateDir, "market-read-control.lock")
+	f.systemdRun = func(cmd Command) (CommandResult, bool) {
+		if !f.locks.Owned(marketLock) || f.locks.Owned(filepath.Join(f.cfg.StateDir, "control.lock")) {
+			t.Fatal("historical read ran under the wrong lock")
+		}
+		return CommandResult{Stdout: []byte("Response Code: 0 | PRIVATE SDK NOISE\n" + envelope + "\n")}, true
+	}
+	value, err := c.RunHostTool(ctx, request)
+	if err != nil || value["status"] != "completed" || value["route"] != "historical" || recoveryMap(value["envelope"])["tool"] != "market" {
+		t.Fatalf("value=%s err=%v", recoveryCanonical(value), err)
+	}
+	root := filepath.Join(f.cfg.Root, "development", "workspace", "data", "market", "shioaji")
+	run := f.find("systemd-run ")
+	for _, want := range []string{"--quiet --wait --pipe --collect --unit=aiql-historical-market --property=User=aiql-broker --property=Group=aiql-runtime --property=SupplementaryGroups=aiql-broker --property=MemoryMax=512M --property=CPUQuota=100% --property=RuntimeMaxSec=180", "--property=NoNewPrivileges=true --property=PrivateTmp=true --property=ProtectSystem=strict --property=ProtectHome=true", "--property=ReadWritePaths=" + root + " --property=UMask=0007 --property=ReadOnlyPaths=" + f.runtimeDir + " --property=InaccessiblePaths=-" + filepath.Dir(f.socket) + " -" + f.paper() + " --property=RestrictAddressFamilies=AF_INET AF_INET6 /usr/bin/python3 -B /usr/local/bin/historical_market.py --image " + f.image + " " + request} {
+		if !strings.Contains(run, want) {
+			t.Fatalf("transient service lacks %q:\n%s", want, run)
+		}
+	}
+	if info, err := os.Lstat(root); err != nil || !info.IsDir() || info.Mode()&os.ModeSetgid == 0 || info.Mode().Perm()&0o070 != 0o070 {
+		t.Fatalf("market data root: %v %v", info, err)
+	}
+	if len(f.installs) != 0 || f.count("docker run") != 0 {
+		t.Fatalf("historical read reached the Broker: installs=%v calls=%v", f.installs, f.calls)
+	}
+	// A second reader fails at once instead of waiting or killing the first.
+	f.cfg.Locks = &busyLocks{recoveryTestLocks: f.locks, busy: map[string]bool{"market-read-control.lock": true}}
+	busy, err := NewController(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := busy.RunHostTool(ctx, request); err == nil || PublicError(err, nil).Code != "host_tool_busy" {
+		t.Fatalf("busy reader: %v", err)
+	}
+	f.cfg.Locks = f.locks
+	// A failed worker keeps only its exit class.
+	f.systemdRun = func(cmd Command) (CommandResult, bool) {
+		return CommandResult{ExitCode: 2, Stderr: []byte("historical_market_PRIVATE")}, true
+	}
+	if _, err := c.RunHostTool(ctx, request); err == nil || PublicError(err, nil).Code != "host_tool_failed" {
+		t.Fatalf("failed worker: %v", err)
+	}
+	// The legacy route: the Paper image against the Host Broker socket, under
+	// the control lock, after the Broker release for the image is installed.
+	f.route = "legacy"
+	f.copy("SHIOAJI_API_KEY", "fixture-key")
+	f.copy("SHIOAJI_SECRET_KEY", "fixture-secret")
+	snapshot := hostToolRequest("broker", "snapshot")
+	controlLock := filepath.Join(f.cfg.StateDir, "control.lock")
+	f.runs = func(cmd Command) (CommandResult, bool) {
+		if decisionArg(cmd.Args, "--name") != hostToolContainer {
+			return CommandResult{}, false
+		}
+		if !f.locks.Owned(controlLock) {
+			t.Fatal("legacy Host Tool ran without the control lock")
+		}
+		return CommandResult{Stdout: []byte(`{"tool":"broker","command":"snapshot","status":"ok","data":{"simulation":true}}` + "\n")}, true
+	}
+	value, err = c.RunHostTool(ctx, snapshot)
+	if err != nil || value["route"] != "legacy" || recoveryMap(value["envelope"])["tool"] != "broker" || len(f.installs) != 1 || f.installs[0] != f.image {
+		t.Fatalf("legacy: value=%s err=%v installs=%v", recoveryCanonical(value), err, f.installs)
+	}
+	legacy := f.find("docker run --rm --pull never --name aiql-host-tool ")
+	for _, want := range []string{" --network none --memory 128m --cpus 0.5 --read-only --security-opt no-new-privileges:true --cap-drop ALL --mount type=bind,source=" + filepath.Dir(f.socket) + ",target=/run/aiql-broker,readonly --mount type=bind,source=" + filepath.Join(f.paper(), "runtime") + ",target=/var/lib/aiql ", "--tmpfs /tmp:rw,noexec,nosuid,size=16m --tmpfs /home/aiql:rw,noexec,nosuid,size=16m " + f.image + " quant-host-tool --request " + snapshot} {
+		if !strings.Contains(legacy, want) {
+			t.Fatalf("legacy run lacks %q:\n%s", want, legacy)
+		}
+	}
+	if f.count("docker rm -f aiql-host-tool") != 2 {
+		t.Fatalf("legacy cleanup: %v", f.calls)
+	}
+	// A Recovery Gate closes the legacy route; the historical read does not
+	// need the Paper lock and stays open.
+	if err := os.WriteFile(c.recovery.gate, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.RunHostTool(ctx, snapshot); err == nil || PublicError(err, nil).Code != "recovery_gate_present" {
+		t.Fatalf("gated legacy: %v", err)
+	}
+	f.route = "historical"
+	f.systemdRun = func(cmd Command) (CommandResult, bool) { return CommandResult{Stdout: []byte(envelope + "\n")}, true }
+	if _, err := c.RunHostTool(ctx, request); err != nil {
+		t.Fatalf("gated historical: %v", err)
+	}
+	assertPaperUntouched(t, f)
+	f.assertNoPrivateOutput()
+}
+
+func TestStageLiveFollowsTheHealthyPaperImageAndNeverStartsLive(t *testing.T) {
+	f, _, d, _ := hostActionsHost(t)
+	ctx := context.Background()
+	value, err := d.StageLive(ctx)
+	if err != nil || value["status"] != "live_skeleton_staged" || value["state"] != "created" || value["image"] != f.image || value["live_effect"] != "none" {
+		t.Fatalf("value=%s err=%v", recoveryCanonical(value), err)
+	}
+	create := f.find("docker create --pull never --name aiql-live ")
+	if !strings.Contains(create, " --restart no --memory 512m ") || !strings.HasSuffix(create, " "+f.image) || strings.Contains(create, "aiql-broker") || strings.Contains(create, "SHIOAJI") || f.count("docker start aiql-live") != 0 {
+		t.Fatalf("live skeleton: %s\ncalls=%v", create, f.calls)
+	}
+	if pointer, _ := deploymentPointer(f.cfg, "live"); pointer != f.image {
+		t.Fatalf("live pointer %q", pointer)
+	}
+	// Paper must run the current image healthily, and no Recovery Gate may stand.
+	f.health = []string{"running starting"}
+	if _, err := d.StageLive(ctx); err == nil || PublicError(err, nil).Code != "paper_container_unhealthy" {
+		t.Fatalf("unhealthy paper: %v", err)
+	}
+	f.runningImage = f.other
+	if _, err := d.StageLive(ctx); err == nil || PublicError(err, nil).Code != "paper_image_mismatch" {
+		t.Fatalf("other image: %v", err)
+	}
+	f.runningImage = ""
+	if err := os.WriteFile(d.gate, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.StageLive(ctx); err == nil || PublicError(err, nil).Code != "recovery_gate_present" {
+		t.Fatalf("gated: %v", err)
+	}
+	if f.count("docker create --pull never --name aiql-live ") != 1 {
+		t.Fatalf("refused stagings created a skeleton: %v", f.calls)
+	}
+}
+
+func TestConfigurationMountsListTheBoundConfigurationOrNothing(t *testing.T) {
+	f, _, d, _ := hostActionsHost(t)
+	value, err := d.ConfigurationMounts()
+	if err != nil || value["status"] != "ok" {
+		t.Fatalf("value=%s err=%v", recoveryCanonical(value), err)
+	}
+	if rows, _ := value["mounts"].([]any); len(rows) != 0 {
+		t.Fatalf("mounts without a pointer: %v", rows)
+	}
+	// A pointer that is a link or names a changed candidate is refused, never
+	// followed.
+	if err := os.Symlink(filepath.Join(f.root, "etc/hostname"), d.pointer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ConfigurationMounts(); err == nil || PublicError(err, nil).Code != "paper_configuration_pointer_invalid" {
+		t.Fatalf("linked pointer: %v", err)
+	}
+	if err := os.Remove(d.pointer); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(d.pointer, recoveryCanonical(recoveryObject{"candidate": "release-1/" + strings.Repeat("a", 32), "request_sha256": strings.Repeat("0", 64)}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ConfigurationMounts(); err == nil || PublicError(err, nil).Code != "paper_configuration_pointer_changed" {
+		t.Fatalf("changed candidate: %v", err)
+	}
+}
+
+func TestHostStatusReportsContainersUnitsDashboardAndControlIdentity(t *testing.T) {
+	f, c, _, endpoint := hostActionsHost(t)
+	ctx := context.Background()
+	if _, err := hostBrokerInstall(ctx, f.cfg, f.image); err != nil {
+		t.Fatal(err)
+	}
+	paths := dashboardPaths(f.cfg)
+	if err := os.MkdirAll(filepath.Dir(paths.runner), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.runner, []byte("#!/bin/bash\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.dashboardActive = true
+	f.exec = func(cmd Command) (CommandResult, bool) {
+		if len(cmd.Args) > 4 && cmd.Args[1] == f.cfg.Paper && cmd.Args[3] == "-c" {
+			return CommandResult{Stdout: []byte("runtime_events=1 cycles=1 schedule_runs=1 alerts=1 journal_mode=wal wal=1 shm=0\n")}, true
+		}
+		return CommandResult{}, false
+	}
+	host := c.hostStatus(ctx)
+	containers := recoveryMap(host["containers"])
+	if paper := recoveryMap(containers["paper"]); paper["state"] != "running" || paper["health"] != "healthy" || paper["container"] != f.cfg.Paper {
+		t.Fatalf("paper row: %s", recoveryCanonical(host))
+	}
+	if live := recoveryMap(containers["live"]); live["state"] != "created" || live["health"] != "stopped" || host["live_skeleton_stopped"] != true {
+		t.Fatalf("live row: %s", recoveryCanonical(host))
+	}
+	if development := recoveryMap(containers["development"]); development["state"] != "absent" {
+		t.Fatalf("development row: %s", recoveryCanonical(host))
+	}
+	if broker := recoveryMap(host["host_broker"]); broker["active"] != true || broker["release"] != f.image {
+		t.Fatalf("broker row: %s", recoveryCanonical(host))
+	}
+	control := recoveryMap(host["control"])
+	if control["bundle_sha256"] != strings.Repeat("b", 64) || !recoverySHA.MatchString(recoveryString(control, "binary_sha256")) {
+		t.Fatalf("control row: %s", recoveryCanonical(host))
+	}
+	units := recoveryMap(host["units"])
+	if recoveryMap(units[dashboardUnit])["ActiveState"] != "active" || recoveryMap(units["aiql-daily-review.timer"])["ActiveState"] != "inactive" || recoveryMap(units["aiql-daily-review.timer"])["Result"] != "success" {
+		t.Fatalf("units: %s", recoveryCanonical(units))
+	}
+	dashboard := recoveryMap(host["dashboard"])
+	health := recoveryMap(dashboard["health"])
+	if health["healthy"] != true || health["reachable"] != true || health["configuration"] != "available" || dashboard["journal_reason"] != "none" {
+		t.Fatalf("dashboard health: %s", recoveryCanonical(dashboard))
+	}
+	files := recoveryMap(dashboard["files"])
+	if files["runner"] != "present" || files["unit"] != "absent" {
+		t.Fatalf("dashboard files: %s", recoveryCanonical(files))
+	}
+	if kib, ok := files["root_avail_kib"].(int64); !ok || kib <= 0 {
+		t.Fatalf("free space: %s", recoveryCanonical(files))
+	}
+	if schema := recoveryMap(dashboard["database"]); schema["runtime_events"] != "1" || schema["journal_mode"] != "wal" || schema["shm"] != "0" {
+		t.Fatalf("schema: %s", recoveryCanonical(dashboard))
+	}
+	if recorder := recoveryMap(host["diagnostics_recorder"]); recorder["present"] != true || !recoverySHA.MatchString(recoveryString(recorder, "sha256")) {
+		t.Fatalf("recorder: %s", recoveryCanonical(host))
+	}
+	// An unhealthy Dashboard is classified from its journal, a Paper container
+	// that does not answer leaves the schema unavailable, and a running Live
+	// skeleton is reported.
+	endpoint.down = true
+	f.dashboardActive = false
+	f.journal = "aiql-dashboard-runner: the OAuth secret file is missing or empty (No such file or directory)\n"
+	f.exec = nil
+	f.containers["aiql-live"] = "running"
+	host = c.hostStatus(ctx)
+	dashboard = recoveryMap(host["dashboard"])
+	if recoveryMap(dashboard["health"])["healthy"] != false || dashboard["journal_reason"] != "path_missing" || dashboard["database"] != "unavailable" || host["live_skeleton_stopped"] != false {
+		t.Fatalf("unhealthy dashboard: %s", recoveryCanonical(host))
+	}
+	if dashboardJournalReason("x\ndashboard data source is unavailable\nPermission denied\n") != "permission_denied" || dashboardJournalReason("") != "none" {
+		t.Fatal("journal classification")
+	}
+	f.assertNoPrivateOutput()
+}

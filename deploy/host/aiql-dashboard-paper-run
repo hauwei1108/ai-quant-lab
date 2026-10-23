@@ -43,8 +43,8 @@ fi
 # directory read-only.  This query cannot migrate or change trading evidence.
 # Without a running Paper container the Dashboard still starts and retries the
 # store itself, reporting data_source=unavailable until it opens.
-paper_container=$(/usr/local/bin/aiql-host container-name paper 2>/dev/null || true)
-if ! [[ "$paper_container" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || ! docker exec "$paper_container" /opt/venv/bin/python -c \
+readonly PAPER_CONTAINER=aiql-operational
+if ! docker exec "$PAPER_CONTAINER" /opt/venv/bin/python -c \
   'import sqlite3,sys; db=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True); db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone(); db.close()' \
   "$RUNTIME_DB_CONTAINER"; then
   echo "aiql-dashboard-runner: the Paper container is not reachable; the Dashboard starts and retries its read-only store" >&2
@@ -59,11 +59,17 @@ if test -r /srv/aiql/development/runtime/research-trials.sqlite3; then
 fi
 
 # Consume the same immutable Program/strategy configuration as Paper, read-only.
+# The Go control plane lists the mounts the Paper container was created with
+# (its last output line is the result object; the lines before it are events).
 # The Dashboard receives neither the Broker socket nor a Host control binary.
 # Without it the Dashboard still serves Evidence and reports configuration=unavailable.
 configuration_args=()
 configuration_status=available
-if configuration_lines=$(/usr/local/bin/aiql-host configuration-mounts); then
+if configuration_json=$(/usr/local/bin/aiql-agent-paper configuration-mounts | tail -n 1) &&
+   configuration_lines=$(printf '%s' "$configuration_json" | python3 -B -c 'import json,sys
+value=json.loads(sys.stdin.read())
+if value.get("status")!="ok" or not isinstance(value.get("mounts"),list): raise SystemExit(1)
+for mount in value["mounts"]: print(mount["source"]+"|"+mount["target"])'); then
   while IFS='|' read -r source target; do
     test -n "$source" || continue
     configuration_args+=(--mount "type=bind,src=$source,dst=$target,readonly")

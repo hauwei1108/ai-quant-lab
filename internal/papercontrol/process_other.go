@@ -21,3 +21,6 @@ func openNoFollow(path string) (*os.File, error) {
 	}
 	return os.Open(path)
 }
+
+// availableKiB is unknown off Linux; the Paper host is Linux.
+func availableKiB(string) (int64, bool) { return 0, false }

@@ -60,7 +60,7 @@ func (l *LazyReader) current(ctx context.Context) (*Reader, error) {
 	if err != nil {
 		l.nextAttempt = l.now().Add(l.retry)
 		if l.log != nil {
-			// The Host status classifies this exact sentence (aiql-host report_dashboard_journal).
+			// The Host status classifies this exact sentence (papercontrol dashboardJournalReason).
 			fmt.Fprintln(l.log, "dashboard data source is unavailable")
 		}
 		return nil, ErrDatabaseUnavailable

@@ -23,6 +23,9 @@ func (c *Controller) Status(ctx context.Context) (RecoveryResult, error) {
 	if alertsCode != "" {
 		state["alerts_error"] = alertsCode
 	}
+	// The host half (containers, units, Dashboard, control identity) is read
+	// whatever the Runtime observation concluded.
+	state["host"] = c.hostStatus(ctx)
 	state["code_fixed"] = "UNKNOWN" // source deployment alone cannot prove a fix
 	state["control_plane_verified"], state["runtime_started"], state["full_cycle_completed"] = false, false, false
 	if state["status"] != "observed" {

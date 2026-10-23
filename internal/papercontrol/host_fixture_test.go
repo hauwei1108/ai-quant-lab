@@ -62,6 +62,18 @@ type hostFixture struct {
 	seedFails               bool
 	servicesActive          bool
 	lose                    func(text string) bool
+	// The host actions: per-container images, the Dashboard service and its
+	// image files, container logs, the journal, the Host Tool route and the
+	// transient systemd service.
+	containerImages    map[string]string
+	dashboardActive    bool
+	dashboardEnabled   bool
+	dashboardStopFails bool
+	dashboardImageBare bool
+	logs, journal      string
+	route              string
+	systemdRun         func(c Command) (CommandResult, bool)
+	healthHook         func(name string) string
 }
 
 // hostTestRunner is the fixture as the controller's Runner: it answers every
@@ -144,7 +156,7 @@ type diagnosticRecord struct {
 func newHostFixture(t *testing.T) *hostFixture {
 	t.Helper()
 	root := t.TempDir()
-	f := &hostFixture{t: t, root: root, locks: &recoveryTestLocks{held: map[string]int{}}, now: time.Date(2026, 10, 23, 9, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*3600)), image: recoveryTestImage, other: "sha256:" + strings.Repeat("c", 64), privileged: true, containers: map[string]string{}, accounts: map[string]bool{}}
+	f := &hostFixture{t: t, root: root, locks: &recoveryTestLocks{held: map[string]int{}}, now: time.Date(2026, 10, 23, 9, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*3600)), image: recoveryTestImage, other: "sha256:" + strings.Repeat("c", 64), privileged: true, containers: map[string]string{}, accounts: map[string]bool{}, containerImages: map[string]string{}}
 	f.images = map[string]string{f.image: "runtime", f.other: "runtime"}
 	f.brokerDir = filepath.Join(root, "opt/aiql/host-broker")
 	f.socket = filepath.Join(root, "run/aiql-broker/broker.sock")
@@ -360,7 +372,12 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			}
 			return out("")
 		case c.Args[0] == "stop":
+			if f.containers[last] != "" {
+				f.containers[last] = "exited"
+			}
 			return out("")
+		case c.Args[0] == "logs":
+			return out(f.logs)
 		case c.Args[0] == "restart":
 			f.containers[last] = "running"
 			if f.restartHook != nil {
@@ -368,6 +385,10 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			}
 			return out("")
 		case c.Args[0] == "start":
+			// Like docker, a container that does not exist cannot be started.
+			if f.containers[last] == "" {
+				return failed(1)
+			}
 			f.containers[last] = "running"
 			return out("")
 		case c.Args[0] == "create":
@@ -375,7 +396,13 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			if f.createFail && name == f.cfg.Paper {
 				return failed(125)
 			}
-			if !strings.HasPrefix(name, "aiql-seed-") && !strings.HasPrefix(name, "aiql-host-broker-extract-") {
+			for _, arg := range c.Args {
+				if recoveryImage.MatchString(arg) {
+					f.containerImages[name] = arg
+					break
+				}
+			}
+			if !strings.HasPrefix(name, "aiql-seed-") && !strings.HasPrefix(name, "aiql-host-broker-extract-") && !strings.HasPrefix(name, "aiql-dashboard-release-") {
 				f.containers[name] = "created"
 			}
 			return out("0123456789abcdef")
@@ -404,12 +431,33 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 				if f.runningImage != "" {
 					return out(f.runningImage)
 				}
+				if image := f.containerImages[last]; image != "" {
+					return out(image)
+				}
 				current, _ := deploymentPointer(f.cfg, "paper")
 				return out(current)
 			case strings.Contains(format, "{{.Image}}"):
 				current, _ := deploymentPointer(f.cfg, "paper")
 				return out("running|healthy|" + current)
+			case strings.Contains(format, "health="):
+				// The status row: an absent container is an error, a stopped one
+				// has no health.
+				state := f.containers[last]
+				if state == "" {
+					return failed(1)
+				}
+				health := "stopped"
+				if state == "running" {
+					health = "healthy"
+					if f.healthHook != nil {
+						_, health, _ = strings.Cut(f.healthHook(last), " ")
+					}
+				}
+				return out(state + " health=" + health)
 			case strings.Contains(format, "{{if .State.Health}}"):
+				if f.healthHook != nil {
+					return out(f.healthHook(last))
+				}
 				if len(f.health) > 0 {
 					state := f.health[0]
 					f.health = f.health[1:]
@@ -424,17 +472,42 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			}
 		}
 	case "systemctl":
+		unit := last(c.Args)
 		switch c.Args[0] {
 		case "--version":
 			return out("systemd 255")
 		case "is-active":
-			if f.brokerActive {
+			active := f.brokerActive
+			if unit == dashboardUnit {
+				active = f.dashboardActive
+			}
+			if active {
 				return out("active")
 			}
 			return CommandResult{ExitCode: 3, Stdout: []byte("inactive")}, nil
-		case "daemon-reload", "enable":
+		case "is-enabled":
+			if unit == dashboardUnit && f.dashboardEnabled {
+				return out("enabled")
+			}
+			return CommandResult{ExitCode: 1, Stdout: []byte("disabled")}, nil
+		case "daemon-reload":
+			return out("")
+		case "enable", "disable":
+			if unit == dashboardUnit {
+				f.dashboardEnabled = c.Args[0] == "enable"
+			}
 			return out("")
 		case "restart":
+			if unit == dashboardUnit {
+				// The unit's runner starts the Dashboard container from the
+				// dashboard pointer.
+				f.dashboardActive = true
+				f.containers[dashboardContainer] = "running"
+				if raw, err := os.ReadFile(filepath.Join(f.cfg.Root, "deployments", "dashboard.current")); err == nil {
+					f.containerImages[dashboardContainer] = strings.TrimSpace(string(raw))
+				}
+				return out("")
+			}
 			f.brokerActive = true
 			f.listening = !f.deaf
 			if f.restartHook != nil {
@@ -442,6 +515,14 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			}
 			return out("")
 		case "stop":
+			if unit == dashboardUnit {
+				if f.dashboardStopFails {
+					return failed(1)
+				}
+				f.dashboardActive = false
+				delete(f.containers, dashboardContainer)
+				return out("")
+			}
 			if f.stopFails {
 				return failed(1)
 			}
@@ -452,16 +533,31 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			if recoveryHas(c.Args, "--property=MainPID") && recoveryHas(c.Args, "--value") {
 				return out("987")
 			}
+			if recoveryHas(c.Args, "--property=ActiveState") && recoveryHas(c.Args, "--value") {
+				if c.Args[1] == dashboardUnit && f.dashboardActive {
+					return out("active")
+				}
+				return out("inactive")
+			}
 			blocks := []string{}
 			for _, unit := range c.Args[1 : len(c.Args)-1] {
 				state, file := "inactive", "disabled"
-				if strings.HasSuffix(unit, ".timer") && f.timersActive || strings.HasSuffix(unit, ".service") && f.servicesActive {
+				if strings.HasSuffix(unit, ".timer") && f.timersActive || strings.HasSuffix(unit, ".service") && f.servicesActive || unit == dashboardUnit && f.dashboardActive {
 					state, file = "active", "enabled"
 				}
-				blocks = append(blocks, "Id="+unit+"\nLoadState=loaded\nUnitFileState="+file+"\nActiveState="+state+"\nJob=0\nInvocationID=")
+				blocks = append(blocks, "Id="+unit+"\nLoadState=loaded\nUnitFileState="+file+"\nActiveState="+state+"\nJob=0\nInvocationID=\nResult=success\nExecMainStatus=0\nActiveEnterTimestamp=\nInactiveEnterTimestamp=")
 			}
 			return out(strings.Join(blocks, "\n\n"))
 		}
+	case "journalctl":
+		return out(f.journal)
+	case "systemd-run":
+		if f.systemdRun != nil {
+			if result, ok := f.systemdRun(c); ok {
+				return result, nil
+			}
+		}
+		f.t.Fatal("unexpected transient service", text)
 	case "readlink":
 		if strings.HasPrefix(last(c.Args), "/proc/") {
 			return out(f.cwd)
@@ -475,6 +571,13 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			}
 			f.diagnostics = append(f.diagnostics, diagnosticRecord{args: append([]string{}, c.Args[2:]...), payload: string(c.Input)})
 			return out("")
+		}
+		// The bundle's Host Tool worker routes a request.
+		if len(c.Args) == 4 && c.Args[0] == "-B" && strings.HasSuffix(c.Args[1], "historical_market.py") && c.Args[2] == "--route" {
+			if f.route == "" {
+				return failed(2)
+			}
+			return out(f.route + "\n")
 		}
 		// The bundle's data-only market seeder answers like paper_candidate.py.
 		if len(c.Args) > 3 && c.Args[0] == "-B" && strings.HasSuffix(c.Args[1], "paper_candidate.py") && c.Args[2] == "--seed-market" {
@@ -536,6 +639,18 @@ func (f *hostFixture) copyFromImage(source, target string) (CommandResult, error
 		}
 	}
 	switch {
+	case strings.Contains(source, ":/opt/aiql/host-control/"):
+		// The Dashboard image carries its runner and unit; a bare image has none.
+		if f.dashboardImageBare {
+			return CommandResult{ExitCode: 1, Stderr: []byte("PRIVATE_HOST_TRACE")}, nil
+		}
+		content := "#!/bin/bash\nnew-runner\n"
+		if strings.HasSuffix(source, dashboardUnit) {
+			content = "[Unit]\nDescription=new-unit\n"
+		}
+		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+			f.t.Fatal(err)
+		}
 	case strings.HasSuffix(source, ":/opt/aiql/host-broker/."):
 		write("gateway.py", "#!/usr/bin/python3\n")
 		write("requirements.txt", "shioaji==1.7.7\n")

@@ -1,4 +1,4 @@
-"""Behaviour of the Paper Dashboard runner (issue #102), with docker and aiql-host faked."""
+"""Behaviour of the Paper Dashboard runner (issue #102), with docker and the Go control plane faked."""
 import json
 import os
 from pathlib import Path
@@ -40,7 +40,7 @@ class DashboardRunnerBehaviour(unittest.TestCase):
             script = root / "runner.sh"
             script.write_text(runner, encoding="utf-8", newline="\n")
             fake = (ROOT / "tests/cloud/dashboard_runner_fake.py").as_posix()
-            for name, directory in (("docker", "bin"), ("aiql-host", "usr/local/bin")):
+            for name, directory in (("docker", "bin"), ("aiql-agent-paper", "usr/local/bin")):
                 wrapper = root / directory / name
                 wrapper.write_text('#!/bin/sh\nexec python "' + fake + '" ' + name + ' "$@"\n', encoding="utf-8", newline="\n")
                 wrapper.chmod(0o755)
@@ -66,7 +66,7 @@ class DashboardRunnerBehaviour(unittest.TestCase):
     def test_missing_image_stops_with_a_classified_reason_and_never_pulls(self):
         result, observed = self.run_runner(images=[])
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("No such file or directory", result.stderr)  # aiql-host report_dashboard_journal -> path_missing
+        self.assertIn("No such file or directory", result.stderr)  # the Go status classifies path_missing
         self.assertEqual(self.calls(observed, "docker", "pull"), [])
         self.assertEqual(self.calls(observed, "docker", "run"), [])
 
@@ -134,7 +134,7 @@ class DashboardRunnerBehaviour(unittest.TestCase):
     def test_missing_secret_file_keeps_a_classified_reason_and_never_starts_the_dashboard(self):
         result, observed = self.run_runner(secret_missing=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("No such file or directory", result.stderr)  # aiql-host classifies path_missing
+        self.assertIn("No such file or directory", result.stderr)  # the Go status classifies path_missing
         self.assertIn("DASHBOARD_GOOGLE_OAUTH", result.stderr)
         self.assertNotIn("fixture-secret", result.stdout + result.stderr)
         # Starting with empty input would log "authentication configuration is invalid" last and mask it.
