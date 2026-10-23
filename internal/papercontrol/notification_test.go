@@ -2,7 +2,10 @@ package papercontrol
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -39,28 +42,38 @@ func TestNotificationRejectsUnregisteredContentBeforeExternalCalls(t *testing.T)
 	if len(f.calls) != 0 {
 		t.Fatal("invalid notification reached external adapter")
 	}
+	if files, _ := filepath.Glob(filepath.Join(f.c.cfg.StateDir, "alerts", "*.json")); len(files) != 0 {
+		t.Fatal("invalid notification was recorded", files)
+	}
 }
 
-func TestNotificationDeliveryReceiptOrdering(t *testing.T) {
+// The local record is the delivery: the file and the journal line come first,
+// and the Runtime receipt (which needs the Paper container) only keeps one
+// trading day from recording the same alert twice. A receipt that cannot be
+// read never suppresses the alert.
+func TestNotificationIsRecordedLocallyAroundTheReceipt(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		receipt     string
-		publishExit int
-		publishErr  error
+		checkExit   int
+		journalExit int
 		markExit    int
 		want        []string
+		wantStatus  string
+		wantReason  string
 		wantErr     string
+		wantFiles   int
 	}{
-		{"delivered", `{"delivered":false}`, 0, nil, 0, []string{"check", "publish", "mark"}, ""},
-		{"already_delivered", `{"delivered":true}`, 0, nil, 0, []string{"check"}, ""},
-		{"publish_nonzero", `{"delivered":false}`, 31, nil, 0, []string{"check", "publish"}, "notification_delivery_failed"},
-		{"publish_transport", `{"delivered":false}`, 0, errors.New("PRIVATE_TRANSPORT"), 0, []string{"check", "publish"}, "notification_delivery_failed"},
-		{"receipt_missing", `{}`, 0, nil, 0, []string{"check"}, "notification_receipt_invalid"},
-		{"receipt_string", `{"delivered":"false"}`, 0, nil, 0, []string{"check"}, "notification_receipt_invalid"},
-		{"receipt_null", `{"delivered":null}`, 0, nil, 0, []string{"check"}, "notification_receipt_invalid"},
-		{"receipt_invalid_json", `{`, 0, nil, 0, []string{"check"}, "notification_receipt_invalid"},
-		{"receipt_multiple", "{\"delivered\":false}\n{\"delivered\":false}", 0, nil, 0, []string{"check"}, "notification_receipt_invalid"},
-		{"mark_nonzero", `{"delivered":false}`, 0, nil, 9, []string{"check", "publish", "mark"}, "portfolio_runtime_failed"},
+		{"recorded", `{"delivered":false}`, 0, 0, 0, []string{"check", "journal", "mark"}, "recorded", "", "", 1},
+		{"already_delivered", `{"delivered":true}`, 0, 0, 0, []string{"check"}, "already_delivered", "", "", 0},
+		{"receipt_unavailable", ``, 7, 0, 0, []string{"check", "journal"}, "recorded_receipt_unavailable", "", "", 1},
+		{"receipt_missing", `{}`, 0, 0, 0, []string{"check", "journal"}, "recorded_receipt_unavailable", "", "", 1},
+		{"receipt_string", `{"delivered":"false"}`, 0, 0, 0, []string{"check", "journal"}, "recorded_receipt_unavailable", "", "", 1},
+		{"receipt_null", `{"delivered":null}`, 0, 0, 0, []string{"check", "journal"}, "recorded_receipt_unavailable", "", "", 1},
+		{"receipt_invalid_json", `{`, 0, 0, 0, []string{"check", "journal"}, "recorded_receipt_unavailable", "", "", 1},
+		{"receipt_multiple", "{\"delivered\":false}\n{\"delivered\":false}", 0, 0, 0, []string{"check", "journal"}, "recorded_receipt_unavailable", "", "", 1},
+		{"journal_unavailable", `{"delivered":false}`, 0, 31, 0, []string{"check", "journal", "mark"}, "recorded", "journal_unavailable", "", 1},
+		{"mark_nonzero", `{"delivered":false}`, 0, 0, 9, []string{"check", "journal", "mark"}, "recorded", "", "portfolio_runtime_failed", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newDecisionFixture(t)
@@ -73,29 +86,32 @@ func TestNotificationDeliveryReceiptOrdering(t *testing.T) {
 						t.Fatal("receipt identity drift")
 					}
 					if op == "check" {
-						return CommandResult{Stdout: []byte(tc.receipt)}, nil
+						return CommandResult{ExitCode: tc.checkExit, Stdout: []byte(tc.receipt)}, nil
 					}
 					if op == "mark" {
 						return CommandResult{ExitCode: tc.markExit, Stdout: []byte(`{"delivered":true}`)}, nil
 					}
 					t.Fatal("unregistered receipt operation", op)
 				}
-				if cmd.Name == "aws" {
-					calls = append(calls, "publish")
-					if len(cmd.Args) < 2 || cmd.Args[0] != "sns" || cmd.Args[1] != "publish" {
-						t.Fatal("unexpected outbound operation")
+				if cmd.Name == "systemd-cat" {
+					calls = append(calls, "journal")
+					if strings.Join(cmd.Args, " ") != "-t aiql-alert -p err" || cmd.ExtraFiles == nil || len(cmd.ExtraFiles) != 0 {
+						t.Fatal("unexpected journal operation", cmd.Args)
 					}
-					if strings.Contains(strings.Join(cmd.Args, " "), "PRIVATE_") {
-						t.Fatal("private error escaped notification projection")
+					if strings.Contains(string(cmd.Input), "PRIVATE_") || !strings.Contains(string(cmd.Input), `"component":"session"`) {
+						t.Fatal("private error escaped notification projection", string(cmd.Input))
 					}
-					return CommandResult{ExitCode: tc.publishExit}, tc.publishErr
+					return CommandResult{ExitCode: tc.journalExit}, nil
+				}
+				if cmd.Name == "aws" || cmd.Name == "systemd-run" {
+					t.Fatal("outbound delivery attempted", cmd.Name)
 				}
 				// A failed read-only status must not suppress the finite failure
 				// notification or expose the underlying private response.
 				return CommandResult{ExitCode: 7, Stderr: []byte("PRIVATE_OBSERVATION")}, nil
 			})
 			f.c.cfg.Runner, f.c.recovery.cfg.Runner = runner, runner
-			_, err := f.c.Notify(context.Background(), "session", "failed")
+			out, err := f.c.Notify(context.Background(), "session", "failed")
 			if !reflect.DeepEqual(calls, tc.want) {
 				t.Fatalf("calls %v, want %v", calls, tc.want)
 			}
@@ -104,6 +120,27 @@ func TestNotificationDeliveryReceiptOrdering(t *testing.T) {
 			}
 			if tc.wantErr != "" && (err == nil || safeReason(err, "unknown") != tc.wantErr) {
 				t.Fatalf("got %v, want %s", err, tc.wantErr)
+			}
+			if out.Status != tc.wantStatus || out.Reason != tc.wantReason || out.Action != "alert" || out.LiveEffect != "none" {
+				t.Fatalf("outcome %+v", out)
+			}
+			files, _ := filepath.Glob(filepath.Join(f.c.cfg.StateDir, "alerts", "*.json"))
+			if len(files) != tc.wantFiles {
+				t.Fatalf("alert files %v", files)
+			}
+			if tc.wantFiles == 0 {
+				return
+			}
+			raw, _ := os.ReadFile(files[0])
+			var recorded map[string]any
+			if json.Unmarshal(raw, &recorded) != nil || recorded["component"] != "session" || recorded["status"] != "failed" || recorded["observation_error"] == nil || recorded["transaction_authority"] != false || strings.Contains(string(raw), "PRIVATE_") {
+				t.Fatal(string(raw))
+			}
+			if _, unavailable := recorded["receipt"]; unavailable != (tc.wantStatus == "recorded_receipt_unavailable") {
+				t.Fatalf("receipt state %v", recorded["receipt"])
+			}
+			if !strings.Contains(filepath.Base(files[0]), "-session-failed-") {
+				t.Fatal(files[0])
 			}
 		})
 	}

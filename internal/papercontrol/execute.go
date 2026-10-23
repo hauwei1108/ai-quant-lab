@@ -255,6 +255,10 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(1) && recoveryHas([]string{"premarket", "intraday", "session", "eod", "review"}, values[0]) {
 			return c.Alert(ctx, values[0])
 		}
+	case "acknowledge-alerts":
+		if count(0) {
+			return c.AcknowledgeAlerts(ctx)
+		}
 	}
 	return nil, fail("control_arguments_invalid")
 }

@@ -324,6 +324,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
         watchdog = (ROOT / "deploy/host/aiql-watchdog").read_text(encoding="utf-8")
         self.assertIn("/usr/local/bin/aiql-host heal-paper", watchdog)
         self.assertNotIn("deploy paper", watchdog)
+        # The failed unit and an err-priority journal line are the alert; no cloud metric.
+        self.assertNotIn("aws ", watchdog)
+        self.assertIn("systemd-cat -t aiql-alert -p err", watchdog)
         self.assertIn('test "$(cat "$current")" != "$image"', self.host_control_script)
         self.assertIn("for attempt in $(seq 1 18)", self.host_control_script)
         self.assertIn("if mountpoint -q /srv/aiql", self.host_control_script)
@@ -731,7 +734,7 @@ sleep() { return 0; }
         self.assertIn('test "$environment" != live', start)
         self.assertIn("live activation is not implemented", start)
         self.assertIn("Live skeleton is unexpectedly running", script)
-        self.assertIn("MetricName=LiveSkeletonStopped", script)
+        self.assertIn('"live_skeleton_stopped":%s', script)
         self.assertIn("docker stop -t 20 aiql-live", script)
 
     def test_paper_dashboard_is_local_read_only_and_uses_runtime_secret_stdin(self) -> None:

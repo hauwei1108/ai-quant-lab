@@ -19,7 +19,7 @@ allowed-tools:
 
 ## 步驟
 
-1. 讀原始 Evidence：SNS／Email 內文、CloudWatch Alarm 的 `StateReason` 與 `StateUpdatedTimestamp`、SQLite 時間線事件。不只看主旨或寄件時間。AWS 狀態與時間線用 `paper-status` 取得（`status`、`agent-paper-status`、`agent-paper-timeline`）。
+1. 讀原始 Evidence：主機 `/var/lib/aiql-host/alerts/` 的告警檔、`journalctl -t aiql-alert -p err`、SQLite 時間線事件。不只看檔名或時間戳。主機狀態與時間線由 Owner 在主機執行 `aiql-agent-paper status` 與 `agent-paper-timeline` 取得（`paper-status`）。
 2. 逐一擷取 Evidence 中實際存在的時間：`occurred_at`、`observed_at`、`received_at`、`created_at`、`sent_at`、`connector_accepted_at`、`scheduled_at`、`started_at`、`completed_at`。缺少的不補造。
 3. 驗證每個時間的時區。夜盤 00:00–05:00 同時寫出對應的前一交易日與 Session 邊界。本機時鐘或來源時間戳異常時明確標示，不用推測校正。
 4. 以 `analysis_as_of` 比較每件事，分成 `historical`、`in_progress`、`future_scheduled`、`unknown`。只有已驗證實際啟動的排程（service 有啟動紀錄）才是 `in_progress`；只有 timer 時間或預定時間的一律是 `future_scheduled`。
@@ -42,7 +42,7 @@ allowed-tools:
 - 這些動作不等 Audit、成本或 Email 問題處理完。
 - Host 容器 Watchdog 只能偵測、以同一 exact digest 重建 Paper 容器與告警；ops 週期 Watchdog 只標記與告警（兩者的邊界見 `.claude/rules/paper-runtime.md`）。分流流程不得啟動投資 Agent、選策略、呼叫 Risk、存取秘密、重送委託或建立新風險。
 - 清除 Recovery Gate（`runtime-complete-recovery`）需要 Owner 明確批准，不屬於分流。
-- 正式告警由 Runtime 寫入去識別的 SQLite Alert，再經活動 Release 的 CloudWatch／SNS 發出；分流不從本機或 Connector 補寄。通知 Connector 的重寄與更正規則以 `.claude/rules/tools-cli.md`「通知」為準。
+- 正式告警由 Go 控制面寫成去識別的本機告警檔（`/var/lib/aiql-host/alerts/`）與 journal 行，容器在跑時另在 Runtime SQLite 留 `local_recorded` 回執；分流不從本機或 Connector 補寄。通知 Connector 的重寄與更正規則以 `.claude/rules/tools-cli.md`「通知」為準。
 
 ## 修復之後
 

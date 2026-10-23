@@ -1,0 +1,187 @@
+package papercontrol
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+)
+
+// The Owner's alert record is local. Every alert is one de-identified JSON file
+// under <StateDir>/alerts until `acknowledge-alerts` moves it to
+// alerts/acknowledged, and the same JSON reaches the journal at err priority
+// through systemd-cat (`journalctl -t aiql-alert -p err`). There is no outbound
+// delivery; a push channel (mail, messaging) is a separate Owner decision.
+// Nothing here holds trading locks or changes a result: a sink failure is
+// reported, never retried into trading.
+const (
+	alertsDirectory          = "alerts"
+	alertsAcknowledged       = "acknowledged"
+	alertMaximumPending      = 512
+	alertMaximumAcknowledged = 256
+	alertMaximumBytes        = 16 * 1024
+	alertJournalTag          = "aiql-alert"
+	alertSummaryLimit        = 20
+)
+
+var alertToken = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+type alertRecord struct {
+	File       string `json:"file"`
+	Component  string `json:"component"`
+	Status     string `json:"status"`
+	ObservedAt string `json:"observed_at"`
+}
+
+// recordAlert writes the message to the alert directory and the journal. The
+// file is the record; the journal line is best effort and reported in the
+// second result. The error names only a failed or refused file write.
+func recordAlert(ctx context.Context, cfg Config, message map[string]any) (string, bool, error) {
+	raw, err := json.Marshal(message)
+	if err != nil || len(raw) > alertMaximumBytes {
+		return "", false, fail("alert_message_invalid")
+	}
+	journal := alertJournal(ctx, cfg, raw)
+	if cfg.StateDir == "" {
+		return "", journal, fail("alert_record_failed")
+	}
+	dir := filepath.Join(cfg.StateDir, alertsDirectory)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", journal, fail("alert_record_failed")
+	}
+	pending, err := alertFiles(dir)
+	if err != nil {
+		return "", journal, fail("alert_record_failed")
+	}
+	if len(pending) >= alertMaximumPending {
+		return "", journal, fail("alert_spool_full")
+	}
+	nonce := recoveryNonce()
+	if nonce == "" {
+		return "", journal, fail("alert_record_failed")
+	}
+	name := alertFileName(message, nonce)
+	temporary := filepath.Join(dir, ".alert-"+nonce)
+	if err := os.WriteFile(temporary, append(raw, '\n'), 0o600); err != nil {
+		return "", journal, fail("alert_record_failed")
+	}
+	if err := os.Rename(temporary, filepath.Join(dir, name)); err != nil {
+		_ = os.Remove(temporary)
+		return "", journal, fail("alert_record_failed")
+	}
+	return name, journal, nil
+}
+
+func alertJournal(ctx context.Context, cfg Config, raw []byte) bool {
+	if cfg.Runner == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	// An explicit empty ExtraFiles keeps the owned trading locks out of the child.
+	result, err := cfg.Runner.Run(ctx, Command{Name: "systemd-cat", Args: []string{"-t", alertJournalTag, "-p", "err"}, Input: append(raw, '\n'), ExtraFiles: []*os.File{}, Timeout: 2 * time.Second})
+	return err == nil && result.ExitCode == 0
+}
+
+// alertFileName sorts by time and names the alert without any private field.
+func alertFileName(message map[string]any, nonce string) string {
+	stamp := "00000000T000000Z"
+	if at, err := time.Parse(time.RFC3339Nano, recoveryString(recoveryObject(message), "observed_at")); err == nil {
+		stamp = at.UTC().Format("20060102T150405Z")
+	}
+	component, status := recoveryString(recoveryObject(message), "component"), recoveryString(recoveryObject(message), "status")
+	if !alertToken.MatchString(component) {
+		component = "alert"
+	}
+	if !alertToken.MatchString(status) {
+		status = "unknown"
+	}
+	return stamp + "-" + component + "-" + status + "-" + nonce[:8] + ".json"
+}
+
+// alertFiles lists the alert files of one directory, oldest first (names start
+// with the UTC timestamp). Symlinks and other entries are ignored.
+func alertFiles(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	names := []string{}
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && strings.HasSuffix(entry.Name(), ".json") {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// alertSummary is the status projection: how many alerts wait for the Owner
+// and the newest few, read back from the files themselves.
+func alertSummary(cfg Config) (int, []alertRecord) {
+	latest := []alertRecord{}
+	if cfg.StateDir == "" {
+		return 0, latest
+	}
+	dir := filepath.Join(cfg.StateDir, alertsDirectory)
+	names, err := alertFiles(dir)
+	if err != nil {
+		return 0, latest
+	}
+	for i := len(names) - 1; i >= 0 && len(latest) < alertSummaryLimit; i-- {
+		record := alertRecord{File: names[i], Component: "invalid", Status: "invalid"}
+		if raw, err := readBounded(filepath.Join(dir, names[i]), alertMaximumBytes); err == nil {
+			var message recoveryObject
+			if json.Unmarshal(raw, &message) == nil {
+				record.Component, record.Status, record.ObservedAt = recoveryString(message, "component"), recoveryString(message, "status"), recoveryString(message, "observed_at")
+			}
+		}
+		latest = append(latest, record)
+	}
+	return len(names), latest
+}
+
+// AcknowledgeAlerts moves every pending alert into alerts/acknowledged and keeps
+// the newest alertMaximumAcknowledged there. It is the Owner's receipt: it
+// changes no trading state and takes only the notification lock.
+func (c *Controller) AcknowledgeAlerts(ctx context.Context) (map[string]any, error) {
+	unlock, err := c.cfg.Locks.Lock(ctx, filepath.Join(c.cfg.StateDir, "agent-paper-notification.lock"), time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	dir := filepath.Join(c.cfg.StateDir, alertsDirectory)
+	pending, err := alertFiles(dir)
+	if err != nil {
+		return nil, fail("alert_record_failed")
+	}
+	archive := filepath.Join(dir, alertsAcknowledged)
+	if len(pending) > 0 {
+		if err := os.MkdirAll(archive, 0o700); err != nil {
+			return nil, fail("alert_record_failed")
+		}
+	}
+	for _, name := range pending {
+		if err := os.Rename(filepath.Join(dir, name), filepath.Join(archive, name)); err != nil {
+			return nil, fail("alert_record_failed")
+		}
+	}
+	kept, err := alertFiles(archive)
+	if err != nil {
+		return nil, fail("alert_record_failed")
+	}
+	for len(kept) > alertMaximumAcknowledged {
+		if err := os.Remove(filepath.Join(archive, kept[0])); err != nil {
+			return nil, fail("alert_record_failed")
+		}
+		kept = kept[1:]
+	}
+	return map[string]any{"status": "alerts_acknowledged", "acknowledged": len(pending), "pending": 0, "retained": len(kept), "transaction_authority": false, "live_effect": "none"}, nil
+}

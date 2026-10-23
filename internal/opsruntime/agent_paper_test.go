@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -92,6 +93,10 @@ func TestAgentPaperNotificationDeliveryIsAppendOnlyAndIdempotent(t *testing.T) {
 	}
 	if replay, err := store.RecordAgentPaperNotificationDelivered(ctx, key, time.Now()); err != nil || !replay {
 		t.Fatalf("replay=%v err=%v", replay, err)
+	}
+	var payload string
+	if err := store.db.QueryRow(`SELECT payload_json FROM runtime_events WHERE event_type=? AND schedule_id=?`, agentPaperNotificationEventType, key).Scan(&payload); err != nil || !strings.Contains(payload, `"delivery":"local_recorded"`) {
+		t.Fatalf("receipt payload %q %v", payload, err)
 	}
 }
 

@@ -29,8 +29,8 @@ paths:
 - Report CLI 的 SQLite、Outbox 與通知內容同樣不存秘密、原始帳號或原始收件地址，只存單向 SHA-256；狀態不明只能記為 `unknown`／`failed_closed`，任何失敗都不擴大權限。正式位置是 `.claude/rules/paper-runtime.md`「SQLite 與匯出」與「交易安全主線與非同步治理」。
 - Connector 輸入在送出前被正式 Schema 拒絕時，必須再次確認同一 Alert 沒有 Receipt，之後只可更正一次。
 - Connector 已接受、結果不明或更正後仍失敗時，不得盲目重寄；必須保留 Outbox，也不得宣稱已送達。
-- 正式告警是 Go 控制面寫入 Runtime SQLite 的去識別 Alert 加上 AWS CloudWatch／SNS 投遞，不得依賴本機 Credential Store、Agent 或 Connector。Connector 的送達不能冒充正式的獨立告警證據。
-- 活動 Investment Mandate 2.0.2 的 `notification_policy` 以 `normal_activity_interactive_session_report` 與 `connector_failure_fallback` 的 `interactive_development_session` 指互動式開發 session（現為 Claude Code）的對話回報，不是另一條投遞管道；正式後備仍是 Report CLI 的 outbox（`workspace/notifications/outbox`）。2.0.1 中同義的 `Codex` 字樣只留在歷史版本。
+- 正式告警是 Go 控制面（`internal/papercontrol` 的 `Alert`／`Notify`）寫下的去識別紀錄：主機 `/var/lib/aiql-host/alerts/` 的 JSON 檔（Owner 以 `aiql-agent-paper acknowledge-alerts` 確認，`status` 列出未確認者）、journald 的 `aiql-alert` err 行（`journalctl -t aiql-alert -p err`），以及容器在跑時 Runtime SQLite 的 `local_recorded` 回執；不得依賴本機 Credential Store、Agent 或 Connector。沒有對外推播（Email、即時通訊），要不要加是另一個 Owner 決定。Connector 的送達不能冒充正式的獨立告警證據。
+- 活動 Investment Mandate 2.0.2 的 `notification_policy` 以 `normal_activity_interactive_session_report` 與 `connector_failure_fallback` 的 `interactive_development_session` 指互動式開發 session（現為 Claude Code）的對話回報，不是另一條投遞管道；正式後備仍是 Report CLI 的 outbox（`workspace/notifications/outbox`）。2.0.1 中同義的 `Codex` 字樣只留在歷史版本。2.0.2 的 `delivery_gate: host_control_plane_sns_publish_required` 是 AWS 時期的字樣，不改版；實際投遞以上一條的本機紀錄為準。
 
 ## Operational QA 證據
 

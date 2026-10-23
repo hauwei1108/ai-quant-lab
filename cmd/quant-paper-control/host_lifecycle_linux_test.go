@@ -214,15 +214,15 @@ func (r *hostJoinedRunner) Run(ctx context.Context, command papercontrol.Command
 		args = append(args, "/usr/bin/env", "TMPDIR="+os.Getenv("TMPDIR"), "AIQL_PRIVATE_SYSTEMD_TEST=1", "AIQL_PRIVATE_HOST_CONFIG="+r.configPath, os.Args[0], "-test.run=^TestHostLifecycleChild$", "--")
 		command.Args = append(args, command.Args[index+1:]...)
 		return r.execute(ctx, command)
-	case "aws":
-		if len(command.Args) != 8 || command.Args[0] != "sns" || command.Args[1] != "publish" || command.Args[6] != "--message" {
-			return papercontrol.CommandResult{}, fmt.Errorf("unexpected external capability")
+	case "systemd-cat":
+		if len(command.Args) != 4 || command.Args[0] != "-t" || command.Args[1] != "aiql-alert" || command.Args[2] != "-p" || command.Args[3] != "err" {
+			return papercontrol.CommandResult{}, fmt.Errorf("unexpected journal capability")
 		}
 		file, err := os.OpenFile(r.p.Receipts, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 		if err != nil {
 			return papercontrol.CommandResult{}, err
 		}
-		_, err = file.WriteString(command.Args[7] + "\n")
+		_, err = file.Write(command.Input)
 		_ = file.Close()
 		return papercontrol.CommandResult{}, err
 	case "readlink":

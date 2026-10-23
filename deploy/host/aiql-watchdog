@@ -1,14 +1,12 @@
 #!/bin/bash
 set -euo pipefail
-source /etc/aiql/host-control.conf
-PROJECT="$PROJECT_NAME"
-metric=0
-live_metric=1
+paper_healthy=0
+live_stopped=1
 paper_container=$(/usr/local/bin/aiql-host container-name paper)
 recovery_gate=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
 host_broker_required=/srv/aiql/deployments/paper.host-broker-required
 if mountpoint -q /srv/aiql && test -s /srv/aiql/deployments/paper.current; then
-  metric=1
+  paper_healthy=1
   state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
   if ! test -e "$recovery_gate"; then
     # heal-paper only restarts the existing runtime when it already runs
@@ -23,18 +21,24 @@ if mountpoint -q /srv/aiql && test -s /srv/aiql/deployments/paper.current; then
     fi
   fi
   state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
-  test "$state" = "running healthy" || metric=0
+  test "$state" = "running healthy" || paper_healthy=0
   if test -e "$host_broker_required"; then
-    systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock || metric=0
+    systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock || paper_healthy=0
   fi
 fi
 live_state=$(docker inspect --format '{{.State.Status}}' aiql-live 2>/dev/null || true)
 if test "$live_state" = running; then
-  live_metric=0
+  live_stopped=0
   docker stop -t 20 aiql-live >/dev/null 2>&1 || true
 fi
-aws cloudwatch put-metric-data --region "$REGION" --namespace AIQuantLab \
-  --metric-data "MetricName=PaperContainerHealthy,Dimensions=[{Name=Project,Value=$PROJECT}],Value=$metric,Unit=Count"
-aws cloudwatch put-metric-data --region "$REGION" --namespace AIQuantLab \
-  --metric-data "MetricName=LiveSkeletonStopped,Dimensions=[{Name=Project,Value=$PROJECT}],Value=$live_metric,Unit=Count"
-test "$metric" -eq 1 && test "$live_metric" -eq 1
+if test "$paper_healthy" -eq 1 && test "$live_stopped" -eq 1; then
+  exit 0
+fi
+# There is no cloud metric: the failed unit and this err-priority journal line
+# are the alert (`journalctl -t aiql-alert -p err`). The line carries only the
+# two health facts, never container output.
+paper_json=false; test "$paper_healthy" -eq 1 && paper_json=true
+live_json=false; test "$live_stopped" -eq 1 && live_json=true
+printf '{"service":"AI Quant Lab Paper","component":"host","status":"failed","paper_container_healthy":%s,"live_skeleton_stopped":%s,"observed_at":"%s","transaction_authority":false,"live_effect":"none"}\n' \
+  "$paper_json" "$live_json" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | systemd-cat -t aiql-alert -p err || true
+exit 1

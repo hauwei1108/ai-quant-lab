@@ -2,7 +2,6 @@ package papercontrol
 
 import (
 	"context"
-	"encoding/json"
 	"path/filepath"
 	"time"
 
@@ -15,26 +14,30 @@ func (c *Controller) Alert(ctx context.Context, component string) (Outcome, erro
 	return c.Notify(ctx, component, "failed")
 }
 
+// Notify records one de-identified alert locally: a JSON file under the host
+// state directory, the same line in the journal, and, while the Paper container
+// answers, a receipt in Runtime SQLite that keeps the same alert from being
+// recorded twice on one trading day. There is no outbound delivery.
 func (c *Controller) Notify(ctx context.Context, component, status string) (Outcome, error) {
 	if !recoveryHas([]string{"premarket", "intraday", "session", "eod", "review", "market-closed"}, component) || !recoveryHas([]string{"ready", "codex", "fallback", "safe", "closed", "attention", "failed"}, status) {
 		return Outcome{}, fail("notification_component_invalid")
 	}
-	out := c.outcome("alert", "delivered", "", Binding{})
+	out := c.outcome("alert", "recorded", "", Binding{})
 	u, err := c.cfg.Locks.Lock(ctx, filepath.Join(c.cfg.StateDir, "agent-paper-notification.lock"), time.Second)
 	if err != nil {
 		return out, err
 	}
 	defer u()
-	receipt, err := c.notificationReceipt(ctx, "check", component, status)
-	if err != nil {
-		return out, err
-	}
-	if receipt["delivered"] == true {
+	// The receipt lives in the Paper container. When it cannot answer (the
+	// container is down, which is exactly when an alert matters most) the alert
+	// is still recorded locally and only the receipt is skipped.
+	receipt, receiptErr := c.notificationReceipt(ctx, "check", component, status)
+	if receiptErr == nil && receipt["delivered"] == true {
 		out.Status = "already_delivered"
 		return out, nil
 	}
-	if receipt["delivered"] != false {
-		return out, fail("notification_receipt_invalid")
+	if receiptErr == nil && receipt["delivered"] != false {
+		receiptErr = fail("notification_receipt_invalid")
 	}
 	observationCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	observed, observationErr := c.Status(observationCtx)
@@ -54,10 +57,19 @@ func (c *Controller) Notify(ctx context.Context, component, status string) (Outc
 			message["sessions"] = results
 		}
 	}
-	raw, _ := json.Marshal(message)
-	result, err := c.cfg.Runner.Run(ctx, Command{Name: "aws", Args: []string{"sns", "publish", "--region", c.cfg.Configuration["REGION"], "--topic-arn", c.cfg.Configuration["ALERT_TOPIC"], "--message", string(raw)}, Timeout: 10 * time.Second})
-	if err != nil || result.ExitCode != 0 {
-		return out, fail("notification_delivery_failed")
+	if receiptErr != nil {
+		message["receipt"] = safeReason(receiptErr, "notification_receipt_unavailable")
+	}
+	_, journal, err := recordAlert(ctx, c.cfg, message)
+	if err != nil {
+		return out, err
+	}
+	if !journal {
+		out.Reason = "journal_unavailable"
+	}
+	if receiptErr != nil {
+		out.Status = "recorded_receipt_unavailable"
+		return out, nil
 	}
 	_, err = c.notificationReceipt(ctx, "mark", component, status)
 	return out, err

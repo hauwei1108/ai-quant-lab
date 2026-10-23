@@ -17,6 +17,8 @@ func (c *Controller) Status(ctx context.Context) (RecoveryResult, error) {
 	if err != nil {
 		return state, err
 	}
+	// Alerts waiting for the Owner are part of status whatever the Paper state.
+	state["alerts_pending"], state["alerts"] = alertSummary(c.cfg)
 	state["code_fixed"] = "UNKNOWN" // source deployment alone cannot prove a fix
 	state["control_plane_verified"], state["runtime_started"], state["full_cycle_completed"] = false, false, false
 	if state["status"] != "observed" {

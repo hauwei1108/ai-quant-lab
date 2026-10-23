@@ -33,7 +33,7 @@ paths:
 - 每個 `release_id + cycle_id + schedule_id + attempt` 只有一個 Claim 勝者。競爭的 Trigger 一律拒絕為 `schedule_claim_conflict`，不得取得原 Claim Token、開第二條流程或增加 Risk／Broker 權限。
 - 有兩種 Watchdog，權限都不含啟動投資 Agent、Risk、Broker 或交易流程：
   - ops 週期 Watchdog（`ops schedule watchdog`）只標記缺漏與逾期並建立 Alert，不重跑流程。重試只依 Contract 的 `retry_policy` 由 Runtime 執行。
-  - Host 容器 Watchdog 只檢查 Paper Container、Host Broker 與 Unix Socket，不健康時以同一 exact digest 重建 Paper 容器並告警；Recovery Gate 存在時不重啟 Paper；Runtime 已在資料庫旁留下 `<db>.chain-invalid.json` 時也不重啟容器（重啟修不了證據，只會打斷降低風險的路徑），此時只在 Host Broker 的服務不是 active 或 socket 沒有在監聽（看 `/proc/net/unix` 的 listening 旗標；gateway 退出後殘留的 socket 檔不算，佇列滿但仍在監聽的 gateway 算活著，不重啟）時重啟 Broker，重啟後最多等 20 秒直到它再監聽才放開 tick 鎖，等不到也放開並在 log 寫明 Broker 仍未監聽；heal 先以非阻塞方式取得交易 tick 的 `portfolio-runtime.lock`，tick 進行中不重啟；取得後再確認沒有 Recovery Gate，重啟完成即釋放鎖再等健康。
+  - Host 容器 Watchdog 只檢查 Paper Container、Host Broker 與 Unix Socket，不健康時以同一 exact digest 重建 Paper 容器；仍不健康時 watchdog 單元以失敗結束並以 `systemd-cat -t aiql-alert -p err` 在 journal 留一行（本機沒有雲端指標）；Recovery Gate 存在時不重啟 Paper；Runtime 已在資料庫旁留下 `<db>.chain-invalid.json` 時也不重啟容器（重啟修不了證據，只會打斷降低風險的路徑），此時只在 Host Broker 的服務不是 active 或 socket 沒有在監聽（看 `/proc/net/unix` 的 listening 旗標；gateway 退出後殘留的 socket 檔不算，佇列滿但仍在監聽的 gateway 算活著，不重啟）時重啟 Broker，重啟後最多等 20 秒直到它再監聽才放開 tick 鎖，等不到也放開並在 log 寫明 Broker 仍未監聽；heal 先以非阻塞方式取得交易 tick 的 `portfolio-runtime.lock`，tick 進行中不重啟；取得後再確認沒有 Recovery Gate，重啟完成即釋放鎖再等健康。
 
 ## SQLite 與匯出
 
