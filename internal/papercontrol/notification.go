@@ -2,6 +2,7 @@ package papercontrol
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"time"
 
@@ -59,6 +60,22 @@ func (c *Controller) Notify(ctx context.Context, component, status string) (Outc
 	}
 	if receiptErr != nil {
 		message["receipt"] = safeReason(receiptErr, "notification_receipt_unavailable")
+		// Without the receipt the pending files are the only deduplication: one
+		// file per Taipei trading day, component and status, so a container that
+		// stays down cannot fill the alert directory with the same alert. Every
+		// occurrence still reaches the journal.
+		if alertPendingToday(c.cfg, component, status, c.now()) {
+			if raw, err := json.Marshal(message); err == nil {
+				if !alertJournal(ctx, c.cfg, raw) {
+					out.Reason = "journal_unavailable"
+				}
+			}
+			out.Status = "recorded_receipt_unavailable"
+			if out.Reason == "" {
+				out.Reason = "duplicate_pending"
+			}
+			return out, nil
+		}
 	}
 	_, journal, err := recordAlert(ctx, c.cfg, message)
 	if err != nil {

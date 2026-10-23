@@ -127,8 +127,12 @@ func TestRefreshSecretsFailsClosedWithoutTheShioajiKeysAndNeverEchoesAValue(t *t
 	}
 }
 
-func TestRefreshSecretsTreatsSymlinksEmptyAndOversizedFilesAsMissing(t *testing.T) {
+func TestRefreshSecretsTreatsSymlinksEmptyAndOversizedFilesAsInvalidAndKeepsTheOldCopy(t *testing.T) {
 	cfg, source, runtime, _ := secretsFixture(t)
+	if err := os.MkdirAll(runtime, 0o710); err != nil {
+		t.Fatal(err)
+	}
+	writeSecretFixture(t, runtime, "SHIOAJI_API_KEY", "OLD_API_KEY\n")
 	writeSecretFixture(t, source, "SHIOAJI_SECRET_KEY", "PRIVATE_SECRET_KEY\n")
 	writeSecretFixture(t, source, "real-token", "PRIVATE_TOKEN")
 	if err := os.Symlink(filepath.Join(source, "real-token"), filepath.Join(source, "FINMIND_TOKEN")); err != nil {
@@ -140,8 +144,13 @@ func TestRefreshSecretsTreatsSymlinksEmptyAndOversizedFilesAsMissing(t *testing.
 		t.Fatalf("whitespace-only required secret accepted: %v", result)
 	}
 	secrets := result["secrets"].(map[string]any)
-	if secrets["SHIOAJI_API_KEY"] != "missing" || secrets["FINMIND_TOKEN"] != "missing" || secrets["SHIOAJI_SECRET_KEY"] != "present" {
+	if secrets["SHIOAJI_API_KEY"] != "invalid" || secrets["FINMIND_TOKEN"] != "invalid" || secrets["SHIOAJI_SECRET_KEY"] != "present" || len(result["removed"].([]string)) != 0 {
 		t.Fatalf("result=%v", result)
+	}
+	// A file that exists but is not acceptable never withdraws the copy that
+	// Status, Reconcile and a safety close are using right now.
+	if raw, _ := os.ReadFile(filepath.Join(runtime, "SHIOAJI_API_KEY")); string(raw) != "OLD_API_KEY\n" {
+		t.Fatalf("previous copy withdrawn for an invalid file: %q", raw)
 	}
 	if err := os.WriteFile(filepath.Join(source, "SHIOAJI_API_KEY"), []byte(strings.Repeat("x", secretMaximumBytes+1)), 0o400); err != nil {
 		t.Fatal(err)
@@ -149,7 +158,10 @@ func TestRefreshSecretsTreatsSymlinksEmptyAndOversizedFilesAsMissing(t *testing.
 	if _, err := RefreshSecrets(cfg); err == nil {
 		t.Fatal("oversized secret accepted")
 	}
-	if _, err := os.Stat(filepath.Join(runtime, "SHIOAJI_API_KEY")); !errors.Is(err, os.ErrNotExist) {
+	if raw, _ := os.ReadFile(filepath.Join(runtime, "SHIOAJI_API_KEY")); string(raw) != "OLD_API_KEY\n" {
+		t.Fatalf("oversized file replaced or withdrew the copy: %q", raw)
+	}
+	if _, err := os.Stat(filepath.Join(runtime, "FINMIND_TOKEN")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("rejected secret published: %v", err)
 	}
 }
@@ -178,11 +190,13 @@ func TestRefreshSecretsWithdrawsACopyWhoseSourceIsGone(t *testing.T) {
 	if err != nil || result["status"] != "refreshed_without_finmind" {
 		t.Fatalf("result=%v err=%v", result, err)
 	}
-	if removed, ok := result["removed"].([]string); !ok || len(removed) != 1 || removed[0] != "FINMIND_TOKEN" {
+	// The optional FinMind copy stays: a running Paper container bind mounts it
+	// and would not start again without its mount source.
+	if removed, ok := result["removed"].([]string); !ok || len(removed) != 0 {
 		t.Fatalf("removed=%v", result["removed"])
 	}
-	if _, err := os.Stat(filepath.Join(runtime, "FINMIND_TOKEN")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("stale FinMind copy survived: %v", err)
+	if raw, err := os.ReadFile(filepath.Join(runtime, "FINMIND_TOKEN")); err != nil || string(raw) != "STALE_FINMIND_TOKEN" {
+		t.Fatalf("FinMind copy withdrawn: %q %v", raw, err)
 	}
 	if raw, _ := os.ReadFile(filepath.Join(runtime, "SHIOAJI_API_KEY")); string(raw) != "PRIVATE_API_KEY\n" {
 		t.Fatalf("copy not replaced: %q", raw)
@@ -199,6 +213,9 @@ func TestRefreshSecretsWithdrawsACopyWhoseSourceIsGone(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(runtime, "SHIOAJI_SECRET_KEY")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("withdrawn key still published: %v", err)
+	}
+	if removed, ok := result["removed"].([]string); !ok || len(removed) != 1 || removed[0] != "SHIOAJI_SECRET_KEY" {
+		t.Fatalf("removed=%v", result["removed"])
 	}
 	if _, err := os.Stat(filepath.Join(runtime, "SHIOAJI_API_KEY")); err != nil {
 		t.Fatalf("present key withdrawn: %v", err)

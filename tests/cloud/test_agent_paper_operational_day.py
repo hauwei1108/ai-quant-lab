@@ -151,7 +151,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         # The collector's observation is its output (the journal under systemd);
         # the CloudWatch uploader and its units are retired.
         self.assertNotIn("aiql-agent-paper-log-uploader", collector)
-        self.assertIn('var retiredRecoveryUnits = []string{"aiql-agent-paper-log-uploader.service", "aiql-agent-paper-log-uploader.path", ', renderer)
+        self.assertIn('var retiredRecoveryUnits = []string{"aiql-agent-paper-log-uploader.path", "aiql-agent-paper-log-uploader.service", ', renderer)
         self.assertNotIn("Description=Upload sanitized", renderer)
         self.assertFalse((ROOT / "deploy/host/agent_paper_log_uploader.py").exists())
 

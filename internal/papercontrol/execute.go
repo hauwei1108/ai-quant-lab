@@ -257,7 +257,10 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		}
 	case "acknowledge-alerts":
 		if count(0) {
-			return c.AcknowledgeAlerts(ctx)
+			return c.AcknowledgeAlerts(ctx, "")
+		}
+		if count(1) {
+			return c.AcknowledgeAlerts(ctx, values[0])
 		}
 	}
 	return nil, fail("control_arguments_invalid")

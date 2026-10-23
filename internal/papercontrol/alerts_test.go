@@ -46,15 +46,25 @@ func TestAlertRecordIsAFileAndAJournalLineWithoutPrivateFields(t *testing.T) {
 	if json.Unmarshal(raw, &recorded) != nil || recorded["component"] != "session" || recorded["status"] != "failed" {
 		t.Fatal(string(raw))
 	}
-	pending, latest := alertSummary(cfg)
-	if pending != 2 || len(latest) != 2 || latest[0].File != name || latest[0].Component != "session" || latest[0].ObservedAt != "2026-10-23T01:02:03.5+08:00" || latest[1].File != second {
+	pending, latest, code := alertSummary(cfg)
+	if pending != 2 || code != "" || len(latest) != 2 || latest[0].File != name || latest[0].Component != "session" || latest[0].ObservedAt != "2026-10-23T01:02:03.5+08:00" || latest[1].File != second {
 		t.Fatalf("pending=%d latest=%+v", pending, latest)
 	}
 	// Other entries are not alerts: a symlink, a temporary file, a directory.
 	_ = os.Symlink(filepath.Join(dir, name), filepath.Join(dir, "zz-linked.json"))
 	_ = os.WriteFile(filepath.Join(dir, ".alert-partial"), []byte("{"), 0o600)
-	if pending, _ := alertSummary(cfg); pending != 2 {
+	if pending, _, _ := alertSummary(cfg); pending != 2 {
 		t.Fatalf("pending=%d", pending)
+	}
+	// An unreadable record is never reported as "no alerts".
+	if pending, _, code := alertSummary(Config{}); pending != "unknown" || code != "alerts_unreadable" {
+		t.Fatalf("pending=%v code=%q", pending, code)
+	}
+	if err := os.WriteFile(filepath.Join(state, "blocked"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if pending, _, code := alertSummary(Config{StateDir: filepath.Join(state, "blocked")}); pending != "unknown" || code != "alerts_unreadable" {
+		t.Fatalf("pending=%v code=%q", pending, code)
 	}
 }
 
@@ -79,7 +89,7 @@ func TestAlertRecordFailsClosedWhenTheDirectoryIsFullOrUnavailable(t *testing.T)
 	if err == nil || PublicError(err, nil).Code != "alert_spool_full" || name != "" || logged || journal != 1 {
 		t.Fatalf("name=%q logged=%v err=%v journal=%d", name, logged, err, journal)
 	}
-	if pending, _ := alertSummary(cfg); pending != alertMaximumPending {
+	if pending, _, _ := alertSummary(cfg); pending != alertMaximumPending {
 		t.Fatalf("pending=%d", pending)
 	}
 	if _, _, err := recordAlert(context.Background(), Config{Runner: cfg.Runner}, message); err == nil || PublicError(err, nil).Code != "alert_record_failed" {
@@ -111,11 +121,11 @@ func TestAcknowledgeAlertsMovesPendingAndKeepsABoundedHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	result, err := f.c.AcknowledgeAlerts(context.Background())
+	result, err := f.c.AcknowledgeAlerts(context.Background(), "")
 	if err != nil || result["status"] != "alerts_acknowledged" || result["acknowledged"] != 2 || result["pending"] != 0 || result["retained"] != alertMaximumAcknowledged || result["transaction_authority"] != false {
 		t.Fatalf("result=%v err=%v", result, err)
 	}
-	if pending, latest := alertSummary(cfg); pending != 0 || len(latest) != 0 {
+	if pending, latest, _ := alertSummary(cfg); pending != 0 || len(latest) != 0 {
 		t.Fatalf("pending=%d latest=%v", pending, latest)
 	}
 	kept, _ := alertFiles(archive)
@@ -129,8 +139,70 @@ func TestAcknowledgeAlertsMovesPendingAndKeepsABoundedHistory(t *testing.T) {
 	if len(kept) != alertMaximumAcknowledged || review != 2 || !strings.HasPrefix(kept[0], "20260101T000005Z") {
 		t.Fatalf("history not bounded oldest-first: %d review=%d first=%s", len(kept), review, kept[0])
 	}
-	again, err := f.c.AcknowledgeAlerts(context.Background())
+	again, err := f.c.AcknowledgeAlerts(context.Background(), "")
 	if err != nil || again["acknowledged"] != 0 || again["retained"] != alertMaximumAcknowledged {
 		t.Fatalf("second acknowledgement %v %v", again, err)
+	}
+}
+
+func TestAcknowledgeAlertsStopsAtTheNameTheOwnerSaw(t *testing.T) {
+	f := newDecisionFixture(t)
+	cfg := f.c.cfg
+	dir := filepath.Join(cfg.StateDir, "alerts")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"20261023T010000Z-session-failed-0a0a0a0a.json", "20261023T020000Z-eod-failed-0b0b0b0b.json", "20261023T030000Z-review-attention-0c0c0c0c.json"}
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.c.AcknowledgeAlerts(context.Background(), "../acknowledged/x.json"); err == nil || PublicError(err, nil).Code != "alert_name_invalid" {
+		t.Fatalf("unsafe name accepted: %v", err)
+	}
+	// The Owner saw the first two in status; the third arrived since and stays pending.
+	result, err := f.c.AcknowledgeAlerts(context.Background(), names[1])
+	if err != nil || result["acknowledged"] != 2 || result["pending"] != 1 || result["retained"] != 2 {
+		t.Fatalf("result=%v err=%v", result, err)
+	}
+	pending, latest, _ := alertSummary(cfg)
+	if pending != 1 || len(latest) != 1 || latest[0].File != names[2] {
+		t.Fatalf("pending=%v latest=%+v", pending, latest)
+	}
+	// A bound older than every pending alert moves nothing and creates nothing.
+	if result, err := f.c.AcknowledgeAlerts(context.Background(), "20261023T000000Z-session-failed-00000000.json"); err != nil || result["acknowledged"] != 0 || result["pending"] != 1 {
+		t.Fatalf("result=%v err=%v", result, err)
+	}
+}
+
+func TestAlertPendingTodayMatchesOnlyTheSameTaipeiDayComponentAndStatus(t *testing.T) {
+	state := t.TempDir()
+	cfg := Config{StateDir: state}
+	dir := filepath.Join(state, "alerts")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// 2026-10-22T17:30Z is 2026-10-23 01:30 in Taipei.
+	for _, name := range []string{"20261022T173000Z-session-failed-0a0a0a0a.json", "20261022T120000Z-eod-failed-0b0b0b0b.json", "20261023T040000Z-session-attention-0c0c0c0c.json", "oops-session-failed-0d0d0d0d.json"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Date(2026, 10, 23, 14, 0, 0, 0, time.UTC) // 22:00 Taipei, same day as the first file
+	if !alertPendingToday(cfg, "session", "failed", now) {
+		t.Fatal("same-day duplicate not detected")
+	}
+	if alertPendingToday(cfg, "eod", "failed", now) {
+		t.Fatal("yesterday's alert counted as today")
+	}
+	if alertPendingToday(cfg, "session", "ready", now) || alertPendingToday(cfg, "premarket", "failed", now) {
+		t.Fatal("another component or status matched")
+	}
+	if alertPendingToday(cfg, "session", "failed", now.Add(24*time.Hour)) {
+		t.Fatal("tomorrow matched today's file")
+	}
+	if alertPendingToday(Config{}, "session", "failed", now) {
+		t.Fatal("no state directory must not claim a duplicate")
 	}
 }

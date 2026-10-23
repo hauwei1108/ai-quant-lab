@@ -3,6 +3,7 @@ package papercontrol
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
 	"os/user"
@@ -58,15 +59,18 @@ func lookupHostAccount(name string) (uid, gid int, err error) {
 	return uid, gid, nil
 }
 
-// RefreshSecrets copies every present secret file into the tmpfs with the
-// owner and mode its reader expects (0400) and reports presence by name only.
-// A secret whose file is missing (or rejected) has its tmpfs copy withdrawn,
-// exactly as a reboot would: a refresh never leaves a key the Owner removed or
-// rotated away in service. The two Shioaji keys are required: without them
-// Status, Reconcile and a safety close cannot reach the Broker, so the refresh
-// fails and Paper stays fail closed. The FinMind token is optional; a Paper
-// container that bind mounts it stays down until the file exists. Nothing else
-// is touched: no Gate, timer, image or lock.
+// RefreshSecrets copies every acceptable secret file into the tmpfs with the
+// owner and mode its reader expects (0400) and reports each file as present,
+// missing or invalid by name only. The two Shioaji keys are required: without
+// them Status, Reconcile and a safety close cannot reach the Broker, so the
+// refresh fails and Paper stays fail closed. A required key whose file the
+// Owner removed has its tmpfs copy withdrawn, as a reboot would, so a revoked
+// or rotated-away key never stays in service; a file that exists but is not
+// acceptable leaves the previous copy serving until the Owner fixes it. The
+// FinMind token is optional and its copy is never withdrawn here: a running
+// Paper container bind mounts it, and a missing mount source would keep that
+// container from starting again. Nothing else is touched: no Gate, timer,
+// image or lock.
 func RefreshSecrets(cfg Config) (map[string]any, error) {
 	source := cfg.Configuration["SECRETS_DIR"]
 	if source == "" {
@@ -96,17 +100,23 @@ func RefreshSecrets(cfg Config) (map[string]any, error) {
 	removed := []string{}
 	missingRequired := false
 	for _, secret := range runtimeSecrets {
-		raw, ok := readSecretFile(filepath.Join(source, secret.name))
-		if !ok {
-			presence[secret.name] = "missing"
-			if secret.required {
-				missingRequired = true
+		raw, state := readSecretFile(filepath.Join(source, secret.name))
+		if state != secretPresent {
+			presence[secret.name] = "invalid"
+			if state == secretAbsent {
+				presence[secret.name] = "missing"
 			}
-			switch err := os.Remove(filepath.Join(runtimeDir, secret.name)); {
-			case err == nil:
-				removed = append(removed, secret.name)
-			case !os.IsNotExist(err):
-				return nil, fail("secrets_runtime_write_failed")
+			if !secret.required {
+				continue
+			}
+			missingRequired = true
+			if state == secretAbsent {
+				switch err := os.Remove(filepath.Join(runtimeDir, secret.name)); {
+				case err == nil:
+					removed = append(removed, secret.name)
+				case !os.IsNotExist(err):
+					return nil, fail("secrets_runtime_write_failed")
+				}
 			}
 			continue
 		}
@@ -133,43 +143,58 @@ func RefreshSecrets(cfg Config) (map[string]any, error) {
 }
 
 // secretsDirectorySecure accepts only the Owner's directory itself (no
-// symlink) with no group or other access; anything else is refused before a
-// single copy is made.
+// symlink), owned by the account running the refresh (root on the host) with
+// no group or other access; anything else is refused before a copy is made.
 func secretsDirectorySecure(path string) error {
 	info, err := os.Lstat(path)
 	if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
 		return fail("secrets_directory_insecure")
 	}
+	if uid, _ := installOwnership(info); uid != os.Geteuid() {
+		return fail("secrets_directory_insecure")
+	}
 	return nil
 }
 
+type secretSource int
+
+const (
+	secretPresent secretSource = iota
+	secretAbsent               // no file at all: the Owner removed it
+	secretInvalid              // a file that is not acceptable, or changed while read
+)
+
 // readSecretFile accepts a regular, non-empty file of bounded size with a
 // non-blank value. The open file must be the very inode Lstat saw: a symlink
-// swapped in between would open another file and is refused.
-func readSecretFile(path string) ([]byte, bool) {
+// swapped in between would open another file and is refused. Only a file that
+// does not exist counts as removed; every other rejection is invalid.
+func readSecretFile(path string) ([]byte, secretSource) {
 	before, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, secretAbsent
+	}
 	if err != nil || !before.Mode().IsRegular() || before.Size() <= 0 || before.Size() > secretMaximumBytes {
-		return nil, false
+		return nil, secretInvalid
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, false
+		return nil, secretInvalid
 	}
 	defer file.Close()
 	after, err := file.Stat()
 	if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) || after.Size() <= 0 || after.Size() > secretMaximumBytes {
-		return nil, false
+		return nil, secretInvalid
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, secretMaximumBytes+1))
 	if err != nil || len(raw) == 0 || len(raw) > secretMaximumBytes {
-		return nil, false
+		return nil, secretInvalid
 	}
 	for _, b := range raw {
 		if b != '\n' && b != '\r' && b != ' ' && b != '\t' {
-			return raw, true
+			return raw, secretPresent
 		}
 	}
-	return nil, false
+	return nil, secretInvalid
 }
 
 // writeSecretFile publishes the copy atomically: a 0400 temporary file in the

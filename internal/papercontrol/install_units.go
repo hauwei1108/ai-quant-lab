@@ -10,7 +10,7 @@ import (
 const InstalledDailyPlan = "/usr/local/lib/aiql/paper-control/paper-day-plan-3.0.0.yaml"
 const InstalledTrialPlan = "/usr/local/lib/aiql/paper-control/qualified-single-day-paper-trial-day-plan-1.0.0.yaml"
 
-var retiredRecoveryUnits = []string{"aiql-agent-paper-log-uploader.service", "aiql-agent-paper-log-uploader.path", "aiql-agent-paper-recovery-activate.timer", "aiql-agent-paper-recovery-premarket.timer", "aiql-agent-paper-recovery-session.timer", "aiql-agent-paper-normal-schedule-restore.timer", "aiql-agent-paper-recovery-activate.service", "aiql-agent-paper-recovery-premarket.service", "aiql-agent-paper-recovery-session.service", "aiql-agent-paper-normal-schedule-restore.service"}
+var retiredRecoveryUnits = []string{"aiql-agent-paper-log-uploader.path", "aiql-agent-paper-log-uploader.service", "aiql-agent-paper-recovery-activate.timer", "aiql-agent-paper-recovery-premarket.timer", "aiql-agent-paper-recovery-session.timer", "aiql-agent-paper-normal-schedule-restore.timer", "aiql-agent-paper-recovery-activate.service", "aiql-agent-paper-recovery-premarket.service", "aiql-agent-paper-recovery-session.service", "aiql-agent-paper-normal-schedule-restore.service"}
 
 // RenderUnits derives every clock from the same versioned Plan bytes consumed
 // by the Runtime. No normal decision timer survives this renderer.

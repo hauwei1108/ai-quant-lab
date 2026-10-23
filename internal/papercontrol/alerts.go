@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
 
 // The Owner's alert record is local. Every alert is one de-identified JSON file
@@ -28,7 +30,12 @@ const (
 	alertSummaryLimit        = 20
 )
 
-var alertToken = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+var (
+	alertToken = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+	// alertFile is the shape of a recorded alert's name: UTC stamp, component,
+	// status and the first eight hex digits of the nonce.
+	alertFile = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[a-z][a-z0-9_-]{0,31}-[a-z][a-z0-9_-]{0,31}-[a-f0-9]{8}\.json$`)
+)
 
 type alertRecord struct {
 	File       string `json:"file"`
@@ -124,16 +131,17 @@ func alertFiles(dir string) ([]string, error) {
 }
 
 // alertSummary is the status projection: how many alerts wait for the Owner
-// and the newest few, read back from the files themselves.
-func alertSummary(cfg Config) (int, []alertRecord) {
+// and the newest few, read back from the files themselves. A directory that
+// cannot be read is reported as "unknown" with a code, never as no alerts.
+func alertSummary(cfg Config) (any, []alertRecord, string) {
 	latest := []alertRecord{}
 	if cfg.StateDir == "" {
-		return 0, latest
+		return "unknown", latest, "alerts_unreadable"
 	}
 	dir := filepath.Join(cfg.StateDir, alertsDirectory)
 	names, err := alertFiles(dir)
 	if err != nil {
-		return 0, latest
+		return "unknown", latest, "alerts_unreadable"
 	}
 	for i := len(names) - 1; i >= 0 && len(latest) < alertSummaryLimit; i-- {
 		record := alertRecord{File: names[i], Component: "invalid", Status: "invalid"}
@@ -145,13 +153,42 @@ func alertSummary(cfg Config) (int, []alertRecord) {
 		}
 		latest = append(latest, record)
 	}
-	return len(names), latest
+	return len(names), latest, ""
 }
 
-// AcknowledgeAlerts moves every pending alert into alerts/acknowledged and keeps
-// the newest alertMaximumAcknowledged there. It is the Owner's receipt: it
+// alertPendingToday reports whether a pending alert of the same component and
+// status was already recorded on the current Taipei trading day. It is the
+// only deduplication while the Runtime receipt cannot answer.
+func alertPendingToday(cfg Config, component, status string, now time.Time) bool {
+	if cfg.StateDir == "" {
+		return false
+	}
+	names, err := alertFiles(filepath.Join(cfg.StateDir, alertsDirectory))
+	if err != nil {
+		return false
+	}
+	day := now.In(paperday.Taipei()).Format(time.DateOnly)
+	for _, name := range names {
+		if !alertFile.MatchString(name) || !strings.Contains(name, "-"+component+"-"+status+"-") {
+			continue
+		}
+		at, err := time.Parse("20060102T150405Z", name[:16])
+		if err == nil && at.In(paperday.Taipei()).Format(time.DateOnly) == day {
+			return true
+		}
+	}
+	return false
+}
+
+// AcknowledgeAlerts moves the pending alerts into alerts/acknowledged and keeps
+// the newest alertMaximumAcknowledged there. With a file name (the newest one
+// the Owner saw in status) only alerts up to that name move, so an alert that
+// arrived since is never counted as seen. It is the Owner's receipt: it
 // changes no trading state and takes only the notification lock.
-func (c *Controller) AcknowledgeAlerts(ctx context.Context) (map[string]any, error) {
+func (c *Controller) AcknowledgeAlerts(ctx context.Context, through string) (map[string]any, error) {
+	if through != "" && !alertFile.MatchString(through) {
+		return nil, fail("alert_name_invalid")
+	}
 	unlock, err := c.cfg.Locks.Lock(ctx, filepath.Join(c.cfg.StateDir, "agent-paper-notification.lock"), time.Second)
 	if err != nil {
 		return nil, err
@@ -163,15 +200,21 @@ func (c *Controller) AcknowledgeAlerts(ctx context.Context) (map[string]any, err
 		return nil, fail("alert_record_failed")
 	}
 	archive := filepath.Join(dir, alertsAcknowledged)
-	if len(pending) > 0 {
+	if len(pending) > 0 && (through == "" || pending[0] <= through) {
 		if err := os.MkdirAll(archive, 0o700); err != nil {
 			return nil, fail("alert_record_failed")
 		}
 	}
+	moved, left := 0, 0
 	for _, name := range pending {
+		if through != "" && name > through {
+			left++
+			continue
+		}
 		if err := os.Rename(filepath.Join(dir, name), filepath.Join(archive, name)); err != nil {
 			return nil, fail("alert_record_failed")
 		}
+		moved++
 	}
 	kept, err := alertFiles(archive)
 	if err != nil {
@@ -183,5 +226,5 @@ func (c *Controller) AcknowledgeAlerts(ctx context.Context) (map[string]any, err
 		}
 		kept = kept[1:]
 	}
-	return map[string]any{"status": "alerts_acknowledged", "acknowledged": len(pending), "pending": 0, "retained": len(kept), "transaction_authority": false, "live_effect": "none"}, nil
+	return map[string]any{"status": "alerts_acknowledged", "acknowledged": moved, "pending": left, "retained": len(kept), "transaction_authority": false, "live_effect": "none"}, nil
 }

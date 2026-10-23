@@ -146,6 +146,56 @@ func TestNotificationIsRecordedLocallyAroundTheReceipt(t *testing.T) {
 	}
 }
 
+func TestNotificationWithoutReceiptRecordsOneFilePerDayAndEveryOccurrenceInTheJournal(t *testing.T) {
+	f := newDecisionFixture(t)
+	journal := 0
+	runner := recoveryTestRunner(func(ctx context.Context, cmd Command) (CommandResult, error) {
+		if decisionCommand(cmd.Args, "paper-day") == "notification" {
+			if decisionArg(cmd.Args, "--notification-operation") != "check" {
+				t.Fatal("mark attempted without a receipt")
+			}
+			return CommandResult{ExitCode: 7}, nil
+		}
+		if cmd.Name == "systemd-cat" {
+			journal++
+			return CommandResult{}, nil
+		}
+		return CommandResult{ExitCode: 7}, nil
+	})
+	f.c.cfg.Runner, f.c.recovery.cfg.Runner = runner, runner
+	for i, want := range []struct{ status, reason string }{{"recorded_receipt_unavailable", ""}, {"recorded_receipt_unavailable", "duplicate_pending"}, {"recorded_receipt_unavailable", "duplicate_pending"}} {
+		out, err := f.c.Notify(context.Background(), "session", "failed")
+		if err != nil || out.Status != want.status || out.Reason != want.reason {
+			t.Fatalf("call %d: %+v %v", i, out, err)
+		}
+	}
+	files, _ := filepath.Glob(filepath.Join(f.c.cfg.StateDir, "alerts", "*.json"))
+	if len(files) != 1 || journal != 3 {
+		t.Fatalf("files=%v journal=%d", files, journal)
+	}
+	// Another status of the same component is a different alert and gets its file.
+	if out, err := f.c.Notify(context.Background(), "session", "ready"); err != nil || out.Reason != "" {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if files, _ := filepath.Glob(filepath.Join(f.c.cfg.StateDir, "alerts", "*.json")); len(files) != 2 {
+		t.Fatalf("files=%v", files)
+	}
+	// A journal failure on the duplicate is reported as such, still without a second file.
+	f.c.cfg.Runner, f.c.recovery.cfg.Runner = recoveryTestRunner(func(ctx context.Context, cmd Command) (CommandResult, error) {
+		if cmd.Name == "systemd-cat" {
+			return CommandResult{ExitCode: 1}, nil
+		}
+		return CommandResult{ExitCode: 7}, nil
+	}), nil
+	f.c.recovery.cfg.Runner = f.c.cfg.Runner
+	if out, err := f.c.Notify(context.Background(), "session", "failed"); err != nil || out.Status != "recorded_receipt_unavailable" || out.Reason != "journal_unavailable" {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if files, _ := filepath.Glob(filepath.Join(f.c.cfg.StateDir, "alerts", "*.json")); len(files) != 2 {
+		t.Fatalf("files=%v", files)
+	}
+}
+
 func TestAsynchronousNotificationFailureDoesNotRewriteServiceResult(t *testing.T) {
 	for _, transport := range []bool{false, true} {
 		t.Run(map[bool]string{false: "nonzero", true: "transport"}[transport], func(t *testing.T) {
