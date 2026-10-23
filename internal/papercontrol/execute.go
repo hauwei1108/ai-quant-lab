@@ -267,18 +267,23 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		}
 	case "bootstrap":
 		// The Owner's first install on a prepared host: `bootstrap <image>
-		// [<daily-context-path>]`. It refuses a host that already has a Paper.
-		if count(1) || count(2) {
-			initialContext := ""
-			if count(2) {
-				initialContext = values[1]
+		// <daily-context-path>`. The first daily Context is required: every
+		// later candidate derives its scope and validity from the active one,
+		// and bootstrap refuses a host that already has a Paper, so a host
+		// installed without it could never be activated.
+		if count(2) {
+			if values[1] == "" {
+				return nil, fail("bootstrap_context_required")
 			}
 			unlock, err := c.recovery.lock(ctx, "control.lock")
 			if err != nil {
 				return nil, err
 			}
 			defer unlock()
-			return Bootstrap(ctx, c.cfg, values[0], initialContext)
+			return Bootstrap(ctx, c.cfg, values[0], values[1])
+		}
+		if count(1) {
+			return nil, fail("bootstrap_context_required")
 		}
 	case "logs":
 		if count(2) {

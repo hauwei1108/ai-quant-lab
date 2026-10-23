@@ -102,10 +102,11 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("aws ", watchdog)
         self.assertIn("systemd-cat -t aiql-alert -p err", watchdog)
         self.assertIn("for attempt in $(seq 1 18)", self.host_control_script)
-        self.assertIn("if mountpoint -q /srv/aiql", self.host_control_script)
+        # /srv/aiql is a plain directory on a local host unless the Owner mounts
+        # a volume there; the release pointer alone decides whether to heal.
+        self.assertNotIn("mountpoint -q /srv/aiql", self.host_control_script)
         self.assertIn("! test -e \"$recovery_gate\"", self.host_control_script)
-        self.assertNotIn('if mountpoint -q /srv/aiql && ! test -e "$recovery_gate"', self.host_control_script)
-        self.assertIn('if mountpoint -q /srv/aiql && test -s /srv/aiql/deployments/paper.current; then', self.host_control_script)
+        self.assertIn('if test -s /srv/aiql/deployments/paper.current; then', self.host_control_script)
         self.assertIn('if ! test -e "$recovery_gate"; then', self.host_control_script)
         self.assertIn('test -e "$host_broker_required"', self.host_control_script)
 

@@ -630,6 +630,32 @@ func TestRunHostToolRoutesHistoricalReadsToTheBoundedWorkerAndTheRestToThePaperI
 	f.assertNoPrivateOutput()
 }
 
+func TestStatusWithoutAnActiveContextStillShowsTheHostAndStaysUnknown(t *testing.T) {
+	f, c, _, _ := hostActionsHost(t)
+	ctx := context.Background()
+	// A fresh host before its first migrate-daily, or one whose Context
+	// safe-close retired, has no Runtime Context to observe.
+	if err := os.Remove(c.recovery.contextPath); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	state, err := c.Status(ctx)
+	host := recoveryMap(state["host"])
+	if err != nil || state["status"] != "unknown" || state["reason"] != "portfolio_context_unavailable" || state["safe_for_resume"] != false || state["simulation"] != true || state["live_effect"] != "none" || state["control_plane_verified"] != false || state["runtime_started"] != false || state["full_cycle_completed"] != false || recoveryMap(host["containers"])["paper"] == nil {
+		t.Fatalf("status: %s %v", recoveryCanonical(state), err)
+	}
+	if _, ok := state["alerts_pending"]; !ok {
+		t.Fatalf("alerts missing: %s", recoveryCanonical(state))
+	}
+	// A pending Runtime command still marks the terminal unknown.
+	if err := os.WriteFile(filepath.Join(c.recovery.host, "runtime-command.pending.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if state, err = c.Status(ctx); err != nil || state["runtime_terminal"] != "unknown" || state["safe_for_resume"] != false {
+		t.Fatalf("pending runtime command: %s %v", recoveryCanonical(state), err)
+	}
+	assertPaperUntouched(t, f)
+}
+
 func TestStageLiveFollowsTheHealthyPaperImageAndNeverStartsLive(t *testing.T) {
 	f, _, d, _ := hostActionsHost(t)
 	ctx := context.Background()
@@ -643,6 +669,15 @@ func TestStageLiveFollowsTheHealthyPaperImageAndNeverStartsLive(t *testing.T) {
 	}
 	if pointer, _ := deploymentPointer(f.cfg, "live"); pointer != f.image {
 		t.Fatalf("live pointer %q", pointer)
+	}
+	// Bootstrap leaves exactly this state: a Live pointer and a skeleton that
+	// never ran, so it has no database. Restaging it still works.
+	if recoveryExists(filepath.Join(f.cfg.Root, "live", "runtime", "runtime.sqlite3")) {
+		t.Fatal("the never-started Live skeleton has a database")
+	}
+	value, err = d.StageLive(ctx)
+	if err != nil || value["status"] != "live_skeleton_staged" || value["image"] != f.image || f.count("docker start aiql-live") != 0 || f.count("docker create --pull never --name aiql-live ") != 2 {
+		t.Fatalf("restage after bootstrap: value=%s err=%v", recoveryCanonical(value), err)
 	}
 	// Paper must run the current image healthily, and no Recovery Gate may stand.
 	f.health = []string{"running starting"}
@@ -660,7 +695,7 @@ func TestStageLiveFollowsTheHealthyPaperImageAndNeverStartsLive(t *testing.T) {
 	if _, err := d.StageLive(ctx); err == nil || PublicError(err, nil).Code != "recovery_gate_present" {
 		t.Fatalf("gated: %v", err)
 	}
-	if f.count("docker create --pull never --name aiql-live ") != 1 {
+	if f.count("docker create --pull never --name aiql-live ") != 2 {
 		t.Fatalf("refused stagings created a skeleton: %v", f.calls)
 	}
 }

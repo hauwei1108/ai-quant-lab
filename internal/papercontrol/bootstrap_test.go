@@ -63,6 +63,23 @@ func TestBootstrapHostFailsClosedWhenAToolIsMissingOrAPathIsNotADirectory(t *tes
 	if _, err := BootstrapHost(context.Background(), f.cfg); err == nil || PublicError(err, nil).Code != "bootstrap_docker_unavailable" || f.count("groupadd") != 0 {
 		t.Fatalf("host without docker prepared: %v %v", err, f.calls)
 	}
+	// Python is named before its version, and the version before venv: the
+	// Host Broker venv installs offline from wheels for CPython 3.9 to 3.13.
+	for missing, code := range map[string]string{
+		"--version":              "bootstrap_python_unavailable",
+		"sys.version_info[:2]":   "bootstrap_python_version_unsupported",
+		"import ensurepip, venv": "bootstrap_python_venv_unavailable",
+	} {
+		f.cfg.Runner = recoveryTestRunner(func(ctx context.Context, c Command) (CommandResult, error) {
+			if c.Name == "python3" && strings.Contains(strings.Join(c.Args, " "), missing) {
+				return CommandResult{ExitCode: 1}, nil
+			}
+			return f.run(ctx, c)
+		})
+		if _, err := BootstrapHost(context.Background(), f.cfg); err == nil || PublicError(err, nil).Code != code || f.count("groupadd") != 0 {
+			t.Fatalf("python probe %q: %v", missing, err)
+		}
+	}
 	f.cfg.Runner = recoveryTestRunner(f.run)
 	if err := os.MkdirAll(filepath.Dir(f.cfg.StateDir), 0o755); err != nil {
 		t.Fatal(err)
@@ -163,6 +180,18 @@ func TestBootstrapRefusesAHostThatAlreadyHasAPaperOrLacksTheControlBundle(t *tes
 	f := prepared(t)
 	if _, err := Bootstrap(context.Background(), f.cfg, f.image, ""); err == nil || PublicError(err, nil).Code != "bootstrap_control_not_installed" || len(f.calls) != 0 {
 		t.Fatalf("host without the control bundle accepted: %v %v", err, f.calls)
+	}
+	// The command line requires the first daily Context: every later candidate
+	// derives from the active one, so a host bootstrapped without it could never
+	// be activated, and bootstrap cannot run twice.
+	c, err := NewController(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"bootstrap", f.image}, {"bootstrap", f.image, ""}} {
+		if _, err := c.Execute(context.Background(), args); err == nil || PublicError(err, nil).Code != "bootstrap_context_required" || len(f.calls) != 0 {
+			t.Fatalf("bootstrap %v without a Context: %v %v", args, err, f.calls)
+		}
 	}
 	f.unit()
 	f.pointer("paper", f.image)

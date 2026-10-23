@@ -5,7 +5,9 @@ live_stopped=1
 paper_container=aiql-operational
 recovery_gate=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
 host_broker_required=/srv/aiql/deployments/paper.host-broker-required
-if mountpoint -q /srv/aiql && test -s /srv/aiql/deployments/paper.current; then
+# A host without a Paper release (or whose /srv/aiql mount is missing) has no
+# paper.current: nothing to heal, and the watchdog reports Paper unhealthy.
+if test -s /srv/aiql/deployments/paper.current; then
   paper_healthy=1
   state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
   if ! test -e "$recovery_gate"; then

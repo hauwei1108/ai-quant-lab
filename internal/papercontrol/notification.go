@@ -47,6 +47,10 @@ func (c *Controller) Notify(ctx context.Context, component, status string) (Outc
 	if observationErr != nil {
 		message["observation_error"] = safeReason(observationErr, "observation_unknown")
 	} else {
+		// An unknown Runtime half keeps its classified reason in the alert.
+		if reason, _ := observed["reason"].(string); observed["status"] != "observed" && publicCodePattern.MatchString(reason) {
+			message["observation_error"] = reason
+		}
 		message["control_plane_verified"] = observed["control_plane_verified"]
 		message["runtime_started"] = observed["runtime_started"]
 		message["full_cycle_completed"] = observed["full_cycle_completed"]

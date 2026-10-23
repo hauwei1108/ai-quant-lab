@@ -56,8 +56,10 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 			return err
 		}
 	}
+	// An installed environment keeps its canonical database; the Live skeleton
+	// is never started, so it never has one and is restaged without it.
 	initialize := !recoveryExists(filepath.Join(base, "runtime", "runtime.sqlite3"))
-	if initialize && currentImage != "" {
+	if initialize && currentImage != "" && environment != "live" {
 		return fail("paper_canonical_sqlite_missing")
 	}
 	mounts := []string{}

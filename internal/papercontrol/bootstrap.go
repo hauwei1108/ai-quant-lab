@@ -36,12 +36,21 @@ func BootstrapHost(ctx context.Context, cfg Config) (map[string]any, error) {
 	if !hostPrivileged() {
 		return nil, fail("bootstrap_root_required")
 	}
-	for code, probe := range map[string][]string{
-		"bootstrap_docker_unavailable":  {"docker", "version", "--format", "{{.Server.Version}}"},
-		"bootstrap_systemd_unavailable": {"systemctl", "--version"},
-		"bootstrap_python_unavailable":  {"python3", "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)"},
+	// The Host Broker venv installs offline from the image's wheelhouse, which
+	// carries PyYAML for CPython 3.9 through 3.13 only, and needs the venv and
+	// ensurepip modules (a separate python3-venv package on Debian and Ubuntu).
+	// The probes run in order so a missing tool is named before its version.
+	for _, probe := range []struct {
+		code    string
+		command []string
+	}{
+		{"bootstrap_docker_unavailable", []string{"docker", "version", "--format", "{{.Server.Version}}"}},
+		{"bootstrap_systemd_unavailable", []string{"systemctl", "--version"}},
+		{"bootstrap_python_unavailable", []string{"python3", "--version"}},
+		{"bootstrap_python_version_unsupported", []string{"python3", "-c", "import sys; raise SystemExit(0 if (3, 9) <= sys.version_info[:2] <= (3, 13) else 1)"}},
+		{"bootstrap_python_venv_unavailable", []string{"python3", "-c", "import ensurepip, venv"}},
 	} {
-		if _, err := hostRun(ctx, cfg, code, 30*time.Second, probe[0], probe[1:]...); err != nil {
+		if _, err := hostRun(ctx, cfg, probe.code, 30*time.Second, probe.command[0], probe.command[1:]...); err != nil {
 			return nil, err
 		}
 	}

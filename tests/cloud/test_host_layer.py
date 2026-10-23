@@ -42,6 +42,26 @@ class HostLayerTests(unittest.TestCase):
         self.assertIn("docker buildx build --load", script)
         self.assertIn("--target runtime", script)
 
+    def test_every_container_the_host_creates_uses_only_a_local_image(self) -> None:
+        # A locally built image has no registry to fall back on; a pull would
+        # either fail or fetch a different image under the same name.
+        missing = []
+        go_call = re.compile(r'(?:\{|"docker", )"(?:create|run)", "--')
+        for path in sorted((ROOT / "internal/papercontrol").glob("*.go")):
+            if path.name.endswith("_test.go"):
+                continue
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if go_call.search(line) and '"--pull", "never"' not in line:
+                    missing.append(f"{path.relative_to(ROOT)}:{number}")
+        shell_call = re.compile(r"\bdocker (?:create|run)\b")
+        for path in sorted((ROOT / "deploy/host").iterdir()):
+            if not path.is_file() or path.suffix in (".service", ".timer", ".py"):
+                continue
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if shell_call.search(line) and not line.lstrip().startswith("#") and "--pull never" not in line:
+                    missing.append(f"{path.relative_to(ROOT)}:{number}")
+        self.assertEqual(missing, [])
+
     def test_the_control_plane_accepts_only_the_local_image_id(self) -> None:
         helpers = (ROOT / "internal/papercontrol/recovery_helpers.go").read_text(encoding="utf-8")
         self.assertIn("var recoveryImage = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)", helpers)

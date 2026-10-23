@@ -15,7 +15,12 @@ import (
 func (c *Controller) Status(ctx context.Context) (RecoveryResult, error) {
 	state, err := c.recovery.Observe(ctx)
 	if err != nil {
-		return state, err
+		// No active Program (a fresh host before its first migrate-daily, or
+		// after safe-close retired the Context) or a failed account read: the
+		// Runtime half is unknown and nothing may resume, but the host half
+		// and the alerts are still shown.
+		state = RecoveryResult{"status": "unknown", "reason": PublicError(err, nil).Code, "simulation": true, "live_effect": "none", "safe_for_resume": false}
+		c.recovery.projectRuntimeTerminal(state)
 	}
 	// Alerts waiting for the Owner are part of status whatever the Paper state.
 	pending, latest, alertsCode := alertSummary(c.cfg)

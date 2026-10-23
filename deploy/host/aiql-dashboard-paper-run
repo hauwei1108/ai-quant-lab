@@ -32,7 +32,7 @@ fi
 pinned=$(docker inspect --format '{{.Image}}' "$PIN_CONTAINER" 2>/dev/null || true)
 if test "$pinned" != "$image"; then
   docker rm -f "$PIN_CONTAINER" >/dev/null 2>&1 || true
-  if ! docker create --name "$PIN_CONTAINER" --network none --entrypoint /bin/true "$image" >/dev/null; then
+  if ! docker create --pull never --name "$PIN_CONTAINER" --network none --entrypoint /bin/true "$image" >/dev/null; then
     echo "aiql-dashboard-runner: the image pin could not be created; a Host image prune may remove the dashboard image" >&2
   fi
 fi
@@ -96,7 +96,7 @@ fi
 # host network: nothing on the machine other than a local reverse proxy reaches
 # it, and it reaches nothing on the host.
 printf '%s' "$secret" |
-  docker run --rm --interactive \
+  docker run --rm --interactive --pull never \
     --entrypoint /opt/aiql/bin/aiql-dashboard \
     --name aiql-dashboard-paper \
     --network bridge \
