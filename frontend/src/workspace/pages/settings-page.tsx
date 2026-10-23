@@ -103,7 +103,7 @@ function RuntimeFacts({ status }: { status: StatusResponse }) {
 const processLabels = { exit_ok: "完成", exit_failed: "失敗", started_without_terminal: "已開始" } as const;
 
 // Every stage the Operation Log holds, by its raw code (only here and on the Logs page).
-// A run without its end shows no end time: the previous run's end is not this run's.
+// A run without its end shows no end time and no error code: the previous run's are not this run's.
 function CommandTable({ commands, now }: { commands: StatusResponse["commands"]; now: number }) {
   if (commands.status !== "available") return <p className="field-hint">{commands.status === "unavailable" ? "指令紀錄無法讀取" : "未設定指令紀錄"}</p>;
   if (!commands.items.length) return <p className="field-hint">沒有指令紀錄</p>;
@@ -113,14 +113,15 @@ function CommandTable({ commands, now }: { commands: StatusResponse["commands"];
       <tbody>
         {commands.items.map((item: StatusCommand) => {
           const label = stageLabel(item.stage);
+          const unfinished = item.last_process_result === "started_without_terminal";
           return <tr key={item.stage}>
             <td data-label="指令"><code className="technical-code">{item.stage}</code>{label && <span className="fact-note">{label}</span>}</td>
             <td data-label="交易日">{item.trading_date ?? "—"}</td>
             <td data-label="結果">{item.last_process_result ? processLabels[item.last_process_result] : "結果未知"}</td>
             <td data-label="結果內容">{commandOutcomeLabel(item.last_outcome)}</td>
             <td data-label="開始">{formatEventTime(item.last_started_at, now)}</td>
-            <td data-label="結束">{item.last_process_result === "started_without_terminal" ? "—（未見結束）" : formatEventTime(item.last_terminal_at, now)}</td>
-            <td data-label="錯誤碼">{item.error_code ? <code className="technical-code">{item.error_code}</code> : "—"}</td>
+            <td data-label="結束">{unfinished ? "—（未見結束）" : formatEventTime(item.last_terminal_at, now)}</td>
+            <td data-label="錯誤碼">{!unfinished && item.error_code ? <code className="technical-code">{item.error_code}</code> : "—"}</td>
           </tr>;
         })}
       </tbody>

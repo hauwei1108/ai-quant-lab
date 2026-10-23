@@ -300,6 +300,29 @@ test("the price chart pane has the toolbar line, the sub-chart note, and one lin
   await expect(page.getByTestId("carried-entry")).toHaveText(/^進場 .*@ 44,868（不在本日圖內）$/);
 });
 
+test("an open position on a date with neither marks nor levels names its recorded prices in the one line, with no chart", async ({ page }) => {
+  let stop: number | null = 44476;
+  await page.route("**/api/history/day?*", async route => {
+    const response = await route.fetch();
+    const day = await response.json();
+    day.session.price_series = [];
+    day.session.position.stop_price_twd = stop;
+    day.trades.trades = [];
+    await route.fulfill({ response, json: day });
+  });
+  await page.goto("/?scenario=holding");
+  const empty = page.getByTestId("price-empty");
+  await expect(empty).toHaveText("今日沒有持倉期間的價格紀錄持倉中：進場 44,868 點 · 停損 44,476 點（沒有價格紀錄）");
+  await expect(section(page, "price").locator("canvas")).toHaveCount(0);
+  await expect(page.locator('[data-chart="trade-levels"]')).toHaveCount(0);
+
+  // A stop the session lacks reads "—"; the line still says the position is held.
+  stop = null;
+  await page.locator("#refresh").click();
+  await expect(empty).toContainText("持倉中：進場 44,868 點 · 停損 — 點（沒有價格紀錄）");
+  await expect(section(page, "price").locator("canvas")).toHaveCount(0);
+});
+
 test("a read failure keeps the price pane's frame and title, level with 總覽", async ({ page }) => {
   await page.goto("/?scenario=error");
   const pane = section(page, "price");
@@ -483,6 +506,25 @@ test("a failed positions read is 部位 UNKNOWN, while the rest of the page stil
   await expect(panel.locator("table")).toHaveCount(0);
   await expect(overview(page).locator(".status-item")).toHaveCount(4);
   await expect(page.locator('[data-metric="position"] .status-value')).toHaveText("1 口 · 多單");
+});
+
+test("a model ledger the server cannot read is 部位 UNKNOWN with its reason, never 目前沒有部位 or 0", async ({ page }) => {
+  await editPositions(page, positions => ({ ...positions, status: "unavailable", status_reasons: ["portfolio_ledger_unavailable"], data_status: "unavailable",
+    positions: null, pending_order: null, last_verified_state: null,
+    account: { ...positions.account, verified_equity_twd: null, captured_at: null, snapshot_age_seconds: null, realized_pnl_twd: null, unrealized_pnl_twd: null,
+      unrealized_status: "unknown", unrealized_reason: null, gross_contracts: null } }));
+  await page.goto("/?scenario=holding");
+  const panel = section(page, "position-detail");
+  const line = panel.locator(".panel-line").first();
+  await expect(line).toContainText("部位 UNKNOWN");
+  await expect(line).toContainText("沒有可用的模型帳本");
+  await expect(panel.locator("table")).toHaveCount(0);
+  await expect(panel.locator(".position-banners")).toHaveCount(0);
+  const account = panel.getByTestId("position-account");
+  await expect(account).toContainText("模型權益 —");
+  await expect(account).toContainText("自帳本開始已實現（淨） —");
+  await expect(account).toContainText("未實現合計 UNKNOWN");
+  for (const text of ["目前沒有部位", "0 口", "0 TWD"]) await expect(panel).not.toContainText(text);
 });
 
 test("today reads the model ledger's positions; a past day keeps the session row and does not read them", async ({ page }) => {

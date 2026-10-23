@@ -120,10 +120,10 @@ test("commands served from the cache while the Runtime database is unreadable sa
 });
 
 test("Settings at 1440px: the Runtime card beside the display card, with the read time, image digests, one UNKNOWN line, the commands and the alerts", async ({ page }) => {
-  // A run of the session close started 3 minutes ago without its end; its previous run's end is older.
+  // A run of the session close started 3 minutes ago without its end; its previous run failed and ended earlier.
   await editStatus(page, status => {
     const started: StatusCommand = { ...status.commands.items[0], stage: "paper-portfolio.close-session", last_process_result: "started_without_terminal",
-      last_started_at: "2026-08-26T10:27:00+08:00", last_terminal_at: "2026-08-25T13:45:01+08:00", started_sequence: 9080, terminal_sequence: 9046, last_outcome: "no_action", error_code: null, exit_code: 0 };
+      last_started_at: "2026-08-26T10:27:00+08:00", last_terminal_at: "2026-08-25T13:45:01+08:00", started_sequence: 9080, terminal_sequence: 9046, last_outcome: "no_action", error_code: "action_failed", exit_code: 1 };
     status.commands.items.push(started);
   });
   await page.goto("/?scenario=degraded#/settings");
@@ -149,7 +149,9 @@ test("Settings at 1440px: the Runtime card beside the display card, with the rea
   await expect(commands.filter({ hasText: "paper-portfolio.open-daily" })).toContainText("action_failed");
   const unfinished = commands.filter({ hasText: "paper-portfolio.close-session" });
   await expect(unfinished.locator('td[data-label="結束"]')).toHaveText("—（未見結束）");
+  await expect(unfinished.locator('td[data-label="錯誤碼"]')).toHaveText("—");
   await expect(unfinished).not.toContainText("13:45");
+  await expect(unfinished).not.toContainText("action_failed");
   await expect(runtime).toContainText("指令紀錄可能不完整");
 
   const alerts = runtime.getByRole("list", { name: "最近告警" }).getByRole("listitem");
@@ -160,6 +162,18 @@ test("Settings at 1440px: the Runtime card beside the display card, with the rea
   await expect(alerts.nth(1)).toContainText("通知 失敗");
   await expect(runtime).toContainText("共 2 筆");
   await expect(runtime.getByText("告警是否已處理：UNKNOWN（Dashboard 看不到處理紀錄）")).toHaveCount(1);
+});
+
+test("Settings after a failed /api/status read: the pill names the failure, and the card says the Runtime facts are unknown, not absent", async ({ page }) => {
+  await page.route("**/api/status", route => route.fulfill({ status: 503, json: { error: "dashboard_unavailable" } }));
+  await page.goto("/?scenario=holding#/settings");
+  await expect(pill(page).locator(".pill-label")).toHaveText("伺服器狀態讀取失敗");
+  const runtime = section(page, "runtime-status");
+  await expect(runtime.getByTestId("runtime-read")).toHaveText("伺服器狀態讀取 — · 每分鐘隨導覽列讀取");
+  await expect(runtime.locator(".panel-line")).toHaveText("伺服器狀態讀取失敗Release、image、帳本、指令與告警都未知，不是沒有。");
+  await expect(runtime.locator(".runtime-facts")).toHaveCount(0);
+  await expect(runtime.getByRole("table", { name: "指令紀錄" })).toHaveCount(0);
+  for (const text of ["沒有指令紀錄", "共 0 筆", "一致"]) await expect(runtime).not.toContainText(text);
 });
 
 test("Settings ↻ reads /api/status again and nothing else; the tick reads no page data", async ({ page }) => {

@@ -56,8 +56,9 @@ export function SessionPriceChart({ session, decision, trades, tradingDate, isTo
     <span key="counts">{counts}</span>,
     ...(carriedEntry ? [<span key="entry" data-testid="carried-entry">進場 {session.holding_since ? formatTime(session.holding_since) + " " : ""}@ {formatNumber(position.entry_price_twd)}（不在本日圖內）</span>] : []),
   ];
-  // An open position the session knows, on a date without marks or levels: its recorded prices in words.
-  const held = positionKind(position) === "open" && position.entry_price_twd !== null && position.stop_price_twd !== null;
+  // An open position the session knows, on a date without marks or levels: its recorded prices in words
+  // (a price it lacks reads "—", so the line never drops because one price is missing).
+  const held = positionKind(position) === "open";
   return <>
     <p className="chart-toolbar" data-testid="price-toolbar">
       {items.map((item, index) => <span key={item.key} className={"toolbar-item" + (item.key === "entry" ? " toolbar-item-wrap" : "")}>

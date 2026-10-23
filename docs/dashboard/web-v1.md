@@ -60,10 +60,10 @@ whether they match, one line for what the Dashboard cannot see (host state, the
 running Paper image and the Dashboard image: UNKNOWN), the session and calendar, the
 model ledger, the data sources (with the Runtime-database sentence above when it is
 unreadable, and that commands then come from the cache), the cache, every command
-stage with its raw code (a run without its end shows 未見結束, never the previous
-run's end; the log may be incomplete), and the latest alerts with their delivery,
-the total and that whether they were handled is UNKNOWN. The theme is applied before the
-first render because CSP forbids inline scripts. The time zone changes instants
+stage with its raw code (a run without its end shows 未見結束 and no error code,
+never the previous run's end or error; the log may be incomplete), and the latest
+alerts with their delivery, the total and that whether they were handled is UNKNOWN.
+The theme is applied before the first render because CSP forbids inline scripts. The time zone changes instants
 (fills, decisions, events); trading dates are always the Taipei exchange date.
 Profit is red and loss is green (Taiwan convention) through the `--pnl-up` and
 `--pnl-down` variables, and the +/- sign is always shown as well.
@@ -166,7 +166,8 @@ window shown.
   pins or a tick at its one pin; there is no price line and no entry-price line,
   and the note says the entry time is not a fill time. A date with neither keeps
   the full pane and shows one centred line instead of a chart (with the open
-  position's entry and stop in words when the session knows one).
+  position's entry and stop in words when the session knows one, a missing price
+  as "—").
 - Performance (`#/performance`, FreqUI's Dashboard) reads `/history/performance`
   (required), `/history/trades?limit=500` and `/portfolio/equity`; a failed trades or
   equity read is one line in its own panels, never 0 or "no trades". The toolbar

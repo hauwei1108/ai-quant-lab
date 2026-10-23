@@ -543,4 +543,14 @@ test("trade levels: pins at the ledger's recorded times, the exit labelled by it
 
   // A day whose only trade is not on the model ledger has nothing to draw.
   expect(tradeLevelsModel([trades[3]], "2026-08-26").pins).toEqual([]);
+
+  // A trade whose direction is not recorded: a neutral entry pin of its own, never long or short, and no gross points.
+  const unknown = tradeLevelsModel([trade("unknown", { direction: null, side: null, entry_recorded_at: taipei("09:05"), exit_at: taipei("09:50"), exit_price_twd: 45080, net_pnl_twd: 640 })], "2026-08-26");
+  expect(unknown.pins.map(pin => [pin.kind, pin.direction, pin.points])).toEqual([["entry_confirmed", null, null], ["exit", null, null]]);
+  const neutral = tradeLevelsOption(unknown, palette) as unknown as LevelsForTest & { series: Array<{ name: string; itemStyle?: { color: string } }> };
+  expect(neutral.series.map(series => series.id)).toEqual(["entries-unknown", "exits", "stop-unknown"]);
+  expect(neutral.series[0]).toMatchObject({ name: "進場（方向未確認）", itemStyle: { color: palette.muted } });
+  expect(neutral.tooltip.formatter({ seriesId: "entries-unknown", dataIndex: 0 })).toBe("開倉確認 09:05 · 方向未確認 · 45,000 點（成交時間未保存）");
+  expect(neutral.tooltip.formatter({ seriesId: "exits", dataIndex: 0 })).toBe("出場成交 09:50 · 45,080 點 · 毛 — 點 · 淨 +640 TWD");
+  expect(describeTradeLevels(unknown)).toContain("進場方向未確認 45,000（開倉確認 09:05）");
 });
