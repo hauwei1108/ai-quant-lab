@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { assertLogsResponse, assertPortfolioEquityResponse, assertPortfolioPositionsResponse, assertStatusResponse } from "../src/contract";
+import { assertHistoricalPerformanceResponse, assertHistoricalTradesResponse, assertLogsResponse, assertPortfolioEquityResponse, assertPortfolioPositionsResponse, assertStatusResponse } from "../src/contract";
 import { expect, test } from "./support";
 
 // The Phase 2a routes in the preview, and the shell's trading day: it is the server's
@@ -23,6 +23,58 @@ test("each Phase 2a preview route passes its contract check", async ({ request }
   const positions = await (await request.get("/api/portfolio/positions", { headers: { referer: "http://127.0.0.1:4174/?scenario=holding" } })).json();
   expect(positions.status).toBe("holding");
   expect(positions.positions).toHaveLength(1);
+});
+
+test("the degraded and unknown-day previews pass their contract checks with their missing evidence", async ({ request }) => {
+  const read = async (scenario: string, path: string) => {
+    const response = await request.get(path, { headers: { referer: `http://127.0.0.1:4174/?scenario=${scenario}` } });
+    expect(response.status(), scenario + " " + path).toBe(200);
+    return response.json();
+  };
+  for (const scenario of ["unknown-day", "degraded"]) {
+    assertPortfolioPositionsResponse(await read(scenario, "/api/portfolio/positions"));
+    for (const query of ["", "?range=7d", "?range=custom&from=2026-08-21&to=2026-08-26"]) assertPortfolioEquityResponse(await read(scenario, "/api/portfolio/equity" + query));
+    assertStatusResponse(await read(scenario, "/api/status"));
+    assertLogsResponse(await read(scenario, "/api/logs?limit=200"));
+    assertHistoricalPerformanceResponse(await read(scenario, "/api/history/performance?range=all"));
+    assertHistoricalTradesResponse(await read(scenario, "/api/history/trades?range=all&limit=500"));
+  }
+  const performance = await read("unknown-day", "/api/history/performance?range=all");
+  expect([performance.metrics.first_unknown_trading_date, performance.metrics.known_through_trading_date]).toEqual(["2026-08-12", "2026-08-11"]);
+  expect(performance.daily.filter((day: { day_evidence: string }) => day.day_evidence === "pre_ledger").map((day: { trading_date: string }) => day.trading_date)).toEqual(["2026-07-06", "2026-07-07"]);
+  const positions = await read("degraded", "/api/portfolio/positions");
+  expect([positions.status, positions.pending_order.position_effect, positions.account.unrealized_status, positions.account.unrealized_reason, positions.account.unrealized_pnl_twd])
+    .toEqual(["unknown", "Close", "unknown", "pending_order", null]);
+  const equity = await read("degraded", "/api/portfolio/equity?range=all");
+  expect([equity.summary.missed_gap_count, equity.summary.max_drawdown_status, equity.summary.end_status, equity.summary.current_drawdown_twd]).toEqual([2, "lower_bound", "stale", null]);
+  expect(equity.points.filter((point: { kind: string }) => point.kind === "gap")).toHaveLength(2);
+  const status = await read("degraded", "/api/status");
+  expect(status.commands.items.map((item: { stage: string; last_process_result: string }) => [item.stage, item.last_process_result]))
+    .toEqual([["paper-portfolio.open-daily", "exit_failed"], ["paper-portfolio.poll-risk", "exit_ok"]]);
+  expect([status.alerts.recorded_total, status.alerts.latest.map((alert: { severity: string }) => alert.severity)]).toEqual([2, ["warning", "critical"]]);
+  const logs = await read("degraded", "/api/logs?limit=200");
+  expect([logs.scan_truncated, logs.mode_mismatch_rows]).toEqual([true, 3]);
+  expect(logs.rows.filter((row: { row_status: string }) => row.row_status === "invalid")).toHaveLength(1);
+  expect(new Set(logs.rows.map((row: { details_status: string }) => row.details_status))).toEqual(new Set(["allowlisted", "omitted_size", "invalid_json", "none"]));
+});
+
+test("a stopped service answers only its status, from the cache when it still holds the Operation Log", async ({ request }) => {
+  for (const scenario of ["stopped", "stopped-cache"]) {
+    const headers = { referer: `http://127.0.0.1:4174/?scenario=${scenario}` };
+    for (const path of ["/api/history/day?trading_date=2026-08-26", "/api/history/performance?range=all", "/api/history/trades?range=all", "/api/portfolio/positions", "/api/portfolio/equity", "/api/logs"]) {
+      const response = await request.get(path, { headers });
+      expect([response.status(), await response.json()], scenario + " " + path).toEqual([503, { error: "dashboard_unavailable" }]);
+    }
+    const response = await request.get("/api/status", { headers });
+    expect(response.status()).toBe(200);
+    const status = await response.json();
+    assertStatusResponse(status);
+    const cached = scenario === "stopped-cache";
+    expect([status.data_status, status.data_sources.runtime_db, status.data_sources.operation_log, status.ledger.status, status.ledger.reason, status.alerts.status])
+      .toEqual(["partial", "unavailable", cached ? "available" : "unavailable", "unavailable", "runtime_db_unavailable", "unavailable"]);
+    expect([status.commands.status, status.commands.items.length > 0, status.cache.state]).toEqual(cached ? ["available", true, "warm"] : ["unavailable", false, "empty"]);
+    expect(status.clock.current_trading_date).toBe("2026-08-26");
+  }
 });
 
 test("the preview rejects the Phase 2a queries the Go server rejects", async ({ request }) => {

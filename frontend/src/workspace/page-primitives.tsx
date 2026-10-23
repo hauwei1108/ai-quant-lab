@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { dataStatusLabel, formatClock } from "../format";
+import { dataStatusLabel, formatClock, formatEventTime } from "../format";
 import { useSettings } from "../settings";
-import type { APIDataStatus, HistoryRange } from "../types";
+import type { APIDataStatus, APIMeta, HistoryRange } from "../types";
 import { publishPageStatus, type StatusTone } from "./page-status";
 import type { AsyncState } from "./types";
 
@@ -50,13 +50,19 @@ export interface PageStatusInput {
   openCount?: number | null;
 }
 
+// Partial and unknown data are a warning; unavailable and empty carry no data at all.
+const dataTone = (status: APIDataStatus): StatusTone => (status === "complete" ? "ok" : status === "partial" || status === "unknown" ? "warn" : "unknown");
+
 // A history read's own evidence status (the routes without a position).
 export function historyStatus(data: { data_status: APIDataStatus; available_to: string | null } | null): PageStatusInput | undefined {
   if (!data) return undefined;
-  const label = dataStatusLabel(data.data_status);
-  // Partial and unknown data are a warning; unavailable and empty carry no data at all.
-  const tone: StatusTone = data.data_status === "complete" ? "ok" : data.data_status === "partial" || data.data_status === "unknown" ? "warn" : "unknown";
-  return { tone, label, eventLabel: "資料至", eventText: data.available_to };
+  return { tone: dataTone(data.data_status), label: dataStatusLabel(data.data_status), eventLabel: "資料至", eventText: data.available_to };
+}
+
+// An /api/* read's own evidence status (logs): the newest record it saw.
+export function apiStatus(meta: Pick<APIMeta, "data_status" | "evidence_as_of"> | null): PageStatusInput | undefined {
+  if (!meta) return undefined;
+  return { tone: dataTone(meta.data_status), label: dataStatusLabel(meta.data_status), eventLabel: "最新紀錄", eventText: meta.evidence_as_of === null ? null : formatEventTime(meta.evidence_as_of) };
 }
 
 function usePublishedStatus(page: string, state: AsyncState<unknown> | undefined, status: PageStatusInput | undefined) {

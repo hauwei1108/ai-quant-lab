@@ -4,7 +4,7 @@
 // status.go, logs.go). No account, database or network reader.
 import type {
   APIMeta, EquityPoint, HistoricalDayResponse, HistoricalOperationsResponse, HistoricalPerformanceResponse, HistoricalTrade, LogRow, LogsResponse,
-  PortfolioEquityResponse, PortfolioLot, PortfolioPositionsResponse, StatusResponse,
+  PortfolioEquityResponse, PortfolioLot, PortfolioPositionsResponse, StatusCommand, StatusResponse,
 } from "../src/types";
 import { DASHBOARD_SCHEMA_VERSION } from "../src/contract";
 import { at, iso } from "./market";
@@ -17,8 +17,10 @@ function meta(now: string, data_status: APIMeta["data_status"], evidence_as_of: 
     integrity: { chain: "verified", ledger: "verified", evidence_tail_sequence: 4120, untrusted_from_sequence: null, reason: null } };
 }
 
-// The open Portfolio lots of a day, as the book now.
-export function previewPositions(day: HistoricalDayResponse | undefined, now: string): PortfolioPositionsResponse {
+// The open Portfolio lots of a day, as the book now. The account's realized P&L is the
+// trusted ledger's lifetime net realized (portfolio_positions.go): every closed Portfolio
+// round trip of the world, never a fallback 0.
+export function previewPositions(day: HistoricalDayResponse | undefined, rows: HistoricalTrade[], now: string): PortfolioPositionsResponse {
   const open = (day?.trades.trades ?? []).filter(row => row.source === "portfolio_ledger" && row.lifecycle === "open");
   const unrealized = day?.pnl.current_unrealized_pnl_twd ?? null;
   const lots: PortfolioLot[] = open.map((row: HistoricalTrade) => ({
@@ -31,22 +33,25 @@ export function previewPositions(day: HistoricalDayResponse | undefined, now: st
     unrealized_basis: open.length === 1 && unrealized !== null ? "single_lot_account_residual" : null,
     unknown_fields: ["entry_at", ...(open.length === 1 && unrealized !== null ? [] : ["unrealized_pnl_twd"])],
   }));
-  const realized = day?.pnl.cumulative_realized_pnl_twd ?? 0;
+  const realized = rows.filter(row => row.source === "portfolio_ledger" && row.lifecycle === "closed" && row.net_pnl_twd !== null).reduce((sum, row) => sum + row.net_pnl_twd!, 0);
+  // A held book without a mark has no account snapshot to price it (no_snapshot).
   const known = lots.length === 0 || unrealized !== null;
+  const unrealizedNow = lots.length ? unrealized : 0;
   return {
-    ...meta(now, known ? "complete" : "partial", day?.evidence_as_of ?? null, known ? [] : ["account.unrealized_pnl_twd"]),
+    ...meta(now, known ? "complete" : "partial", day?.evidence_as_of ?? null, known ? [] : ["account.verified_equity_twd", "account.unrealized_pnl_twd"]),
     status: lots.length ? "holding" : "flat", status_reasons: [],
     ledger: { revision: 412, event_sequence: 4118, recorded_at: day?.evidence_as_of ?? now, integrity: "verified", untrusted_from_sequence: null, untrusted_reason: null },
     last_verified_state: null, pending_order: null,
-    account: { basis: "model_200k", model_capital_twd: modelCapital, verified_equity_twd: Math.floor(modelCapital + realized + (unrealized ?? 0)), captured_at: day?.evidence_as_of ?? now,
-      snapshot_age_seconds: 30, realized_pnl_twd: realized, unrealized_pnl_twd: lots.length ? unrealized : 0, unrealized_status: lots.length ? (unrealized === null ? "unknown" : "known") : "zero_flat",
-      unrealized_reason: null, gross_contracts: lots.reduce((sum, lot) => sum + lot.contracts, 0) },
+    account: { basis: "model_200k", model_capital_twd: modelCapital, verified_equity_twd: unrealizedNow === null ? null : Math.floor(modelCapital + realized + unrealizedNow),
+      captured_at: known ? day?.evidence_as_of ?? now : null, snapshot_age_seconds: known ? 30 : null, realized_pnl_twd: realized, unrealized_pnl_twd: unrealizedNow,
+      unrealized_status: lots.length ? (known ? "known" : "unknown") : "zero_flat", unrealized_reason: known ? null : "no_snapshot",
+      gross_contracts: lots.reduce((sum, lot) => sum + lot.contracts, 0) },
     positions: lots,
   };
 }
 
 // One flat_realized point at each known day's close, from the performance's cumulative net.
-export function previewEquity(performance: HistoricalPerformanceResponse, now: string, maxPoints: number): PortfolioEquityResponse {
+export function previewEquity(performance: HistoricalPerformanceResponse, now: string, maxPoints: number, ledgerStart: string): PortfolioEquityResponse {
   const points: EquityPoint[] = [];
   let highWater = 0, maxDrawdown = 0, maxDrawdownAt: string | null = null, peak = -Infinity, trough = Infinity, peakAt: string | null = null, troughAt: string | null = null;
   for (const point of performance.daily) {
@@ -62,10 +67,12 @@ export function previewEquity(performance: HistoricalPerformanceResponse, now: s
   }
   const first = points[0], last = points[points.length - 1];
   const returned = points.slice(-maxPoints);
+  // portfolio_equity.go: observed days before the ledger start are left out, and said so.
+  const preLedger = performance.daily.some(point => point.day_evidence === "pre_ledger" && point.data_status !== "empty") ? ["equity.pre_ledger_days_excluded"] : [];
   return {
-    ...meta(now, points.length ? (performance.data_status === "complete" ? "complete" : "partial") : "unknown", last?.at ?? null, []),
+    ...meta(now, points.length ? (performance.data_status === "complete" && !preLedger.length ? "complete" : "partial") : "unknown", last?.at ?? null, preLedger),
     basis: "model_200k", model_capital_twd: modelCapital,
-    window: { range: performance.range, from: performance.requested_from || null, to: performance.requested_to || null, ledger_start_trading_date: performance.available_from, date_basis: "cycle_trading_day" },
+    window: { range: performance.range, from: performance.requested_from || null, to: performance.requested_to || null, ledger_start_trading_date: ledgerStart, date_basis: "cycle_trading_day" },
     summary: {
       start_equity_twd: first?.equity_twd ?? null, start_at: first?.at ?? null, end_equity_twd: last?.equity_twd ?? null, end_at: last?.at ?? null, end_status: last ? "current" : "unknown",
       change_twd: first && last ? last.equity_twd! - first.equity_twd! : null, return_pct: first && last ? (last.equity_twd! - first.equity_twd!) / first.equity_twd! * 100 : null,
@@ -80,9 +87,30 @@ export function previewEquity(performance: HistoricalPerformanceResponse, now: s
   };
 }
 
-// The Dashboard status: the preview clock's trading day and a warm cache.
-export function previewStatus(today: string, now: string, operations: HistoricalOperationsResponse): StatusResponse {
-  const items = [...new Map(operations.events.filter(event => /^(paper-portfolio|paper-day)\./.test(event.original_stage ?? "")).map(event => [event.original_stage!, event])).values()];
+// A command's latest run under today's Portfolio cycle: started a second before its end.
+export function previewCommand(today: string, stage: string, terminal: string, result: "exit_ok" | "exit_failed", outcome: NonNullable<StatusCommand["last_outcome"]>, sequence: number): StatusCommand {
+  const failed = result === "exit_failed";
+  return { stage, cycle_id: "agent-paper-" + today.replaceAll("-", ""), trading_date: today, date_basis: "cycle", last_process_result: result,
+    last_started_at: iso(Date.parse(terminal) - 1000), last_terminal_at: terminal, started_sequence: sequence, terminal_sequence: sequence + 1,
+    error_code: failed ? "action_failed" : null, exit_code: failed ? 1 : 0, last_outcome: outcome };
+}
+
+// The day's Portfolio commands as the scenario clock has reached them (the stages the
+// quant-cloud-runtime CLI logs for the Host's day work): the 08:47 open from the daily
+// selection, the last risk poll (13:42 once the session closed) and the 13:45 session close.
+function previewCommands(today: string, now: string, opened: boolean): StatusCommand[] {
+  const closed = Date.parse(now) >= at(today, "13:45:00");
+  const poll = closed ? iso(at(today, "13:42:00")) : iso(Date.parse(now) - 30_000);
+  return [
+    previewCommand(today, "paper-portfolio.open-daily", iso(at(today, "08:47:00")), "exit_ok", opened ? "opened" : "no_action", 9001),
+    previewCommand(today, "paper-portfolio.poll-risk", poll, "exit_ok", "no_action", 9040),
+    ...(closed ? [previewCommand(today, "paper-portfolio.close-session", iso(at(today, "13:45:00")), "exit_ok", "no_action", 9046)] : []),
+  ];
+}
+
+// The Dashboard status: the preview clock's trading day and a warm cache. opened: a
+// Portfolio lot was entered today.
+export function previewStatus(today: string, now: string, opened: boolean): StatusResponse {
   return {
     ...meta(now, "complete", now, ["status.host_state", "status.running_paper_image", "status.dashboard_image", "alerts.resolution"]),
     clock: { current_trading_date: today, session: "day", calendar: "available" },
@@ -91,10 +119,7 @@ export function previewStatus(today: string, now: string, operations: Historical
       paper_image: { bound_digest: previewDigest, recorded_digest: previewDigest, recorded_at: iso(at(today, "08:20:00")), recorded_source: "decision_worker_receipt" },
     },
     ledger: { status: "verified", revision: 412, event_sequence: 4118, reason: null, cycle_trading_date: today, recorded_at: now, pending_order: false, integrity_reasons: [] },
-    commands: { source: "operation_log", completeness: "unknown", status: "available", items: items.map(event => ({
-      stage: event.original_stage!, cycle_id: event.cycle_id, trading_date: event.trading_date, date_basis: "cycle", last_process_result: event.status === "failed" ? "exit_failed" : "exit_ok",
-      last_started_at: event.at, last_terminal_at: event.at, started_sequence: null, terminal_sequence: null, error_code: event.error_code ?? null, exit_code: event.status === "failed" ? 1 : 0,
-      last_outcome: event.original_stage!.startsWith("paper-portfolio.") ? "unknown" : null })) },
+    commands: { source: "operation_log", completeness: "unknown", status: "available", items: previewCommands(today, now, opened) },
     alerts: { status: "available", recorded_total: 0, resolution: "unknown", latest: [] },
     cache: { state: "warm", runtime_tail_sequence: 4120, operation_log_tail_sequence: 9050, retained_bytes: 12_400_000, budget_bytes: 50_331_648, equity_bytes: 410_000,
       equity_budget_bytes: 8_388_608, retained_bytes_per_trading_day: 300_000, revalidation_passes: 3, last_revalidation_at: now },

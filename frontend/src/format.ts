@@ -1,4 +1,5 @@
-import type { APIDataStatus, PositionView } from "./types";
+import { afterFirstUnknown, dayKind } from "./charts/aggregate";
+import type { APIDataStatus, PerformancePoint, PositionView } from "./types";
 
 const numberFormatter = new Intl.NumberFormat("zh-TW", {
   maximumFractionDigits: 2,
@@ -127,7 +128,7 @@ export const labels: Record<string, string> = {
   audit_pending: "核對尚未完成",
   regime_not_applicable: "市場狀態不適用",
   broker_profit_loss_report: "券商損益報告",
-  portfolio_ledger: "Portfolio 帳本",
+  portfolio_ledger: "模型帳本",
   completed_cash: "完整空手日",
 
   // Outcomes and schedules of the Paper session observation.
@@ -189,6 +190,14 @@ export const labels: Record<string, string> = {
   pending_order: "未完成委託",
   risk_evidence_invalid: "風控證據無效",
   entry_execution_outcome: "進場執行結果",
+  // Why a trading day's net is unknown (performance_days.go).
+  day_not_closed: "交易日未結算",
+  non_portfolio_trading_evidence: "當日有模型帳本以外的交易",
+  exit_attribution_conflict: "出場歸屬衝突",
+  ledger_untrusted: "帳本未通過驗證",
+  portfolio_ledger_unavailable: "沒有可用的模型帳本",
+  mode_has_no_portfolio_ledger: "此模式沒有模型帳本",
+  calendar_unavailable: "交易日曆無法使用",
   // Exit reasons.
   protective_stop: "保護性停損",
   signal_exit: "訊號出場",
@@ -275,6 +284,70 @@ export function formatPercent(value: number | null | undefined): string {
   return value === null || value === undefined || Number.isNaN(value)
     ? "—"
     : `${numberFormatter.format(value * 100)}%`;
+}
+
+// A value that is already a percent (the equity *_pct: 0.399 means 0.399%), so it is
+// not multiplied like formatPercent's fractions.
+export function formatPercentValue(value: number | null | undefined, signed = false): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "—";
+  return (signed && value > 0 ? "+" : "") + numberFormatter.format(value) + "%";
+}
+
+// An image digest shortened to its first 12 hex characters; anything else is not shown as one.
+export function formatDigest(value: string | null | undefined): string {
+  const match = /^sha256:([0-9a-f]{64})$/.exec(value ?? "");
+  return match ? "sha256:" + match[1].slice(0, 12) + "…" : "—";
+}
+
+const secondsFormatter = new Intl.NumberFormat("zh-TW", { maximumFractionDigits: 1 });
+export function formatDuration(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return "—";
+  return ms < 1000 ? integerFormatter.format(ms) + " 毫秒" : secondsFormatter.format(ms / 1000) + " 秒";
+}
+
+// Runtime command stages, each checked against its command in cmd/quant-cloud-runtime
+// (main.go, portfolio_active.go, night_diagnostic.go). A stage without one (a Host work
+// kind such as tick or finalize) has no label, so the caller shows its code.
+const stageLabels: Record<string, string> = {
+  "paper-portfolio.open": "開倉流程",
+  "paper-portfolio.open-daily": "每日選擇開倉流程",
+  "paper-portfolio.poll-risk": "盤中風控輪詢",
+  "paper-portfolio.close-day": "日內部位平倉",
+  "paper-portfolio.close-session": "時段收盤處理",
+  "paper-portfolio.close-all": "全部平倉",
+  "paper-portfolio.reconcile": "對帳",
+  "paper-portfolio.recover": "復原",
+  "paper-portfolio.night-session-evidence": "夜盤證據",
+};
+export function stageLabel(stage: string | null | undefined): string | null {
+  return stage ? stageLabels[stage] ?? null : null;
+}
+
+export function laneLabel(lane: string | null | undefined): string {
+  if (!lane) return "—";
+  return lane === "day" ? "日內" : lane === "multi_day" ? "跨日" : lane;
+}
+
+/** A performance day's class in words (Owner day rules); a known day after the first unknown one says so. */
+export function dayEvidenceLabel(point: PerformancePoint, firstUnknown: string | null): string {
+  const kind = dayKind(point);
+  const after = afterFirstUnknown(point, firstUnknown) ? " · 第一個未知日之後" : "";
+  switch (point.day_evidence) {
+    case "closed":
+    case "idle_flat":
+    case "proven_without_marker":
+      // A proven day without its net is not shown as proven (aggregate.ts dayKind).
+      if (kind !== "known") return "未知（沒有淨損益）";
+      return (point.day_evidence === "closed" ? "已結算" : point.day_evidence === "idle_flat" ? "帳本證明空手" : "無標記已證明") + after;
+    case "in_progress":
+      return "進行中";
+    case "pre_ledger":
+      return "帳本前";
+    case "future":
+      return "尚未到來";
+    default:
+      return "未知（" + (point.unknown_reason ? codeLabel(point.unknown_reason) ?? point.unknown_reason : "原因不明") + "）";
+  }
 }
 
 export function formatDate(value: string | null | undefined): string {

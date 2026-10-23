@@ -49,8 +49,6 @@ export interface World {
 export const expectedStages = ["preparation", "decision", "gap_check", "risk", "order", "fill", "exit", "eod", "reconcile"] as const;
 const partialMessage = "部分資料不完整；統計只使用已驗證紀錄";
 const emptyMessage = "這段期間沒有可用資料";
-// The preview's 200k model ledger starts with its first Paper day; earlier days are pre_ledger.
-export const ledgerStart = firstPaperDate;
 export const previewIntegrity: IntegrityView = { chain: "verified", ledger: "verified", evidence_tail_sequence: 4120, untrusted_from_sequence: null, reason: null };
 
 interface DayClass { date: string; evidence: DayEvidence; reason: string | null; hasEvidence: boolean }
@@ -86,11 +84,36 @@ function validDate(value: string | undefined): value is string {
   return !!value && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value;
 }
 
-export function createWorld(records: DayRecord[], options: { today: string; now: string; latestReview: DailyResearchReview | null; library: StrategyProfile[]; trials: ResearchTrial[] }): World {
+// A scenario's own versions of the Phase 2a responses, from the generated ones.
+export interface PortfolioOverrides {
+  positions?(response: PortfolioPositionsResponse): PortfolioPositionsResponse;
+  equity?(response: PortfolioEquityResponse, query: HistoryQuery): PortfolioEquityResponse;
+  status?(response: StatusResponse): StatusResponse;
+  logs?(response: LogsResponse, limit: number, before?: number, tradingDate?: string): LogsResponse;
+}
+
+export interface WorldOptions {
+  today: string; now: string; latestReview: DailyResearchReview | null; library: StrategyProfile[]; trials: ResearchTrial[];
+  // The first trading day of the 200k model ledger (default: the first Paper day); earlier days are pre_ledger.
+  ledgerStart?: string;
+  portfolio?: PortfolioOverrides;
+}
+
+// A round trip before the ledger existed is a legacy Runtime audit trip (history.go
+// runtimeRoundTrip), never a Portfolio one.
+function legacyTrip(row: HistoricalTrade): HistoricalTrade {
+  return { ...row, id: row.cycle_id + ":roundtrip", source: "runtime_evidence", entry_at: row.entry_recorded_at, lane: null, position_id: null, entry_recorded_at: null, entry_authorized_at: null,
+    stop_price_twd: null, planned_loss_twd: null, holding_trading_days: null, price_unit: null, fee_basis: row.lifecycle === "closed" ? "recorded_fee" : null, unknown_fields: [] };
+}
+
+export function createWorld(records: DayRecord[], options: WorldOptions): World {
+  const ledgerStart = options.ledgerStart ?? firstPaperDate;
   const byDate = new Map(records.map(record => [record.day.trading_date, record]));
   const observed = [...byDate.keys()].sort();
-  const rows = records.flatMap(record => record.day.trades.trades).filter((row, index, all) => all.findIndex(other => other.id === row.id) === index).sort(newestFirst);
+  const rows = records.flatMap(record => record.day.trades.trades).filter((row, index, all) => all.findIndex(other => other.id === row.id) === index)
+    .map(row => (isPortfolio(row) && row.trading_date < ledgerStart ? legacyTrip(row) : row)).sort(newestFirst);
   const { today } = options;
+  const overrides = options.portfolio ?? {};
 
   // performance_days.go classifyDay, from the day records.
   function classOf(date: string): DayClass {
@@ -289,10 +312,23 @@ export function createWorld(records: DayRecord[], options: { today: string; now:
     },
 
     // The Phase 2a routes (portfolio.ts); the status clock is the preview's trading day.
-    positions: () => previewPositions(byDate.get(today)?.day, options.now),
-    equity: (query, maxPoints) => previewEquity(world.performance(query), options.now, maxPoints),
-    status: () => previewStatus(today, options.now, world.operations({ range: "today", limit: 500 })),
-    logs: (limit, before, tradingDate) => previewLogs(world.operations({ range: "all", limit: 500 }), options.now, limit, before, tradingDate),
+    positions: () => {
+      const response = previewPositions(byDate.get(today)?.day, rows, options.now);
+      return overrides.positions ? overrides.positions(response) : response;
+    },
+    equity: (query, maxPoints) => {
+      const response = previewEquity(world.performance(query), options.now, maxPoints, ledgerStart);
+      return overrides.equity ? overrides.equity(response, query) : response;
+    },
+    status: () => {
+      const opened = rows.some(row => isPortfolio(row) && row.entry_trading_date === today);
+      const response = previewStatus(today, options.now, opened);
+      return overrides.status ? overrides.status(response) : response;
+    },
+    logs: (limit, before, tradingDate) => {
+      const response = previewLogs(world.operations({ range: "all", limit: 500 }), options.now, limit, before, tradingDate);
+      return overrides.logs ? overrides.logs(response, limit, before, tradingDate) : response;
+    },
   };
   return world;
 }
