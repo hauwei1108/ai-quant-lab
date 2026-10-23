@@ -54,15 +54,6 @@ func TestRoundTripNightFillIsDatedToItsTradingDay(t *testing.T) {
 	if trip.EntryAt != nil || !contains(trip.UnknownFields, "entry_at") || trip.EntryRecordedAt == nil || trip.EntryAuthorizedAt == nil || valueOrEmpty(trip.PriceUnit) != priceUnitIndexPoints || valueOrEmpty(trip.FeeBasis) != feeBasisModelCost || valueOrEmpty(trip.Lane) != "day" {
 		t.Fatalf("trip provenance=%+v", trip)
 	}
-	daily, err := reader.Trades(context.Background(), "2026-09-21", 20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, trade := range daily.Trades {
-		if trade.Effect == "entry" && (valueOrEmpty(trade.Side) != "Sell" || valueOrEmpty(trade.Direction) != "short" || valueOrEmpty(trade.Contract) != "TMF202610") {
-			t.Fatalf("a short entry shows as %+v", trade)
-		}
-	}
 	if day := classesByDate(t, performanceOf(t, reader, septemberRange(18, 21)))["2026-09-21"]; day.DayEvidence != string(dayClosed) || !samePointer(day.NetRealizedPNLTWD, float64Ptr(240)) {
 		t.Fatalf("Monday %+v", day)
 	}
@@ -197,8 +188,14 @@ func TestRoundTripPropertiesOnRandomHistories(t *testing.T) {
 	}
 }
 
+// dayPNL is the P&L view of /history/day for date.
+func dayPNL(reader *Reader, date string) (PNLResponse, error) {
+	day, err := reader.HistoricalDay(context.Background(), date)
+	return day.PNL, err
+}
+
 // TestPNLKeepsV1MeaningOnNormalData: on the production-writer fixture the
-// daily /pnl values equal the v1 per-date fold for every date with ledger
+// day's P&L values equal the v1 per-date fold for every date with ledger
 // rows (no late confirmation), and the v2 rules apply only where v1 guessed:
 // a held book's mark that is not the last session's (polled until 10:00 on
 // 2026-09-22 and read at 14:30: that day and the two later dates) is null
@@ -214,7 +211,7 @@ func TestPNLKeepsV1MeaningOnNormalData(t *testing.T) {
 	for day := time.Date(2026, 9, 14, 0, 0, 0, 0, taipei); !day.After(time.Date(2026, 9, 24, 0, 0, 0, 0, taipei)); day = day.AddDate(0, 0, 1) {
 		date := day.Format(time.DateOnly)
 		v1 := referenceExtractAgentData(context.Background(), source.events, nil, date).portfolioPNL
-		pnl, err := reader.PNL(context.Background(), date)
+		pnl, err := dayPNL(reader, date)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -252,7 +249,7 @@ func TestPNLRefusesGuessedValues(t *testing.T) {
 		f := newLedgerFixture(t)
 		f.w.initial("2026-09-15", septemberAt(15, 8, 40))
 		f.dayRound(15, 23000, 23050, true)
-		pnl, err := f.reader(septemberAt(16, 9, 0), ModePaper).PNL(context.Background(), "2026-09-15")
+		pnl, err := dayPNL(f.reader(septemberAt(16, 9, 0), ModePaper), "2026-09-15")
 		if err != nil || !samePointer(pnl.TodayNetPNLTWD, float64Ptr(340)) || pnl.EvidenceStatus != "observed" {
 			t.Fatalf("pnl=%+v %v", pnl, err)
 		}
@@ -261,7 +258,7 @@ func TestPNLRefusesGuessedValues(t *testing.T) {
 		f := newLedgerFixture(t)
 		f.w.initial("2026-09-16", septemberAt(15, 8, 40))
 		f.w.snapshot("2026-09-15", septemberAt(15, 9, 0), 0)
-		pnl, err := f.reader(septemberAt(17, 9, 0), ModePaper).PNL(context.Background(), "2026-09-15")
+		pnl, err := dayPNL(f.reader(septemberAt(17, 9, 0), ModePaper), "2026-09-15")
 		if err != nil || pnl.TodayNetPNLTWD != nil || !contains(pnl.UnknownFields, "pnl.today_net_baseline") || pnl.CumulativePNLTWD == nil {
 			t.Fatalf("pnl=%+v %v", pnl, err)
 		}
@@ -272,7 +269,7 @@ func TestPNLRefusesGuessedValues(t *testing.T) {
 		f.w.completed("2026-09-15", septemberAt(15, 13, 46))
 		f.w.open("2026-09-16", multidaypaper.MultiDayLane, multidaypaper.Long, 23000, septemberAt(16, 9, 0))
 		reader := f.reader(septemberAt(16, 10, 0), ModePaper)
-		pnl, err := reader.PNL(context.Background(), "2026-09-16")
+		pnl, err := dayPNL(reader, "2026-09-16")
 		if err != nil || pnl.TodayNetPNLTWD != nil || pnl.CumulativePNLTWD != nil || pnl.CurrentUnrealizedPNLTWD != nil || !contains(pnl.UnknownFields, "pnl.unrealized_mark") {
 			t.Fatalf("pnl=%+v %v", pnl, err)
 		}
@@ -285,7 +282,7 @@ func TestPNLRefusesGuessedValues(t *testing.T) {
 		f := newLedgerFixture(t)
 		f.w.initial("2026-09-15", septemberAt(15, 8, 40))
 		f.w.rows(f.w.ledger.intentOpen(fixtureCycle("2026-09-15"), lotSpec{lane: multidaypaper.DayLane, side: multidaypaper.Long, entry: 23000}, septemberAt(15, 9, 0))...)
-		pnl, err := f.reader(septemberAt(15, 14, 30), ModePaper).PNL(context.Background(), "2026-09-15")
+		pnl, err := dayPNL(f.reader(septemberAt(15, 14, 30), ModePaper), "2026-09-15")
 		if err != nil || pnl.TodayNetPNLTWD != nil || pnl.CumulativePNLTWD != nil || !contains(pnl.UnknownFields, "pnl.pending_order") {
 			t.Fatalf("pnl=%+v %v", pnl, err)
 		}

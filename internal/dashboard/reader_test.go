@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -187,10 +188,11 @@ func TestReaderProjectsAuditDataThroughReadOnlyInterface(t *testing.T) {
 	}
 	defer reader.Close()
 
-	today, err := reader.Today(context.Background(), "2026-08-26")
+	day, err := reader.HistoricalDay(context.Background(), "2026-08-26")
 	if err != nil {
 		t.Fatal(err)
 	}
+	today := day.Today
 	// A verified round trip proves a flat trade, but this fixture has no
 	// completed daily run record. Reconciliation alone must not invent one.
 	if today.Mode != ModePaper || today.Status == nil || *today.Status != StatusFlat || today.Position.Contracts == nil || *today.Position.Contracts != 0 {
@@ -203,32 +205,23 @@ func TestReaderProjectsAuditDataThroughReadOnlyInterface(t *testing.T) {
 		t.Fatalf("system=%+v", today.System)
 	}
 
-	pnl, err := reader.PNL(context.Background(), "2026-08-26")
-	if err != nil {
-		t.Fatal(err)
-	}
+	pnl := day.PNL
 	if pnl.TodayRealizedPNLTWD == nil || *pnl.TodayRealizedPNLTWD != 1500 || pnl.CumulativePNLTWD == nil || *pnl.CumulativePNLTWD != 1420 {
 		t.Fatalf("pnl=%+v", pnl)
 	}
 
-	trades, err := reader.Trades(context.Background(), "2026-08-26", 20)
-	if err != nil || len(trades.Trades) != 2 || trades.TotalTrades != 2 {
-		t.Fatalf("trades=%+v err=%v", trades, err)
-	}
-	if trades.Trades[0].Effect != "exit" || trades.Trades[1].Effect != "entry" || trades.Trades[0].PriceTWD == nil {
-		t.Fatalf("trades=%+v", trades.Trades)
+	// The audited entry and exit fills are one verified round trip.
+	trades := day.Trades.Trades
+	if len(trades) != 1 || !trades[0].Verified || trades[0].Lifecycle != lifecycleClosed || trades[0].EntryPriceTWD == nil || *trades[0].EntryPriceTWD != 45_000 || trades[0].ExitPriceTWD == nil || *trades[0].ExitPriceTWD != 45_150 {
+		t.Fatalf("trades=%+v", trades)
 	}
 
-	timeline, err := reader.Timeline(context.Background(), "2026-08-26")
-	if err != nil {
-		t.Fatal(err)
-	}
+	timeline := day.Timeline
 	if len(timeline.Events) == 0 || !timelineHasStage(timeline.Events, StageDecision) || !timelineHasStage(timeline.Events, StageGapCheck) || !timelineHasStage(timeline.Events, StageEOD) || !timelineHasStage(timeline.Events, StageReconcile) {
 		t.Fatalf("timeline=%+v", timeline)
 	}
-	day, err := reader.HistoricalDay(context.Background(), "2026-08-26")
-	if err != nil || day.Session.State == nil || *day.Session.State != SessionFlat {
-		t.Fatalf("completed session=%+v err=%v", day.Session, err)
+	if day.Session.State == nil || *day.Session.State != SessionFlat {
+		t.Fatalf("completed session=%+v", day.Session)
 	}
 
 	if _, err = reader.db.ExecContext(context.Background(), "CREATE TABLE dashboard_write_probe(value TEXT)"); err == nil {
@@ -261,25 +254,22 @@ func TestReaderKeepsAgentPaperPnlAndExecutionFieldsUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	position, err := reader.Position(context.Background(), "2026-08-26")
+	day, err := reader.HistoricalDay(context.Background(), "2026-08-26")
 	if err != nil {
 		t.Fatal(err)
 	}
+	position := day.Position
 	if position.Position.Contracts == nil || *position.Position.Contracts != 1 || position.Position.Direction == nil || *position.Position.Direction != "long" || position.Position.EntryPriceTWD != nil || position.Position.CurrentPriceTWD != nil || position.Position.UnrealizedPNLTWD != nil || position.Position.StopPriceTWD != nil {
 		t.Fatalf("position=%+v", position)
 	}
 	if !contains(position.UnknownFields, "position.entry_price_twd") || !contains(position.UnknownFields, "position.stop_price_twd") {
 		t.Fatalf("unknown fields=%v", position.UnknownFields)
 	}
-	pnl, err := reader.PNL(context.Background(), "2026-08-26")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pnl.TodayRealizedPNLTWD != nil || pnl.CumulativePNLTWD != nil {
+	if pnl := day.PNL; pnl.TodayRealizedPNLTWD != nil || pnl.CumulativePNLTWD != nil {
 		t.Fatalf("Agent Paper P&L should remain unknown: %+v", pnl)
 	}
-	if status, err := reader.SystemStatus(context.Background(), "2026-08-26"); err != nil || status.Status != SystemWarning {
-		t.Fatalf("status=%+v err=%v", status, err)
+	if status := day.System; status.Status != SystemWarning {
+		t.Fatalf("status=%+v", status)
 	}
 }
 
@@ -317,22 +307,23 @@ func TestReaderUsesDelayedBrokerProfitLossObservationForItsTradingDate(t *testin
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	pnl, err := reader.PNL(context.Background(), "2026-09-23")
+	day, err := reader.HistoricalDay(context.Background(), "2026-09-23")
 	if err != nil {
 		t.Fatal(err)
 	}
+	pnl := day.PNL
 	if pnl.TodayRealizedPNLTWD == nil || *pnl.TodayRealizedPNLTWD != 0 || pnl.TodayFeesTWD == nil || *pnl.TodayFeesTWD != 0 || pnl.CumulativeRealizedPNLTWD == nil || *pnl.CumulativeRealizedPNLTWD != 0 || pnl.CumulativeFeesTWD == nil || *pnl.CumulativeFeesTWD != 0 || pnl.EvidenceStatus != "observed" || pnl.Source != "broker_profit_loss_report" {
 		t.Fatalf("verified empty broker ledger must be known zero: %+v", pnl)
 	}
 	if pnl.EvidenceAsOf == nil || !pnl.EvidenceAsOf.Equal(reportedAt) {
 		t.Fatalf("delayed report receipt time missing from evidence freshness: %+v", pnl.EvidenceAsOf)
 	}
-	bounds, err := reader.HistoryBounds(context.Background())
+	performance, err := reader.HistoricalPerformance(context.Background(), HistoryRequest{Range: HistoryRangeAll})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(bounds.ObservedDates) != 1 || bounds.ObservedDates[0] != "2026-09-23" {
-		t.Fatalf("delayed report was attributed to the observation time instead of its trading date: %+v", bounds.ObservedDates)
+	if valueOrEmpty(performance.AvailableFrom) != "2026-09-23" || valueOrEmpty(performance.AvailableTo) != "2026-09-23" {
+		t.Fatalf("delayed report was attributed to the observation time instead of its trading date: %v to %v", valueOrEmpty(performance.AvailableFrom), valueOrEmpty(performance.AvailableTo))
 	}
 }
 
@@ -356,8 +347,8 @@ func TestReaderUsesOnlyCompleteBrokerRoundTripForStrategyPerformance(t *testing.
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	pnl, err := reader.PNL(context.Background(), "2026-09-23")
-	if err != nil || pnl.TodayRealizedPNLTWD == nil || *pnl.TodayRealizedPNLTWD != 1000 || pnl.TodayFeesTWD == nil || *pnl.TodayFeesTWD != 30 {
+	day, err := reader.HistoricalDay(context.Background(), "2026-09-23")
+	if pnl := day.PNL; err != nil || pnl.TodayRealizedPNLTWD == nil || *pnl.TodayRealizedPNLTWD != 1000 || pnl.TodayFeesTWD == nil || *pnl.TodayFeesTWD != 30 {
 		t.Fatalf("pnl=%+v err=%v", pnl, err)
 	}
 	// Performance counts only the 200k model ledger: a broker report without
@@ -388,8 +379,8 @@ func TestReaderDoesNotTurnAmbiguousBrokerReportIntoProfit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	pnl, err := reader.PNL(context.Background(), "2026-09-23")
-	if err != nil || pnl.TodayRealizedPNLTWD != nil || pnl.TodayFeesTWD != nil || pnl.EvidenceStatus != "partial" {
+	day, err := reader.HistoricalDay(context.Background(), "2026-09-23")
+	if pnl := day.PNL; err != nil || pnl.TodayRealizedPNLTWD != nil || pnl.TodayFeesTWD != nil || pnl.EvidenceStatus != "partial" {
 		t.Fatalf("ambiguous report became authoritative P&L: %+v err=%v", pnl, err)
 	}
 }
@@ -459,26 +450,22 @@ func TestReaderExposesDailySelectorSeparateFromExecutionDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	today, err := reader.Today(context.Background(), "2026-09-23")
+	day, err := reader.HistoricalDay(context.Background(), "2026-09-23")
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := string(encodeJSONWithoutHTML(today))
+	raw := string(encodeJSONWithoutHTML(day.Today))
 	for _, expected := range []string{`"selection"`, `"selector_version":"2.0.0"`, `"proposal_action":"select"`, `"direction":"Sideway"`, `"volatility":"Normal"`, `"candidate_strategy_id":"tmf-sector-relative-sideway-reversal-provisional"`, `"spec_version":"2.1.0"`, `"direction_match":true`} {
 		if !strings.Contains(raw, expected) {
 			t.Fatalf("daily selector summary missing %s: %s", expected, raw)
 		}
 	}
-	timeline, err := reader.Timeline(context.Background(), "2026-09-23")
-	if err != nil {
-		t.Fatal(err)
-	}
 	original := map[string]bool{}
-	for _, event := range timeline.Events {
+	for _, event := range day.Timeline.Events {
 		original[event.OriginalStage] = true
 	}
 	if !original["paper.daily_decision.accepted"] || !original["market.regime-audit"] {
-		t.Fatalf("selector or Regime audit missing from operations timeline: %+v", timeline.Events)
+		t.Fatalf("selector or Regime audit missing from operations timeline: %+v", day.Timeline.Events)
 	}
 }
 
@@ -548,20 +535,19 @@ func TestReaderShowsVerifiedActiveAuditPosition(t *testing.T) {
 	}
 	defer reader.Close()
 
-	today, err := reader.Today(context.Background(), "2026-08-26")
+	day, err := reader.HistoricalDay(context.Background(), "2026-08-26")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if today.Status == nil || *today.Status != StatusHolding {
-		t.Fatalf("status=%v", today.Status)
+	if day.Today.Status == nil || *day.Today.Status != StatusHolding {
+		t.Fatalf("status=%v", day.Today.Status)
 	}
-	position := today.Position
+	position := day.Today.Position
 	if position.Product == nil || *position.Product != "TMF" || position.Direction == nil || *position.Direction != "long" || position.Contracts == nil || *position.Contracts != 1 || position.EntryPriceTWD == nil || *position.EntryPriceTWD != 45_000 || position.CurrentPriceTWD == nil || *position.CurrentPriceTWD != 45_100 || position.UnrealizedPNLTWD == nil || *position.UnrealizedPNLTWD != 1_000 || position.StopPriceTWD != nil {
 		t.Fatalf("position=%+v", position)
 	}
-	pnl, err := reader.PNL(context.Background(), "2026-08-26")
-	if err != nil || pnl.CumulativePNLTWD == nil || *pnl.CumulativePNLTWD != 960 {
-		t.Fatalf("pnl=%+v err=%v", pnl, err)
+	if pnl := day.PNL; pnl.CumulativePNLTWD == nil || *pnl.CumulativePNLTWD != 960 {
+		t.Fatalf("pnl=%+v", pnl)
 	}
 }
 
@@ -570,7 +556,7 @@ func TestHandlerIsGETOnlyAndDoesNotAcceptModeOverride(t *testing.T) {
 	server := httptest.NewServer(Handler(query))
 	defer server.Close()
 
-	response, err := http.Get(server.URL + "/today?trading_date=2026-08-26&mode=live")
+	response, err := http.Get(server.URL + "/history/day?trading_date=2026-08-26&mode=live")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -578,11 +564,12 @@ func TestHandlerIsGETOnlyAndDoesNotAcceptModeOverride(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("status=%d", response.StatusCode)
 	}
-	if query.todayCalls != 1 {
-		t.Fatalf("unexpected query calls=%d", query.todayCalls)
+	var day HistoricalDayResponse
+	if err = json.NewDecoder(response.Body).Decode(&day); err != nil || day.Mode != ModePaper || query.dayCalls != 1 {
+		t.Fatalf("mode=%q calls=%d err=%v", day.Mode, query.dayCalls, err)
 	}
 
-	request, err := http.NewRequest(http.MethodPost, server.URL+"/today", strings.NewReader("{}"))
+	request, err := http.NewRequest(http.MethodPost, server.URL+"/history/day", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -591,8 +578,8 @@ func TestHandlerIsGETOnlyAndDoesNotAcceptModeOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusMethodNotAllowed || query.todayCalls != 1 {
-		t.Fatalf("status=%d calls=%d", response.StatusCode, query.todayCalls)
+	if response.StatusCode != http.StatusMethodNotAllowed || query.dayCalls != 1 {
+		t.Fatalf("status=%d calls=%d", response.StatusCode, query.dayCalls)
 	}
 }
 
@@ -606,29 +593,10 @@ func TestOpenDoesNotCreateMissingRuntimeDatabase(t *testing.T) {
 	}
 }
 
-type fakeQuery struct{ todayCalls int }
+// fakeQuery is a DashboardReadModel with fixed empty responses; dayCalls
+// counts HistoricalDay calls.
+type fakeQuery struct{ dayCalls int }
 
-func (q *fakeQuery) Today(_ context.Context, date string) (TodayResponse, error) {
-	q.todayCalls++
-	value := StatusCash
-	return TodayResponse{ResponseMeta: ResponseMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, TradingDate: date, UnknownFields: []string{}}, Status: &value, StatusSource: "test", Position: PositionView{Source: "test"}, System: SystemStatusView{Status: SystemNormal, Reasons: []string{}}}, nil
-}
-func (*fakeQuery) Position(context.Context, string) (PositionResponse, error) {
-	return PositionResponse{}, nil
-}
-func (*fakeQuery) Trades(context.Context, string, int) (TradesResponse, error) {
-	return TradesResponse{}, nil
-}
-func (*fakeQuery) PNL(context.Context, string) (PNLResponse, error) { return PNLResponse{}, nil }
-func (*fakeQuery) Timeline(context.Context, string) (TimelineResponse, error) {
-	return TimelineResponse{}, nil
-}
-func (*fakeQuery) SystemStatus(context.Context, string) (SystemStatusResponse, error) {
-	return SystemStatusResponse{}, nil
-}
-func (*fakeQuery) HistoryBounds(context.Context) (HistoryBoundsResponse, error) {
-	return HistoryBoundsResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, Range: HistoryRangeAll, MissingDates: []string{}, UnknownFields: []string{}}, ObservedDates: []string{}, EvidenceSources: []string{}}, nil
-}
 func (*fakeQuery) HistoricalPerformance(context.Context, HistoryRequest) (HistoricalPerformanceResponse, error) {
 	return HistoricalPerformanceResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: APIDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Daily: []PerformancePoint{}}, nil
 }
@@ -641,7 +609,8 @@ func (*fakeQuery) HistoricalStrategies(context.Context, HistoryRequest) (Histori
 func (*fakeQuery) HistoricalOperations(context.Context, HistoryRequest) (HistoricalOperationsResponse, error) {
 	return HistoricalOperationsResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: APIDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Events: []HistoricalOperation{}}, nil
 }
-func (*fakeQuery) HistoricalDay(_ context.Context, date string) (HistoricalDayResponse, error) {
+func (q *fakeQuery) HistoricalDay(_ context.Context, date string) (HistoricalDayResponse, error) {
+	q.dayCalls++
 	value := StatusCash
 	meta := ResponseMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, TradingDate: date, UnknownFields: []string{}}
 	return HistoricalDayResponse{ResponseMeta: meta, DataStatus: APIDataEmpty, Today: TodayResponse{ResponseMeta: meta, Status: &value, StatusSource: "test", Position: PositionView{Source: "test"}, System: SystemStatusView{Status: SystemNormal, Reasons: []string{}}}}, nil
@@ -800,6 +769,5 @@ func contains(values []string, target string) bool {
 	return false
 }
 
-var _ Query = (*Reader)(nil)
 var _ DashboardReadModel = (*Reader)(nil)
 var _ DashboardReadModel = (*fakeQuery)(nil)

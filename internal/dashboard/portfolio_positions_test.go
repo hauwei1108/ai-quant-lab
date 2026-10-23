@@ -281,10 +281,10 @@ func TestPerLotUnrealized(t *testing.T) {
 	}
 }
 
-// TestDailyPositionWithholdsStaleMark: the daily position views (/today,
-// /position and /history/day, whose session panel the home page reads) show
-// the Portfolio book's unrealized P&L only when its account mark is known
-// (mark_status.go), as /api/portfolio/positions and /pnl do. A 09:30 snapshot
+// TestDailyPositionWithholdsStaleMark: the daily position views of
+// /history/day (today, position and the session panel the home page reads)
+// show the Portfolio book's unrealized P&L only when its account mark is
+// known (mark_status.go), as /api/portfolio/positions and the day's P&L do. A 09:30 snapshot
 // read at 13:30, 13:46 or 14:30 is stale: the value is null, the position is
 // not verified, position.unrealized_mark is unknown and as_of is the
 // snapshot's capture time, never the time of a later ledger row.
@@ -301,21 +301,11 @@ func TestDailyPositionWithholdsStaleMark(t *testing.T) {
 		f.w.snapshot("2026-09-14", septemberAt(14, 9, 30), 500)
 		reader := f.reader(now, ModePaper)
 		ctx := context.Background()
-		today, err := reader.Today(ctx, "2026-09-14")
-		if err != nil {
-			t.Fatal(err)
-		}
-		position, err := reader.Position(ctx, "2026-09-14")
-		if err != nil {
-			t.Fatal(err)
-		}
 		day, err := reader.HistoricalDay(ctx, "2026-09-14")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return []view{
-			{"/today", today.Position, today.UnknownFields},
-			{"/position", position.Position, position.UnknownFields},
 			{"/history/day position", day.Position.Position, day.Position.UnknownFields},
 			{"/history/day today", day.Today.Position, day.Today.UnknownFields},
 			{"/history/day session", day.Session.Position, day.Session.UnknownFields},

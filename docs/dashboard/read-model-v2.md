@@ -87,8 +87,8 @@ At most two Evidence routes project at once. Builds, revalidation and the Paper
 session observation share a separate single slot, and a request never waits for
 a build while holding a slot; a Reader reopened after a store failure keeps both
 and the verified generation. A request still waiting at its 10-second deadline
-returns 504 request_timeout. Daily routes read their date's Operation Log rows
-fresh by the trading_date column.
+returns 504 request_timeout. /portfolio/positions reads the current day's
+Operation Log rows fresh by the trading_date column.
 
 ## Portfolio ledger replay
 
@@ -140,15 +140,19 @@ that ends on or after its entry day and on every day from its entry. Rows from
 other programs (Agent observations, audits) keep `lifecycle` observation and
 are never Portfolio performance.
 
-## Daily API
+## Day API
 
-GET /today, /position, /pnl, /trades, /timeline and /system-status retain the
-same-origin API routes. /history/day composes those projections and the current
-session details from one evidence snapshot.
+GET /history/day?trading_date=YYYY-MM-DD is the one route for a trading date's
+views; an empty trading_date is the current cycle trading day. It composes,
+from one evidence snapshot, the views `today`, `position`, `pnl`, `timeline`,
+`system_status` and `session`, the date's rows in the historical trade shape
+(`trades`, with its own history meta) and the daily reviews. The day's
+`system_status` takes the Operation Log mode-mismatch warnings from the whole
+retained history.
 
-Response metadata includes schema_version, fixed mode, trading_date,
-unknown_fields, nullable evidence_as_of and integrity. Today additionally
-includes:
+The response and each view carry metadata: schema_version, fixed mode,
+trading_date, unknown_fields, nullable evidence_as_of and integrity. Today
+additionally includes:
 
 - status: cash, long, short, holding, flat, completed, failed, incomplete, or null.
 - execution: a plain-language message, nullable failed_stage/error_code and
@@ -166,8 +170,8 @@ date with a trusted ledger, realized P&L is the date's closed round trips and
 the opening baseline is the ledger's; an untrusted ledger makes the date's P&L
 unavailable (`portfolio.ledger_integrity`). Unrealized P&L needs a fresh mark (at
 most 180 seconds old) for every open lot and no pending order; otherwise it is
-null with `pnl.unrealized_mark` or `pnl.pending_order`. The daily position
-(/today, /position, /history/day and its session) follows the same mark of the
+null with `pnl.unrealized_mark` or `pnl.pending_order`. The day's position
+(the today, position and session views) follows the same mark of the
 requested cycle day: when it is not known, position.unrealized_pnl_twd is null,
 verified is false and `position.unrealized_mark` is unknown; a held Portfolio
 position's as_of is the capture time of the account snapshot that prices it,
@@ -182,10 +186,10 @@ Preparation and runtime events are available in the diagnostic timeline.
 
 ## Historical API
 
-GET /history/bounds, /history/performance, /history/trades,
-/history/strategies and /history/operations retain named/custom inclusive
-ranges; a named range ends on the current cycle trading day. Data status is
-complete, partial, unknown, unavailable or empty.
+GET /history/performance, /history/trades, /history/strategies and
+/history/operations retain named/custom inclusive ranges; a named range ends on
+the current cycle trading day. Data status is complete, partial, unknown,
+unavailable or empty.
 
 Performance is counted per trading day by the Owner day rules
 (`workspace/decisions/2026-10-20-dashboard-performance-day-rules.md`). Each
@@ -200,8 +204,8 @@ pre_ledger (before the model ledger's first row; not performance) or future.
 A paper-day.session Operation Log row counts as other-program evidence even
 when its timestamp or details cannot be read. One whose trading_date is not a
 date counts for the cycle day of its occurred_at (a date with surrounding space
-for that date), also on the daily routes, and one that cannot be placed leaves
-every day unknown. Only closed Portfolio
+for that date), also on /history/day and /portfolio/positions, and one that
+cannot be placed leaves every day unknown. Only closed Portfolio
 round trips on known days count. From the first unknown day on, cumulative
 values are null and later known days are partial; window metrics cover the
 known prefix (`known_through_trading_date`, `first_unknown_trading_date`).

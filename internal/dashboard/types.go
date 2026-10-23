@@ -49,22 +49,10 @@ type Config struct {
 	contextCache *runtimeContextCache
 }
 
-// Query is the deliberately read-only interface consumed by the HTTP Handler.
-// Implementations must not mutate Runtime, Broker, Risk, or Evidence state.
-type Query interface {
-	Today(context.Context, string) (TodayResponse, error)
-	Position(context.Context, string) (PositionResponse, error)
-	Trades(context.Context, string, int) (TradesResponse, error)
-	PNL(context.Context, string) (PNLResponse, error)
-	Timeline(context.Context, string) (TimelineResponse, error)
-	SystemStatus(context.Context, string) (SystemStatusResponse, error)
-}
-
 // HistoricalQuery supplies the retained read-only projections. Implementations
 // must use the configured mode's append-only Evidence only; they must not
 // mutate Runtime, Broker, Risk, or trading state.
 type HistoricalQuery interface {
-	HistoryBounds(context.Context) (HistoryBoundsResponse, error)
 	HistoricalPerformance(context.Context, HistoryRequest) (HistoricalPerformanceResponse, error)
 	HistoricalTrades(context.Context, HistoryRequest) (HistoricalTradesResponse, error)
 	HistoricalStrategies(context.Context, HistoryRequest) (HistoricalStrategiesResponse, error)
@@ -72,13 +60,13 @@ type HistoricalQuery interface {
 	HistoricalDay(context.Context, string) (HistoricalDayResponse, error)
 }
 
-// DashboardReadModel is the whole read-only interface at the HTTP seam. The
-// Dashboard now needs both daily and historical projections, so neither is an
-// optional route capability. Implementations must use the configured mode's
-// append-only Evidence only; they must not mutate Runtime, Broker, Risk, or
-// trading state.
+// DashboardReadModel is the read-only interface every adapter at the HTTP seam
+// implements: the historical projections, including the composed day view.
+// The Portfolio, status, logs and Paper session routes are optional
+// capabilities (PortfolioQuery, StatusQuery, LogsQuery, PaperSessionQuery).
+// Implementations must use the configured mode's append-only Evidence only;
+// they must not mutate Runtime, Broker, Risk, or trading state.
 type DashboardReadModel interface {
-	Query
 	HistoricalQuery
 }
 
@@ -153,12 +141,6 @@ type HistoryMeta struct {
 	MissingDates  []string      `json:"missing_dates"`
 	UnknownFields []string      `json:"unknown_fields"`
 	Integrity     IntegrityView `json:"integrity"`
-}
-
-type HistoryBoundsResponse struct {
-	HistoryMeta
-	ObservedDates   []string `json:"observed_dates"`
-	EvidenceSources []string `json:"evidence_sources"`
 }
 
 type HistoricalPerformanceResponse struct {
@@ -583,12 +565,6 @@ type TradeView struct {
 	Source         string    `json:"source"`
 	// portfolio marks a trade projected from the Portfolio ledger.
 	portfolio bool
-}
-
-type TradesResponse struct {
-	ResponseMeta
-	Trades      []TradeView `json:"trades"`
-	TotalTrades int         `json:"total_trades"`
 }
 
 type PNLResponse struct {

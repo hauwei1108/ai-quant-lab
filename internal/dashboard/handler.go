@@ -38,10 +38,6 @@ func (h *httpHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	switch request.URL.Path {
 	case "/portfolio/positions", "/portfolio/equity", "/status", "/logs":
 		h.handleReadOnlyAPI(writer, request)
-		return
-	}
-	tradingDate := request.URL.Query().Get("trading_date")
-	switch request.URL.Path {
 	case "/paper/session":
 		for key := range request.URL.Query() {
 			if key != "trading_date" && key != "session" {
@@ -54,30 +50,8 @@ func (h *httpHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 			writeError(writer, http.StatusServiceUnavailable, "paper_observation_unavailable")
 			return
 		}
+		tradingDate := request.URL.Query().Get("trading_date")
 		value, err := query.PaperSession(request.Context(), tradingDate, request.URL.Query().Get("session"))
-		h.writeResult(writer, value, err)
-	case "/today":
-		value, err := h.query.Today(request.Context(), tradingDate)
-		h.writeResult(writer, value, err)
-	case "/position":
-		value, err := h.query.Position(request.Context(), tradingDate)
-		h.writeResult(writer, value, err)
-	case "/trades":
-		limit, err := parseLimit(request.URL.Query().Get("limit"))
-		if err != nil {
-			writeError(writer, http.StatusBadRequest, "invalid_limit")
-			return
-		}
-		value, queryErr := h.query.Trades(request.Context(), tradingDate, limit)
-		h.writeResult(writer, value, queryErr)
-	case "/pnl":
-		value, err := h.query.PNL(request.Context(), tradingDate)
-		h.writeResult(writer, value, err)
-	case "/timeline":
-		value, err := h.query.Timeline(request.Context(), tradingDate)
-		h.writeResult(writer, value, err)
-	case "/system-status":
-		value, err := h.query.SystemStatus(request.Context(), tradingDate)
 		h.writeResult(writer, value, err)
 	default:
 		writeError(writer, http.StatusNotFound, "not_found")
@@ -86,9 +60,6 @@ func (h *httpHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 
 func (h *httpHandler) handleHistorical(writer http.ResponseWriter, request *http.Request, query DashboardReadModel) {
 	switch request.URL.Path {
-	case "/history/bounds":
-		value, err := query.HistoryBounds(request.Context())
-		h.writeResult(writer, value, err)
 	case "/history/performance":
 		req, err := parseHistoryRequestStrict(request.URL.Query())
 		if err != nil {
@@ -312,17 +283,6 @@ func parseHistoryRequestValue(values map[string][]string) (HistoryRequest, error
 		request.Offset = offset
 	}
 	return request, nil
-}
-
-func parseLimit(value string) (int, error) {
-	if strings.TrimSpace(value) == "" {
-		return 20, nil
-	}
-	limit, err := strconv.Atoi(value)
-	if err != nil || limit < 1 || limit > 100 {
-		return 0, ErrInvalidConfig
-	}
-	return limit, nil
 }
 
 func writeJSON(writer http.ResponseWriter, status int, value any) {

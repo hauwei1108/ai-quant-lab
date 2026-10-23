@@ -24,10 +24,6 @@ type evidenceSource interface {
 	// day is the summary of one date: enough for agent data, P&L, completion,
 	// failure and position, but not for the timeline or the session views.
 	day(date string) dayInputs
-	// detail is the full day: every Operation Log row of the date and every
-	// Runtime row with a timeline item on it. It may read the store and fails
-	// when the rows it reads differ from the generation.
-	detail(ctx context.Context, date string) (dayInputs, error)
 	// portfolio is the acquisition-wide Portfolio ledger fold.
 	portfolio() *portfolioProjection
 	// brokerReports is the latest broker profit-loss report per trading date.
@@ -60,6 +56,17 @@ type evidenceSource interface {
 	tailSequence() int64
 }
 
+// detailSource is a source that also loads a detailed day. Only the historical
+// acquisition is one (generationSource): the daily acquisition serves
+// /portfolio/positions, which reads summaries only.
+type detailSource interface {
+	evidenceSource
+	// detail is the full day: every Operation Log row of the date and every
+	// Runtime row with a timeline item on it. It may read the store and fails
+	// when the rows it reads differ from the generation.
+	detail(ctx context.Context, date string) (dayInputs, error)
+}
+
 // dayInputs is what one date's projection reads from the source.
 type dayInputs struct {
 	// belongs yields, in sequence order, at least every Runtime row whose
@@ -74,7 +81,7 @@ type dayInputs struct {
 	runtime    runtimeDayAggregate
 	operation  operationDayAggregate
 	failures   operationFailureFold
-	// detail is set only by evidenceSource.detail.
+	// detail is set only by detailSource.detail.
 	detail *dayDetail
 }
 

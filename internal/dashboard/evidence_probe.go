@@ -143,9 +143,10 @@ type rowFingerprint func(ctx context.Context, db queryer, sequence int64) (key s
 // cached tail the table's row count, the schema cookie and the append-only
 // triggers. The whole-table count is not read on every request: it scans the
 // smallest index (about 55 MB of pages at the go180 fixture, 250k Runtime and
-// 694k Operation Log rows), which took a warm /history/bounds from 2 ms to 73
-// ms in the 256 MiB container cgroup and kept the cgroup at its limit with
-// page cache. checkRowCounts reads it once per revalidation tick instead.
+// 694k Operation Log rows), which took a warm history request that projects
+// almost nothing from 2 ms to 73 ms in the 256 MiB container cgroup and kept
+// the cgroup at its limit with page cache. checkRowCounts reads it once per
+// revalidation tick instead.
 func probeSource(ctx context.Context, db queryer, table evidenceTable, cached evidenceTail, fingerprint rowFingerprint) (sourceProbe, error) {
 	var probe sourceProbe
 	err := db.QueryRowContext(ctx, `SELECT event_sequence,`+table.keyColumn+` FROM `+table.name+` ORDER BY event_sequence DESC LIMIT 1`).Scan(&probe.tail.seq, &probe.tail.key)

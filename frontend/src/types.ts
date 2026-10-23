@@ -198,28 +198,6 @@ export interface TimelineResponse extends ResponseMeta {
   events: TimelineEvent[];
 }
 
-export interface TradeView {
-  id: string;
-  product: Nullable<string>;
-  contract: Nullable<string>;
-  effect: string;
-  side: Nullable<string>;
-  direction: Nullable<string>;
-  quantity: Nullable<number>;
-  price_twd: Nullable<number>;
-  realized_pnl_twd: Nullable<number>;
-  fee_twd: Nullable<number>;
-  status: string;
-  at: string;
-  cycle_id: string;
-  source: string;
-}
-
-export interface TradesResponse extends ResponseMeta {
-  trades: TradeView[];
-  total_trades: number;
-}
-
 export interface HistoryMeta {
   schema_version: number;
   mode: "paper" | "live";

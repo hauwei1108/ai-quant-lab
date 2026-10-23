@@ -120,62 +120,6 @@ func (l *LazyReader) Close() error {
 	return l.reader.Close()
 }
 
-func (l *LazyReader) Today(ctx context.Context, tradingDate string) (TodayResponse, error) {
-	reader, err := l.current(ctx)
-	if err != nil {
-		return TodayResponse{}, err
-	}
-	return reader.Today(ctx, tradingDate)
-}
-
-func (l *LazyReader) Position(ctx context.Context, tradingDate string) (PositionResponse, error) {
-	reader, err := l.current(ctx)
-	if err != nil {
-		return PositionResponse{}, err
-	}
-	return reader.Position(ctx, tradingDate)
-}
-
-func (l *LazyReader) Trades(ctx context.Context, tradingDate string, limit int) (TradesResponse, error) {
-	reader, err := l.current(ctx)
-	if err != nil {
-		return TradesResponse{}, err
-	}
-	return reader.Trades(ctx, tradingDate, limit)
-}
-
-func (l *LazyReader) PNL(ctx context.Context, tradingDate string) (PNLResponse, error) {
-	reader, err := l.current(ctx)
-	if err != nil {
-		return PNLResponse{}, err
-	}
-	return reader.PNL(ctx, tradingDate)
-}
-
-func (l *LazyReader) Timeline(ctx context.Context, tradingDate string) (TimelineResponse, error) {
-	reader, err := l.current(ctx)
-	if err != nil {
-		return TimelineResponse{}, err
-	}
-	return reader.Timeline(ctx, tradingDate)
-}
-
-func (l *LazyReader) SystemStatus(ctx context.Context, tradingDate string) (SystemStatusResponse, error) {
-	reader, err := l.current(ctx)
-	if err != nil {
-		return SystemStatusResponse{}, err
-	}
-	return reader.SystemStatus(ctx, tradingDate)
-}
-
-func (l *LazyReader) HistoryBounds(ctx context.Context) (HistoryBoundsResponse, error) {
-	reader, err := l.current(ctx)
-	if err != nil {
-		return HistoryBoundsResponse{}, err
-	}
-	return reader.HistoryBounds(ctx)
-}
-
 func (l *LazyReader) HistoricalPerformance(ctx context.Context, request HistoryRequest) (HistoricalPerformanceResponse, error) {
 	reader, err := l.current(ctx)
 	if err != nil {

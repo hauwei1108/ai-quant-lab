@@ -38,24 +38,6 @@ type strategyUse struct {
 	count    int
 }
 
-// HistoryBounds returns the dates for which this fixed-mode Reader observed
-// persisted Runtime or Operation Log evidence. It deliberately does not
-// infer market-open dates or manufacture zero-value days.
-func (r *Reader) HistoryBounds(ctx context.Context) (HistoryBoundsResponse, error) {
-	snapshot, release, err := r.evidence(ctx, "")
-	if err != nil {
-		return HistoryBoundsResponse{}, err
-	}
-	defer release()
-	dates := snapshot.observedDates()
-	meta := snapshot.boundsMeta(dates)
-	return HistoryBoundsResponse{
-		HistoryMeta:     meta,
-		ObservedDates:   append([]string(nil), dates...),
-		EvidenceSources: snapshot.evidenceSources(),
-	}, ctx.Err()
-}
-
 // HistoricalPerformance returns the Portfolio's realized P&L per exchange
 // trading day of the cycle and aggregate metrics. A day counts only when the
 // trusted ledger proves its net (performance_days.go); from the first unknown
@@ -549,8 +531,10 @@ func (s evidenceSnapshot) operationsPage(days []operationsPageDay, want int) ([]
 	return result, nil
 }
 
-// HistoricalDay composes the existing daily views with the historical trade
-// shape. It is the drill-down seam for any selected prior trading date.
+// HistoricalDay is the one route for a trading date's daily views: it composes
+// today, position, P&L, timeline, system status and session
+// (composeDailyViews) with the historical trade shape. It is the drill-down
+// seam for any selected trading date.
 func (r *Reader) HistoricalDay(ctx context.Context, tradingDate string) (HistoricalDayResponse, error) {
 	date, err := r.resolveTradingDate(tradingDate)
 	if err != nil {
@@ -692,10 +676,18 @@ func (s evidenceSnapshot) detailForDate(date string) (dashboardData, error) {
 	return data, err
 }
 
+// errNoDayDetail is a detailed day asked of an acquisition whose source loads
+// none (the daily acquisition). No route asks for one.
+var errNoDayDetail = errors.New("dashboard evidence source loads no detailed day")
+
 // detailUncached is detailForDate without keeping the result for the request:
 // the operations page loads dates one after another and keeps only their
 // ranked items.
 func (s evidenceSnapshot) detailUncached(date string) (dashboardData, error) {
+	source, ok := s.source.(detailSource)
+	if !ok {
+		return dashboardData{}, errNoDayDetail
+	}
 	ctx := s.ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -708,7 +700,7 @@ func (s evidenceSnapshot) detailUncached(date string) (dashboardData, error) {
 			return data, nil
 		}
 	}
-	in, err := s.source.detail(ctx, date)
+	in, err := source.detail(ctx, date)
 	if err != nil {
 		return dashboardData{}, err
 	}
@@ -796,47 +788,6 @@ func (s evidenceSnapshot) hasObservedDate(date string) bool {
 		}
 	}
 	return false
-}
-
-func (s evidenceSnapshot) evidenceSources() []string {
-	sources := []string{}
-	if s.source.runtimeRows() > 0 {
-		sources = append(sources, "runtime_evidence")
-	}
-	if s.operationAvailable {
-		sources = append(sources, "operation_log")
-	}
-	if len(s.cycles) > 0 {
-		sources = append(sources, "runtime_cycles")
-	}
-	sort.Strings(sources)
-	return sources
-}
-
-func (s evidenceSnapshot) boundsMeta(dates []string) HistoryMeta {
-	var from, to *string
-	if len(dates) > 0 {
-		from = stringPtr(dates[0])
-		to = stringPtr(dates[len(dates)-1])
-	}
-	status := APIDataEmpty
-	message := "這段期間沒有可用資料"
-	if len(dates) > 0 {
-		status = APIDataComplete
-		message = "已找到保存的歷史資料"
-		if !s.runtimeChainValid || !s.operationAvailable {
-			status = APIDataPartial
-			message = "部分資料來源不完整；請到 Operations 查看細節"
-		}
-	}
-	unknown := []string{}
-	if !s.runtimeChainValid {
-		unknown = append(unknown, "history.runtime_evidence_integrity")
-	}
-	if !s.operationAvailable {
-		unknown = append(unknown, "history.operation_log")
-	}
-	return HistoryMeta{SchemaVersion: SchemaVersion, Mode: s.mode, Range: HistoryRangeAll, RequestedFrom: valueOrEmpty(from), RequestedTo: valueOrEmpty(to), AvailableFrom: from, AvailableTo: to, DataStatus: status, DataMessage: message, MissingDates: []string{}, UnknownFields: uniqueStrings(unknown), Integrity: s.integrity}
 }
 
 func (s evidenceSnapshot) historyMeta(window historyWindow, dates []string, partialRecords bool, extra ...string) HistoryMeta {

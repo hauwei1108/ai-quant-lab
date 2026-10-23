@@ -26,9 +26,8 @@ import (
 // same files and clock every route returns the same status and bytes, after
 // every append, tamper and failure.
 
-// equivalenceDates are the dates the daily routes and /history/day are
-// compared for: fixture dates, appended dates, a weekend and dates without
-// any Evidence.
+// equivalenceDates are the dates /history/day is compared for: fixture
+// dates, appended dates, a weekend and dates without any Evidence.
 var equivalenceDates = []string{"2026-01-05", "2026-09-14", "2026-09-15", "2026-09-17", "2026-09-18", "2026-09-19", "2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24", "2026-09-25", "2026-09-26"}
 
 func cacheEquivalenceTargets(full bool) []string {
@@ -36,7 +35,7 @@ func cacheEquivalenceTargets(full bool) []string {
 	if full {
 		queries = historyEquivalenceQueries()
 	}
-	targets := []string{"/history/bounds", "/history/day", "/today", "/timeline", "/portfolio/positions", "/portfolio/equity", "/portfolio/equity?range=7d&max_points=50"}
+	targets := []string{"/history/day", "/portfolio/positions", "/portfolio/equity", "/portfolio/equity?range=7d&max_points=50"}
 	for _, query := range queries {
 		for _, route := range []string{"performance", "trades", "strategies", "operations"} {
 			targets = append(targets, "/history/"+route+"?"+query)
@@ -44,11 +43,23 @@ func cacheEquivalenceTargets(full bool) []string {
 	}
 	for _, date := range equivalenceDates {
 		targets = append(targets, "/history/day?trading_date="+date)
-		for _, route := range []string{"today", "position", "trades", "pnl", "timeline", "system-status"} {
-			targets = append(targets, "/"+route+"?trading_date="+date)
-		}
 	}
 	return targets
+}
+
+// warmTarget and warmRequest acquire the retained Evidence and project
+// almost nothing (one trade row): the warm-up and probe request of these
+// tests.
+const warmTarget = "/history/trades?range=all&limit=1"
+
+var warmRequest = HistoryRequest{Range: HistoryRangeAll, Limit: 1}
+
+// warmEvidence acquires the retained Evidence through r with warmRequest.
+func warmEvidence(t *testing.T, r HistoricalQuery) {
+	t.Helper()
+	if _, err := r.HistoricalTrades(context.Background(), warmRequest); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func serveRecorded(handler http.Handler, target string) (int, []byte) {
@@ -258,7 +269,7 @@ func TestEvidenceCacheTakesTheFirstRowsOfAnEmptyStore(t *testing.T) {
 			}
 			defer lazy.Close()
 			handler := Handler(lazy)
-			if code, body := serveRecorded(handler, "/history/bounds"); code != http.StatusOK {
+			if code, body := serveRecorded(handler, warmTarget); code != http.StatusOK {
 				t.Fatalf("empty store: %d %s", code, body)
 			}
 			waitWarm(t, lazy)
@@ -275,7 +286,7 @@ func TestEvidenceCacheTakesTheFirstRowsOfAnEmptyStore(t *testing.T) {
 				store.writer.operation("2026-09-22", "agent-paper-20260922", "paper-portfolio.poll-risk", "succeeded", equivalenceAt(22, 9, 0), map[string]any{"exit_code": 0})
 			}
 			store.flush()
-			for _, target := range []string{"/history/bounds", "/history/operations?range=all"} {
+			for _, target := range []string{warmTarget, "/history/operations?range=all"} {
 				if code, body := serveRecorded(handler, target); code != http.StatusOK {
 					t.Fatalf("%s after the first row: %d %s", target, code, body)
 				}
@@ -416,13 +427,14 @@ func heldDayLanePosition(w *equivalenceWriter) string {
 	return ""
 }
 
-func historyBoundsUnknown(t *testing.T, handler http.Handler) (string, []byte) {
+// warmBody is the body of warmTarget, which must succeed.
+func warmBody(t *testing.T, handler http.Handler) string {
 	t.Helper()
-	code, body := serveRecorded(handler, "/history/bounds")
+	code, body := serveRecorded(handler, warmTarget)
 	if code != http.StatusOK {
-		t.Fatalf("bounds %d %s", code, body)
+		t.Fatalf("%s %d %s", warmTarget, code, body)
 	}
-	return string(body), body
+	return string(body)
 }
 
 // TestEvidenceCacheShowsAnAppendedBrokenLinkAtOnce: a row appended with a
@@ -433,7 +445,7 @@ func TestEvidenceCacheShowsAnAppendedBrokenLinkAtOnce(t *testing.T) {
 			store := historyEquivalenceStore(t, "full")
 			reader := openEquivalenceReader(t, store, true)
 			handler := Handler(reader)
-			if bounds, _ := historyBoundsUnknown(t, handler); strings.Contains(bounds, "history.runtime_evidence_integrity") {
+			if body := warmBody(t, handler); strings.Contains(body, "history.runtime_evidence_integrity") {
 				t.Fatal("the fixture chain is already broken")
 			}
 			tail := reader.cache.runtime.current.Load().key.tail
@@ -444,13 +456,13 @@ func TestEvidenceCacheShowsAnAppendedBrokenLinkAtOnce(t *testing.T) {
 				hash = eventDigest(event, previous)
 			}
 			store.writable(t, fmt.Sprintf(`INSERT INTO runtime_events(event_sequence,event_id,event_type,payload_json,previous_event_hash,event_hash,created_at) VALUES(%d,'appended-broken','test.appended','{}','%s','%s','2026-09-22T10:00:00+08:00')`, tail.seq+1, previous, hash))
-			bounds, _ := historyBoundsUnknown(t, handler)
-			if !strings.Contains(bounds, "history.runtime_evidence_integrity") || !strings.Contains(bounds, `"data_status":"partial"`) {
-				t.Fatalf("an appended broken row is not visible at once: %s", bounds)
+			body := warmBody(t, handler)
+			if !strings.Contains(body, "history.runtime_evidence_integrity") || !strings.Contains(body, `"data_status":"partial"`) {
+				t.Fatalf("an appended broken row is not visible at once: %s", body)
 			}
-			_, system := serveRecorded(handler, "/system-status?trading_date=2026-09-22")
-			if !strings.Contains(string(system), "runtime_event_chain_invalid") {
-				t.Fatalf("system status hides the broken chain: %s", system)
+			_, day := serveRecorded(handler, "/history/day?trading_date=2026-09-22")
+			if !strings.Contains(string(day), "runtime_event_chain_invalid") {
+				t.Fatalf("system status hides the broken chain: %s", day)
 			}
 			assertCacheMatchesUncached(t, defect, store, handler, false)
 			if cold := reader.cache.runtime.coldBuilds.Load(); cold != 1 {
@@ -571,7 +583,7 @@ func TestRevalidationFindsAnEditTheProbeCannotSee(t *testing.T) {
 				target = gen.index[rows-3].seq
 			}
 			editRuntimeRow(t, store, target)
-			if code, _ := serveRecorded(handler, "/history/bounds"); code != http.StatusOK {
+			if code, _ := serveRecorded(handler, warmTarget); code != http.StatusOK {
 				t.Fatal(code)
 			}
 			if reader.cache.runtime.current.Load() != gen {
@@ -607,7 +619,7 @@ func revalidateUntilDiscarded(t *testing.T, cache *evidenceCache, clock *testClo
 			t.Fatalf("revalidation did not find the change within %d chunks", limit)
 		}
 		clock.Advance(time.Minute)
-		serveRecorded(handler, "/history/bounds")
+		serveRecorded(handler, warmTarget)
 		waitRevalidation(t, cache)
 		chunks++
 	}
@@ -626,11 +638,11 @@ func TestRevalidationCatchesARenumberedRow(t *testing.T) {
 	reader.cache.log = &log
 	reader.cache.revalidationRows = 1000
 	handler := Handler(reader)
-	serveRecorded(handler, "/history/bounds")
+	serveRecorded(handler, warmTarget)
 	tail := reader.cache.runtime.current.Load().key.tail
 	gap := appendChained(t, store, tail.seq+5, tail.key, "after-gap")
 	appendChained(t, store, tail.seq+6, gap, "after-gap-2")
-	serveRecorded(handler, "/history/bounds")
+	serveRecorded(handler, warmTarget)
 	gen := reader.cache.runtime.current.Load()
 	hideSchemaChanges(reader.cache, gen)
 	store.writable(t,
@@ -638,7 +650,7 @@ func TestRevalidationCatchesARenumberedRow(t *testing.T) {
 		fmt.Sprintf(`UPDATE runtime_events SET event_sequence=%d WHERE event_sequence=%d`, tail.seq+3, tail.seq+5),
 		`CREATE TRIGGER runtime_events_no_update BEFORE UPDATE ON runtime_events BEGIN SELECT RAISE(ABORT, 'runtime_events are append-only'); END`,
 	)
-	serveRecorded(handler, "/history/bounds")
+	serveRecorded(handler, warmTarget)
 	if reader.cache.runtime.current.Load() != gen {
 		t.Fatal("the probe saw the renumbered row; the test does not isolate revalidation")
 	}
@@ -668,7 +680,7 @@ func TestDiscardDuringABuildIsNotUndone(t *testing.T) {
 	store := historyEquivalenceStore(t, "full")
 	reader := openEquivalenceReader(t, store, true)
 	handler := Handler(reader)
-	serveRecorded(handler, "/history/bounds")
+	serveRecorded(handler, warmTarget)
 	gen := reader.cache.runtime.current.Load()
 	hideSchemaChanges(reader.cache, gen)
 	editRuntimeRow(t, store, gen.index[3].seq)
@@ -689,7 +701,7 @@ func TestDiscardDuringABuildIsNotUndone(t *testing.T) {
 	}
 	result := make(chan response, 1)
 	go func() {
-		code, body := serveRecorded(handler, "/history/bounds")
+		code, body := serveRecorded(handler, warmTarget)
 		result <- response{code, body}
 	}()
 	<-entered
@@ -700,7 +712,7 @@ func TestDiscardDuringABuildIsNotUndone(t *testing.T) {
 	}
 	close(proceed)
 	got := <-result
-	wantCode, want := serveRecorded(Handler(openEquivalenceReader(t, store, false)), "/history/bounds")
+	wantCode, want := serveRecorded(Handler(openEquivalenceReader(t, store, false)), warmTarget)
 	if got.code != wantCode || !bytes.Equal(got.body, want) {
 		t.Fatalf("the request whose build was discarded: %d %s, uncached %d %s", got.code, got.body, wantCode, want)
 	}
@@ -724,7 +736,7 @@ func TestEvidenceCacheDoesNotServeAGenerationDiscardedDuringItsProbe(t *testing.
 			store := historyEquivalenceStore(t, "full")
 			reader := openEquivalenceReader(t, store, true)
 			handler := Handler(reader)
-			serveRecorded(handler, "/history/bounds")
+			serveRecorded(handler, warmTarget)
 			cache := reader.cache
 			runtimeGen, operationGen := cache.runtime.current.Load(), cache.operations.current.Load()
 			if runtimeGen == nil || operationGen == nil {
@@ -764,7 +776,7 @@ func TestEvidenceCacheRebuildsWhenTheCachedTailRowChanges(t *testing.T) {
 	reader := openEquivalenceReader(t, store, true)
 	reader.cache.log = &log
 	handler := Handler(reader)
-	serveRecorded(handler, "/history/bounds")
+	serveRecorded(handler, warmTarget)
 	gen := reader.cache.runtime.current.Load()
 	hideSchemaChanges(reader.cache, gen)
 	store.writable(t,
@@ -785,7 +797,7 @@ func TestEvidenceBuildRejectsATailChangedDuringTheBuild(t *testing.T) {
 	store := historyEquivalenceStore(t, "full")
 	reader := openEquivalenceReader(t, store, true)
 	handler := Handler(reader)
-	serveRecorded(handler, "/history/bounds")
+	serveRecorded(handler, warmTarget)
 	before := reader.cache.runtime.current.Load()
 	store.writer.agentState("agent-paper-20260922", "agent_waiting_entry", map[string]any{"reason": "rewritten"}, equivalenceAt(22, 12, 0))
 	store.flush()
@@ -804,11 +816,11 @@ func TestEvidenceBuildRejectsATailChangedDuringTheBuild(t *testing.T) {
 		}
 		return nil
 	}
-	code, body := serveRecorded(handler, "/history/bounds")
+	code, body := serveRecorded(handler, warmTarget)
 	if value := rewriteErr.Load(); value != nil {
 		t.Fatal(value)
 	}
-	wantCode, want := serveRecorded(Handler(openEquivalenceReader(t, store, false)), "/history/bounds")
+	wantCode, want := serveRecorded(Handler(openEquivalenceReader(t, store, false)), warmTarget)
 	if code != wantCode || !bytes.Equal(body, want) {
 		t.Fatalf("after a tail rewritten during the build: %d %s, uncached %d %s", code, body, wantCode, want)
 	}
@@ -851,7 +863,7 @@ func TestEvidenceBuildDiscardedWhenTheFileIsReplacedDuringIt(t *testing.T) {
 	}
 	defer lazy.Close()
 	handler := Handler(lazy)
-	serveRecorded(handler, "/history/bounds")
+	serveRecorded(handler, warmTarget)
 	waitWarm(t, lazy)
 	cache := lazy.config.evidenceCache
 	before := cache.runtime.current.Load()
@@ -876,7 +888,7 @@ func TestEvidenceBuildDiscardedWhenTheFileIsReplacedDuringIt(t *testing.T) {
 		}
 		return nil
 	}
-	if code, body := serveRecorded(handler, "/history/bounds"); code != http.StatusServiceUnavailable || !bytes.Contains(body, []byte("dashboard_unavailable")) {
+	if code, body := serveRecorded(handler, warmTarget); code != http.StatusServiceUnavailable || !bytes.Contains(body, []byte("dashboard_unavailable")) {
 		t.Fatalf("a build whose file was replaced must be unavailable: %d %s", code, body)
 	}
 	if value := replaceErr.Load(); value != nil {
@@ -910,7 +922,7 @@ func hideRowCounts(cache *evidenceCache, runtimeDelta, operationDelta int64) {
 func revalidationTick(t *testing.T, cache *evidenceCache, clock *testClock, handler http.Handler) {
 	t.Helper()
 	clock.Advance(time.Minute)
-	serveRecorded(handler, "/history/bounds")
+	serveRecorded(handler, warmTarget)
 	waitRevalidation(t, cache)
 }
 
@@ -927,12 +939,12 @@ func TestRowCountTickCatchesARowInsertedIntoAGap(t *testing.T) {
 	reader := openEquivalenceReader(t, store, true)
 	reader.cache.log = &log
 	handler := Handler(reader)
-	serveRecorded(handler, "/history/bounds")
+	serveRecorded(handler, warmTarget)
 	tail := reader.cache.runtime.current.Load().key.tail
 	appended := runtimeEvent{sequence: tail.seq + 5, eventID: "after-gap", eventType: "paper.agent_session.state", payload: "{}", previousEventHash: tail.key, createdRaw: "2026-09-22T10:00:00+08:00"}
 	appended.eventHash = eventDigest(appended, tail.key)
 	store.writable(t, fmt.Sprintf(`INSERT INTO runtime_events(event_sequence,event_id,event_type,payload_json,previous_event_hash,event_hash,created_at) VALUES(%d,'after-gap','paper.agent_session.state','{}','%s','%s','2026-09-22T10:00:00+08:00')`, appended.sequence, tail.key, appended.eventHash))
-	serveRecorded(handler, "/history/bounds")
+	serveRecorded(handler, warmTarget)
 	gen := reader.cache.runtime.current.Load()
 	store.writable(t, fmt.Sprintf(`INSERT INTO runtime_events(event_sequence,event_id,event_type,payload_json,previous_event_hash,event_hash,created_at) VALUES(%d,'gap-row','paper.agent_session.state','{}','x','y','2026-09-22T09:00:00+08:00')`, tail.seq+2))
 	reader.cache.revalidationRows = 1
@@ -944,7 +956,7 @@ func TestRowCountTickCatchesARowInsertedIntoAGap(t *testing.T) {
 		t.Fatalf("rebuild reason not logged: %q", log.String())
 	}
 	assertReviewTargetsMatchUncached(t, "after the gap insert", store, handler)
-	if _, body := serveRecorded(handler, "/history/bounds"); !bytes.Contains(body, []byte("history.runtime_evidence_integrity")) {
+	if _, body := serveRecorded(handler, warmTarget); !bytes.Contains(body, []byte("history.runtime_evidence_integrity")) {
 		t.Fatal("the inserted row must break the chain")
 	}
 }
@@ -958,7 +970,7 @@ func TestRevalidationCatchesARowInsertedIntoAGap(t *testing.T) {
 	reader := openEquivalenceReader(t, store, true)
 	reader.cache.revalidationRows = 1000
 	handler := Handler(reader)
-	if _, body := serveRecorded(handler, "/history/bounds"); bytes.Contains(body, []byte("history.runtime_evidence_integrity")) {
+	if _, body := serveRecorded(handler, warmTarget); bytes.Contains(body, []byte("history.runtime_evidence_integrity")) {
 		t.Fatal("fixture already broken")
 	}
 	tail := reader.cache.runtime.current.Load().key.tail
@@ -966,14 +978,14 @@ func TestRevalidationCatchesARowInsertedIntoAGap(t *testing.T) {
 	appended := runtimeEvent{sequence: tail.seq + 5, eventID: "after-gap", eventType: "paper.agent_session.state", payload: "{}", previousEventHash: tail.key, createdRaw: "2026-09-22T10:00:00+08:00"}
 	appended.eventHash = eventDigest(appended, tail.key)
 	store.writable(t, fmt.Sprintf(`INSERT INTO runtime_events(event_sequence,event_id,event_type,payload_json,previous_event_hash,event_hash,created_at) VALUES(%d,'after-gap','paper.agent_session.state','{}','%s','%s','2026-09-22T10:00:00+08:00')`, appended.sequence, tail.key, appended.eventHash))
-	serveRecorded(handler, "/history/bounds")
+	serveRecorded(handler, warmTarget)
 	gen := reader.cache.runtime.current.Load()
 	if gen.key.tail.seq != appended.sequence || !gen.chain.valid {
 		t.Fatalf("the valid append was not taken: %+v", gen.key.tail)
 	}
 	hideRowCounts(reader.cache, 1, 0)
 	store.writable(t, fmt.Sprintf(`INSERT INTO runtime_events(event_sequence,event_id,event_type,payload_json,previous_event_hash,event_hash,created_at) VALUES(%d,'gap-row','paper.agent_session.state','{}','x','y','2026-09-22T09:00:00+08:00')`, tail.seq+2))
-	serveRecorded(handler, "/history/bounds")
+	serveRecorded(handler, warmTarget)
 	if reader.cache.runtime.current.Load() != gen {
 		t.Fatal("the probe saw the gap insert; the test does not isolate revalidation")
 	}
@@ -982,12 +994,12 @@ func TestRevalidationCatchesARowInsertedIntoAGap(t *testing.T) {
 			t.Fatal("revalidation did not find the inserted row")
 		}
 		clock.Advance(time.Minute)
-		serveRecorded(handler, "/history/bounds")
+		serveRecorded(handler, warmTarget)
 		waitRevalidation(t, reader.cache)
 	}
 	reader.cache.hooks.runtimeProbe, reader.cache.hooks.operationProbe, reader.cache.hooks.tickRows = nil, nil, nil
 	assertCacheMatchesUncached(t, "after gap insert", store, handler, false)
-	if _, body := serveRecorded(handler, "/history/bounds"); !bytes.Contains(body, []byte("history.runtime_evidence_integrity")) {
+	if _, body := serveRecorded(handler, warmTarget); !bytes.Contains(body, []byte("history.runtime_evidence_integrity")) {
 		t.Fatal("the inserted row must break the chain")
 	}
 }
@@ -1002,7 +1014,7 @@ func TestRevalidationCompletesAPassOverAnUnchangedStore(t *testing.T) {
 		reader := openEquivalenceReader(t, store, true)
 		reader.cache.revalidationRows = 9
 		handler := Handler(reader)
-		serveRecorded(handler, "/history/bounds")
+		serveRecorded(handler, warmTarget)
 		reader.cache.revalidationOperationRows = 9
 		gen, ops := reader.cache.runtime.current.Load(), reader.cache.operations.current.Load()
 		chunks := len(gen.index)/9 + 1
@@ -1011,7 +1023,7 @@ func TestRevalidationCompletesAPassOverAnUnchangedStore(t *testing.T) {
 		}
 		for chunk := 0; chunk < 2*chunks+1; chunk++ {
 			clock.Advance(time.Minute)
-			serveRecorded(handler, "/history/bounds")
+			serveRecorded(handler, warmTarget)
 			waitRevalidation(t, reader.cache)
 		}
 		if reader.cache.runtime.current.Load() != gen || reader.cache.operations.current.Load() != ops {
@@ -1041,7 +1053,7 @@ func TestEvidenceCacheFollowsAFileRenamedOverThePath(t *testing.T) {
 			// A Reader used directly has no LazyReader to reopen it: once its
 			// file is replaced it must refuse, not serve the old file.
 			bare := openEquivalenceReader(t, store, true)
-			serveRecorded(Handler(bare), "/history/bounds")
+			serveRecorded(Handler(bare), warmTarget)
 			replacement := filepath.Join(filepath.Dir(store.runtimePath), "replacement.sqlite3")
 			if size == "larger" {
 				raw, err := os.ReadFile(store.runtimePath)
@@ -1072,7 +1084,7 @@ func TestEvidenceCacheFollowsAFileRenamedOverThePath(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertCacheMatchesUncached(t, "after rename", store, handler, false)
-			for _, target := range []string{"/history/bounds", "/today?trading_date=2026-09-22"} {
+			for _, target := range []string{warmTarget, "/portfolio/positions"} {
 				if code, body := serveRecorded(Handler(bare), target); code != http.StatusServiceUnavailable || !bytes.Contains(body, []byte("dashboard_unavailable")) {
 					t.Fatalf("%s: a Reader whose file was replaced served %d %s", target, code, body)
 				}
@@ -1106,7 +1118,7 @@ func TestEvidenceCacheIsBypassedWithoutAppendOnlyTriggers(t *testing.T) {
 			store := historyEquivalenceStore(t, "full")
 			reader := openEquivalenceReader(t, store, true)
 			handler := Handler(reader)
-			serveRecorded(handler, "/history/bounds")
+			serveRecorded(handler, warmTarget)
 			if reader.cache.runtime.current.Load() == nil {
 				t.Fatal("no generation before the trigger change")
 			}
@@ -1186,7 +1198,7 @@ func TestEvidenceBuildIsNeverPublishedWhenCanceledOrFailed(t *testing.T) {
 		defer cancel()
 		result := make(chan error, 1)
 		go func() {
-			_, err := reader.HistoryBounds(ctx)
+			_, err := reader.HistoricalTrades(ctx, warmRequest)
 			result <- err
 		}()
 		<-entered
@@ -1213,7 +1225,7 @@ func TestEvidenceBuildIsNeverPublishedWhenCanceledOrFailed(t *testing.T) {
 			return nil
 		}
 		handler := Handler(reader)
-		if code, body := serveRecorded(handler, "/history/bounds"); code != http.StatusServiceUnavailable || !bytes.Contains(body, []byte("dashboard_unavailable")) {
+		if code, body := serveRecorded(handler, warmTarget); code != http.StatusServiceUnavailable || !bytes.Contains(body, []byte("dashboard_unavailable")) {
 			t.Fatalf("a failed build must be dashboard_unavailable: %d %s", code, body)
 		}
 		if reader.cache.runtime.current.Load() != nil {
@@ -1226,7 +1238,7 @@ func TestEvidenceBuildIsNeverPublishedWhenCanceledOrFailed(t *testing.T) {
 		store := historyEquivalenceStore(t, "full")
 		reader := openEquivalenceReader(t, store, true)
 		handler := Handler(reader)
-		serveRecorded(handler, "/history/bounds")
+		serveRecorded(handler, warmTarget)
 		before := reader.cache.runtime.current.Load()
 		store.writer.agentState("agent-paper-20260922", "agent_waiting_entry", map[string]any{"reason": "delta"}, equivalenceAt(22, 12, 0))
 		store.flush()
@@ -1236,7 +1248,7 @@ func TestEvidenceBuildIsNeverPublishedWhenCanceledOrFailed(t *testing.T) {
 			}
 			return nil
 		}
-		for _, target := range []string{"/history/bounds", "/today?trading_date=2026-09-22"} {
+		for _, target := range []string{warmTarget, "/portfolio/positions"} {
 			if code, body := serveRecorded(handler, target); code != http.StatusServiceUnavailable || !bytes.Contains(body, []byte("dashboard_unavailable")) {
 				t.Fatalf("%s: a failed append must be dashboard_unavailable: %d %s", target, code, body)
 			}
@@ -1262,7 +1274,7 @@ func TestEvidenceCacheSurvivesALazyReaderReopen(t *testing.T) {
 	}
 	defer lazy.Close()
 	handler := Handler(lazy)
-	serveRecorded(handler, "/history/bounds")
+	serveRecorded(handler, warmTarget)
 	first := lazy.reader
 	lazy.mu.Lock()
 	lazy.reader = nil
@@ -1291,7 +1303,7 @@ func TestEvidenceCacheBuildsOnceForConcurrentRequests(t *testing.T) {
 		go func() {
 			defer wait.Done()
 			<-start
-			target := []string{"/history/bounds", "/history/performance?range=all", "/today?trading_date=2026-09-22", "/history/day?trading_date=2026-09-18"}[index%4]
+			target := []string{warmTarget, "/history/performance?range=all", "/portfolio/positions", "/history/day?trading_date=2026-09-18"}[index%4]
 			codes[index], _ = serveRecorded(handler, target)
 		}()
 	}
@@ -1349,7 +1361,7 @@ func TestEvidenceBuildWaitsForTheSlotWithoutDeadlock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	response := httptest.NewRecorder()
-	Handler(reader2).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/history/bounds", nil).WithContext(ctx))
+	Handler(reader2).ServeHTTP(response, httptest.NewRequest(http.MethodGet, warmTarget, nil).WithContext(ctx))
 	if response.Code != http.StatusGatewayTimeout {
 		t.Fatalf("waiting for the builder past the deadline must be 504: %d %s", response.Code, response.Body.String())
 	}
@@ -1388,7 +1400,7 @@ func TestCanceledHealthCheckKeepsTheReader(t *testing.T) {
 func TestEvidenceHandlesRefuseWrites(t *testing.T) {
 	store := historyEquivalenceStore(t, "full")
 	reader := openEquivalenceReader(t, store, true)
-	serveRecorded(Handler(reader), "/history/bounds")
+	serveRecorded(Handler(reader), warmTarget)
 	operationDB, _, err := reader.opLog.handle(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -1471,7 +1483,7 @@ func TestReaderCloseStopsBackgroundWork(t *testing.T) {
 	store.now = clock.Now
 	reader := openEquivalenceReader(t, store, true)
 	handler := Handler(reader)
-	serveRecorded(handler, "/history/bounds")
+	serveRecorded(handler, warmTarget)
 	store.writer.agentState("agent-paper-20260922", "agent_waiting_entry", map[string]any{"reason": "close"}, equivalenceAt(22, 12, 0))
 	store.flush()
 	var stopped atomic.Bool
@@ -1482,7 +1494,7 @@ func TestReaderCloseStopsBackgroundWork(t *testing.T) {
 		stopped.Store(true)
 		return ctx.Err()
 	}
-	go serveRecorded(handler, "/history/bounds")
+	go serveRecorded(handler, warmTarget)
 	<-entered
 	if err := reader.Close(); err != nil {
 		t.Fatal(err)
@@ -1508,7 +1520,7 @@ func TestCacheConcurrentReadersAndAppender(t *testing.T) {
 	stop := make(chan struct{})
 	var wait sync.WaitGroup
 	failures := make(chan string, 64)
-	targets := []string{"/history/bounds", "/history/performance?range=all", "/history/operations?range=all&limit=20", "/today?trading_date=2026-09-22", "/history/day?trading_date=2026-09-23", "/history/trades?range=all"}
+	targets := []string{warmTarget, "/history/performance?range=all", "/history/operations?range=all&limit=20", "/portfolio/positions", "/history/day?trading_date=2026-09-23", "/history/trades?range=all"}
 	for worker := 0; worker < 4; worker++ {
 		wait.Add(1)
 		go func() {

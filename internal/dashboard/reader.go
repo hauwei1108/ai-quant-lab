@@ -208,147 +208,6 @@ func (r *Reader) Close() error {
 	return r.closeErr
 }
 
-func (r *Reader) Today(ctx context.Context, tradingDate string) (TodayResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return TodayResponse{}, err
-	}
-	defer release()
-	pnl := data.pnl()
-	position := data.positionView()
-	status, source := data.todayStatus()
-	unknown := append([]string{}, positionUnknownFields(data.position)...)
-	if status == nil {
-		unknown = append(unknown, "today.status")
-	}
-	result := TodayResponse{
-		ResponseMeta: data.meta(unknown),
-		Status:       status,
-		StatusSource: source,
-		CycleID:      data.latestCycleID(),
-		Selection:    data.selection,
-		Decision:     data.decision,
-		Position:     position,
-		System:       data.systemStatus(pnl),
-		Execution:    data.executionSummary(),
-		Advice:       data.agent.advice,
-	}
-	return result, nil
-}
-
-func (r *Reader) Position(ctx context.Context, tradingDate string) (PositionResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return PositionResponse{}, err
-	}
-	defer release()
-	return PositionResponse{
-		ResponseMeta: data.meta(positionUnknownFields(data.position)),
-		Position:     data.positionView(),
-	}, nil
-}
-
-func (r *Reader) Trades(ctx context.Context, tradingDate string, limit int) (TradesResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return TradesResponse{}, err
-	}
-	defer release()
-	if limit <= 0 {
-		limit = 20
-	}
-	if limit > 100 {
-		return TradesResponse{}, fmt.Errorf("%w: trade limit", ErrInvalidConfig)
-	}
-	allTrades := data.trades()
-	totalTrades := len(allTrades)
-	trades := allTrades
-	if len(trades) > limit {
-		trades = trades[:limit]
-	}
-	unknown := []string{}
-	for _, trade := range trades {
-		if trade.PriceTWD == nil {
-			unknown = appendUnique(unknown, "trades.price_twd")
-		}
-		if trade.RealizedPNLTWD == nil {
-			unknown = appendUnique(unknown, "trades.realized_pnl_twd")
-		}
-	}
-	return TradesResponse{
-		ResponseMeta: data.meta(unknown),
-		Trades:       trades,
-		TotalTrades:  totalTrades,
-	}, nil
-}
-
-func (r *Reader) PNL(ctx context.Context, tradingDate string) (PNLResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return PNLResponse{}, err
-	}
-	defer release()
-	pnl := data.pnl()
-	unknown := pnlUnknownFields(pnl)
-	return PNLResponse{
-		ResponseMeta:             data.meta(unknown),
-		TodayRealizedPNLTWD:      pnl.todayRealized,
-		CumulativeRealizedPNLTWD: pnl.cumulativeRealized,
-		TodayFeesTWD:             pnl.todayFees,
-		CumulativeFeesTWD:        pnl.cumulativeFees,
-		TodayNetPNLTWD:           pnl.todayNet,
-		CumulativePNLTWD:         pnl.cumulative,
-		CurrentUnrealizedPNLTWD:  pnl.currentUnrealized,
-		AsOf:                     pnl.asOf,
-		EvidenceStatus:           pnl.evidenceStatus,
-		EvidenceMessage:          pnl.evidenceMessage,
-		Source:                   pnl.source,
-	}, nil
-}
-
-func (r *Reader) Timeline(ctx context.Context, tradingDate string) (TimelineResponse, error) {
-	data, release, err := r.loadDetail(ctx, tradingDate)
-	if err != nil {
-		return TimelineResponse{}, err
-	}
-	defer release()
-	events := data.timeline()
-	seen := map[TimelineStage]bool{}
-	for _, event := range events {
-		seen[event.Stage] = true
-	}
-	missing := make([]TimelineStage, 0, len(ExpectedTimelineStages))
-	for _, stage := range ExpectedTimelineStages {
-		if !seen[stage] {
-			missing = append(missing, stage)
-		}
-	}
-	unknown := []string{}
-	if !data.operationAvailable {
-		unknown = append(unknown, "timeline.operation_log")
-	}
-	return TimelineResponse{
-		ResponseMeta:   data.meta(unknown),
-		ExpectedStages: append([]TimelineStage(nil), ExpectedTimelineStages...),
-		MissingStages:  missing,
-		Events:         events,
-	}, nil
-}
-
-func (r *Reader) SystemStatus(ctx context.Context, tradingDate string) (SystemStatusResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return SystemStatusResponse{}, err
-	}
-	defer release()
-	pnl := data.pnl()
-	unknown := append([]string{}, systemUnknownFields(data)...)
-	return SystemStatusResponse{
-		ResponseMeta:     data.meta(unknown),
-		SystemStatusView: data.systemStatus(pnl),
-	}, nil
-}
-
 type dashboardData struct {
 	mode               Mode
 	tradingDate        string
@@ -374,14 +233,12 @@ type dashboardData struct {
 	agent     agentData
 	// ledger is the acquisition's trusted Portfolio ledger fold; integrity
 	// its trust state. now, currentDay and calendars place the date against
-	// the cycle trading day; calendarUnavailable marks a date defaulted to the
-	// civil date because the calendar could not resolve the cycle day.
-	ledger              *ledgerFold
-	integrity           IntegrityView
-	now                 time.Time
-	currentDay          string
-	calendars           *calendarSet
-	calendarUnavailable bool
+	// the cycle trading day.
+	ledger     *ledgerFold
+	integrity  IntegrityView
+	now        time.Time
+	currentDay string
+	calendars  *calendarSet
 }
 
 // evidenceSnapshot is one request's fixed-mode, read-only Evidence
@@ -414,55 +271,6 @@ type evidenceSnapshot struct {
 	calendarUnavailable bool
 	calendars           *calendarSet
 	runtimeDBPath       string
-}
-
-// load holds an Evidence route slot until the caller calls release, so the
-// daily views are composed before another projection starts.
-func (r *Reader) load(ctx context.Context, tradingDate string) (dashboardData, func(), error) {
-	return r.loadDay(ctx, tradingDate, false)
-}
-
-// loadDetail is load for a view that needs the date's every row (the
-// timeline).
-func (r *Reader) loadDetail(ctx context.Context, tradingDate string) (dashboardData, func(), error) {
-	return r.loadDay(ctx, tradingDate, true)
-}
-
-func (r *Reader) loadDay(ctx context.Context, tradingDate string, detailed bool) (dashboardData, func(), error) {
-	if ctx == nil {
-		return dashboardData{}, nil, ErrInvalidConfig
-	}
-	date, calendarUnavailable, err := r.resolveTradingDay(tradingDate)
-	if err != nil {
-		return dashboardData{}, nil, err
-	}
-	snapshot, release, err := r.evidence(ctx, date)
-	if err != nil {
-		return dashboardData{}, nil, err
-	}
-	// Release on every path that does not hand the slot to the caller,
-	// including a panic while projecting (net/http recovers it, and a held
-	// slot would make every later request wait for its deadline).
-	handedOff := false
-	defer func() {
-		if !handedOff {
-			release()
-		}
-	}()
-	var data dashboardData
-	if detailed {
-		if data, err = snapshot.detailForDate(date); err != nil {
-			return dashboardData{}, nil, err
-		}
-	} else {
-		data = snapshot.forDate(date)
-	}
-	if err = ctx.Err(); err != nil {
-		return dashboardData{}, nil, err
-	}
-	data.calendarUnavailable = calendarUnavailable
-	handedOff = true
-	return data, release, nil
 }
 
 // evidence acquires the Evidence for one request and an Evidence route slot;
@@ -523,7 +331,7 @@ func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnap
 			return evidenceSnapshot{}, nil, err
 		}
 		held = append(held, operationsDone)
-		source = generationSource{reader: r, runtime: gen, operations: operations}
+		source = generationSource{runtimeSource: runtimeSource{reader: r, runtime: gen}, operations: operations}
 		operationAvailable, operationWarnings = operations != nil, warnings
 	} else {
 		read := r.dayOperations(ctx, tradingDate)
@@ -685,9 +493,6 @@ func (r *Reader) resolveTradingDay(value string) (string, bool, error) {
 }
 
 func (d dashboardData) meta(unknown []string) ResponseMeta {
-	if d.calendarUnavailable {
-		unknown = append(unknown, "trading_date.calendar_unavailable")
-	}
 	if d.agent.portfolioUntrusted {
 		unknown = append(unknown, "portfolio.ledger_integrity")
 	}
@@ -889,67 +694,6 @@ func (d dashboardData) positionView() PositionView {
 		Verified:         p.verified,
 		Source:           p.source,
 	}
-}
-
-func (d dashboardData) trades() []TradeView {
-	trades := make([]TradeView, 0)
-	auditKeys := map[string]bool{}
-	for _, cycle := range d.audits.cycles {
-		for _, event := range cycle.events {
-			if event.TradingDate() != d.tradingDate {
-				continue
-			}
-			if event.Kind() != paperbroker.TMFAuditFilled && event.Kind() != paperbroker.TMFAuditStopFilled && event.Kind() != paperbroker.TMFAuditForceFlat {
-				continue
-			}
-			if event.Kind() != paperbroker.TMFAuditFilled {
-				// A force-flat receipt with no exposure is a lifecycle record, not a trade.
-				if event.PositionAfter() == 0 && !auditHadPositionBefore(cycle.events, event.Sequence()) {
-					continue
-				}
-			}
-			effect := "entry"
-			if event.Kind() != paperbroker.TMFAuditFilled {
-				effect = "exit"
-			}
-			product := "TMF"
-			side := string(event.Side())
-			direction := sideDirection(side)
-			quantity := event.Quantity()
-			price := event.FillPriceTWD()
-			realized := event.RealizedPNLDeltaTWD()
-			fee := event.FeeDeltaTWD()
-			trade := TradeView{
-				ID:             event.CycleID() + ":" + strconv.FormatUint(event.Sequence(), 10),
-				Product:        &product,
-				Effect:         effect,
-				Side:           &side,
-				Direction:      &direction,
-				Quantity:       &quantity,
-				PriceTWD:       &price,
-				RealizedPNLTWD: &realized,
-				FeeTWD:         &fee,
-				Status:         "filled",
-				At:             event.EventAt(),
-				CycleID:        event.CycleID(),
-				Source:         "runtime_evidence",
-			}
-			trades = append(trades, trade)
-			auditKeys[event.CycleID()+"\x00"+effect] = true
-		}
-	}
-	for _, trade := range d.agent.trades {
-		if !auditKeys[trade.CycleID+"\x00"+trade.Effect] {
-			trades = append(trades, trade)
-		}
-	}
-	sort.SliceStable(trades, func(i, j int) bool {
-		if trades[i].At.Equal(trades[j].At) {
-			return trades[i].ID > trades[j].ID
-		}
-		return trades[i].At.After(trades[j].At)
-	})
-	return trades
 }
 
 func (d dashboardData) pnl() pnlData {

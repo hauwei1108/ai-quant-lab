@@ -326,7 +326,7 @@ func TestOnDemandDayLoadDetectsRewrite(t *testing.T) {
 					`CREATE TRIGGER operation_log_events_no_update BEFORE UPDATE ON operation_log_events BEGIN SELECT RAISE(ABORT,'operation log events are append-only'); END`,
 				)
 			}
-			if code, _ := serveRecorded(handler, "/history/bounds"); code != http.StatusOK {
+			if code, _ := serveRecorded(handler, warmTarget); code != http.StatusOK {
 				t.Fatalf("bounds %d", code)
 			}
 			if reader.cache.runtime.current.Load() != gen || reader.cache.operations.current.Load() != ops {
@@ -379,12 +379,12 @@ func TestDayDetailCountMismatchRebuilds(t *testing.T) {
 			reader := openEquivalenceReader(t, store, true)
 			reader.cache.log = &log
 			handler := Handler(reader)
-			serveEquivalence(t, handler, "/history/bounds")
+			serveEquivalence(t, handler, warmTarget)
 			want := "runtime ledger rows of agent-paper-20260922"
 			if kind == "gap insert" {
 				tail := reader.cache.runtime.current.Load().key.tail
 				appendChained(t, store, tail.seq+5, tail.key, "after-gap")
-				serveEquivalence(t, handler, "/history/bounds")
+				serveEquivalence(t, handler, warmTarget)
 				payload := `{"portfolio_ledger_schema_version":1,"reason":"verified_account_snapshot","ledger":{"revision":7,"state":{"positions":[]}}}`
 				store.writable(t, fmt.Sprintf(`INSERT INTO runtime_events(event_sequence,event_id,event_type,cycle_id,payload_json,previous_event_hash,event_hash,created_at) VALUES(%d,'gap-ledger','paper.portfolio_ledger','agent-paper-20260922','%s','x','y','2026-09-22T11:00:00+08:00')`, tail.seq+2, payload))
 				want = fmt.Sprintf("runtime row changed at sequence %d", tail.seq+2)
@@ -401,7 +401,7 @@ func TestDayDetailCountMismatchRebuilds(t *testing.T) {
 					`CREATE TRIGGER runtime_events_no_update BEFORE UPDATE ON runtime_events BEGIN SELECT RAISE(ABORT, 'runtime_events are append-only'); END`,
 				)
 			}
-			serveEquivalence(t, handler, "/history/bounds")
+			serveEquivalence(t, handler, warmTarget)
 			if reader.cache.runtime.current.Load() != gen {
 				t.Fatal("the probe saw the change; the test does not isolate the on-demand load")
 			}
@@ -416,7 +416,7 @@ func TestDayDetailCountMismatchRebuilds(t *testing.T) {
 			}
 			reader.cache.hooks.runtimeProbe, reader.cache.hooks.operationProbe, reader.cache.hooks.tickRows = nil, nil, nil
 			assertCacheMatchesUncached(t, "after the rebuild", store, handler, false)
-			if _, body := serveRecorded(handler, "/history/bounds"); !bytes.Contains(body, []byte("history.runtime_evidence_integrity")) {
+			if _, body := serveRecorded(handler, warmTarget); !bytes.Contains(body, []byte("history.runtime_evidence_integrity")) {
 				t.Fatal("the change must break the chain")
 			}
 		})
@@ -455,12 +455,12 @@ func TestOverBudgetFailsClosed(t *testing.T) {
 				cache.dayDetailBudget = 1 << 10
 			}
 			handler := Handler(lazy)
-			unavailable := []string{"/history/bounds", "/history/performance?range=all", "/today?trading_date=2026-09-22", "/history/day?trading_date=2026-09-15"}
+			unavailable := []string{warmTarget, "/history/performance?range=all", "/portfolio/positions", "/history/day?trading_date=2026-09-15"}
 			switch part {
 			case "operation log":
-				unavailable = []string{"/history/bounds", "/history/performance?range=all", "/history/day?trading_date=2026-09-15"}
+				unavailable = []string{warmTarget, "/history/performance?range=all", "/history/day?trading_date=2026-09-15"}
 			case "day detail":
-				unavailable = []string{"/history/day?trading_date=2026-09-15", "/timeline?trading_date=2026-09-15", "/history/operations?range=all"}
+				unavailable = []string{"/history/day?trading_date=2026-09-15", "/history/operations?range=all"}
 			}
 			for _, target := range unavailable {
 				if code, body := serveRecorded(handler, target); code != http.StatusServiceUnavailable || strings.TrimSpace(string(body)) != `{"error":"dashboard_unavailable"}` {
@@ -474,7 +474,7 @@ func TestOverBudgetFailsClosed(t *testing.T) {
 				t.Fatal("an Evidence budget made /healthz report the data source unavailable")
 			}
 			if part == "day detail" {
-				serveEquivalence(t, handler, "/history/bounds")
+				serveEquivalence(t, handler, warmTarget)
 				return
 			}
 			if cache.runtime.current.Load() != nil && part == "runtime" || cache.operations.current.Load() != nil && part == "operation log" {
@@ -484,7 +484,7 @@ func TestOverBudgetFailsClosed(t *testing.T) {
 			builds := cache.runtime.coldBuilds.Load() + cache.operations.coldBuilds.Load()
 			cache.runtimeBudget, cache.operationBudget = runtimeGenerationBudget, operationGenerationBudget
 			clock.Advance(24 * time.Hour)
-			if code, _ := serveRecorded(handler, "/history/bounds"); code != http.StatusServiceUnavailable {
+			if code, _ := serveRecorded(handler, warmTarget); code != http.StatusServiceUnavailable {
 				t.Fatalf("a build started again for the same file and schema: %d", code)
 			}
 			if again := cache.runtime.coldBuilds.Load() + cache.operations.coldBuilds.Load(); again != builds {
@@ -508,11 +508,11 @@ func TestPublishedGenerationUnchangedByAppends(t *testing.T) {
 	store := historyEquivalenceStore(t, "full")
 	reader := openEquivalenceReader(t, store, true)
 	handler := Handler(reader)
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	gen, ops := reader.cache.runtime.current.Load(), reader.cache.operations.current.Load()
 	views := func() []byte {
 		ctx := context.Background()
-		snapshot, err := reader.assembleSnapshot(ctx, generationSource{reader: reader, runtime: gen, operations: ops}, gen.chain.valid, gen.warnings(), mutableEvidence{}, true, ops.warned.list())
+		snapshot, err := reader.assembleSnapshot(ctx, generationSource{runtimeSource: runtimeSource{reader: reader, runtime: gen}, operations: ops}, gen.chain.valid, gen.warnings(), mutableEvidence{}, true, ops.warned.list())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -565,13 +565,13 @@ func overBudgetAppend(t *testing.T) {
 	reader := openEquivalenceReader(t, store, true)
 	reader.cache.log = &log
 	handler := Handler(reader)
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	gen := reader.cache.runtime.current.Load()
 	reader.cache.runtimeBudget = gen.accounted + 64
 	rng := rand.New(rand.NewPCG(4, 4))
 	open := heldDayLanePosition(store.writer)
 	appendRound(t, store, rng, 0, &open)
-	if code, body := serveRecorded(handler, "/history/bounds"); code != http.StatusServiceUnavailable || strings.TrimSpace(string(body)) != `{"error":"dashboard_unavailable"}` {
+	if code, body := serveRecorded(handler, warmTarget); code != http.StatusServiceUnavailable || strings.TrimSpace(string(body)) != `{"error":"dashboard_unavailable"}` {
 		t.Fatalf("an append over budget: %d %s", code, body)
 	}
 	if reader.cache.runtime.current.Load() != nil {
@@ -595,13 +595,13 @@ func TestOperationRevalidationFindsARowUnderANewTradingDate(t *testing.T) {
 	reader.cache.log = &log
 	reader.cache.revalidationOperationRows = 1 << 30
 	handler := Handler(reader)
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	tail := reader.cache.operations.current.Load().key.tail
 	insert := func(sequence int64, id, tradingDate string) {
 		execOperationLog(t, store.operationPath, fmt.Sprintf(`INSERT INTO operation_log_events(event_sequence,event_id,mode,trading_date,cycle_id,component,stage,status,error_code,occurred_at,duration_ms,replay,details_json) VALUES(%d,'%s','paper','%s','agent-paper-20260922','runtime','paper-portfolio.poll-risk','succeeded',NULL,'2026-09-22T09:30:00+08:00',0,0,'{}')`, sequence, id, tradingDate))
 	}
 	insert(tail.seq+5, "after-gap", "2026-09-22")
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	gen := reader.cache.operations.current.Load()
 	if gen.key.tail.seq != tail.seq+5 {
 		t.Fatalf("the append was not taken: %+v", gen.key.tail)
@@ -611,7 +611,7 @@ func TestOperationRevalidationFindsARowUnderANewTradingDate(t *testing.T) {
 	// pass's closing count of the mode does.
 	hideRowCounts(reader.cache, 0, 1)
 	insert(tail.seq+2, "in-gap", "2026-10-01")
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	if reader.cache.operations.current.Load() != gen {
 		t.Fatal("the probe saw the gap insert; the test does not isolate revalidation")
 	}
@@ -620,7 +620,7 @@ func TestOperationRevalidationFindsARowUnderANewTradingDate(t *testing.T) {
 			t.Fatal("revalidation did not find the inserted row")
 		}
 		clock.Advance(time.Minute)
-		serveEquivalence(t, handler, "/history/bounds")
+		serveEquivalence(t, handler, warmTarget)
 		waitRevalidation(t, reader.cache)
 	}
 	if !strings.Contains(log.String(), "operation log has") {
@@ -642,7 +642,7 @@ func TestOperationRevalidationFindsAnEditedRow(t *testing.T) {
 	reader.cache.log = &log
 	reader.cache.revalidationOperationRows = 1 << 30
 	handler := Handler(reader)
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	gen := reader.cache.operations.current.Load()
 	hidden := gen.key
 	reader.cache.hooks.operationProbe = func(probe *sourceProbe) {
@@ -653,7 +653,7 @@ func TestOperationRevalidationFindsAnEditedRow(t *testing.T) {
 		`UPDATE operation_log_events SET error_code='edited' WHERE trading_date='2026-09-18' AND stage='paper-portfolio.close-day'`,
 		`CREATE TRIGGER operation_log_events_no_update BEFORE UPDATE ON operation_log_events BEGIN SELECT RAISE(ABORT,'operation log events are append-only'); END`,
 	)
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	if reader.cache.operations.current.Load() != gen {
 		t.Fatal("the probe saw the edit; the test does not isolate revalidation")
 	}
@@ -662,7 +662,7 @@ func TestOperationRevalidationFindsAnEditedRow(t *testing.T) {
 			t.Fatal("revalidation did not find the edited row")
 		}
 		clock.Advance(time.Minute)
-		serveEquivalence(t, handler, "/history/bounds")
+		serveEquivalence(t, handler, warmTarget)
 		waitRevalidation(t, reader.cache)
 	}
 	if !strings.Contains(log.String(), `operation log rows of trading date "2026-09-18" changed`) {

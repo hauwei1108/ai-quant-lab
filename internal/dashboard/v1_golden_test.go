@@ -13,30 +13,33 @@ import (
 	"testing"
 )
 
-// The v1 golden responses pin the routes whose meaning contract v2 keeps:
-// the daily views with explicit dates, the Operations events and totals, and
-// the history bounds. They were captured from the v1 code on the equivalence
-// fixture (written through the production ledger writer) with
-// AIQL_DASHBOARD_UPDATE_V1_GOLDEN=1; v2 must return the same bodies after
-// dropping schema_version and integrity. Two v2 changes are normalized out:
-// a Portfolio entry trade now takes its side, direction, contract and
-// quantity from the ledger lot (v1 read the fill's empty Risk copy), and the
-// Operations meta follows the v2 day rules (only events and totals are kept).
-// The v1 guesses about the held book's mark are corrected in the expected
-// body (v1GoldenCorrections).
+// The v1 golden responses pin the views whose meaning contract v2 keeps: the
+// daily views with explicit dates, which v1 served as routes of their own and
+// /history/day now serves as its today, position and timeline members, and
+// the Operations events and totals. They were captured from the v1 code on
+// the equivalence fixture (written through the production ledger writer) with
+// AIQL_DASHBOARD_UPDATE_V1_GOLDEN=1 and re-keyed by script when those routes
+// were removed; v2 must return the same bodies after dropping schema_version
+// and integrity. The today view's system status is not compared: /history/day
+// reads the Operation Log mode-mismatch warnings from the whole history (the
+// unit tests pin its reasons). The Operations meta follows the v2 day rules
+// (only events and totals are kept). The v1 guesses about the held book's
+// mark are corrected in the expected body (v1GoldenCorrections).
 
 const v1GoldenDir = "testdata/v1-golden"
 
 var v1GoldenDates = []string{"2026-09-14", "2026-09-15", "2026-09-16", "2026-09-17", "2026-09-18", "2026-09-19", "2026-09-21", "2026-09-22", "2026-09-23"}
 
+// v1GoldenTargets are request targets, except that a /history/day target
+// names the member it compares after "#".
 func v1GoldenTargets() []string {
-	targets := []string{"/history/bounds"}
+	targets := []string{}
 	for _, query := range []string{"range=all", "range=7d", "range=custom&from=2026-09-12&to=2026-09-30", "range=all&limit=5&offset=3"} {
 		targets = append(targets, "/history/operations?"+query)
 	}
 	for _, date := range v1GoldenDates {
-		for _, route := range []string{"today", "position", "timeline", "system-status", "trades"} {
-			targets = append(targets, "/"+route+"?trading_date="+date)
+		for _, view := range []string{"today", "position", "timeline"} {
+			targets = append(targets, "/history/day?trading_date="+date+"#"+view)
 		}
 	}
 	return targets
@@ -49,9 +52,20 @@ func TestRoutesMatchV1Golden(t *testing.T) {
 			reader := openEquivalenceReader(t, historyEquivalenceStore(t, variant), true)
 			handler := Handler(reader)
 			got := map[string]any{}
+			days := map[string]map[string]any{}
 			for _, target := range v1GoldenTargets() {
+				request, view, member := strings.Cut(target, "#")
 				var value any
-				if err := json.Unmarshal(serveEquivalence(t, handler, target), &value); err != nil {
+				if member {
+					day, served := days[request]
+					if !served {
+						if err := json.Unmarshal(serveEquivalence(t, handler, request), &day); err != nil {
+							t.Fatal(err)
+						}
+						days[request] = day
+					}
+					value = day[view]
+				} else if err := json.Unmarshal(serveEquivalence(t, handler, target), &value); err != nil {
 					t.Fatal(err)
 				}
 				got[target] = normalizeV1Golden(target, value)
@@ -108,20 +122,11 @@ func normalizeV1Golden(target string, value any) any {
 	if !ok {
 		return value
 	}
-	if len(target) >= len("/history/operations") && target[:len("/history/operations")] == "/history/operations" {
+	if strings.HasPrefix(target, "/history/operations") {
 		return map[string]any{"events": object["events"], "total_records": object["total_records"]}
 	}
-	if len(target) >= len("/trades") && target[:len("/trades")] == "/trades" {
-		if trades, ok := object["trades"].([]any); ok {
-			for _, trade := range trades {
-				// Portfolio entry trades carry the entry client order id.
-				if row, ok := trade.(map[string]any); ok && row["effect"] == "entry" && strings.Contains(fmt.Sprint(row["id"]), "-entry-") {
-					for _, key := range []string{"side", "direction", "contract", "quantity"} {
-						delete(row, key)
-					}
-				}
-			}
-		}
+	if strings.HasSuffix(target, "#today") {
+		delete(object, "system_status")
 	}
 	return object
 }
@@ -137,26 +142,16 @@ func normalizeV1Golden(target string, value any) any {
 //     14:30: v1 showed it as the last session mark, v2 (mark_status.go
 //     closedSessionMark) does not, because the polls up to the close are
 //     missing. The position's unrealized P&L is null, it is not verified and
-//     position.unrealized_mark is unknown; 09-22's P&L observation is
-//     unavailable and its system status a warning.
+//     position.unrealized_mark is unknown.
 func v1GoldenCorrections(variant, target string, want any) {
 	body, _ := want.(map[string]any)
 	if variant != "full" || body == nil {
 		return
 	}
-	route, date, _ := strings.Cut(target, "?trading_date=")
-	if route == "/system-status" || route == "/today" {
-		status := body
-		if nested, ok := body["system_status"].(map[string]any); ok {
-			status = nested
-		}
-		if date == "2026-09-22" {
-			status["status"] = "warning"
-			status["reasons"] = []any{"pnl_observation_unavailable"}
-		}
-	}
+	request, view, _ := strings.Cut(target, "#")
+	_, date, _ := strings.Cut(request, "?trading_date=")
 	position, _ := body["position"].(map[string]any)
-	if route != "/today" && route != "/position" || position == nil || position["contracts"] != 1.0 {
+	if view != "today" && view != "position" || position == nil || position["contracts"] != 1.0 {
 		return
 	}
 	switch date {
