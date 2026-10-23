@@ -268,14 +268,15 @@ func (c *Controller) consumeReplayObject(key string, identity replayIdentity) (r
 		_ = replayRemove(taken)
 		return false
 	}
-	// Not the file that ran, or its bytes could not be read: restore it
-	// without replacing a newer one. The same file put back unread may be the
-	// object that ran, so it is reported as retained.
+	// Not the file that ran, or its identity or bytes could not be read:
+	// restore it without replacing a newer one. A file put back without a
+	// proven identity, or the same file put back unread, may be the object
+	// that ran, so it is reported as retained.
 	restored := os.Link(taken, path) == nil
 	if restored {
 		_ = replayRemove(taken)
 	}
-	return restored && same && readErr != nil
+	return restored && (err != nil || (same && readErr != nil))
 }
 
 // withRetainedReplayObject adds control_object_retained to a failed Replay's

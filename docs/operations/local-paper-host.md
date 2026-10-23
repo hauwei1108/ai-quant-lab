@@ -117,7 +117,7 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 - `prepare-input <premarket|intraday>`：重做資料擷取。
 - `rehearse <object_key>`：同 Runtime 的零委託演練。`portfolio-validation-<image 的 64hex>` 驗證資料擷取、隔離模型與接收端；`night-input-YYYY-MM-DD` 驗證夜盤資料與訊號。要求完整 timer set 已暫停、服務閒置、Live 停止、Paper healthy，不自動暫停或恢復 Paper。
 - `portfolio-rehearse <base64url 請求>`：Portfolio 的隔離演練。
-- `replay-entry <object_key>`：正式 Runtime 已 safe-close、交易 timers 安全暫停、活動 Context 移除且部位為零時，以獨立 Replay Cycle、SQLite 與委託 ID 重跑一份已接受的 Simulation enter 決策，最後確認零部位與對帳。控制物件由 Owner 以 root 放在 `/var/lib/aiql-host/<object_key>`（`object_key` 形如 `paper-controls/replay/<名稱>.json`），執行後只移除同一份未變的檔；結果的 `control_object_retained` 為 `true` 時，跑過的那份仍在原處（例如磁碟已滿而移不走），Owner 先刪掉它再放下一份，避免同一份再跑一次。
+- `replay-entry <object_key>`：正式 Runtime 已 safe-close、交易 timers 安全暫停、活動 Context 移除且部位為零時，以獨立 Replay Cycle、SQLite 與委託 ID 重跑一份已接受的 Simulation enter 決策，最後確認零部位與對帳。控制物件由 Owner 以 root 放在 `/var/lib/aiql-host/<object_key>`（`object_key` 形如 `paper-controls/replay/<名稱>.json`），執行後只移除同一份未變的檔；成功結果或失敗的 `details` 帶 `control_object_retained: true` 時，讀進來的那份控制物件（不論是否已跑）可能仍在原處（例如磁碟已滿而移不走），Owner 先刪掉它再放下一份，避免同一份再跑一次。
 
 ### 工具與資料
 

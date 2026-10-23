@@ -520,7 +520,8 @@ func TestReplayConsumptionKeepsTheOwnersNextObjectAndReportsARetainedOne(t *test
 			p.assertPrivate(out, err)
 			if want.failure != "" {
 				public := PublicError(err, nil)
-				if err == nil || public.Code != want.failure || public.Details["control_object_retained"] != true || public.Details["recovery_required"] != true || p.entries != 1 {
+				replayID, _ := public.Details["replay_id"].(string)
+				if err == nil || public.Code != want.failure || public.Details["control_object_retained"] != true || public.Details["recovery_required"] != true || !strings.HasPrefix(replayID, "agent-paper-replay-") || p.entries != 1 {
 					t.Fatalf("failed Replay lost the retained object: %+v %+v %v", out, public, err)
 				}
 				if raw, readErr := os.ReadFile(p.controlPath()); readErr != nil || string(raw) != string(p.object) {
