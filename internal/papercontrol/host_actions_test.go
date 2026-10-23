@@ -653,3 +653,40 @@ func TestHostStatusReportsContainersUnitsDashboardAndControlIdentity(t *testing.
 	}
 	f.assertNoPrivateOutput()
 }
+
+// A unit query that fails, or that leaves a unit unanswered, marks that unit
+// unknown instead of inventing a state; the status never fails over it.
+func TestHostUnitsMarkEveryUnansweredUnitUnknown(t *testing.T) {
+	names := []string{"aiql-daily-review.timer", dashboardUnit}
+	failing := Config{Runner: recoveryTestRunner(func(context.Context, Command) (CommandResult, error) {
+		return CommandResult{ExitCode: 1, Stderr: []byte("PRIVATE_SYSTEMD_TRACE")}, nil
+	})}
+	units := hostUnits(context.Background(), failing, names)
+	for _, name := range names {
+		if recoveryMap(units[name])["LoadState"] != "unknown" {
+			t.Fatalf("%s after a failed query: %s", name, recoveryCanonical(units))
+		}
+	}
+	partial := Config{Runner: recoveryTestRunner(func(_ context.Context, c Command) (CommandResult, error) {
+		if c.Name != "systemctl" || c.Args[0] != "show" || !recoveryHas(c.Args, "--property=Id,LoadState,UnitFileState,ActiveState,Result,ExecMainStatus,ActiveEnterTimestamp,InactiveEnterTimestamp") {
+			t.Fatalf("unexpected unit query %v", c.Args)
+		}
+		return CommandResult{ExitCode: 4, Stdout: []byte("Id=" + dashboardUnit + "\nLoadState=loaded\nActiveState=active\nResult=success\nExecMainStatus=0\n\nId=aiql-foreign.service\nLoadState=loaded\n")}, nil
+	})}
+	units = hostUnits(context.Background(), partial, names)
+	if recoveryMap(units[dashboardUnit])["ActiveState"] != "active" || recoveryMap(units["aiql-daily-review.timer"])["LoadState"] != "unknown" || units["aiql-foreign.service"] != nil {
+		t.Fatalf("partial answer: %s", recoveryCanonical(units))
+	}
+	// A failed query never mutates a unit: show and is-active are the only verbs.
+	for _, source := range []string{"host_status.go", "observe.go", "recovery_wake.go"} {
+		raw, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, verb := range []string{`"systemctl", "enable"`, `"systemctl", "disable"`, `"systemctl", "start"`, `"systemctl", "stop"`, `"systemctl", "restart"`, `{"enable"`, `{"disable"`, `{"restart"`} {
+			if strings.Contains(string(raw), verb) {
+				t.Fatalf("%s mutates a unit: %s", source, verb)
+			}
+		}
+	}
+}

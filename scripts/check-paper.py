@@ -164,7 +164,6 @@ def main():
     groups=[
         ("portfolio_lifecycle",["go","test","-json","./cmd/quant-cloud-runtime","-run",REPLAY_TESTS,"-count=1","-timeout=360s"],True),
         ("sdk_and_worker",[sys.executable,"-B","-m","unittest","tools.broker.tests.test_snapshot_failures","tests.cloud.test_snapshot_worker","tests.cloud.test_host_broker_gateway","tests.cloud.test_check_paper"],False),
-        ("host_adapters",[sys.executable,"-B","-m","unittest","tests.cloud.test_portfolio_validation_entry","tests.cloud.test_rehearsal_data_preparation"],False),
         ("host_go_control",["go","test","-json","./internal/papercontrol","-run","^("+"|".join(HOST_TESTS)+")$","-count=1","-timeout=360s"],False),
     ]
     if args.native:

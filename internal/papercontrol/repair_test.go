@@ -83,10 +83,6 @@ func newRepairFixture(t *testing.T) *repairFixture {
 			p.failAt = ""
 			return fail("paper_release_failed")
 		}
-		// The saved repair intent must authorize exactly this image.
-		if _, err := d.AuthorizeImage(ctx, image); err != nil {
-			p.f.t.Fatal("concrete adapter rejected saved repair", err)
-		}
 		p.releases++
 		p.f.image = image
 		p.f.write("deployments/paper.current", []byte(p.f.image))

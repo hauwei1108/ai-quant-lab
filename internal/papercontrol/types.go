@@ -59,7 +59,6 @@ type Config struct {
 	Root          string
 	StateDir      string
 	Paper         string
-	HostControl   string
 	Runner        Runner
 	Locks         Locker
 	Now           func() time.Time

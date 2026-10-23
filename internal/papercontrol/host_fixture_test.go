@@ -218,17 +218,23 @@ func newHostFixture(t *testing.T) *hostFixture {
 
 func (f *hostFixture) secret(name, value string) {
 	f.t.Helper()
-	if err := os.WriteFile(filepath.Join(f.secretsDir, name), []byte(value), 0o400); err != nil {
-		f.t.Fatal(err)
+	writeRootOnlyFile(f.t, filepath.Join(f.secretsDir, name), value)
+}
+
+// writeRootOnlyFile writes a root-only (0400) file like the Owner's; the previous
+// file is replaced, since an unprivileged test process cannot rewrite 0400.
+func writeRootOnlyFile(t *testing.T, path, value string) {
+	t.Helper()
+	_ = os.Remove(path)
+	if err := os.WriteFile(path, []byte(value), 0o400); err != nil {
+		t.Fatal(err)
 	}
 }
 
 // copy places a tmpfs copy as refresh-secrets would, without running it.
 func (f *hostFixture) copy(name, value string) {
 	f.t.Helper()
-	if err := os.WriteFile(filepath.Join(f.runtimeDir, name), []byte(value), 0o400); err != nil {
-		f.t.Fatal(err)
-	}
+	writeRootOnlyFile(f.t, filepath.Join(f.runtimeDir, name), value)
 }
 
 func (f *hostFixture) pointer(environment, image string) {

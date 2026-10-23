@@ -426,7 +426,7 @@ func TestInstallStageRetireAndReloadFailuresRestoreEveryOriginalAbsence(t *testi
 			case "target_write":
 				write := p.i.writeFile
 				failed := false
-				target, _ := p.i.target("/usr/local/bin/aiql-host")
+				target, _ := p.i.target("/usr/local/bin/aiql-watchdog")
 				p.i.writeFile = func(path string, raw []byte, mode os.FileMode) error {
 					if path == target && !failed {
 						failed = true

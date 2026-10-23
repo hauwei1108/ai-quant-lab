@@ -68,29 +68,6 @@ func TestDeploymentStaleContextCleanupRefusesActiveOrUnknownThenRemovesOnlyOwnFi
 		})
 	}
 }
-func TestDeploymentImageAdapterRequiresInheritedLockAndExactDurableIntent(t *testing.T) {
-	p := newDeploymentFixture(t)
-	ctx := context.Background()
-	if _, err := p.d.AuthorizeImage(ctx, recoveryTestImage); err == nil {
-		t.Fatal("adapter created its own authority")
-	}
-	unlock, _ := p.d.lock(ctx)
-	defer unlock()
-	if _, err := p.d.AuthorizeImage(ctx, recoveryTestImage); err == nil {
-		t.Fatal("missing intent accepted")
-	}
-	if err := p.d.savePending(recoveryObject{"image": recoveryTestImage, "release_target": recoveryObject{"image_digest": p.metadata["image_digest"]}}); err != nil {
-		t.Fatal(err)
-	}
-	for _, image := range []string{recoveryTestImage, recoveryString(p.metadata, "image_digest")} {
-		if _, err := p.d.AuthorizeImage(ctx, image); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := p.d.AuthorizeImage(ctx, strings.Replace(recoveryTestImage, strings.Repeat("a", 64), strings.Repeat("f", 64), 1)); err == nil {
-		t.Fatal("foreign image accepted")
-	}
-}
 func TestDeploymentPublicReleaseRotationRetainsGateAndContext(t *testing.T) {
 	p, _, _ := newUpgradeFixture(t)
 	p.paused()

@@ -171,9 +171,7 @@ func TestRunModelFailsClosedOnAMissingKeyAForeignRootOrAStoppedProxy(t *testing.
 	decisionFake(f, 0)
 	// No usable key: the model mode is unavailable and nothing starts.
 	for _, content := range []string{"", "two words\n", strings.Repeat("x", 5000)} {
-		if err := os.WriteFile(filepath.Join(f.secretsDir, "OPENAI_API_KEY"), []byte(content), 0o400); err != nil {
-			t.Fatal(err)
-		}
+		writeRootOnlyFile(t, filepath.Join(f.secretsDir, "OPENAI_API_KEY"), content)
 		if _, err := c.runModelCapability(context.Background(), 8*time.Minute, args...); err == nil || len(f.started) != 0 {
 			t.Fatalf("key of %d bytes accepted: %v", len(content), err)
 		}

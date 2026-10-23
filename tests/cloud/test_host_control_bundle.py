@@ -193,9 +193,12 @@ class HostControlBundleTests(unittest.TestCase):
         self.assertIn("host-control-build.json", step["run"])
         self.assertIn('"source_revision"', step["run"])
         self.assertIn("[a-f0-9]{64}", step["run"])
-        host = (ROOT / "deploy/host/aiql-host").read_text(encoding="utf-8")
-        recovery = next(line for line in host.splitlines() if "| .source_revision |" in line)
-        self.assertIn('select(test("^[a-f0-9]{64}$"))', recovery)
+        # The Go installer binds the binary's self-check to the build record and
+        # the Go status reports the installed bundle's content address.
+        install = (ROOT / "internal/papercontrol/install.go").read_text(encoding="utf-8")
+        self.assertIn('value["source_revision"] != build.SourceRevision', install)
+        status = (ROOT / "internal/papercontrol/host_status.go").read_text(encoding="utf-8")
+        self.assertIn('"bundle_sha256": c.cfg.Configuration["CONTROL_BUNDLE_SHA256"]', status)
 
     def test_plan_bytes_have_one_repository_source(self):
         for name in (bundle.DAILY_PLAN, bundle.TRIAL_PLAN):

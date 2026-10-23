@@ -163,7 +163,7 @@ class AnalyzeTest(unittest.TestCase):
             with self.subTest(logical):
                 self.rejects(change_set(row(logical, "AWS::SSM::Document")))
         self.rejects(change_set(row("NewDocument", "AWS::SSM::Document", action="Add",
-                                    after={"Content": "sudo /usr/local/bin/aiql-host stage-live"})))
+                                    after={"Content": "sudo /usr/local/bin/aiql-agent-paper stage-live"})))
         self.rejects(change_set(row("NewRole", "AWS::IAM::Role", action="Add",
                                     after={"AssumeRolePolicyDocument": github_trust("live-release")})))
 

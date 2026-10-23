@@ -23,7 +23,7 @@ RUNTIME = (
     "strategies/", "deploy/host-broker/",
 )
 HOST = (
-    "deploy/host/aiql-host", "cmd/quant-paper-control/", "internal/papercontrol/",
+    "cmd/quant-paper-control/", "internal/papercontrol/",
     "deploy/host/paper_candidate.py",
     "deploy/host/aiql-watchdog", "deploy/host/install-control",
     "deploy/host/historical_market.py", "tools/ops/lib/paper_configuration.py",

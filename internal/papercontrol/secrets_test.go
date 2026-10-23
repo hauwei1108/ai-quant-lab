@@ -40,9 +40,7 @@ func secretsFixture(t *testing.T) (Config, string, string, *[]chownRecord) {
 
 func writeSecretFixture(t *testing.T, directory, name, value string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(directory, name), []byte(value), 0o400); err != nil {
-		t.Fatal(err)
-	}
+	writeRootOnlyFile(t, filepath.Join(directory, name), value)
 }
 
 func TestRefreshSecretsCopiesEveryPresentFileWithItsReaderAsOwner(t *testing.T) {
@@ -152,9 +150,7 @@ func TestRefreshSecretsTreatsSymlinksEmptyAndOversizedFilesAsInvalidAndKeepsTheO
 	if raw, _ := os.ReadFile(filepath.Join(runtime, "SHIOAJI_API_KEY")); string(raw) != "OLD_API_KEY\n" {
 		t.Fatalf("previous copy withdrawn for an invalid file: %q", raw)
 	}
-	if err := os.WriteFile(filepath.Join(source, "SHIOAJI_API_KEY"), []byte(strings.Repeat("x", secretMaximumBytes+1)), 0o400); err != nil {
-		t.Fatal(err)
-	}
+	writeRootOnlyFile(t, filepath.Join(source, "SHIOAJI_API_KEY"), strings.Repeat("x", secretMaximumBytes+1))
 	if _, err := RefreshSecrets(cfg); err == nil {
 		t.Fatal("oversized secret accepted")
 	}

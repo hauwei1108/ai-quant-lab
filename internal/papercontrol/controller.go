@@ -65,9 +65,6 @@ func NewController(cfg Config) (*Controller, error) {
 	if cfg.Paper == "" {
 		cfg.Paper = "aiql-operational"
 	}
-	if cfg.HostControl == "" {
-		cfg.HostControl = "/usr/local/bin/aiql-host"
-	}
 	r, err := NewRecovery(cfg)
 	if err != nil {
 		return nil, err

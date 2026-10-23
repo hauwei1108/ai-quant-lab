@@ -71,9 +71,6 @@ func NewRecovery(cfg Config) (*Recovery, error) {
 	if cfg.Paper == "" {
 		cfg.Paper = "aiql-operational"
 	}
-	if cfg.HostControl == "" {
-		cfg.HostControl = "/usr/local/bin/aiql-host"
-	}
 	paper := filepath.Join(cfg.Root, "paper")
 	return &Recovery{cfg: cfg, paper: paper, host: cfg.StateDir, contextPath: filepath.Join(paper, "runtime/agent-paper-runtime-context.json"), brokerContext: filepath.Join(paper, "workspace/automation/agent-paper-broker-context.json"), gate: filepath.Join(cfg.StateDir, "RECOVERY_REQUIRES_RECONCILIATION")}, nil
 }

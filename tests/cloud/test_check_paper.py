@@ -84,15 +84,14 @@ class PaperBatchCollectorTests(unittest.TestCase):
     def test_invalid_first_group_does_not_prevent_later_groups(self):
         outputs=[subprocess.CompletedProcess([],0,'PAPER_VALIDATION_PLAN [{}]\n',''),
                  subprocess.CompletedProcess([],0,'','Ran 3 tests\nOK\n'),
-                 subprocess.CompletedProcess([],0,'','Ran 2 tests\nOK\n'),
                  subprocess.CompletedProcess([],0,'\n'.join(json.dumps({'Action':'pass','Test':name}) for name in check.HOST_TESTS),'')]
         stream=io.StringIO()
         with patch.object(sys,"argv",["check-paper.py","--json"]),patch.object(check.subprocess,"run",side_effect=outputs) as run,contextlib.redirect_stdout(stream):
             code=check.main()
         self.assertEqual(code,1)
-        self.assertEqual(run.call_count,4)
+        self.assertEqual(run.call_count,3)
         result=json.loads(stream.getvalue())
-        self.assertEqual([group["status"] for group in result["groups"]],["failed","passed","passed","passed"])
+        self.assertEqual([group["status"] for group in result["groups"]],["failed","passed","passed"])
         self.assertEqual(result["real_dependencies"],"not_observed")
 
     def test_skipped_required_linux_checks_are_not_passed(self):

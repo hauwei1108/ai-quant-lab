@@ -250,7 +250,7 @@ Portfolio 日常資料擷取以獨立 nonce 的唯讀 Broker／Market Context �
 - Recovery Gate 存在時，Paper 不得重啟；先以 `agent-paper-recovery-status` 驗證 Simulation 零部位，再完成 Broker Reconcile，最後才由明確的人類批准清除安全 Gate。Portfolio 恢復入口只可在原綁定與全新安全證據全過時回收自身未被觸碰的中斷意圖，不能清除未知或其他安全動作留下的 Gate。
 - EBS／Snapshot 災難回復仍是高風險基礎設施操作，不由一般 Image workflow 自動執行；操作後 Paper 保持停止直到 Reconciliation 完成。
 - Watchdog 每五分鐘檢查 Paper Container、Host Broker 與 Unix Socket；不健康時自動重建同一 exact digest，失敗則 CloudWatch Alarm。重建前 heal 先以非阻塞方式取得交易 tick 的 `/var/lib/aiql-host/portfolio-runtime.lock`；tick 進行中（含 `docker exec` 委託步驟）就延到下一輪，不在委託途中重啟 Broker 或容器。Live skeleton 不受 Watchdog 啟動。
-- `/run/aiql-secrets` 是 tmpfs，重開機即清空。`aiql-boot-secrets.service`（oneshot，`Before=docker.service aiql-host-broker.service`）以 `aiql-host refresh-secrets` 在容器啟動前把秘密重新抓進 tmpfs：兩把 Shioaji 金鑰必須成功（最多重試 5 次，Status、Reconcile 與安全歸零都靠它們），FinMind token 盡力抓取一次（release 時本來就是選用）；沒有它，`--restart unless-stopped` 的 Paper 容器會因 bind mount 來源消失而起不來。單元以 `RequiresMountsFor=/srv/aiql` 等資料卷掛載後才讀 `paper.current`。抓取失敗不擋 docker，Paper 維持 fail closed，直到下一次 release 或手動 `aiql-host refresh-secrets`。
+- `/run/aiql-secrets` 是 tmpfs，重開機即清空。`aiql-boot-secrets.service`（oneshot，`Before=docker.service aiql-host-broker.service`）以 `aiql-agent-paper refresh-secrets` 在容器啟動前把秘密重新複製進 tmpfs：兩把 Shioaji 金鑰必須成功（最多重試 5 次，Status、Reconcile 與安全歸零都靠它們），FinMind token 盡力抓取一次（release 時本來就是選用）；沒有它，`--restart unless-stopped` 的 Paper 容器會因 bind mount 來源消失而起不來。單元以 `RequiresMountsFor=/srv/aiql` 等資料卷掛載後才讀 `paper.current`。抓取失敗不擋 docker，Paper 維持 fail closed，直到下一次 release 或手動 `aiql-agent-paper refresh-secrets`。
 
 ## 專案 Context
 
@@ -262,7 +262,7 @@ Portfolio 日常資料擷取以獨立 nonce 的唯讀 Broker／Market Context �
 
 官方 Codex JSONL 的 turn.completed 用量會以 agent.usage 寫入既有 Operation Log，只保留實測 input/output/cached tokens 與模型，沒有帳單就不估造金額。固定決策使用完整而有界的版本化 Prompt，project_doc_max_bytes=0 避免自動載入 Repository 內任何專案指示檔；Risk、Broker、Context 與輸入驗證仍由程式強制執行。來源：https://learn.chatgpt.com/zh-Hant/docs/non-interactive-mode 、https://learn.chatgpt.com/docs/config-file/config-reference 。
 
-Paper 編排 Source 是 `cmd/quant-paper-control` 與 `internal/papercontrol`；`internal/paperday` 提供唯一 Plan 與共用觀察模型。`aiql-host`、`aiql-paper-tools`、SDK、模型與日誌 uploader 只承接固定外部能力。Host 控制 binary 以 Linux ARM64 編譯並驗 source revision／hash，絕不進交易 Runtime image；真 systemd 測試使用另一個私有 Host test binary，Runtime QA binary 也不能匯入 privileged Host package。
+Paper 編排 Source 是 `cmd/quant-paper-control` 與 `internal/papercontrol`；`internal/paperday` 提供唯一 Plan 與共用觀察模型。Owner 的所有 Host 動作都是 `aiql-agent-paper <action>`；SDK 與模型 Adapter 只承接固定外部能力。Host 控制 binary 以 Linux ARM64 編譯並驗 source revision／hash，絕不進交易 Runtime image；真 systemd 測試使用另一個私有 Host test binary，Runtime QA binary 也不能匯入 privileged Host package。
 
 `component=host-control` 只驗證並產生可重現包。正式發布由 `infrastructure-change-set.yml` 從 main 重建同一包、上傳 `infrastructure/host-control/<sha>.tar.gz`，再以參數 `{"HostControlBundleSHA256":"<sha>"}` 建立、檢查並執行 CloudFormation change set（見「主 Stack change set workflow」）。Installer 保存原 bytes、模式、owner 及不存在狀態，替換失敗復原；完全相同 bytes／unit 的後續 association 不得再次暫停活動 Paper。
 

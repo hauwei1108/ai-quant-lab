@@ -37,7 +37,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         cls.template = yaml.load(cls.template_text, Loader=CloudFormationLoader)
         cls.resources = cls.template["Resources"]
         cls.host_bootstrap_script = cls.resources["HostControlAssociation"]["Properties"]["Parameters"]["commands"][0]
-        cls.host_control_script = "\n".join((ROOT / "deploy/host" / name).read_text(encoding="utf-8") for name in ("aiql-host","aiql-watchdog","install-control"))
+        cls.host_control_script = "\n".join((ROOT / "deploy/host" / name).read_text(encoding="utf-8") for name in ("aiql-watchdog","install-control"))
         cls.validation_script = cls.resources["ShioajiValidationAssociation"]["Properties"]["Parameters"]["commands"][0]
         cls.budget_template_text = (ROOT / "deploy/aws/budget-template.yaml").read_text(encoding="utf-8")
         cls.budget_template = yaml.load(cls.budget_template_text, Loader=CloudFormationLoader)
@@ -131,24 +131,22 @@ class CloudDeploymentContractTest(unittest.TestCase):
 
     def test_host_control_requires_exact_digest_and_isolates_development(self) -> None:
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
-        host_control = self.host_control_script
-        self.assertIn("^sha256:[a-f0-9]{64}$", host_control)
+        # The Go control plane owns the host actions the bash script used to.
+        container = (ROOT / "internal/papercontrol/container.go").read_text(encoding="utf-8")
+        actions = (ROOT / "internal/papercontrol/host_actions.go").read_text(encoding="utf-8")
+        status = (ROOT / "internal/papercontrol/host_status.go").read_text(encoding="utf-8")
+        helpers = (ROOT / "internal/papercontrol/recovery_helpers.go").read_text(encoding="utf-8")
+        self.assertIn("^sha256:[a-f0-9]{64}$", helpers)
         self.assertIn("amazon-ecr-credential-helper", user_data)
         self.assertIn("credHelpers", user_data)
         self.assertNotIn("get-login-password", user_data)
         self.assertNotIn("docker login", user_data)
-        self.assertIn("memory=512m", host_control)
-        self.assertIn("memory=1200m", host_control)
-        self.assertIn("run-tool REQUEST_BASE64URL", host_control)
-        self.assertIn("run-host-tool REQUEST_BASE64URL", host_control)
-        self.assertIn(
-            "docker exec aiql-development /opt/aiql/bin/entrypoint quant-cloud-tool",
-            host_control,
-        )
-        self.assertNotIn("docker exec aiql-development quant-cloud-tool", host_control)
-        self.assertIn("{{else}}stopped{{end}}", host_control)
-        self.assertIn("release IMAGE_DIGEST", host_control)
-        self.assertNotIn("target=/run/secrets/SHIOAJI_API_KEY", host_control)
+        self.assertIn('"operational", "unless-stopped", "512m"', container)
+        self.assertIn('containerEnvironment, restart, memory := environment, "no", "1200m"', container)
+        self.assertIn('"exec", developmentContainer, containerRepository + "/bin/entrypoint", "quant-cloud-tool", "--request", request', actions)
+        self.assertIn('"python3", "-B", hostToolWorker, "--route", request', actions)
+        self.assertIn("{{else}}stopped{{end}}", status)
+        self.assertNotIn("target=/run/secrets/SHIOAJI_API_KEY", container)
         association = self.resources["HostControlAssociation"]
         self.assertEqual(association["Type"], "AWS::SSM::Association")
         self.assertEqual(association["Properties"]["WaitForSuccessTimeoutSeconds"], 3600)
@@ -157,49 +155,35 @@ class CloudDeploymentContractTest(unittest.TestCase):
             {"RuntimeLayoutAssociation", "ShioajiValidationAssociation"},
         )
         self.assertNotIn("cat >/usr/local/bin/aiql-host", user_data)
-        self.assertIn("paper.host-broker-required", host_control)
-        self.assertIn(
-            "install -d -o root -g aiql-broker -m 0710 /run/aiql-secrets",
-            host_control,
-        )
-        self.assertNotIn("install -d -m 0700 /run/aiql-secrets", host_control)
+        self.assertIn("paper.host-broker-required", self.host_control_script)
+        # The tmpfs secret directory is root-owned and traversable by the Broker
+        # group only (internal/papercontrol/secrets.go).
+        secrets = (ROOT / "internal/papercontrol/secrets.go").read_text(encoding="utf-8")
+        self.assertIn("os.MkdirAll(runtimeDir, 0o710)", secrets)
+        self.assertIn("secretsChown(runtimeDir, 0, brokerGID)", secrets)
 
-    @unittest.skipUnless(shutil.which("bash"), "Host Bash required")
     def test_boot_secrets_unit_restores_the_broker_keys_before_docker(self) -> None:
         unit = (ROOT / "deploy/host/aiql-boot-secrets.service").read_text(encoding="utf-8")
         for line in ("RequiresMountsFor=/srv/aiql", "Before=docker.service aiql-host-broker.service", "Type=oneshot", "RemainAfterExit=yes", "ExecStart=/usr/local/bin/aiql-agent-paper refresh-secrets", "WantedBy=multi-user.target"):
             self.assertIn(line + "\n", unit)
         # The copies come from the Owner's root-only files on the host; no network is involved.
         self.assertNotIn("network-online", unit)
-        source = (ROOT / "deploy/host/aiql-host").read_text(encoding="utf-8")
-        for retired in ("fetch_secret", "refresh_secrets() {", "  refresh-secrets)\n", "SECRET_PREFIX", "awslogs"):
-            self.assertNotIn(retired, source)
+        self.assertFalse((ROOT / "deploy/host/aiql-host").exists())
         # Go owns the copy (internal/papercontrol/secrets.go): the Shioaji keys are
         # required for Status, Reconcile and a safety close; FinMind is optional.
         secrets = (ROOT / "internal/papercontrol/secrets.go").read_text(encoding="utf-8")
         self.assertLess(secrets.index('"SHIOAJI_API_KEY"'), secrets.index('"FINMIND_TOKEN"'))
         self.assertIn('"/run/aiql-secrets"', secrets)
         self.assertIn('case "refresh-secrets":', (ROOT / "internal/papercontrol/execute.go").read_text(encoding="utf-8"))
-        # A release never fetches a secret: it fails closed when the tmpfs copy is
-        # missing, and the Broker keys are checked before the Paper container exists.
-        begin = source.index("deploy_container() {")
-        deploy = source[begin:source.index("\n}\n", begin)]
-        self.assertIn("require_secret_file /run/aiql-secrets/SHIOAJI_API_KEY", deploy)
-        self.assertIn("test -s /run/aiql-secrets/FINMIND_TOKEN", deploy)
-        self.assertLess(deploy.index("require_secret_file /run/aiql-secrets/SHIOAJI_API_KEY"), deploy.index("docker create"))
-        begin = source.index("require_secret_file() {")
-        helper = source[begin:source.index("\n}\n", begin) + 3]
-        bash = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
-        with tempfile.TemporaryDirectory() as temporary:
-            present = pathlib.Path(temporary) / "SHIOAJI_API_KEY"
-            present.write_text("PRIVATE-VALUE\n", encoding="utf-8")
-            missing = (pathlib.Path(temporary) / "SHIOAJI_SECRET_KEY").as_posix()
-            script = "set -euo pipefail\n" + helper + "\nrequire_secret_file '" + present.as_posix() + "' 'Shioaji API key'\n"
-            script += "require_secret_file '" + missing + "' 'Shioaji secret key'\n"
-            result = subprocess.run([bash, "-s"], input=script, text=True, capture_output=True, timeout=10)
-            self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertIn("Shioaji secret key is not in /run/aiql-secrets; run aiql-agent-paper refresh-secrets", result.stderr)
-            self.assertNotIn("PRIVATE-VALUE", result.stdout + result.stderr)
+        # A release never fetches a secret: it fails closed when the tmpfs copies
+        # are missing, and the Broker keys are checked before the Paper container
+        # is created (internal/papercontrol/container.go).
+        container = (ROOT / "internal/papercontrol/container.go").read_text(encoding="utf-8")
+        self.assertIn("requireShioajiCopies(d.cfg)", container)
+        self.assertIn('filepath.Join(secretsDir, "FINMIND_TOKEN")', container)
+        self.assertLess(container.index("requireShioajiCopies(d.cfg)"), container.index('"docker", args...'))
+        validation = (ROOT / "internal/papercontrol/shioaji_validation.go").read_text(encoding="utf-8")
+        self.assertIn('for _, name := range []string{"SHIOAJI_API_KEY", "SHIOAJI_SECRET_KEY"}', validation)
 
     def test_runtime_data_is_on_retained_ebs_and_container_failure_alarms(self) -> None:
         data_volume = self.resources["RuntimeDataVolume"]
@@ -217,7 +201,6 @@ class CloudDeploymentContractTest(unittest.TestCase):
         # The failed unit and an err-priority journal line are the alert; no cloud metric.
         self.assertNotIn("aws ", watchdog)
         self.assertIn("systemd-cat -t aiql-alert -p err", watchdog)
-        self.assertIn('test "$(cat "$current")" != "$image"', self.host_control_script)
         self.assertIn("for attempt in $(seq 1 18)", self.host_control_script)
         self.assertIn("if mountpoint -q /srv/aiql", self.host_control_script)
         self.assertIn("! test -e \"$recovery_gate\"", self.host_control_script)
@@ -568,45 +551,42 @@ sleep() { return 0; }
         self.assertEqual(by_sid["Floor4DenyScratchTagForgery"]["Effect"], "Deny")
 
     def test_paper_and_live_are_separate_services_and_live_is_inert(self) -> None:
-        script = self.host_control_script
         layout = self.resources["RuntimeLayoutAssociation"]["Properties"]["Parameters"]["commands"][0]
         self.assertIn("/srv/aiql/paper/runtime", layout)
         self.assertIn("/srv/aiql/live/runtime", layout)
-        self.assertIn("paper) printf 'aiql-operational'", script)
-        self.assertIn("aiql-live", script)
-        self.assertIn("for environment in paper live development", script)
-        self.assertLess(
-            script.index('docker stop -t 20 "$(container_name paper)"'),
-            script.index('docker start "$name"'),
-        )
-
-        deploy = script.split("deploy_container()", 1)[1].split("start_container()", 1)[0]
-        self.assertIn('if test "$environment" = paper', deploy)
-        self.assertIn('container_environment=operational', deploy)
-        self.assertIn('--env "AIQL_ENVIRONMENT=$container_environment"', deploy)
-        self.assertIn('elif test "$environment" = live', deploy)
-        self.assertIn("AIQL_TRANSACTION_AUTHORITY=false", deploy)
-        self.assertIn("AIQL_LIVE_EFFECT=none", deploy)
-        self.assertIn("restart=no", deploy)
-
-        live_branch = deploy.split('elif test "$environment" = live', 1)[1].split("else", 1)[0]
-        self.assertNotIn("SHIOAJI_API_KEY", live_branch)
-        self.assertNotIn("SHIOAJI_SECRET_KEY", live_branch)
-        self.assertNotIn("/run/aiql-broker", live_branch)
-
-        start = script.split("start_container()", 1)[1].split("wait_healthy()", 1)[0]
-        self.assertIn('test "$environment" != live', start)
-        self.assertIn("live activation is not implemented", start)
-        self.assertIn("Live skeleton is unexpectedly running", script)
-        self.assertIn('"live_skeleton_stopped":%s', script)
-        self.assertIn("docker stop -t 20 aiql-live", script)
+        container = (ROOT / "internal/papercontrol/container.go").read_text(encoding="utf-8")
+        actions = (ROOT / "internal/papercontrol/host_actions.go").read_text(encoding="utf-8")
+        status = (ROOT / "internal/papercontrol/host_status.go").read_text(encoding="utf-8")
+        self.assertIn('case "paper":\n\t\treturn cfg.Paper, nil', container)
+        self.assertIn('return "aiql-" + environment, nil', container)
+        self.assertIn('for _, environment := range []string{"paper", "live", "development"}', status)
+        # The running Paper is stopped before its replacement starts.
+        self.assertLess(container.index('"docker", "stop", "-t", "20", name'), container.index('"docker", "start", name'))
+        self.assertIn('containerEnvironment, restart, memory = "operational", "unless-stopped", "512m"', container)
+        self.assertIn('"--env", "AIQL_ENVIRONMENT=" + containerEnvironment', container)
+        self.assertIn('case "live":\n\t\trestart, memory = "no", "512m"', container)
+        self.assertIn("AIQL_TRANSACTION_AUTHORITY=false", container)
+        self.assertIn("AIQL_LIVE_EFFECT=none", container)
+        # Only the Paper branch installs the Broker and mounts its socket; the
+        # Live skeleton gets no Shioaji copy and no Broker.
+        paper_branch = container.split('case "paper":', 2)[2].split('case "live":', 1)[0]
+        live_branch = container.split('case "live":', 1)[1].split("}", 1)[0]
+        self.assertIn("requireShioajiCopies", paper_branch)
+        self.assertIn("/run/aiql-broker", paper_branch)
+        self.assertNotIn("SHIOAJI", live_branch)
+        self.assertNotIn("aiql-broker", live_branch)
+        self.assertIn('return nil, fail("live_start_forbidden")', actions)
+        self.assertIn('host["live_skeleton_stopped"] = !liveRunning', status)
+        self.assertIn('"live_skeleton_stopped":%s', self.host_control_script)
+        self.assertIn("docker stop -t 20 aiql-live", self.host_control_script)
 
     def test_paper_dashboard_is_local_read_only_and_uses_runtime_secret_stdin(self) -> None:
-        script = self.host_control_script
+        actions = (ROOT / "internal/papercontrol/host_actions.go").read_text(encoding="utf-8")
+        status = (ROOT / "internal/papercontrol/host_status.go").read_text(encoding="utf-8")
         runner = (ROOT / "deploy/host/aiql-dashboard-paper-run").read_text(encoding="utf-8")
         unit = (ROOT / "deploy/host/aiql-dashboard.service").read_text(encoding="utf-8")
-        self.assertIn("aiql-dashboard.service", script)
-        self.assertIn("aiql-dashboard-paper-run", script)
+        self.assertIn('dashboardUnit        = "aiql-dashboard.service"', actions)
+        self.assertIn('dashboardRunnerPath  = "/usr/local/bin/aiql-dashboard-paper-run"', actions)
         self.assertIn("aiql-dashboard.service", self.dockerfile)
         self.assertIn("deploy/host/aiql-dashboard-paper-run", self.dockerfile)
         self.assertIn('SECRET_FILE="${SECRETS_DIR:-/etc/aiql/secrets}/DASHBOARD_GOOGLE_OAUTH"', runner)
@@ -648,14 +628,14 @@ sleep() { return 0; }
         self.assertIn("docker image inspect", runner)
         self.assertIn("aiql-dashboard-image-pin", runner)
         self.assertIn("AIQL_DASHBOARD_CONFIGURATION=", runner)
-        self.assertIn("aiql-dashboard-health endpoint=127.0.0.1:8088", self.host_control_script)
-        self.assertIn("aiql-dashboard-files runner=", self.host_control_script)
-        self.assertIn("root_avail_kib=", self.host_control_script)
-        self.assertIn("data_avail_kib=", self.host_control_script)
-        self.assertIn("aiql-dashboard-journal reason=", self.host_control_script)
-        self.assertIn("journalctl -u aiql-dashboard.service -n 20 --no-pager -o cat", self.host_control_script)
-        self.assertIn("aiql-dashboard-database schema=", self.host_control_script)
-        self.assertIn("/opt/venv/bin/python -c \"$probe\"", self.host_control_script)
+        # The Go status keeps the Dashboard rows: health endpoint, files and free
+        # space, the classified journal and the read-only schema probe.
+        self.assertIn('dashboardHealthURL   = "http://127.0.0.1:8088/healthz"', actions)
+        self.assertIn('"root_avail_kib"', status)
+        self.assertIn('"data_avail_kib"', status)
+        self.assertIn('"journalctl", "-u", dashboardUnit, "-n", "20", "--no-pager", "-o", "cat"', status)
+        self.assertIn('"/opt/venv/bin/python", "-c", dashboardSchemaProbe', status)
+        self.assertIn('?mode=ro', status)
 
     def test_live_promotion_is_manual_and_reuses_the_exact_paper_digest(self) -> None:
         self.assertTrue(self.live_promotion_workflow_path.exists())
@@ -671,15 +651,16 @@ sleep() { return 0; }
         self.assertNotIn("amazon-ecr-login", workflow)
         self.assertNotIn("IMAGE", workflow)
 
-        stage = self.host_control_script.split("stage_live_from_paper()", 1)[1].split("action=", 1)[0]
-        self.assertIn("/srv/aiql/deployments/paper.current", stage)
-        self.assertIn('deploy_container live "$image"', stage)
-        self.assertIn('test "$paper_state" = "running healthy"', stage)
-        self.assertIn('test "$paper_image" = "$image"', stage)
-        self.assertIn("docker inspect", stage)
-        self.assertIn("aiql-live", stage)
-        self.assertIn("exited", stage)
-        self.assertNotIn("docker start aiql-live", stage)
+        actions = (ROOT / "internal/papercontrol/host_actions.go").read_text(encoding="utf-8")
+        stage = actions.split("func (d *Deployment) StageLive(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('deploymentPointer(d.cfg, "paper")', stage)
+        self.assertIn('d.createContainer(ctx, "live", image, false)', stage)
+        self.assertIn('string(state) != "running healthy"', stage)
+        self.assertIn('string(running) != image', stage)
+        self.assertIn('"docker", "inspect"', stage)
+        self.assertIn('"aiql-live"', stage)
+        self.assertIn('"exited"', stage)
+        self.assertNotIn('"start"', stage)
 
         document = self.resources["LivePromotionDocument"]
         self.assertIn("stage-live", str(document))
@@ -707,153 +688,45 @@ sleep() { return 0; }
         self.assertIn("run-tool", str(operations_document))
         self.assertIn("run-host-tool", str(operations_document))
         self.assertIn("status", str(operations_document))
-        self.assertIn("s3://$ARTIFACT_BUCKET/development/data/", self.host_control_script)
+        self.assertNotIn("s3://", self.host_control_script)
+        self.assertIn("sync-data) exit 2 ;;", str(operations_document))
         for environment in ("development", "paper", "live"):
             self.assertIn(environment, source)
             self.assertIn(environment, str(operations_document))
         self.assertNotIn("\n          - operational\n", source)
 
     def test_status_reports_all_agent_paper_timers_without_mutating_them(self) -> None:
-        status_match = re.search(r"(?m)^\s+status\)$", self.host_control_script)
-        self.assertIsNotNone(status_match)
-        status_start = status_match.start()
-        status_end = self.host_control_script.index("\n    ;;", status_start)
-        status_block = self.host_control_script[status_start:status_end]
-
-        self.assertIn("report_agent_paper_timer", self.host_control_script)
+        # The Go status observes the whole trading timer and service set
+        # (recovery_wake.go through recovery_helpers.go) and the host units
+        # (host_status.go); none of those files mutates a unit.
+        helpers = (ROOT / "internal/papercontrol/recovery_helpers.go").read_text(encoding="utf-8")
+        status = (ROOT / "internal/papercontrol/host_status.go").read_text(encoding="utf-8")
+        wake = (ROOT / "internal/papercontrol/recovery_wake.go").read_text(encoding="utf-8")
+        observe = (ROOT / "internal/papercontrol/observe.go").read_text(encoding="utf-8")
         for unit in (
             "aiql-agent-paper-session.timer",
             "aiql-agent-paper-decision-premarket.timer",
             "aiql-agent-paper-decision-intraday.timer",
             "aiql-agent-paper-eod.timer",
-        ):
-            self.assertIn(f'report_agent_paper_timer "{unit}"', status_block)
-        for unit in (
+            "aiql-portfolio-paper-tick.timer",
             "aiql-agent-paper-session.service",
             "aiql-agent-paper-failure-safety.service",
             "aiql-agent-paper-eod.service",
         ):
-            self.assertIn(f'report_agent_paper_service "{unit}"', status_block)
-        self.assertIn("LoadState --value", self.host_control_script)
-        self.assertIn("UnitFileState --value", self.host_control_script)
-        self.assertIn("ActiveState --value", self.host_control_script)
-        self.assertIn("safe_paused=unknown", self.host_control_script)
-        self.assertIn("safe_paused=true", self.host_control_script)
-        for mutating_action in ("enable", "disable", "start", "stop"):
-            self.assertNotIn(f"systemctl {mutating_action}", status_block)
+            self.assertIn(f'"{unit}"', helpers)
+        self.assertIn('"--property=Id,LoadState,UnitFileState,ActiveState,Job,InvocationID,Result,ExecMainStatus"', helpers)
+        self.assertIn('"safe_for_resume"', wake)
+        self.assertIn('"aiql-daily-review.timer", "aiql-daily-review.service", dashboardUnit', status)
+        for source in (status, wake, observe):
+            for verb in ("enable", "disable", "start", "stop", "restart"):
+                self.assertNotIn(f'"systemctl", "{verb}"', source)
+                self.assertNotIn(f'{{"{verb}"', source)
 
     def test_status_reports_agent_paper_service_last_result(self) -> None:
-        self.assertIn("report_agent_paper_service() {", self.host_control_script)
-        for property_name in (
-            "LoadState",
-            "ActiveState",
-            "Result",
-            "ExecMainStatus",
-            "ActiveEnterTimestamp",
-            "InactiveEnterTimestamp",
-        ):
-            self.assertIn(f"--property={property_name}", self.host_control_script)
-        self.assertIn("service_result=unknown", self.host_control_script)
-
-    def test_agent_paper_timer_status_fails_closed_on_systemctl_errors(self) -> None:
-        bash = shutil.which("bash")
-        if os.name == "nt":
-            for candidate in (
-                pathlib.Path(r"C:\Program Files\Git\bin\bash.exe"),
-                pathlib.Path(r"C:\Program Files\Git\usr\bin\bash.exe"),
-            ):
-                if candidate.exists():
-                    bash = str(candidate)
-                    break
-        if not bash:
-            self.skipTest("bash is required for the host status contract")
-
-        function_start = self.host_control_script.index("report_agent_paper_timer() {")
-        function_end = self.host_control_script.index("\n}\n", function_start) + 2
-        function_source = self.host_control_script[function_start:function_end]
-        harness = f"""
-set -euo pipefail
-systemctl() {{
-  case "$3" in
-    --property=LoadState)
-      printf '%s' "$FAKE_LOAD_OUTPUT"
-      return "$FAKE_LOAD_STATUS"
-      ;;
-    --property=UnitFileState)
-      printf '%s' "$FAKE_UNIT_FILE_OUTPUT"
-      return "$FAKE_UNIT_FILE_STATUS"
-      ;;
-    --property=ActiveState)
-      printf '%s' "$FAKE_ACTIVE_OUTPUT"
-      return "$FAKE_ACTIVE_STATUS"
-      ;;
-    *) return 2 ;;
-  esac
-}}
-{function_source}
-report_agent_paper_timer "aiql-agent-paper-session.timer"
-"""
-        cases = (
-            (
-                "paused",
-                ("0", "loaded", "0", "disabled", "0", "inactive"),
-                "load_state=loaded unit_file_state=disabled active_state=inactive safe_paused=true",
-            ),
-            (
-                "load query failure",
-                ("1", "loaded", "0", "disabled", "0", "inactive"),
-                "load_state=unknown unit_file_state=unknown active_state=unknown safe_paused=unknown",
-            ),
-            (
-                "unit file query failure",
-                ("0", "loaded", "1", "disabled", "0", "inactive"),
-                "load_state=loaded unit_file_state=unknown active_state=inactive safe_paused=unknown",
-            ),
-            (
-                "active query failure",
-                ("0", "loaded", "0", "disabled", "1", "inactive"),
-                "load_state=loaded unit_file_state=disabled active_state=unknown safe_paused=unknown",
-            ),
-            (
-                "unit missing",
-                ("0", "not-found", "0", "disabled", "0", "inactive"),
-                "load_state=not-found unit_file_state=unknown active_state=unknown safe_paused=unknown",
-            ),
-            (
-                "enabled",
-                ("0", "loaded", "0", "enabled", "0", "inactive"),
-                "load_state=loaded unit_file_state=enabled active_state=inactive safe_paused=false",
-            ),
-            (
-                "active",
-                ("0", "loaded", "0", "disabled", "0", "active"),
-                "load_state=loaded unit_file_state=disabled active_state=active safe_paused=false",
-            ),
-            (
-                "empty unit file state",
-                ("0", "loaded", "0", "", "0", "inactive"),
-                "load_state=loaded unit_file_state=unknown active_state=inactive safe_paused=unknown",
-            ),
-        )
-        for name, values, expected in cases:
-            with self.subTest(name=name):
-                env = os.environ.copy()
-                (
-                    env["FAKE_LOAD_STATUS"],
-                    env["FAKE_LOAD_OUTPUT"],
-                    env["FAKE_UNIT_FILE_STATUS"],
-                    env["FAKE_UNIT_FILE_OUTPUT"],
-                    env["FAKE_ACTIVE_STATUS"],
-                    env["FAKE_ACTIVE_OUTPUT"],
-                ) = values
-                completed = subprocess.run(
-                    [bash, "-c", harness],
-                    check=True,
-                    capture_output=True,
-                    env=env,
-                    text=True,
-                )
-                self.assertIn(expected, completed.stdout)
+        status = (ROOT / "internal/papercontrol/host_status.go").read_text(encoding="utf-8")
+        self.assertIn('"--property=Id,LoadState,UnitFileState,ActiveState,Result,ExecMainStatus,ActiveEnterTimestamp,InactiveEnterTimestamp"', status)
+        # A unit systemd did not answer is unknown, never invented.
+        self.assertIn('units[name] = map[string]any{"LoadState": "unknown"}', status)
 
     def test_host_control_has_no_unescaped_bash_defaults_inside_fn_sub(self) -> None:
         for expression in (
@@ -870,35 +743,36 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         )
 
     def test_risk_and_broker_workspace_state_is_persistent_and_recovery_gated(self) -> None:
-        user_data = self.host_control_script
-        for state_dir in ("risk", "execution", "broker", "automation"):
-            self.assertIn(f"target=/opt/aiql/workspace/{state_dir}", user_data)
-        self.assertIn("seed_workspace_state", user_data)
-        self.assertIn(
-            'docker cp "$seed_name:/opt/aiql/workspace/automation/." "$base/workspace/automation/"',
-            user_data,
-        )
-        self.assertIn("Paper recovery requires approved Broker reconciliation", user_data)
-        self.assertIn('CONTROL_LOCK="/var/lib/aiql-host/control.lock"', user_data)
-        self.assertIn("flock -x 9", user_data)
-        self.assertIn(
-            "recovery in progress; only status, logs, release repair, and complete-recovery are allowed",
-            user_data,
-        )
-        self.assertIn('exec /usr/local/bin/aiql-agent-paper complete-recovery', user_data)
-        self.assertNotIn('rm -f "$RECOVERY_GATE"', user_data)
+        container = (ROOT / "internal/papercontrol/container.go").read_text(encoding="utf-8")
+        actions = (ROOT / "internal/papercontrol/host_actions.go").read_text(encoding="utf-8")
+        execute = (ROOT / "internal/papercontrol/execute.go").read_text(encoding="utf-8")
+        self.assertIn('var containerWorkspaceMounts = []string{"data", "risk", "execution", "broker", "automation", "qa"}', container)
+        self.assertIn('",target=/opt/aiql/workspace/"+dir', container)
+        self.assertIn('for _, dir := range []string{"automation", "qa"}', container)
+        self.assertIn('seed+":/opt/aiql/workspace/"+dir+"/."', container)
+        # A Recovery Gate refuses to start or stop Paper and closes the legacy
+        # Host Tool route; only the recovery entry removes it.
+        self.assertEqual(actions.count('fail("recovery_gate_present")'), 4)
+        self.assertIn('c.recovery.lock(ctx, "control.lock")', actions)
+        self.assertIn('case "complete-recovery":', execute)
+        self.assertNotIn("Remove(c.recovery.gate)", actions)
+        self.assertNotIn("Remove(d.gate)", actions)
+        self.assertNotIn('rm -f "$recovery_gate"', self.host_control_script)
 
 
     def test_paper_image_adapter_is_only_reachable_through_go_authorization(self) -> None:
-        script = self.host_control_script
-        self.assertIn('exec /usr/local/bin/aiql-agent-paper release "$1"', script)
-        # The image apply and the Shioaji validation have one Go owner; the bash
-        # host no longer carries a second, callable copy of either.
-        for retired in ('apply_paper_image', 'apply-paper-image', 'apply-paper-configuration', 'validate_shioaji_candidate', 'aiql-validate-shioaji', 'reclaim_unused_docker_images'):
-            self.assertNotIn(retired, script)
-        self.assertIn('HOST_TOOL_ROUTE=$(python3 -B /usr/local/bin/historical_market.py --route "$1")', script)
-        self.assertIn('acquire_host_tool_lock "$HOST_TOOL_ROUTE"', script)
-        self.assertIn('if test "$action" = start && test "$1" = paper && test -e "$RECOVERY_GATE"; then', script)
+        # The image apply, the Shioaji validation and the host actions have one
+        # Go owner; no bash copy and no separate image authorization remain.
+        self.assertFalse((ROOT / "deploy/host/aiql-host").exists())
+        execute = (ROOT / "internal/papercontrol/execute.go").read_text(encoding="utf-8")
+        self.assertNotIn("authorize-paper-image", execute)
+        self.assertFalse((ROOT / "internal/papercontrol/deployment_adapter.go").exists())
+        actions = (ROOT / "internal/papercontrol/host_actions.go").read_text(encoding="utf-8")
+        for retired in ("apply_paper_image", "apply-paper-image", "validate_shioaji_candidate", "aiql-validate-shioaji", "reclaim_unused_docker_images", "aiql-install-host-broker"):
+            self.assertNotIn(retired, actions)
+        self.assertIn('"python3", "-B", hostToolWorker, "--route", request', actions)
+        self.assertIn('"market-read-control.lock"), 0)', actions)
+        self.assertLess(actions.index('if environment == "live" {\n\t\treturn nil, fail("live_start_forbidden")'), actions.index('fail("recovery_gate_present")'))
 
     def test_images_needed_for_exact_digest_rollback_are_not_expired(self) -> None:
         repository = self.resources["RuntimeRepository"]["Properties"]
@@ -956,7 +830,6 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             "Agent Paper context already exists; candidate validation fails closed",
             self.validation_script,
         )
-        self.assertIn("start_container development", user_data)
         self.assertNotIn("activate_ca", self.validation_script)
         self.assertNotIn("place_order", self.validation_script)
         self.assertIn('"execution-submit"', self.host_gateway)
@@ -983,10 +856,12 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn('RuntimeDirectoryPreserve=yes', self.validation_script)
 
     def test_agent_control_is_owned_by_the_host_bundle(self) -> None:
-        installer = self.host_control_script.split("install_agent_paper_host_control()", 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("/usr/local/bin/aiql-agent-paper install", installer)
-        self.assertNotIn("docker cp", installer)
-        self.assertIn("aiql-agent-paper", (ROOT / "scripts/build-host-control.py").read_text())
+        execute = (ROOT / "internal/papercontrol/execute.go").read_text(encoding="utf-8")
+        self.assertIn('case "install":', execute)
+        self.assertIn("c.installUnits(ctx)", execute)
+        bundle = (ROOT / "scripts/build-host-control.py").read_text(encoding="utf-8")
+        self.assertIn("aiql-agent-paper", bundle)
+        self.assertNotIn('"aiql-host"', bundle)
 
     def test_agent_paper_has_bounded_release_gated_control_actions(self) -> None:
         operations = self.resources['CloudOperationsDocument']['Properties']['Content']
@@ -1015,8 +890,8 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
     def test_stale_context_cleanup_is_bound_to_go_recovery(self) -> None:
         operations = self.resources['CloudOperationsDocument']['Properties']['Content']
         self.assertIn('agent-paper-recovery-cleanup-context', operations['parameters']['Action']['allowedValues'])
-        self.assertIn('agent-paper-recovery-cleanup-context) sudo /usr/local/bin/aiql-host recover-agent-paper-context',str(operations))
-        self.assertIn('exec /usr/local/bin/aiql-agent-paper recover-stale-context',self.host_control_script)
+        self.assertIn('agent-paper-recovery-cleanup-context) sudo /usr/local/bin/aiql-agent-paper recover-stale-context',str(operations))
+        self.assertIn('case "recover-stale-context":',(ROOT / "internal/papercontrol/execute.go").read_text(encoding="utf-8"))
 
     def test_agent_paper_definition_declares_daily_activation_target(self) -> None:
         definition = self.agent_runtime_definition

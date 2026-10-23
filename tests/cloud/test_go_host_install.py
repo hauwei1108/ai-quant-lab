@@ -40,14 +40,15 @@ class GoHostInstallTests(unittest.TestCase):
         bootstrap = (ROOT / "deploy/host/install-control").read_text(encoding="utf-8")
         self.assertIn('upgrade-paper --bundle-root "$bundle_root" --config-source "$1" --request-file "$2"', bootstrap)
 
-    def test_host_paper_routes_have_one_go_owner_and_mechanical_image_adapter(self):
-        source = (ROOT / "deploy/host/aiql-host").read_text(encoding="utf-8")
-        for retired in ("release_paper_candidate()", "recover_stale_agent_paper_context()", "paper_daily_schedule_active()", "daily_release.py", "paper_switch.py"):
-            self.assertNotIn(retired, source)
-        for action in ("release", "migrate-daily", "switch-paper", "complete-recovery", "recover-stale-context"):
-            self.assertIn("exec /usr/local/bin/aiql-agent-paper " + action, source)
-        self.assertNotIn("apply_paper_image() {", source)
-        self.assertIn("-o root -g aiql-broker -m 0710 /var/lib/aiql-host", source)
+    def test_host_paper_routes_have_one_go_owner(self):
+        # The bash host script is gone; the Go control plane is the only route.
+        self.assertFalse((ROOT / "deploy/host/aiql-host").exists())
+        bundle = (ROOT / "scripts/build-host-control.py").read_text(encoding="utf-8")
+        self.assertNotIn('"aiql-host"', bundle)
+        install = (ROOT / "internal/papercontrol/install.go").read_text(encoding="utf-8")
+        self.assertIn('"/usr/local/bin/aiql-host", "/usr/local/bin/aiql-paper-tools"', install)
+        bootstrap = (ROOT / "internal/papercontrol/bootstrap.go").read_text(encoding="utf-8")
+        self.assertIn("{cfg.StateDir, 0o710, 0, brokerGID}", bootstrap)
 
     @unittest.skipUnless(BASH and Path(BASH).exists(), "Bash required")
     def test_bootstrap_syntax_and_wrong_arch_are_checked_without_host_effects(self):
