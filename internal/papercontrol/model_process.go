@@ -69,14 +69,20 @@ func (c *Controller) runModelAs(ctx context.Context, invocation string, timeout 
 		return result, fail("model_process_configuration_invalid")
 	}
 	operation := modelOperationID(invocation, args)
+	// A command this controller already lost stays lost; the worker's own
+	// outcome is classified from what happens from here on.
+	prior := c.commandLost
 	c.commandLost = false
 	defer func() {
 		result.Stdout, result.Stderr = nil, nil
 		if err := c.cleanupModelOperation(ctx, invocation, operation); err != nil {
+			// A container the owner could not remove is a terminal nobody saw.
+			c.commandLost = true
 			result.ExitCode = 1
 			resultErr = err
 			c.recovery.emit("decision.model_cleanup", safeReason(err, "model_cleanup_failed"), 1, nil)
 		}
+		c.commandLost = c.commandLost || prior
 	}()
 	run, err := runDecisionModel(c, ctx, timeout, operation, invocation, args)
 	result.ExitCode = run.ExitCode

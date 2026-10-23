@@ -223,7 +223,9 @@ func (c *Controller) syncMarketRoots(ctx context.Context, roots marketRoots, end
 		if root == marketRootTX {
 			txFailed = true
 		}
-		if !out.isolated {
+		// A command the runner lost may still be running in the Paper container;
+		// even the candidate-isolated mode stops instead of capturing beside it.
+		if !out.isolated || c.commandLost {
 			return out, err
 		}
 	}

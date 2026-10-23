@@ -59,6 +59,9 @@ type hostFixture struct {
 	removedIDs              []string
 	startFail               bool
 	cwd                     string
+	seedFails               bool
+	servicesActive          bool
+	lose                    func(text string) bool
 }
 
 // hostTestRunner is the fixture as the controller's Runner: it answers every
@@ -277,6 +280,10 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 	if ctx.Err() != nil {
 		return CommandResult{ExitCode: 1}, fail("control_command_timeout")
 	}
+	// A command the runner gave up on: no result, its work possibly still running.
+	if f.lose != nil && f.lose(text) {
+		return CommandResult{ExitCode: 1}, fail("control_command_timeout")
+	}
 	out := func(s string) (CommandResult, error) { return CommandResult{Stdout: []byte(s)}, nil }
 	failed := func(code int) (CommandResult, error) {
 		return CommandResult{ExitCode: code, Stderr: []byte("PRIVATE_HOST_TRACE")}, nil
@@ -435,7 +442,7 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			blocks := []string{}
 			for _, unit := range c.Args[1 : len(c.Args)-1] {
 				state, file := "inactive", "disabled"
-				if strings.HasSuffix(unit, ".timer") && f.timersActive {
+				if strings.HasSuffix(unit, ".timer") && f.timersActive || strings.HasSuffix(unit, ".service") && f.servicesActive {
 					state, file = "active", "enabled"
 				}
 				blocks = append(blocks, "Id="+unit+"\nLoadState=loaded\nUnitFileState="+file+"\nActiveState="+state+"\nJob=0\nInvocationID=")
@@ -455,6 +462,13 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			}
 			f.diagnostics = append(f.diagnostics, diagnosticRecord{args: append([]string{}, c.Args[2:]...), payload: string(c.Input)})
 			return out("")
+		}
+		// The bundle's data-only market seeder answers like paper_candidate.py.
+		if len(c.Args) > 3 && c.Args[0] == "-B" && strings.HasSuffix(c.Args[1], "paper_candidate.py") && c.Args[2] == "--seed-market" {
+			if f.seedFails {
+				return failed(1)
+			}
+			return out(`{"seeded_datasets":0,"seeded_bytes":0,"orders_submitted":0,"live_effect":"none"}`)
 		}
 		if c.Args[0] == "-m" && c.Args[1] == "venv" {
 			if err := os.MkdirAll(filepath.Join(c.Args[2], "bin"), 0o755); err != nil {

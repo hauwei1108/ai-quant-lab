@@ -89,12 +89,21 @@ func TestValidationBatchRunsEveryGroupAndRemovesItsOwnQADirectory(t *testing.T) 
 }
 
 func TestValidationBatchKeepsIndependentGroupsAndNeverInventsTheDependentIntraday(t *testing.T) {
-	for _, failure := range []string{"native", "snapshot", "capture", "intraday_acceptance", "regime", "drift"} {
+	for _, failure := range []string{"native", "snapshot", "capture", "intraday_acceptance", "regime", "drift", "setup"} {
 		r, c, expected := batchHost(t)
 		r.f.cwd = filepath.Join(r.f.brokerDir, "releases", expected)
 		switch failure {
 		case "native", "capture":
 			r.failure = failure
+		case "setup":
+			// The QA base cannot be created: the independent groups still run.
+			base := filepath.Join(r.f.paper(), "exports", "agent-paper-inputs")
+			if err := os.MkdirAll(base, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(base, "qa"), []byte("not a directory"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		case "snapshot":
 		case "intraday_acceptance":
 			r.intradayAcceptance = recoveryObject{"status": "passed", "execution_scope": "isolated_intraday_selection_and_acceptance", "decision_action": "enter", "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
@@ -150,6 +159,10 @@ func TestValidationBatchKeepsIndependentGroupsAndNeverInventsTheDependentIntrada
 			if recoveryMap(groups["binding"])["status"] != "failed" || recoveryMap(groups["binding"])["reason"] != "runtime_binding_changed" {
 				t.Fatalf("drift: %s", recoveryCanonical(groups))
 			}
+		case "setup":
+			if recoveryMap(groups["native"])["status"] != "passed" || recoveryMap(groups["broker_snapshot"])["status"] != "passed" || premarket["status"] != "failed" || premarket["reason"] != "input_setup_failed" || premarket["model_service"] != "not_observed" || intraday["status"] != "not_run" || intraday["reason"] != "premarket_rehearsal_failed" {
+				t.Fatalf("setup: %s", recoveryCanonical(groups))
+			}
 		}
 		if raw := string(recoveryCanonical(value)); strings.Contains(raw, "PRIVATE") {
 			t.Fatalf("%s leaked a trace: %s", failure, raw)
@@ -157,6 +170,24 @@ func TestValidationBatchKeepsIndependentGroupsAndNeverInventsTheDependentIntrada
 		if matches, _ := filepath.Glob(filepath.Join(r.f.paper(), "exports", "agent-paper-inputs", "qa", "validation-*")); len(matches) != 0 {
 			t.Fatalf("%s left a QA directory: %v", failure, matches)
 		}
+	}
+}
+
+func TestValidationBatchRecordsTheFallbackWorkerAndRefusesActiveServices(t *testing.T) {
+	r, c, expected := batchHost(t)
+	r.f.cwd = filepath.Join(r.f.brokerDir, "releases", expected)
+	r.failure = "model"
+	value, err := c.portfolioValidationBatch(context.Background(), expected)
+	groups := recoveryMap(value["groups"])
+	if err != nil || value["status"] != "passed" || recoveryMap(groups["premarket_input"])["model_service"] != "unavailable_fallback_used" || recoveryMap(groups["intraday_input"])["model_service"] != "unavailable_fallback_used" {
+		t.Fatalf("value=%s err=%v", recoveryCanonical(value), err)
+	}
+	// A Paper service still running is not a paused Paper: nothing starts.
+	r, c, expected = batchHost(t)
+	r.f.cwd = filepath.Join(r.f.brokerDir, "releases", expected)
+	r.f.servicesActive = true
+	if _, err := c.portfolioValidationBatch(context.Background(), expected); err == nil || r.count("--entrypoint /opt/venv/bin/python") != 0 || r.count("capture-input") != 0 || r.count("simulation-snapshot") != 0 {
+		t.Fatalf("active services: err=%v trace=%v", err, r.trace)
 	}
 }
 

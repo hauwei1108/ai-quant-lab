@@ -235,7 +235,8 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 	}
 	report.stage, report.mode = "worker", "codex"
 	if _, err := c.runModelAs(ctx, invocation, 8*time.Minute, phase, "codex", inputHost, outputRoot, premarketHost, contextHost); err != nil {
-		if modelCleanupFailure(err) || !daily {
+		// A lost worker may still be writing its output; nothing runs beside it.
+		if modelCleanupFailure(err) || c.commandLost || !daily {
 			return report, report.failed("worker", "", fail("paper_rehearsal_worker_failed"))
 		}
 		report.mode = "fallback"
@@ -449,6 +450,10 @@ func (c *Controller) rehearseOffsession(ctx context.Context, contextHost, releas
 		return nil, fail("paper_offsession_rehearsal_invalid")
 	}
 	if _, err := deploymentOffsessionEvidence(recoveryCanonical(value)); err != nil {
+		return nil, fail("paper_offsession_rehearsal_invalid")
+	}
+	// The receipt must anchor its replay to the day this rehearsal asked for.
+	if recoveryString(value, "replay_anchor") != tradingDate {
 		return nil, fail("paper_offsession_rehearsal_invalid")
 	}
 	return value, nil

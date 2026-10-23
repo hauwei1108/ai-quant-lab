@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // rehearsalFake answers every command of a selector rehearsal the way the
@@ -371,7 +372,7 @@ func TestReadonlyRehearsalDatabaseClosesTheWalOnlyForTheOwnedQADatabase(t *testi
 func TestRehearseOffsessionHasNoNetworkBrokerOrTradingCapability(t *testing.T) {
 	f, c := capabilityHost(t)
 	f.marketDir(marketRootTMF)
-	replay := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "selector_version": "2.0.0", "regime_binding_version": "2.1.0", "strategy_eligibility_verified": true, "decision_action": "cash", "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "trading_date": "2026-10-22", "replay_anchor": "2026-10-23", "replay_age_days": 1, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
+	replay := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "selector_version": "2.0.0", "regime_binding_version": "2.1.0", "strategy_eligibility_verified": true, "decision_action": "cash", "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "trading_date": "2026-10-21", "replay_anchor": "2026-10-22", "replay_age_days": 1, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
 	seen := ""
 	f.runs = func(cmd Command) (CommandResult, bool) {
 		seen = execText(cmd)
@@ -417,5 +418,43 @@ func TestRehearseOffsessionHasNoNetworkBrokerOrTradingCapability(t *testing.T) {
 	}
 	if _, err := c.rehearseOffsession(context.Background(), contextHost, "../release", "2026-10-22"); err == nil {
 		t.Fatal("release id accepted")
+	}
+	// A receipt anchored to another day than the one asked for is refused.
+	replay["orders_submitted"] = 0
+	replay["trading_date"], replay["replay_anchor"] = "2026-10-22", "2026-10-23"
+	if _, err := c.rehearseOffsession(context.Background(), contextHost, "release-r5", "2026-10-22"); err == nil || PublicError(err, nil).Code != "paper_offsession_rehearsal_invalid" {
+		t.Fatalf("foreign anchor accepted: %v", err)
+	}
+}
+
+// A container command the runner gave up on may still be running inside the
+// Paper container or as an isolated container: the rehearsal stops, nothing
+// else runs beside it, and the deployment holds instead of failing known.
+func TestLostContainerCommandsHoldTheActivationInsteadOfFailingKnown(t *testing.T) {
+	for _, tc := range []struct{ name, lost, absent string }{
+		{"producer", "--dataset institutional-derivatives", "capture-input"},
+		{"acceptance", " rehearse-active-selection ", "regime-shadow"},
+		{"codex worker", "--proposal-mode codex", "--proposal-mode fallback"},
+	} {
+		r, c := newRehearsalFake(t)
+		contextHost := filepath.Join(r.f.paper(), "runtime", deploymentContexts[0])
+		r.f.lose = func(text string) bool { return strings.Contains(text, tc.lost) }
+		if _, err := c.rehearseDecision(context.Background(), "premarket", decisionContextPath, contextHost, "release-r5", false, "release-r5"); err == nil || !c.commandLost || r.count(tc.absent) != 0 {
+			t.Fatalf("%s: err=%v lost=%v trace=%v", tc.name, err, c.commandLost, r.trace)
+		}
+		d, err := NewDeployment(r.f.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.capability(context.Background(), "rehearse-selector", 25*time.Minute, "paper_selector_rehearsal_failed", decisionContextPath, contextHost, "release-r5"); err == nil || !deploymentUnsafeError(err) || PublicError(err, nil).Code != "paper_release_terminal_unknown" {
+			t.Fatalf("%s: deployment err=%v", tc.name, err)
+		}
+	}
+	// A lost worker is an interruption for its owner, never a classified refusal.
+	f, c, args := modelHost(t)
+	decisionFake(f, 0)
+	f.lose = func(text string) bool { return strings.Contains(text, "--label aiql.paper.component=decision") }
+	if _, err := c.runModelCapability(context.Background(), 8*time.Minute, args...); err == nil || PublicError(err, nil).Code != "model_process_interrupted" || !c.commandLost {
+		t.Fatalf("lost worker: %v lost=%v", err, c.commandLost)
 	}
 }

@@ -1,10 +1,10 @@
 package papercontrol
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 	"unicode"
 )
@@ -47,11 +47,20 @@ func openAIKey(cfg Config) ([]byte, error) {
 	if err != nil {
 		return nil, fail("model_key_unavailable")
 	}
-	value := strings.Trim(string(raw), "\r\n")
-	if value == "" || strings.IndexFunc(value, unicode.IsSpace) >= 0 {
+	// The file bytes are cleared once the handed-over copy exists; the caller
+	// clears that copy after the proxy has read it.
+	defer func() {
+		for i := range raw {
+			raw[i] = 0
+		}
+	}()
+	value := bytes.Trim(raw, "\r\n")
+	if len(value) == 0 || bytes.IndexFunc(value, unicode.IsSpace) >= 0 {
 		return nil, fail("model_key_invalid")
 	}
-	return []byte(value + "\n"), nil
+	key := make([]byte, 0, len(value)+1)
+	key = append(key, value...)
+	return append(key, '\n'), nil
 }
 
 // rosterMount binds the exact generated roster the daily Context names, after

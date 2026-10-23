@@ -330,6 +330,14 @@ func (c *Controller) goCapability(ctx context.Context, name string, timeout time
 		}
 		return result, fail("capability_failed")
 	}
+	if c.commandLost {
+		// The capability finished, but one of its container commands never
+		// reported: its work may still be running, so the result is not trusted.
+		if result.ExitCode == 0 {
+			result.ExitCode = 1
+		}
+		return result, fail("capability_unavailable")
+	}
 	return result, nil
 }
 

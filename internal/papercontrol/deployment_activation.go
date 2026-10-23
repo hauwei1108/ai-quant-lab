@@ -95,6 +95,9 @@ func (d *Deployment) activateDaily(ctx context.Context, metadata recoveryObject,
 		if err != nil {
 			return err
 		}
+		if recoveryString(evidence, "replay_anchor") != request.NightInputDate {
+			return fail("paper_offsession_rehearsal_invalid")
+		}
 		d.emitEvidence("offsession_selector_replay", evidence)
 	} else {
 		active, err := deploymentActiveEvidence(raw)
@@ -353,10 +356,10 @@ func (d *Deployment) capability(ctx context.Context, name string, timeout time.D
 		return nil, err
 	}
 	result, err := controller.capability(ctx, name, timeout, args...)
+	if ctx.Err() != nil || controller.commandLost {
+		return nil, unsafeDeployment("paper_release_terminal_unknown")
+	}
 	if err != nil {
-		if ctx.Err() != nil || controller.commandLost {
-			return nil, unsafeDeployment("paper_release_terminal_unknown")
-		}
 		return nil, fail(code)
 	}
 	return result.Stdout, nil

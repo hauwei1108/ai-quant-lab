@@ -154,6 +154,18 @@ func TestRunModelFallbackHasNoNetworkAndNeedsNoKey(t *testing.T) {
 	}
 }
 
+func TestRunModelHidesAStaleDirectoryOfAnUnavailableRootFromTheWorker(t *testing.T) {
+	f, c, args := modelHost(t)
+	f.marketDir(marketRootTXInstitute) // on disk, but not available for this input
+	seen := decisionFake(f, 0)
+	if _, err := c.runModelCapability(context.Background(), 8*time.Minute, args...); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(*seen, " --tmpfs /opt/aiql/"+marketRootTXInstitute+":ro,noexec,nosuid,nodev,size=1m ") || strings.Contains(*seen, "src="+filepath.Join(f.paper(), filepath.FromSlash(marketRootTXInstitute))) {
+		t.Fatalf("stale root reached the worker: %s", *seen)
+	}
+}
+
 func TestRunModelFailsClosedOnAMissingKeyAForeignRootOrAStoppedProxy(t *testing.T) {
 	f, c, args := modelHost(t)
 	decisionFake(f, 0)
