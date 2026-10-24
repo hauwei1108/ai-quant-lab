@@ -56,9 +56,14 @@ func (c *Controller) hostStatus(ctx context.Context) map[string]any {
 	}
 	host["containers"] = containers
 	host["live_skeleton_stopped"] = !liveRunning && !liveUnknown
-	// absent, honoured (heal leaves this stopped Paper alone), stale (the
-	// record names an earlier container or stop) or unknown.
-	host["paper_stopped_by_owner"] = ownerStopState(ctx, c.cfg)
+	// absent, honoured (heal and the watchdog leave this stopped Paper alone),
+	// gated (the record matches, but a Recovery Gate stands, so the watchdog
+	// alerts), stale (the record names an earlier container or stop) or unknown.
+	ownerStop := ownerStopState(ctx, c.cfg)
+	if ownerStop == "honoured" && recoveryExists(c.recovery.gate) {
+		ownerStop = "gated"
+	}
+	host["paper_stopped_by_owner"] = ownerStop
 	host["units"] = hostUnits(ctx, c.cfg, hostStatusUnits)
 	host["dashboard"] = c.dashboardStatus(ctx)
 	recorder := map[string]any{"present": false}

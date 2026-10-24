@@ -111,7 +111,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn('owner_stopped=/var/lib/aiql-host/paper.stopped-by-owner', self.host_control_script)
         # The record counts only while it names the same exited container at
         # the same finish time; tests/cloud/test_watchdog.py runs the cases.
-        self.assertIn("docker inspect --format '{{.Id}} {{.State.Status}} {{.State.FinishedAt}}' \"$paper_container\"", self.host_control_script)
+        self.assertIn("dk inspect --format '{{.Id}} {{.State.Status}} {{.State.FinishedAt}}' \"$paper_container\"", self.host_control_script)
+        # Every docker call is bounded, and the unit backstops a run that hangs.
+        self.assertIn('timeout "$docker_timeout" docker "$@"', watchdog)
+        self.assertIn("TimeoutStartSec=30min", (ROOT / "deploy/host/aiql-watchdog.service").read_text(encoding="utf-8"))
         self.assertIn('"paper_stopped_by_owner":%s', self.host_control_script)
         # A Live skeleton with a process is stopped; one that started is recorded.
         self.assertIn('created|exited|dead) ;;', self.host_control_script)

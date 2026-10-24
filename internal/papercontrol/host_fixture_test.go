@@ -20,8 +20,9 @@ import (
 // the exact commands and files the Owner's host will see.
 type hostFixture struct {
 	// finishedAt overrides a container's docker FinishedAt (a restart and a
-	// new stop change it).
+	// new stop change it); ids overrides its ID (a recreated container).
 	finishedAt              map[string]string
+	ids                     map[string]string
 	t                       *testing.T
 	root                    string
 	cfg                     Config
@@ -489,10 +490,14 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 						finished = "2026-10-23T01:00:00.5Z"
 					}
 				}
-				if format == "{{.Id}} {{.State.FinishedAt}}" {
-					return out(containerID(last) + " " + finished)
+				id := containerID(last)
+				if f.ids[last] != "" {
+					id = f.ids[last]
 				}
-				return out(containerID(last) + " " + state + " " + finished)
+				if format == "{{.Id}} {{.State.FinishedAt}}" {
+					return out(id + " " + finished)
+				}
+				return out(id + " " + state + " " + finished)
 			case format == "{{.State.StartedAt}}":
 				// A created container never started; any other one did.
 				switch state := f.containers[last]; state {

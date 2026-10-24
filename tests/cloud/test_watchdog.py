@@ -32,9 +32,15 @@ if state.get("docker_down"):
     sys.exit(1)
 args = sys.argv[1:]
 containers = state["containers"]
+if state.get("docker_hangs") and args[0] != "stop":
+    import time
+    time.sleep(10)
 if args[0] == "inspect":
     name, form = args[-1], args[args.index("--format") + 1]
     row = containers.get(name)
+    if name in state.get("inspect_fails", []):
+        sys.stderr.write("Error response from daemon\n")
+        sys.exit(1)
     if row is None:
         sys.stderr.write("Error: No such object: " + name + "\n")
         sys.exit(1)
@@ -95,6 +101,8 @@ class WatchdogTests(unittest.TestCase):
                          ("/srv/aiql", str(self.srv)),
                          ("/run/aiql-broker", str(self.tmp / "run/aiql-broker"))):
             script = script.replace(old, new)
+        # A docker that hangs is cut after one second here, not thirty.
+        script = script.replace("docker_timeout=30", "docker_timeout=1")
         self.script = self.tmp / "aiql-watchdog"
         self.script.write_text(script)
         self.script.chmod(0o755)
@@ -186,6 +194,28 @@ class WatchdogTests(unittest.TestCase):
     def test_an_absent_live_is_stopped_and_a_healthy_paper_passes(self) -> None:
         code, calls, alerts = self.run_watchdog({"aiql-operational": self.paper("running", "healthy")})
         self.assertEqual((code, self.heals(calls), alerts), (0, 0, []))
+
+    def test_the_owners_stop_of_a_paper_that_never_started_is_honoured(self) -> None:
+        self.owner_stop(NEVER)
+        code, calls, alerts = self.run_watchdog({"aiql-operational": self.paper("created"), "aiql-live": self.live()})
+        self.assertEqual((code, self.heals(calls), alerts), (0, 0, []))
+
+    def test_a_record_changed_by_hand_is_not_honoured(self) -> None:
+        (self.state_dir / "paper.stopped-by-owner").write_text(f"{PAPER_ID} {STOPPED_AT} \n")
+        code, calls, _ = self.run_watchdog({"aiql-operational": self.paper("exited", finished=STOPPED_AT), "aiql-live": self.live()}, heal_repairs=True)
+        self.assertEqual((code, self.heals(calls)), (0, 1))
+
+    def test_a_live_docker_lists_but_cannot_inspect_is_stopped_and_alerted(self) -> None:
+        code, calls, alerts = self.run_watchdog({"aiql-operational": self.paper("running", "healthy"), "aiql-live": self.live("running", "2026-10-23T02:00:00Z")}, inspect_fails=["aiql-live"])
+        self.assertEqual(code, 1)
+        self.assertIn("docker stop -t 20 aiql-live", calls)
+        self.assertFalse(alerts[0]["live_skeleton_stopped"])
+
+    def test_a_docker_that_hangs_is_cut_off_and_alerted(self) -> None:
+        self.owner_stop()
+        code, _, alerts = self.run_watchdog({"aiql-operational": self.paper("exited", finished=STOPPED_AT), "aiql-live": self.live()}, docker_hangs=True)
+        self.assertEqual(code, 1)
+        self.assertEqual((alerts[0]["paper_container_healthy"], alerts[0]["paper_stopped_by_owner"], alerts[0]["live_skeleton_stopped"]), (False, False, False))
 
     def test_an_unhealthy_paper_that_heal_cannot_repair_is_alerted(self) -> None:
         code, calls, alerts = self.run_watchdog({"aiql-operational": self.paper("running", "unhealthy"), "aiql-live": self.live()})

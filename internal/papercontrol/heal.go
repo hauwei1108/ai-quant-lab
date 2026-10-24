@@ -2,6 +2,7 @@ package papercontrol
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -55,7 +56,8 @@ func (c *Controller) Heal(ctx context.Context) (map[string]any, error) {
 	// release brings it back. A record that no longer describes the container
 	// (something started it since) is stale and ignored; one docker cannot
 	// confirm keeps heal away and the watchdog's alert still fires.
-	switch ownerStopState(ctx, c.cfg) {
+	ownerStop := ownerStopState(ctx, c.cfg)
+	switch ownerStop {
 	case "honoured":
 		out["reason"] = "owner_stopped"
 		return out, nil
@@ -113,6 +115,12 @@ func (c *Controller) Heal(ctx context.Context) (map[string]any, error) {
 	}
 	if _, err := hostRun(ctx, c.cfg, "paper_restart_unknown", 60*time.Second, "docker", "restart", c.cfg.Paper); err != nil {
 		return nil, err
+	}
+	// A stale record names a stop this Paper no longer is in; once heal has
+	// started it again the record is removed, so later runs do not consult it.
+	// `stop paper` writes it only under the control lock heal holds.
+	if ownerStop == "stale" {
+		_ = os.Remove(ownerStoppedPath(c.cfg))
 	}
 	// Only the restarts endanger an in-flight step; the next tick can work
 	// against a starting container and fails closed on its own lock wait.

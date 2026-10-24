@@ -204,27 +204,67 @@ func TestContainerStartStopAndLogsKeepTheRetiredGuards(t *testing.T) {
 	if state := c.hostStatus(ctx)["paper_stopped_by_owner"]; state != "honoured" {
 		t.Fatalf("status of the Owner's stop: %v", state)
 	}
+	// Under a Recovery Gate the watchdog alerts instead, and status says so.
+	if err := os.WriteFile(c.recovery.gate, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if state := c.hostStatus(ctx)["paper_stopped_by_owner"]; state != "gated" {
+		t.Fatalf("status of the Owner's stop under a Gate: %v", state)
+	}
+	if err := os.Remove(c.recovery.gate); err != nil {
+		t.Fatal(err)
+	}
 	f.containers["aiql-operational"] = "exited"
 	f.health = []string{"exited none"}
 	if heal, err := c.Heal(ctx); err != nil || heal["reason"] != "owner_stopped" || f.count("docker restart") != 0 {
 		t.Fatalf("heal after the Owner's stop: %v %v", heal, err)
 	}
-	// A record next to a Paper that runs again (safe-close or a manual docker
-	// start restarted it) is stale: heal watches that Paper as usual.
-	f.containers["aiql-operational"] = "running"
-	f.health = []string{"running unhealthy", "running healthy"}
-	if heal, err := c.Heal(ctx); err != nil || heal["reason"] == "owner_stopped" || f.count("docker restart aiql-operational") != 1 {
-		t.Fatalf("heal beside a stale record: %v %v", heal, err)
+	record := func(line string) {
+		t.Helper()
+		if err := os.WriteFile(ownerStoppedPath(f.cfg), []byte(line), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// Stopped again later by something else (a failed release, a failed boot
-	// restart): the record names the earlier stop and does not apply.
-	f.containers["aiql-operational"] = "exited"
-	f.finishedAt = map[string]string{"aiql-operational": "2026-10-23T03:00:00Z"}
-	f.health = []string{"exited none", "running healthy"}
-	if heal, err := c.Heal(ctx); err != nil || heal["reason"] == "owner_stopped" || f.count("docker restart aiql-operational") != 2 {
-		t.Fatalf("heal after a later stop: %v %v", heal, err)
+	stopped := containerID("aiql-operational") + " 2026-10-23T01:00:00.5Z\n"
+	// A record that no longer describes Paper is stale: heal watches that
+	// Paper as usual and, once it has restarted it, removes the record.
+	restarts := 0
+	for _, stale := range []struct {
+		name, state, finished, id, record string
+	}{
+		// Runs again (safe-close or a manual docker start restarted it).
+		{name: "running", state: "running", record: stopped},
+		// Stopped again later by something else (a failed release, a failed
+		// boot restart).
+		{name: "later stop", state: "exited", finished: "2026-10-23T03:00:00Z", record: stopped},
+		// Recreated by a release: a new container with the same name.
+		{name: "recreated", state: "exited", id: strings.Repeat("c", 64), record: stopped},
+		// A record changed by hand compares as written, as in the watchdog.
+		{name: "edited", state: "exited", record: containerID("aiql-operational") + " 2026-10-23T01:00:00.5Z \n"},
+	} {
+		record(stale.record)
+		f.containers["aiql-operational"] = stale.state
+		f.finishedAt = map[string]string{"aiql-operational": stale.finished}
+		f.ids = map[string]string{"aiql-operational": stale.id}
+		f.health = []string{stale.state + " none", "running healthy"}
+		if state := c.hostStatus(ctx)["paper_stopped_by_owner"]; state != "stale" {
+			t.Fatalf("%s: status %v", stale.name, state)
+		}
+		restarts++
+		if heal, err := c.Heal(ctx); err != nil || heal["status"] != "healed" || f.count("docker restart aiql-operational") != restarts || recoveryExists(ownerStoppedPath(f.cfg)) {
+			t.Fatalf("%s: heal beside a stale record: %v %v", stale.name, heal, err)
+		}
 	}
-	f.finishedAt = nil
+	f.finishedAt, f.ids = nil, nil
+	// A Paper that never started when the Owner stopped it keeps docker's zero
+	// finish time and is honoured the same way.
+	record(containerID("aiql-operational") + " 0001-01-01T00:00:00Z\n")
+	f.containers["aiql-operational"] = "created"
+	f.health = []string{"created none"}
+	if heal, err := c.Heal(ctx); err != nil || heal["reason"] != "owner_stopped" || f.count("docker restart aiql-operational") != restarts {
+		t.Fatalf("heal after the Owner stopped a created Paper: %v %v", heal, err)
+	}
+	record(stopped)
 	f.containers["aiql-operational"] = "exited"
 	// A record docker cannot confirm keeps heal away; the watchdog still alerts.
 	base := c.cfg.Runner
@@ -234,7 +274,7 @@ func TestContainerStartStopAndLogsKeepTheRetiredGuards(t *testing.T) {
 		}
 		return base.Run(ctx, cmd)
 	})
-	if heal, err := c.Heal(ctx); err != nil || heal["reason"] != "paper_state_unknown" || f.count("docker restart aiql-operational") != 2 {
+	if heal, err := c.Heal(ctx); err != nil || heal["reason"] != "paper_state_unknown" || f.count("docker restart aiql-operational") != restarts || !recoveryExists(ownerStoppedPath(f.cfg)) {
 		t.Fatalf("heal with an unconfirmed record: %v %v", heal, err)
 	}
 	c.cfg.Runner = base
@@ -880,14 +920,32 @@ func TestRecordLiveRanNamesOnlyALiveThatStartedOrHasADatabase(t *testing.T) {
 	ctx := context.Background()
 	database := filepath.Join(f.cfg.Root, "live", "runtime", "runtime.sqlite3")
 	f.containers["aiql-live"] = "created"
-	d.recordLiveRan(ctx, "aiql-live", database)
-	if recoveryExists(liveRanPath(f.cfg)) {
-		t.Fatal("a never-started skeleton was recorded as having run")
+	if err := d.recordLiveRan(ctx, "aiql-live", database); err != nil || recoveryExists(liveRanPath(f.cfg)) {
+		t.Fatalf("a never-started skeleton was recorded as having run: %v", err)
 	}
 	f.containers["aiql-live"] = "exited"
-	d.recordLiveRan(ctx, "aiql-live", database)
-	if !recoveryExists(liveRanPath(f.cfg)) {
-		t.Fatal("a Live that started was not recorded")
+	if err := d.recordLiveRan(ctx, "aiql-live", database); err != nil || !recoveryExists(liveRanPath(f.cfg)) {
+		t.Fatalf("a Live that started was not recorded: %v", err)
+	}
+	if err := os.Remove(liveRanPath(f.cfg)); err != nil {
+		t.Fatal(err)
+	}
+	// A Live docker lists but cannot inspect is never removed by a restage.
+	f.containers["aiql-live"] = "created"
+	f.psNames = "aiql-live"
+	base := f.cfg.Runner
+	f.cfg.Runner = recoveryTestRunner(func(ctx context.Context, cmd Command) (CommandResult, error) {
+		if cmd.Name == "docker" && strings.Join(cmd.Args, " ") == "inspect --format {{.State.StartedAt}} aiql-live" {
+			return CommandResult{ExitCode: 1, Stderr: []byte("Error response from daemon")}, nil
+		}
+		return base.Run(ctx, cmd)
+	})
+	unknown, err := NewDeployment(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unknown.StageLive(ctx); err == nil || PublicError(err, nil).Code != "paper_live_state_unknown" || f.count("docker rm -f aiql-live") != 0 || recoveryExists(liveRanPath(f.cfg)) {
+		t.Fatalf("restage of a Live docker cannot inspect: %v calls=%v", err, f.calls)
 	}
 }
 

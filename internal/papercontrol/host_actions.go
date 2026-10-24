@@ -56,8 +56,11 @@ const ownerStoppedMarker = "paper.stopped-by-owner"
 func ownerStoppedPath(cfg Config) string { return filepath.Join(cfg.StateDir, ownerStoppedMarker) }
 
 // ownerStopState is "absent" without a record, "honoured" while the record
-// describes the exited Paper container exactly, "stale" when it does not, and
-// "unknown" when the record or docker cannot be read.
+// describes the stopped Paper container exactly, "stale" when it does not, and
+// "unknown" when the record or docker cannot be read. A container that never
+// started (created) has the zero finish time docker reports for it, and is
+// honoured the same way; one that ran since has a later state or finish time.
+// The record compares as written, like the watchdog's shell does.
 func ownerStopState(ctx context.Context, cfg Config) string {
 	if _, err := os.Lstat(ownerStoppedPath(cfg)); errors.Is(err, os.ErrNotExist) {
 		return "absent"
@@ -71,7 +74,7 @@ func ownerStopState(ctx context.Context, cfg Config) string {
 		return "unknown"
 	}
 	fields := strings.Fields(string(row))
-	if len(fields) == 3 && fields[1] == "exited" && fields[0]+" "+fields[2] == strings.TrimSpace(string(raw)) {
+	if len(fields) == 3 && (fields[1] == "exited" || fields[1] == "created") && fields[0]+" "+fields[2] == strings.TrimRight(string(raw), "\n") {
 		return "honoured"
 	}
 	return "stale"

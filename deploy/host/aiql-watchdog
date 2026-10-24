@@ -10,8 +10,14 @@ host_broker_required=/srv/aiql/deployments/paper.host-broker-required
 owner_stopped=/var/lib/aiql-host/paper.stopped-by-owner
 live_ran=/var/lib/aiql-host/live.ran
 never_started=0001-01-01T00:00:00Z
+# Every docker call is bounded, so a docker that hangs ends like one that
+# fails: unknown and alerted. The unit's TimeoutStartSec backstops the rest.
+docker_timeout=30
+dk() {
+  timeout "$docker_timeout" docker "$@"
+}
 paper_state() {
-  docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true
+  dk inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true
 }
 # Live first, so no Paper repair delays it. The Live skeleton is never
 # started: any state that can hold a process (running, paused, restarting,
@@ -19,8 +25,9 @@ paper_state() {
 # recorded, so it is never restaged as if it had not; a never-started skeleton
 # caught mid-removal is alerted without a record. Only a container docker says
 # it does not have is absent; a docker that does not answer leaves Live
-# unknown, which is alerted and never reported stopped.
-if live_row=$(docker inspect --format '{{.State.Status}} {{.State.StartedAt}}' "$live_container" 2>/dev/null); then
+# unknown, which is alerted and never reported stopped; one docker lists but
+# cannot inspect is also sent a stop, which leaves a stopped skeleton as it is.
+if live_row=$(dk inspect --format '{{.State.Status}} {{.State.StartedAt}}' "$live_container" 2>/dev/null); then
   read -r live_state live_started <<<"$live_row" || true
   if test -n "${live_started:-}" && test "$live_started" != "$never_started" && ! test -e "$live_ran"; then
     printf '%s\n' "$live_started" > "$live_ran" 2>/dev/null || true
@@ -29,28 +36,30 @@ if live_row=$(docker inspect --format '{{.State.Status}} {{.State.StartedAt}}' "
     created|exited|dead) ;;
     *)
       live_stopped=0
-      docker stop -t 20 "$live_container" >/dev/null 2>&1 || true
+      timeout 60 docker stop -t 20 "$live_container" >/dev/null 2>&1 || true
       ;;
   esac
-elif ! live_names=$(docker ps -a --filter "name=^/${live_container}\$" --format '{{.Names}}' 2>/dev/null) || test -n "$live_names"; then
+elif ! live_names=$(dk ps -a --filter "name=^/${live_container}\$" --format '{{.Names}}' 2>/dev/null) || test -n "$live_names"; then
   live_stopped=0
+  timeout 60 docker stop -t 20 "$live_container" >/dev/null 2>&1 || true
 fi
 # A host without a Paper release (or whose /srv/aiql mount is missing) has no
 # paper.current: nothing to heal, and the watchdog reports Paper unhealthy.
 if test -s /srv/aiql/deployments/paper.current; then
   state=$(paper_state)
   # The Owner's `stop paper` records the stopped container's ID and the moment
-  # it finished. It is honoured, so Paper is neither healed nor reported
-  # unhealthy, only while that same container is still exited at that same
-  # moment and no Recovery Gate stands. A Paper started since (safe-close, a
-  # manual start), stopped again by anything else, or recreated no longer
-  # matches and is watched as usual; a record docker cannot confirm is not
-  # honoured, so heal skips it and this run alerts.
-  if test -e "$owner_stopped" && ! test -e "$recovery_gate" \
-    && identity=$(docker inspect --format '{{.Id}} {{.State.Status}} {{.State.FinishedAt}}' "$paper_container" 2>/dev/null) \
+  # it finished (docker's zero time for one that never started). It is
+  # honoured, so Paper is neither healed nor reported unhealthy, only while
+  # that same container is still exited (or created) at that same moment and
+  # no Recovery Gate stands. A Paper started since (safe-close, a manual
+  # start), stopped again by anything else, or recreated no longer matches and
+  # is watched as usual; a record docker cannot confirm is not honoured, so
+  # heal skips it and this run alerts.
+  if test -f "$owner_stopped" && ! test -e "$recovery_gate" \
+    && identity=$(dk inspect --format '{{.Id}} {{.State.Status}} {{.State.FinishedAt}}' "$paper_container" 2>/dev/null) \
     && recorded=$(head -c 4096 "$owner_stopped" 2>/dev/null); then
     read -r paper_id paper_status paper_finished <<<"$identity" || true
-    if test "${paper_status:-}" = exited && test "${paper_id:-} ${paper_finished:-}" = "$recorded"; then
+    if { test "${paper_status:-}" = exited || test "${paper_status:-}" = created; } && test "${paper_id:-} ${paper_finished:-}" = "$recorded"; then
       paper_owner_stopped=1
     fi
   fi
