@@ -28,7 +28,7 @@ func TestInstallHostBrokerExtractsTheExactLocalImageAndServesItUntilTheSocketLis
 	if target, err := os.Readlink(filepath.Join(f.brokerDir, "current")); err != nil || target != release {
 		t.Fatalf("current=%q %v", target, err)
 	}
-	for _, want := range []string{"docker create --pull never --name aiql-host-broker-extract-" + hex[:12] + " " + f.image + " true", "docker cp aiql-host-broker-extract-" + hex[:12] + ":/opt/aiql/host-broker/. ", "python3 -m venv ", "/venv/bin/pip install --disable-pip-version-check --no-index --find-links ", "chown -R root:root ", "systemctl daemon-reload", "systemctl enable aiql-host-broker.service", "systemctl restart aiql-host-broker.service"} {
+	for _, want := range []string{"docker create --pull never --name aiql-host-broker-extract-" + hex[:12] + " " + f.image + " true", "docker cp aiql-host-broker-extract-" + hex[:12] + ":/opt/aiql/host-broker/. ", "python3 -I -m venv ", "/venv/bin/pip install --disable-pip-version-check --no-index --find-links ", "chown -R root:root ", "systemctl daemon-reload", "systemctl enable aiql-host-broker.service", "systemctl restart aiql-host-broker.service"} {
 		found := false
 		for _, call := range f.calls {
 			if strings.Contains(call, want) {

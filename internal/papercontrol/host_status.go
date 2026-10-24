@@ -48,7 +48,9 @@ func (c *Controller) hostStatus(ctx context.Context) map[string]any {
 		}
 		state, health, _ := strings.Cut(string(row), " health=")
 		containers[environment] = map[string]any{"container": name, "state": state, "health": health}
-		if environment == "live" && state == "running" {
+		// Any Live state that can hold a process (running, paused, restarting,
+		// removing) is not a stopped skeleton.
+		if environment == "live" && !recoveryHas([]string{"created", "exited", "dead"}, state) {
 			liveRunning = true
 		}
 	}

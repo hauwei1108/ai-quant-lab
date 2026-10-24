@@ -201,7 +201,8 @@ func (b hostBroker) extract(ctx context.Context, image, hex, release string) err
 		{"docker", "cp", container + ":/opt/aiql/tools", filepath.Join(staging, "tools")},
 		{"docker", "cp", container + ":/opt/aiql/workspace", filepath.Join(staging, "workspace")},
 		{"docker", "rm", "-f", container},
-		{"python3", "-m", "venv", filepath.Join(staging, "venv")},
+		// Isolated mode: root never imports a venv.py from the caller's directory.
+		{"python3", "-I", "-m", "venv", filepath.Join(staging, "venv")},
 		{filepath.Join(staging, "venv", "bin", "pip"), "install", "--disable-pip-version-check", "--no-index", "--find-links", filepath.Join(staging, "wheelhouse"), "--requirement", filepath.Join(staging, "requirements.txt")},
 		{"chown", "-R", "root:root", staging},
 	}

@@ -109,7 +109,12 @@ class CloudDeploymentContractTest(unittest.TestCase):
         # A Paper the Owner stopped is neither healed nor reported (the record
         # stop paper writes, in the host state directory).
         self.assertIn('owner_stopped=/var/lib/aiql-host/paper.stopped-by-owner', self.host_control_script)
-        self.assertLess(self.host_control_script.index('if test -e "$owner_stopped"; then'), self.host_control_script.index('elif test -s /srv/aiql/deployments/paper.current; then'))
+        # The record counts only while that Paper is observed stopped.
+        self.assertIn('if test -e "$owner_stopped" && { test "${state%% *}" = exited || test "${state%% *}" = created; }; then', self.host_control_script)
+        self.assertIn('"paper_stopped_by_owner":%s', self.host_control_script)
+        # A Live skeleton with a process is stopped and recorded as having run.
+        self.assertIn('""|created|exited|dead) ;;', self.host_control_script)
+        self.assertIn('live_ran=/var/lib/aiql-host/live.ran', self.host_control_script)
         self.assertIn('const ownerStoppedMarker = "paper.stopped-by-owner"', (ROOT / "internal/papercontrol/host_actions.go").read_text(encoding="utf-8"))
         self.assertIn('if ! test -e "$recovery_gate"; then', self.host_control_script)
         self.assertIn('test -e "$host_broker_required"', self.host_control_script)

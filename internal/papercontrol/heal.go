@@ -3,6 +3,7 @@ package papercontrol
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
@@ -42,12 +43,6 @@ func (c *Controller) Heal(ctx context.Context) (map[string]any, error) {
 		out["reason"] = "recovery_gate"
 		return out, nil
 	}
-	// The Owner stopped Paper on purpose (`stop paper`); only `start paper`
-	// or a release brings it back.
-	if recoveryExists(ownerStoppedPath(c.cfg)) {
-		out["reason"] = "owner_stopped"
-		return out, nil
-	}
 	running, err := hostRun(ctx, c.cfg, "paper_container_unknown", 10*time.Second, "docker", "inspect", "--format", "{{.Image}}", c.cfg.Paper)
 	if err != nil || string(running) != image {
 		out["reason"] = "container_not_on_current"
@@ -56,6 +51,13 @@ func (c *Controller) Heal(ctx context.Context) (map[string]any, error) {
 	broker := newHostBroker(c.cfg)
 	required := recoveryExists(filepath.Join(c.cfg.Root, "deployments", "paper.host-broker-required"))
 	state, _ := hostRun(ctx, c.cfg, "paper_container_unknown", 10*time.Second, "docker", "inspect", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", c.cfg.Paper)
+	// The Owner stopped Paper on purpose (`stop paper`): while it is observed
+	// stopped, only `start paper` or a release brings it back. A record next to
+	// a Paper that runs again (something else started it) is stale and ignored.
+	if status, _, _ := strings.Cut(string(state), " "); recoveryExists(ownerStoppedPath(c.cfg)) && (status == "exited" || status == "created") {
+		out["reason"] = "owner_stopped"
+		return out, nil
+	}
 	if string(state) == "running healthy" && (!required || broker.active(ctx)) {
 		out["reason"] = "already_healthy"
 		return out, nil

@@ -160,8 +160,17 @@ func TestContainerStartStopAndLogsKeepTheRetiredGuards(t *testing.T) {
 	if !recoveryExists(ownerStoppedPath(f.cfg)) {
 		t.Fatal("the Owner's stop was not recorded")
 	}
+	f.containers["aiql-operational"] = "exited"
+	f.health = []string{"exited none"}
 	if heal, err := c.Heal(ctx); err != nil || heal["reason"] != "owner_stopped" || f.count("docker restart") != 0 {
 		t.Fatalf("heal after the Owner's stop: %v %v", heal, err)
+	}
+	// A record next to a Paper that runs again (safe-close or a manual docker
+	// start restarted it) is stale: heal watches that Paper as usual.
+	f.containers["aiql-operational"] = "running"
+	f.health = []string{"running unhealthy", "running healthy"}
+	if heal, err := c.Heal(ctx); err != nil || heal["reason"] == "owner_stopped" || f.count("docker restart aiql-operational") != 1 {
+		t.Fatalf("heal beside a stale record: %v %v", heal, err)
 	}
 	if value, err := c.ContainerStart(ctx, "paper"); err != nil || value["status"] != "started" || recoveryExists(ownerStoppedPath(f.cfg)) {
 		t.Fatalf("start after the Owner's stop: %s %v", recoveryCanonical(value), err)
@@ -721,11 +730,19 @@ func TestStageLiveFollowsTheHealthyPaperImageAndNeverStartsLive(t *testing.T) {
 	}
 	// A Live that once ran, or that left a SQLite sidecar or a chain record,
 	// and now has no database is refused: no fresh database may hide the loss.
+	// A skeleton docker reports started is refused and leaves the host's
+	// record that Live ran, which then refuses every later restage.
 	f.containers["aiql-live"] = "exited"
-	if _, err := d.StageLive(ctx); err == nil || PublicError(err, nil).Code != "paper_canonical_sqlite_missing" {
+	if _, err := d.StageLive(ctx); err == nil || PublicError(err, nil).Code != "live_skeleton_ran" || !recoveryExists(liveRanPath(f.cfg)) {
 		t.Fatalf("live that ran: %v", err)
 	}
 	f.containers["aiql-live"] = "created"
+	if _, err := d.StageLive(ctx); err == nil || PublicError(err, nil).Code != "live_skeleton_ran" {
+		t.Fatalf("live recorded as having run: %v", err)
+	}
+	if err := os.Remove(liveRanPath(f.cfg)); err != nil {
+		t.Fatal(err)
+	}
 	sidecar := filepath.Join(f.cfg.Root, "live", "runtime", "runtime.sqlite3-wal")
 	if err := os.MkdirAll(filepath.Dir(sidecar), 0o755); err != nil {
 		t.Fatal(err)
@@ -733,7 +750,7 @@ func TestStageLiveFollowsTheHealthyPaperImageAndNeverStartsLive(t *testing.T) {
 	if err := os.WriteFile(sidecar, []byte("wal"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.StageLive(ctx); err == nil || PublicError(err, nil).Code != "paper_canonical_sqlite_missing" {
+	if _, err := d.StageLive(ctx); err == nil || PublicError(err, nil).Code != "live_skeleton_ran" {
 		t.Fatalf("live with a sidecar: %v", err)
 	}
 	if err := os.Remove(sidecar); err != nil {
@@ -741,6 +758,12 @@ func TestStageLiveFollowsTheHealthyPaperImageAndNeverStartsLive(t *testing.T) {
 	}
 	if f.count("docker create --pull never --name aiql-live ") != 2 {
 		t.Fatalf("refused restagings created a skeleton: %v", f.calls)
+	}
+	// A skeleton docker no longer has (a failed create, or removed by hand)
+	// with no sign that it ran is restaged.
+	delete(f.containers, "aiql-live")
+	if value, err = d.StageLive(ctx); err != nil || value["status"] != "live_skeleton_staged" || f.count("docker create --pull never --name aiql-live ") != 3 || f.count("docker start aiql-live") != 0 {
+		t.Fatalf("restage of an absent skeleton: %s %v", recoveryCanonical(value), err)
 	}
 	// Paper must run the current image healthily, and no Recovery Gate may stand.
 	f.health = []string{"running starting"}
@@ -758,7 +781,7 @@ func TestStageLiveFollowsTheHealthyPaperImageAndNeverStartsLive(t *testing.T) {
 	if _, err := d.StageLive(ctx); err == nil || PublicError(err, nil).Code != "recovery_gate_present" {
 		t.Fatalf("gated: %v", err)
 	}
-	if f.count("docker create --pull never --name aiql-live ") != 2 {
+	if f.count("docker create --pull never --name aiql-live ") != 3 {
 		t.Fatalf("refused stagings created a skeleton: %v", f.calls)
 	}
 }

@@ -60,12 +60,17 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 	}
 	// An installed environment keeps its canonical database. The Live skeleton
 	// is never started, so it never has one: it is restaged without one only
-	// while it provably never ran (its container never started and no SQLite
-	// sidecar or chain record exists). A Live that once ran and lost its
-	// database is refused like Paper, so no fresh database hides the loss.
+	// while the host has no sign that it ran (liveSkeletonNeverRan). A Live
+	// that once ran and has no database is refused, so no fresh database hides
+	// the loss; what to do then is the Owner's decision.
 	initialize := !recoveryExists(filepath.Join(base, "runtime", "runtime.sqlite3"))
-	if initialize && currentImage != "" && (environment != "live" || !d.liveSkeletonNeverRan(ctx, name, filepath.Join(base, "runtime", "runtime.sqlite3"))) {
-		return fail("paper_canonical_sqlite_missing")
+	if initialize && currentImage != "" {
+		if environment != "live" {
+			return fail("paper_canonical_sqlite_missing")
+		}
+		if !d.liveSkeletonNeverRan(ctx, name, filepath.Join(base, "runtime", "runtime.sqlite3")) {
+			return fail("live_skeleton_ran")
+		}
 	}
 	mounts := []string{}
 	finmind := filepath.Join(secretsDir, "FINMIND_TOKEN")
@@ -163,20 +168,38 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 			return hold(fail("paper_container_start_failed"))
 		}
 		// A release that recreated and started Paper supersedes the Owner's
-		// earlier `stop paper`. A record that cannot be removed only keeps
-		// heal away, the safe direction.
+		// earlier `stop paper`. A record that cannot be removed is still
+		// ignored by heal and the watchdog while this Paper runs.
 		_ = os.Remove(ownerStoppedPath(d.cfg))
 	}
 	return nil
 }
 
-// liveSkeletonNeverRan proves the Live skeleton never ran: its container
-// exists and docker reports it never started, and no SQLite sidecar or event
-// chain record lies beside the absent database. Anything else, including a
-// failed inspect, counts as having run.
+// liveRanMarker, in the host state directory, records that the Live skeleton
+// once had a process: the watchdog writes it when it stops a running Live, and
+// a restage writes it when docker reports the skeleton started. It is never
+// removed by any program; only the Owner can judge that Live evidence is safe
+// to give up.
+const liveRanMarker = "live.ran"
+
+func liveRanPath(cfg Config) string { return filepath.Join(cfg.StateDir, liveRanMarker) }
+
+// liveSkeletonNeverRan says the Live skeleton never ran, as far as the host can
+// tell: no record that it ran, the existing container never started (or docker
+// says there is none), and no SQLite sidecar or event chain record lies beside
+// the absent database. Anything else, including a docker that does not
+// answer, counts as having run.
 func (d *Deployment) liveSkeletonNeverRan(ctx context.Context, name, database string) bool {
+	if recoveryExists(liveRanPath(d.cfg)) {
+		return false
+	}
 	started, err := hostRun(ctx, d.cfg, "paper_live_state_unknown", 30*time.Second, "docker", "inspect", "--format", "{{.State.StartedAt}}", name)
-	if err != nil || string(started) != "0001-01-01T00:00:00Z" {
+	if err != nil {
+		if present, presentErr := containerPresent(ctx, d.cfg, name); presentErr != nil || present {
+			return false
+		}
+	} else if string(started) != "0001-01-01T00:00:00Z" {
+		_ = os.WriteFile(liveRanPath(d.cfg), append(started, '\n'), 0o600)
 		return false
 	}
 	for _, path := range []string{database + "-wal", database + "-shm", database + "-journal", opsruntime.ChainMarkPath(database), opsruntime.ChainInvalidPath(database)} {

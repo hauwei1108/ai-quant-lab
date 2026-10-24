@@ -112,7 +112,7 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 - `recover-stale-context`：所有交易 timers 安全暫停、活動 Runtime Context 已移除、即時確認零部位後，移除失敗殘留的 Broker／Market Context；無法證明零部位時保留並失敗。
 - `complete-recovery`：只在完成 Broker 安全確認且 Owner 明確批准後清除 Recovery Gate；Paper／Live 不會因此啟動。
 - `heal`：watchdog 每五分鐘執行。Paper container、Host Broker 或 socket 不健康時重啟 Host Broker 與同一 exact image 的 Paper container；先以非阻塞方式取得 tick 鎖，tick 進行中延到下一輪；Recovery Gate 存在或 Runtime 已留下 `<db>.chain-invalid.json` 時不重啟容器。
-- `stop <paper|live|development>`、`start <paper|development>`：停止 Paper 要先安全暫停、閒置、沒有 Gate，且取得 tick 鎖；停止 Live skeleton 什麼都不等。Owner 的 `stop paper` 會記在 `/var/lib/aiql-host/paper.stopped-by-owner`（`status` 的 `paper_stopped_by_owner`）：watchdog 與 `heal` 不重啟它也不告警，直到 `start paper` 或下一次重建 Paper 的發布。Live 不能用 `start` 啟動。
+- `stop <paper|live|development>`、`start <paper|development>`：停止 Paper 要先安全暫停、閒置、沒有 Gate，且取得 tick 鎖；停止 Live skeleton 什麼都不等。Owner 的 `stop paper` 會記在 `/var/lib/aiql-host/paper.stopped-by-owner`（`status` 的 `paper_stopped_by_owner`）：只要 Paper 仍是停止狀態，watchdog 與 `heal` 不重啟它，watchdog 也不把它當成不健康告警；`start paper`、重建 Paper 的發布或 safe-close 重啟 Paper 時清掉這筆紀錄，Paper 一旦又在跑，紀錄就不再生效。Live 不能用 `start` 啟動。
 
 ### 交易日與策略
 
@@ -129,7 +129,7 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 - `install-host-broker <image>`：Host Broker 換成該映像的版本；Paper 指標存在時只接受同一映像，等待 tick 鎖。
 - `validate-shioaji <image>`：要求 Paper 暫停且閒置，以模擬帳戶驗證 Shioaji 後恢復原 Broker；結果只回報可用或不可用。
 - `install`：依已安裝的 Plan 重新產生交易單元。
-- `stage-live`：以健康 Paper 的同一映像重建停止的 Live skeleton。它不啟動 Live；Live 的任何啟用都是 Owner 另外的決定。
+- `stage-live`：以健康 Paper 的同一映像重建停止的 Live skeleton。它不啟動 Live；Live 的任何啟用都是 Owner 另外的決定。Live 一旦曾有程序（watchdog 停掉它時，或 docker 回報它啟動過），主機記在 `/var/lib/aiql-host/live.ran`；之後沒有 Live 資料庫的重建一律回 `live_skeleton_ran`，由 Owner 判斷 Live 證據後處理，程式不會移除這筆紀錄。
 
 ### 單日 Trial
 

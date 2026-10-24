@@ -1,51 +1,69 @@
 #!/bin/bash
 set -euo pipefail
 paper_healthy=0
+paper_owner_stopped=0
 live_stopped=1
 paper_container=aiql-operational
 recovery_gate=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
 host_broker_required=/srv/aiql/deployments/paper.host-broker-required
 owner_stopped=/var/lib/aiql-host/paper.stopped-by-owner
+live_ran=/var/lib/aiql-host/live.ran
+paper_state() {
+  docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true
+}
 # A host without a Paper release (or whose /srv/aiql mount is missing) has no
 # paper.current: nothing to heal, and the watchdog reports Paper unhealthy.
-# A Paper the Owner stopped with `stop paper` is neither healed nor reported;
-# `start paper` or a release ends that.
-if test -e "$owner_stopped"; then
-  paper_healthy=1
-elif test -s /srv/aiql/deployments/paper.current; then
-  paper_healthy=1
-  state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
-  if ! test -e "$recovery_gate"; then
-    # heal only restarts the existing runtime when it already runs
-    # paper.current; it never releases, so it cannot be refused as unhealthy.
-    if test "$state" != "running healthy" || { test -e "$host_broker_required" && { ! systemctl is-active --quiet aiql-host-broker.service || ! test -S /run/aiql-broker/broker.sock; }; }; then
-      /usr/local/bin/aiql-agent-paper heal >/dev/null 2>&1 || true
-      for attempt in $(seq 1 18); do
-        sleep 5
-        state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
-        test "$state" = "running healthy" && break
-      done
+if test -s /srv/aiql/deployments/paper.current; then
+  state=$(paper_state)
+  # A Paper the Owner stopped with `stop paper` and that is still stopped is
+  # neither healed nor reported unhealthy. A Paper that runs again beside the
+  # record (safe-close or a manual start restarted it) is watched as usual.
+  # `start paper` or a release that recreates Paper ends the record.
+  if test -e "$owner_stopped" && { test "${state%% *}" = exited || test "${state%% *}" = created; }; then
+    paper_owner_stopped=1
+  else
+    paper_healthy=1
+    if ! test -e "$recovery_gate"; then
+      # heal only restarts the existing runtime when it already runs
+      # paper.current; it never releases, so it cannot be refused as unhealthy.
+      if test "$state" != "running healthy" || { test -e "$host_broker_required" && { ! systemctl is-active --quiet aiql-host-broker.service || ! test -S /run/aiql-broker/broker.sock; }; }; then
+        /usr/local/bin/aiql-agent-paper heal >/dev/null 2>&1 || true
+        for attempt in $(seq 1 18); do
+          sleep 5
+          state=$(paper_state)
+          test "$state" = "running healthy" && break
+        done
+      fi
+    fi
+    state=$(paper_state)
+    test "$state" = "running healthy" || paper_healthy=0
+    if test -e "$host_broker_required"; then
+      systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock || paper_healthy=0
     fi
   fi
-  state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
-  test "$state" = "running healthy" || paper_healthy=0
-  if test -e "$host_broker_required"; then
-    systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock || paper_healthy=0
-  fi
 fi
+# The Live skeleton is never started. Any state with a process (running,
+# paused, restarting) is stopped here and recorded, so a Live that once ran is
+# never restaged as if it had not.
 live_state=$(docker inspect --format '{{.State.Status}}' aiql-live 2>/dev/null || true)
-if test "$live_state" = running; then
-  live_stopped=0
-  docker stop -t 20 aiql-live >/dev/null 2>&1 || true
-fi
-if test "$paper_healthy" -eq 1 && test "$live_stopped" -eq 1; then
+case "$live_state" in
+  ""|created|exited|dead) ;;
+  *)
+    live_stopped=0
+    date -u +%Y-%m-%dT%H:%M:%SZ > "$live_ran" 2>/dev/null || true
+    docker stop -t 20 aiql-live >/dev/null 2>&1 || true
+    ;;
+esac
+if { test "$paper_healthy" -eq 1 || test "$paper_owner_stopped" -eq 1; } && test "$live_stopped" -eq 1; then
   exit 0
 fi
 # There is no cloud metric: the failed unit and this err-priority journal line
 # are the alert (`journalctl -t aiql-alert -p err`). The line carries only the
-# two health facts, never container output.
+# health facts, never container output; a Paper the Owner stopped is reported
+# as that, never as healthy.
 paper_json=false; test "$paper_healthy" -eq 1 && paper_json=true
+owner_json=false; test "$paper_owner_stopped" -eq 1 && owner_json=true
 live_json=false; test "$live_stopped" -eq 1 && live_json=true
-printf '{"service":"AI Quant Lab Paper","component":"host","status":"failed","paper_container_healthy":%s,"live_skeleton_stopped":%s,"observed_at":"%s","transaction_authority":false,"live_effect":"none"}\n' \
-  "$paper_json" "$live_json" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | systemd-cat -t aiql-alert -p err || true
+printf '{"service":"AI Quant Lab Paper","component":"host","status":"failed","paper_container_healthy":%s,"paper_stopped_by_owner":%s,"live_skeleton_stopped":%s,"observed_at":"%s","transaction_authority":false,"live_effect":"none"}\n' \
+  "$paper_json" "$owner_json" "$live_json" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | systemd-cat -t aiql-alert -p err || true
 exit 1

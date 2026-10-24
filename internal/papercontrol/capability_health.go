@@ -2,6 +2,7 @@ package papercontrol
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -112,6 +113,9 @@ func (c *Controller) ensureSafetyBroker(ctx context.Context) error {
 	if _, err = c.recovery.command(ctx, []string{"docker", "restart", c.cfg.Paper}, "paper_restart_unknown", 10*time.Second); err != nil {
 		return err
 	}
+	// The safety path started Paper again, so the Owner's earlier stop no
+	// longer describes it; heal and the watchdog watch it from here on.
+	_ = os.Remove(ownerStoppedPath(c.cfg))
 	for i := 0; i < 12; i++ {
 		if _, err = c.assertRuntimeHealthy(ctx); err == nil {
 			return nil

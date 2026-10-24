@@ -618,11 +618,14 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			}
 			return out(`{"seeded_datasets":0,"seeded_bytes":0,"orders_submitted":0,"live_effect":"none"}`)
 		}
-		if c.Args[0] == "-m" && c.Args[1] == "venv" {
-			if err := os.MkdirAll(filepath.Join(c.Args[2], "bin"), 0o755); err != nil {
+		if len(c.Args) == 4 && c.Args[1] == "-m" && c.Args[2] == "venv" {
+			if c.Args[0] != "-I" {
+				f.t.Fatal("the Host Broker venv must be built in isolated mode", text)
+			}
+			if err := os.MkdirAll(filepath.Join(c.Args[3], "bin"), 0o755); err != nil {
 				f.t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(c.Args[2], "bin", "pip"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(c.Args[3], "bin", "pip"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 				f.t.Fatal(err)
 			}
 		}
