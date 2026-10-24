@@ -46,12 +46,36 @@ func (c *Controller) environmentLock(ctx context.Context, environment string) (U
 }
 
 // ownerStoppedMarker, in the host state directory, records that the Owner
-// stopped Paper with `stop paper`. Heal and the watchdog leave a stopped Paper
-// alone while it exists; `start paper` and any release that recreates Paper
-// remove it.
+// stopped Paper with `stop paper`: the container's ID and the moment it
+// finished. Heal and the watchdog leave Paper alone only while that same
+// container is still exited at that same moment and no Recovery Gate stands;
+// a container started (and perhaps stopped) since, or recreated, no longer
+// matches. `start paper` and any release that recreates Paper remove it.
 const ownerStoppedMarker = "paper.stopped-by-owner"
 
 func ownerStoppedPath(cfg Config) string { return filepath.Join(cfg.StateDir, ownerStoppedMarker) }
+
+// ownerStopState is "absent" without a record, "honoured" while the record
+// describes the exited Paper container exactly, "stale" when it does not, and
+// "unknown" when the record or docker cannot be read.
+func ownerStopState(ctx context.Context, cfg Config) string {
+	if _, err := os.Lstat(ownerStoppedPath(cfg)); errors.Is(err, os.ErrNotExist) {
+		return "absent"
+	}
+	raw, err := readBounded(ownerStoppedPath(cfg), 4096)
+	if err != nil {
+		return "unknown"
+	}
+	row, err := hostRun(ctx, cfg, "paper_container_unknown", 10*time.Second, "docker", "inspect", "--format", "{{.Id}} {{.State.Status}} {{.State.FinishedAt}}", cfg.Paper)
+	if err != nil {
+		return "unknown"
+	}
+	fields := strings.Fields(string(row))
+	if len(fields) == 3 && fields[1] == "exited" && fields[0]+" "+fields[2] == strings.TrimSpace(string(raw)) {
+		return "honoured"
+	}
+	return "stale"
+}
 
 // containerPresent says whether docker knows a container of exactly this name.
 func containerPresent(ctx context.Context, cfg Config, name string) (bool, error) {
@@ -192,10 +216,15 @@ func (c *Controller) ContainerStop(ctx context.Context, environment string) (map
 	if _, err := hostRun(ctx, c.cfg, "paper_container_stop_failed", 2*time.Minute, "docker", "stop", "-t", "20", name); err != nil {
 		return nil, err
 	}
-	// Recorded under the control lock heal also takes, so the watchdog cannot
-	// restart the container between the stop and the record.
+	// Recorded under the control lock heal also takes, so heal cannot restart
+	// the container between the stop and the record. The record names this
+	// container and the moment it finished, so it describes only this stop.
 	if environment == "paper" {
-		if err := os.WriteFile(ownerStoppedPath(c.cfg), []byte(c.now().Format(time.RFC3339Nano)+"\n"), 0o600); err != nil {
+		identity, err := hostRun(ctx, c.cfg, "paper_owner_stop_unrecorded", 30*time.Second, "docker", "inspect", "--format", "{{.Id}} {{.State.FinishedAt}}", name)
+		if err != nil || len(strings.Fields(string(identity))) != 2 {
+			return nil, fail("paper_owner_stop_unrecorded")
+		}
+		if err := os.WriteFile(ownerStoppedPath(c.cfg), append(identity, '\n'), 0o600); err != nil {
 			return nil, fail("paper_owner_stop_unrecorded")
 		}
 	}

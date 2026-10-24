@@ -141,6 +141,11 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 	if environment == "paper" {
 		_, _ = hostRun(ctx, d.cfg, "paper_container_stop_failed", 60*time.Second, "docker", "stop", "-t", "20", name)
 	}
+	// The container about to be removed may be the only sign that Live ran:
+	// record it first, as a Live database beside the skeleton also is.
+	if environment == "live" {
+		d.recordLiveRan(ctx, name, filepath.Join(base, "runtime", "runtime.sqlite3"))
+	}
 	_, _ = hostRun(ctx, d.cfg, "paper_container_remove_failed", 60*time.Second, "docker", "rm", "-f", name)
 	args := []string{"create", "--pull", "never", "--name", name, "--restart", restart, "--memory", memory, "--cpus", "1.5",
 		"--security-opt", "no-new-privileges:true", "--cap-drop", "ALL",
@@ -183,6 +188,19 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 const liveRanMarker = "live.ran"
 
 func liveRanPath(cfg Config) string { return filepath.Join(cfg.StateDir, liveRanMarker) }
+
+// recordLiveRan writes the Live-ran record when the existing Live container
+// started at some point or a Live database exists; the skeleton never starts
+// and never has one, so either means Live ran.
+func (d *Deployment) recordLiveRan(ctx context.Context, name, database string) {
+	ran := recoveryExists(database)
+	if started, err := hostRun(ctx, d.cfg, "paper_live_state_unknown", 30*time.Second, "docker", "inspect", "--format", "{{.State.StartedAt}}", name); err == nil && len(started) != 0 && string(started) != "0001-01-01T00:00:00Z" {
+		ran = true
+	}
+	if ran && !recoveryExists(liveRanPath(d.cfg)) {
+		_ = os.WriteFile(liveRanPath(d.cfg), []byte("live ran before a restage\n"), 0o600)
+	}
+}
 
 // liveSkeletonNeverRan says the Live skeleton never ran, as far as the host can
 // tell: no record that it ran, the existing container never started (or docker

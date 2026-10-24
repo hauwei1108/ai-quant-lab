@@ -109,11 +109,12 @@ class CloudDeploymentContractTest(unittest.TestCase):
         # A Paper the Owner stopped is neither healed nor reported (the record
         # stop paper writes, in the host state directory).
         self.assertIn('owner_stopped=/var/lib/aiql-host/paper.stopped-by-owner', self.host_control_script)
-        # The record counts only while that Paper is observed stopped.
-        self.assertIn('if test -e "$owner_stopped" && { test "${state%% *}" = exited || test "${state%% *}" = created; }; then', self.host_control_script)
+        # The record counts only while it names the same exited container at
+        # the same finish time; tests/cloud/test_watchdog.py runs the cases.
+        self.assertIn("docker inspect --format '{{.Id}} {{.State.Status}} {{.State.FinishedAt}}' \"$paper_container\"", self.host_control_script)
         self.assertIn('"paper_stopped_by_owner":%s', self.host_control_script)
-        # A Live skeleton with a process is stopped and recorded as having run.
-        self.assertIn('""|created|exited|dead) ;;', self.host_control_script)
+        # A Live skeleton with a process is stopped; one that started is recorded.
+        self.assertIn('created|exited|dead) ;;', self.host_control_script)
         self.assertIn('live_ran=/var/lib/aiql-host/live.ran', self.host_control_script)
         self.assertIn('const ownerStoppedMarker = "paper.stopped-by-owner"', (ROOT / "internal/papercontrol/host_actions.go").read_text(encoding="utf-8"))
         self.assertIn('if ! test -e "$recovery_gate"; then', self.host_control_script)
@@ -254,7 +255,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn('return nil, fail("live_start_forbidden")', actions)
         self.assertIn('host["live_skeleton_stopped"] = !liveRunning', status)
         self.assertIn('"live_skeleton_stopped":%s', self.host_control_script)
-        self.assertIn("docker stop -t 20 aiql-live", self.host_control_script)
+        self.assertIn('docker stop -t 20 "$live_container"', self.host_control_script)
 
     def test_paper_dashboard_is_local_read_only_and_uses_runtime_secret_stdin(self) -> None:
         actions = (ROOT / "internal/papercontrol/host_actions.go").read_text(encoding="utf-8")

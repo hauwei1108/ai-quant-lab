@@ -19,6 +19,9 @@ import (
 // needs root, /proc or a real unit is stubbed and recorded, so the tests pin
 // the exact commands and files the Owner's host will see.
 type hostFixture struct {
+	// finishedAt overrides a container's docker FinishedAt (a restart and a
+	// new stop change it).
+	finishedAt              map[string]string
 	t                       *testing.T
 	root                    string
 	cfg                     Config
@@ -474,6 +477,22 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 					}
 				}
 				return out(state + " health=" + health)
+			case format == "{{.Id}} {{.State.FinishedAt}}" || format == "{{.Id}} {{.State.Status}} {{.State.FinishedAt}}":
+				state := f.containers[last]
+				if state == "" {
+					return CommandResult{ExitCode: 1, Stderr: []byte("Error: No such object: " + last)}, nil
+				}
+				finished := f.finishedAt[last]
+				if finished == "" {
+					finished = "0001-01-01T00:00:00Z"
+					if state == "exited" {
+						finished = "2026-10-23T01:00:00.5Z"
+					}
+				}
+				if format == "{{.Id}} {{.State.FinishedAt}}" {
+					return out(containerID(last) + " " + finished)
+				}
+				return out(containerID(last) + " " + state + " " + finished)
 			case format == "{{.State.StartedAt}}":
 				// A created container never started; any other one did.
 				switch state := f.containers[last]; state {

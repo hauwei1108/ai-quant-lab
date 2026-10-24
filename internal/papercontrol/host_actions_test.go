@@ -67,6 +67,47 @@ func assertPaperUntouched(t *testing.T, f *hostFixture) {
 	}
 }
 
+// The safety path's own restart of Paper supersedes the Owner's stop; a
+// restart that failed leaves the record, and Paper, as they were.
+func TestSafetyBrokerRepairClearsTheOwnerStopOnlyAfterItRestartsPaper(t *testing.T) {
+	for _, restarts := range []bool{false, true} {
+		t.Run(map[bool]string{false: "restart_failed", true: "restarted"}[restarts], func(t *testing.T) {
+			f, _, _, _ := hostActionsHost(t)
+			ctx := context.Background()
+			f.exec = func(cmd Command) (CommandResult, bool) {
+				if strings.Join(cmd.Args, " ") == "exec "+f.cfg.Paper+" test -S /run/aiql-broker/broker.sock" {
+					return CommandResult{ExitCode: 1}, true
+				}
+				return CommandResult{}, false
+			}
+			base := f.cfg.Runner
+			f.cfg.Runner = recoveryTestRunner(func(ctx context.Context, cmd Command) (CommandResult, error) {
+				if !restarts && cmd.Name == "docker" && strings.Join(cmd.Args, " ") == "restart "+f.cfg.Paper {
+					return CommandResult{ExitCode: 1}, nil
+				}
+				return base.Run(ctx, cmd)
+			})
+			c, err := NewController(f.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(c.recovery.gate, []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(ownerStoppedPath(f.cfg), []byte(containerID(f.cfg.Paper)+" 2026-10-23T01:00:00.5Z\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// Health never returns, so the repair ends in an error either way.
+			if err := c.ensureSafetyBroker(ctx); err == nil {
+				t.Fatal("repair without a Broker socket in Paper succeeded")
+			}
+			if recoveryExists(ownerStoppedPath(f.cfg)) == restarts {
+				t.Fatalf("record after restarted=%v: present=%v", restarts, recoveryExists(ownerStoppedPath(f.cfg)))
+			}
+		})
+	}
+}
+
 func TestContainerStartStopAndLogsKeepTheRetiredGuards(t *testing.T) {
 	f, c, _, _ := hostActionsHost(t)
 	ctx := context.Background()
@@ -157,8 +198,11 @@ func TestContainerStartStopAndLogsKeepTheRetiredGuards(t *testing.T) {
 	f.commandHook = nil
 	// The Owner's stop is recorded so heal and the watchdog leave Paper
 	// stopped; the Owner's start clears the record.
-	if !recoveryExists(ownerStoppedPath(f.cfg)) {
-		t.Fatal("the Owner's stop was not recorded")
+	if record, err := os.ReadFile(ownerStoppedPath(f.cfg)); err != nil || string(record) != containerID("aiql-operational")+" 2026-10-23T01:00:00.5Z\n" {
+		t.Fatalf("the Owner's stop was not recorded with its container: %q %v", record, err)
+	}
+	if state := c.hostStatus(ctx)["paper_stopped_by_owner"]; state != "honoured" {
+		t.Fatalf("status of the Owner's stop: %v", state)
 	}
 	f.containers["aiql-operational"] = "exited"
 	f.health = []string{"exited none"}
@@ -172,6 +216,28 @@ func TestContainerStartStopAndLogsKeepTheRetiredGuards(t *testing.T) {
 	if heal, err := c.Heal(ctx); err != nil || heal["reason"] == "owner_stopped" || f.count("docker restart aiql-operational") != 1 {
 		t.Fatalf("heal beside a stale record: %v %v", heal, err)
 	}
+	// Stopped again later by something else (a failed release, a failed boot
+	// restart): the record names the earlier stop and does not apply.
+	f.containers["aiql-operational"] = "exited"
+	f.finishedAt = map[string]string{"aiql-operational": "2026-10-23T03:00:00Z"}
+	f.health = []string{"exited none", "running healthy"}
+	if heal, err := c.Heal(ctx); err != nil || heal["reason"] == "owner_stopped" || f.count("docker restart aiql-operational") != 2 {
+		t.Fatalf("heal after a later stop: %v %v", heal, err)
+	}
+	f.finishedAt = nil
+	f.containers["aiql-operational"] = "exited"
+	// A record docker cannot confirm keeps heal away; the watchdog still alerts.
+	base := c.cfg.Runner
+	c.cfg.Runner = recoveryTestRunner(func(ctx context.Context, cmd Command) (CommandResult, error) {
+		if strings.Join(cmd.Args, " ") == "inspect --format {{.Id}} {{.State.Status}} {{.State.FinishedAt}} aiql-operational" {
+			return CommandResult{ExitCode: 1, Stderr: []byte("Cannot connect to the Docker daemon")}, nil
+		}
+		return base.Run(ctx, cmd)
+	})
+	if heal, err := c.Heal(ctx); err != nil || heal["reason"] != "paper_state_unknown" || f.count("docker restart aiql-operational") != 2 {
+		t.Fatalf("heal with an unconfirmed record: %v %v", heal, err)
+	}
+	c.cfg.Runner = base
 	if value, err := c.ContainerStart(ctx, "paper"); err != nil || value["status"] != "started" || recoveryExists(ownerStoppedPath(f.cfg)) {
 		t.Fatalf("start after the Owner's stop: %s %v", recoveryCanonical(value), err)
 	}
@@ -784,6 +850,45 @@ func TestStageLiveFollowsTheHealthyPaperImageAndNeverStartsLive(t *testing.T) {
 	if f.count("docker create --pull never --name aiql-live ") != 3 {
 		t.Fatalf("refused stagings created a skeleton: %v", f.calls)
 	}
+	if err := os.Remove(d.gate); err != nil {
+		t.Fatal(err)
+	}
+	// A Live with its own database is restaged in place, and the container
+	// about to be removed leaves the record that Live ran before docker rm.
+	if recoveryExists(liveRanPath(f.cfg)) {
+		t.Fatal("record before a Live ran")
+	}
+	if err := os.WriteFile(filepath.Join(f.cfg.Root, "live", "runtime", "runtime.sqlite3"), []byte("live"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.containers["aiql-live"] = "created"
+	f.commandHook = func(text string) {
+		if text == "docker rm -f aiql-live" && !recoveryExists(liveRanPath(f.cfg)) {
+			t.Fatal("Live container removed before the record that it ran")
+		}
+	}
+	if value, err = d.StageLive(ctx); err != nil || value["status"] != "live_skeleton_staged" || f.count("docker start aiql-live") != 0 || !recoveryExists(liveRanPath(f.cfg)) {
+		t.Fatalf("restage of a Live with a database: %s %v", recoveryCanonical(value), err)
+	}
+	f.commandHook = nil
+}
+
+// A Live skeleton that never started and never had a database leaves no
+// record when it is restaged; one docker reports started does, before rm.
+func TestRecordLiveRanNamesOnlyALiveThatStartedOrHasADatabase(t *testing.T) {
+	f, _, d, _ := hostActionsHost(t)
+	ctx := context.Background()
+	database := filepath.Join(f.cfg.Root, "live", "runtime", "runtime.sqlite3")
+	f.containers["aiql-live"] = "created"
+	d.recordLiveRan(ctx, "aiql-live", database)
+	if recoveryExists(liveRanPath(f.cfg)) {
+		t.Fatal("a never-started skeleton was recorded as having run")
+	}
+	f.containers["aiql-live"] = "exited"
+	d.recordLiveRan(ctx, "aiql-live", database)
+	if !recoveryExists(liveRanPath(f.cfg)) {
+		t.Fatal("a Live that started was not recorded")
+	}
 }
 
 func TestConfigurationMountsListTheBoundConfigurationOrNothing(t *testing.T) {
@@ -842,6 +947,14 @@ func TestHostStatusReportsContainersUnitsDashboardAndControlIdentity(t *testing.
 	if live := recoveryMap(containers["live"]); live["state"] != "created" || live["health"] != "stopped" || host["live_skeleton_stopped"] != true {
 		t.Fatalf("live row: %s", recoveryCanonical(host))
 	}
+	// A paused or restarting Live still holds a process: never a stopped skeleton.
+	for _, state := range []string{"paused", "restarting", "running"} {
+		f.containers["aiql-live"] = state
+		if again := c.hostStatus(ctx); again["live_skeleton_stopped"] != false {
+			t.Fatalf("live %s reported stopped: %s", state, recoveryCanonical(again))
+		}
+	}
+	f.containers["aiql-live"] = "created"
 	if development := recoveryMap(containers["development"]); development["state"] != "absent" {
 		t.Fatalf("development row: %s", recoveryCanonical(host))
 	}

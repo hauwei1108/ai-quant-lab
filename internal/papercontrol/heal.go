@@ -3,7 +3,6 @@ package papercontrol
 import (
 	"context"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
@@ -51,11 +50,17 @@ func (c *Controller) Heal(ctx context.Context) (map[string]any, error) {
 	broker := newHostBroker(c.cfg)
 	required := recoveryExists(filepath.Join(c.cfg.Root, "deployments", "paper.host-broker-required"))
 	state, _ := hostRun(ctx, c.cfg, "paper_container_unknown", 10*time.Second, "docker", "inspect", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", c.cfg.Paper)
-	// The Owner stopped Paper on purpose (`stop paper`): while it is observed
-	// stopped, only `start paper` or a release brings it back. A record next to
-	// a Paper that runs again (something else started it) is stale and ignored.
-	if status, _, _ := strings.Cut(string(state), " "); recoveryExists(ownerStoppedPath(c.cfg)) && (status == "exited" || status == "created") {
+	// The Owner stopped Paper on purpose (`stop paper`): while that same
+	// container is still exited at the recorded moment, only `start paper` or a
+	// release brings it back. A record that no longer describes the container
+	// (something started it since) is stale and ignored; one docker cannot
+	// confirm keeps heal away and the watchdog's alert still fires.
+	switch ownerStopState(ctx, c.cfg) {
+	case "honoured":
 		out["reason"] = "owner_stopped"
+		return out, nil
+	case "unknown":
+		out["reason"] = "paper_state_unknown"
 		return out, nil
 	}
 	if string(state) == "running healthy" && (!required || broker.active(ctx)) {
