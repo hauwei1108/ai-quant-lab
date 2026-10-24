@@ -220,6 +220,15 @@ class WatchdogTests(unittest.TestCase):
         self.assertIn("docker stop -t 20 aiql-live", calls)
         self.assertEqual((alerts[0]["live_skeleton_stopped"], alerts[0]["live_ran_detected"], alerts[0]["live_ran_recorded"]), (False, True, False))
 
+    def test_a_live_ran_path_that_is_a_dangling_link_is_alerted_and_not_followed(self) -> None:
+        target = self.tmp / "elsewhere/live.ran"
+        target.parent.mkdir()
+        (self.state_dir / "live.ran").symlink_to(target)
+        code, _, alerts = self.run_watchdog({"aiql-operational": self.paper("running", "healthy"), "aiql-live": self.live("exited", "2026-10-23T02:00:00Z")})
+        self.assertEqual(code, 1)
+        self.assertEqual((alerts[0]["live_ran_detected"], alerts[0]["live_ran_recorded"]), (True, False))
+        self.assertFalse(target.exists())
+
     def test_an_empty_live_ran_record_left_by_a_failed_write_is_written_again(self) -> None:
         (self.state_dir / "live.ran").write_text("")
         code, _, alerts = self.run_watchdog({"aiql-operational": self.paper("running", "healthy"), "aiql-live": self.live("exited", "2026-10-23T02:00:00Z")})
