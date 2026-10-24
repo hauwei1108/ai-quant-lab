@@ -142,6 +142,14 @@ func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
+	// A writer's brief exclusive lock (the WAL checkpoint a closing process
+	// runs, or WAL recovery) is waited out as the writer waits out others, so
+	// the healthcheck, the entry guard, a manual close or the Dashboard never
+	// fail on it with SQLITE_BUSY.
+	if _, err = db.ExecContext(ctx, "PRAGMA busy_timeout = 5000"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if _, err = db.ExecContext(ctx, "PRAGMA query_only = ON"); err != nil {
 		db.Close()
 		return nil, err
