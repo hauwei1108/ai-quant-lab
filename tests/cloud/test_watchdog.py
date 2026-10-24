@@ -212,6 +212,14 @@ class WatchdogTests(unittest.TestCase):
             self.assertEqual((alerts[0]["live_ran_detected"], alerts[0]["live_ran_recorded"]), (True, False))
         self.assertFalse(unwritable.exists())
 
+    def test_a_live_ran_path_that_is_a_fifo_is_alerted_and_never_opened(self) -> None:
+        os.mkfifo(self.state_dir / "live.ran")
+        containers = {"aiql-operational": self.paper("running", "healthy"), "aiql-live": self.live("running", "2026-10-23T02:00:00Z")}
+        code, calls, alerts = self.run_watchdog(containers)
+        self.assertEqual(code, 1)
+        self.assertIn("docker stop -t 20 aiql-live", calls)
+        self.assertEqual((alerts[0]["live_skeleton_stopped"], alerts[0]["live_ran_detected"], alerts[0]["live_ran_recorded"]), (False, True, False))
+
     def test_an_empty_live_ran_record_left_by_a_failed_write_is_written_again(self) -> None:
         (self.state_dir / "live.ran").write_text("")
         code, _, alerts = self.run_watchdog({"aiql-operational": self.paper("running", "healthy"), "aiql-live": self.live("exited", "2026-10-23T02:00:00Z")})
