@@ -4,7 +4,7 @@ import { binLabel, histogramBins, pnlBuckets, type BucketContext } from "../src/
 import { cumulativePnlOption } from "../src/charts/options/cumulative-pnl";
 import { describeModelEquity, modelEquityOption } from "../src/charts/options/model-equity";
 import { describePnlDistribution, pnlDistributionOption } from "../src/charts/options/pnl-distribution";
-import { bucketTooltip, describePnlTrend, pnlTrendOption, recordedDays } from "../src/charts/options/pnl-trend";
+import { bucketStatusText, bucketTooltip, describePnlTrend, pnlTrendOption, recordedDays } from "../src/charts/options/pnl-trend";
 import { sessionChartModel, sessionPriceOption, sessionTooltip, type SessionPriceInput } from "../src/charts/options/session-price";
 import { describeTradeLevels, levelTooltip, tradeLevelsModel, tradeLevelsOption } from "../src/charts/options/trade-levels";
 import { describeTradeScatter, tradeScatterOption } from "../src/charts/options/trade-scatter";
@@ -377,6 +377,39 @@ test("the P&L bar tooltip names each status and partial reason", () => {
   expect(preLedger.status).toBe("pre_ledger");
   expect(bucketTooltip(preLedger)).toContain("2026 年 7 月");
   expect(bucketTooltip(preLedger)).toContain("帳本前");
+  // A custom range past today: the week's days to come count in its days and name why it is partial.
+  const [running] = pnlBuckets([performanceDay("2026-10-19", "closed", 100, 1), performanceDay("2026-10-20", "closed", 200, 1), performanceDay("2026-10-21", "closed", -50, 1),
+    performanceDay("2026-10-22", "future", null, null, "empty"), performanceDay("2026-10-23", "future", null, null, "empty")], "week", { firstUnknown: null, from: "2026-10-19", to: "2026-10-23" });
+  expect(bucketStatusText(running)).toBe("部分（期間尚未結束）");
+  for (const text of ["部分", "已確認 3/5 日", "尚未到的 2 日不計"]) expect(bucketTooltip(running)).toContain(text);
+});
+
+test("rendered on a thinned day axis, a one-day band spans its own category and a band never reaches into its neighbour", () => {
+  const palette = readPaletteForTest();
+  // 37 weekdays from 07/06, as in the 1440px 日 view: two before the ledger, one unknown day (index 26) among known days.
+  const dates = Array.from({ length: 60 }, (_, index) => new Date(Date.UTC(2026, 6, 6) + index * 86_400_000).toISOString().slice(0, 10))
+    .filter(date => ![0, 6].includes(new Date(date + "T00:00:00Z").getUTCDay())).slice(0, 37);
+  const days = dates.map((date, index) => index < 2 ? performanceDay(date, "pre_ledger", null, null, "unavailable")
+    : index === 26 ? performanceDay(date, "unknown", null, null, "unknown", "day_not_closed") : performanceDay(date, "closed", index % 3 === 0 ? 0 : index % 2 ? 300 : -400, 1));
+  const buckets = pnlBuckets(days, "day", { firstUnknown: dates[26], from: dates[0], to: dates[36] });
+  expect(buckets.map(bucket => bucket.status).filter(status => status !== "complete" && status !== "partial")).toEqual(["pre_ledger", "pre_ledger", "unknown"]);
+  const width = 472;
+  const chart = init(null, null, { renderer: "svg", ssr: true, width, height: 300 });
+  chart.setOption(pnlTrendOption(buckets, "day", palette));
+  const svg = chart.renderToSVGString();
+  chart.dispose();
+  const bands = [...svg.matchAll(new RegExp('<polygon points="([^"]+)" fill="' + palette.line + '"', "g"))].map(match => {
+    const xs = match[1].split(" ").map(Number).filter((_, index) => index % 2 === 0);
+    return [Math.min(...xs), Math.max(...xs)];
+  }).sort((left, right) => left[0] - right[0]);
+  const category = (width - 34 - 68) / buckets.length;
+  expect(bands).toHaveLength(2);
+  // The pre-ledger band ends where the first known day's category starts.
+  expect(Math.abs(bands[0][0] - 34)).toBeLessThanOrEqual(1);
+  expect(Math.abs(bands[0][1] - (34 + 2 * category))).toBeLessThanOrEqual(1);
+  // The unknown day's band covers exactly its own category.
+  expect(Math.abs(bands[1][0] - (34 + 26 * category))).toBeLessThanOrEqual(1);
+  expect(Math.abs(bands[1][1] - bands[1][0] - category)).toBeLessThanOrEqual(1);
 });
 
 test("rendered, an unknown bucket's grey band spans its whole category", () => {

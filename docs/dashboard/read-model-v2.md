@@ -185,10 +185,15 @@ Agent or Trial broker poll, a runtime Agent state, a legacy audit cycle) is
 priced by its own observation time under the same rule; when that is no mark,
 its unrealized P&L and current price (so the session's distance to the stop)
 are null, and the day's P&L adds `pnl.unrealized_mark` (a verified realized day
-becomes partial). For such a held position the rule's pending order is an
-order of its cycle on that date that no state names filled or cancelled after
-its intent or submission (a reconcile that still names it submitted does not
-end it); a flat observation is never withheld. A legacy audit cycle has no
+becomes partial). The rule's pending order is an order of its cycle on that
+date that no state names filled or cancelled after its intent or submission (a
+reconcile that still names it submitted does not end it); a reconciled
+`agent_end_of_day_safety_completed` ends the cycle's orders seen before it (the
+safety run found the entry no longer working, or cancelled it, and the book
+flat). As in the Portfolio rule the pending order comes first: a flat
+observation while such an order is open is withheld too (pending_order, with
+the day's current unrealized P&L null), since the order may have filled
+since; any other flat observation is never withheld. A legacy audit cycle has no
 pending order while it holds a lot: the Paper broker submits only on a flat
 book with no working order, and its exits are fills.
 

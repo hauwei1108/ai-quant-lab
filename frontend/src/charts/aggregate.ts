@@ -59,7 +59,7 @@ function periodSpan(period: Period, key: string): { periodFrom: string; periodTo
 }
 
 export type BucketStatus = "complete" | "partial" | "unknown" | "in_progress" | "pre_ledger";
-export type PartialReason = "in_progress" | "pre_ledger" | "after_first_unknown" | "window_edge";
+export type PartialReason = "in_progress" | "pre_ledger" | "after_first_unknown" | "window_edge" | "not_ended";
 /** metrics.first_unknown_trading_date, requested_from and requested_to of the performance read. */
 export interface BucketContext { firstUnknown: string | null; from: string; to: string }
 export interface PnlBucket {
@@ -80,6 +80,8 @@ export interface PnlBucket {
   unknownDays: number;
   inProgressDays: number;
   preLedgerDays: number;
+  /** Trading days still to come inside the window (a custom range ending after today). */
+  futureDays: number;
   afterUnknownDays: number;
   /** Distinct unknown_reason codes, in date order. */
   unknownReasons: string[];
@@ -90,12 +92,15 @@ export function pnlBuckets(daily: PerformancePoint[], period: Period, context: B
   const ordered = [...daily].sort((left, right) => (left.trading_date < right.trading_date ? -1 : left.trading_date > right.trading_date ? 1 : 0));
   for (const point of ordered) {
     const kind = dayKind(point);
-    if (kind === "skip") continue;
     const key = bucketKey(period, point.trading_date);
     let bucket = buckets.get(key);
+    // A day still to come opens no bucket, but a week or month it falls in has not ended
+    // (on the current day the end-of-day marker can close it before the cycle turns).
+    if (point.day_evidence === "future" && bucket) bucket.futureDays++;
+    if (kind === "skip") continue;
     if (!bucket) {
       bucket = { key, period, from: point.trading_date, to: point.trading_date, ...periodSpan(period, key), status: "complete", partialReasons: [], netPnlTwd: null, verifiedTrades: null,
-        knownDays: 0, unknownDays: 0, inProgressDays: 0, preLedgerDays: 0, afterUnknownDays: 0, unknownReasons: [], net: 0, trades: 0 };
+        knownDays: 0, unknownDays: 0, inProgressDays: 0, preLedgerDays: 0, futureDays: 0, afterUnknownDays: 0, unknownReasons: [], net: 0, trades: 0 };
       buckets.set(key, bucket);
     }
     bucket.to = point.trading_date;
@@ -119,6 +124,7 @@ export function pnlBuckets(daily: PerformancePoint[], period: Period, context: B
     if (bucket.preLedgerDays > 0) reasons.push("pre_ledger");
     if (bucket.afterUnknownDays > 0) reasons.push("after_first_unknown");
     if (period !== "day" && (bucket.periodFrom < context.from || bucket.periodTo > context.to)) reasons.push("window_edge");
+    if (bucket.futureDays > 0) reasons.push("not_ended");
     return { ...bucket, status: reasons.length ? "partial" : "complete", partialReasons: reasons, netPnlTwd: net, verifiedTrades: trades };
   });
 }
@@ -140,6 +146,15 @@ export interface TradeSelection {
 }
 
 const noExclusions = (): Record<TradeExclusion, number> => ({ not_portfolio: 0, open: 0, partial: 0, no_net: 0, day_not_known: 0, after_first_unknown: 0 });
+
+/**
+ * The closed model-ledger trips left out whose result the figures therefore miss: an
+ * incomplete record or net, or an exit on a day that is not a proven day of the known
+ * prefix (an unknown or in-progress day, the first unknown day itself, or after it).
+ * An open trip has no result yet, and old Paper and other-program rows are never counted.
+ */
+export const uncountedResults = (excluded: Record<TradeExclusion, number>): number =>
+  excluded.partial + excluded.no_net + excluded.day_not_known + excluded.after_first_unknown;
 
 /**
  * The trades the performance metrics count (history.go knownPrefixMetrics): closed,
@@ -241,7 +256,7 @@ export interface StrategyStats {
   averageLossTwd: number | null;
   maxRealizedDrawdownTwd: number | null;
   lastExitDate: string | null;
-  /** The selection is capped, or this strategy has rows after the first unknown day. */
+  /** The selection is capped, or this strategy has a closed trip the figures miss (uncountedResults). */
   partial: boolean;
   excluded: Record<TradeExclusion, number>;
 }
@@ -270,7 +285,7 @@ export function strategyStats(selection: TradeSelection, performance: Historical
     const rows = counted.get(key) ?? [];
     const counts = excluded.get(key) ?? noExclusions();
     const stats: StrategyStats = { key, trades: null, wins: null, losses: null, flats: null, netPnlTwd: null, winRate: null, profitFactor: null, averageWinTwd: null, averageLossTwd: null,
-      maxRealizedDrawdownTwd: null, lastExitDate: null, partial: selection.capped || counts.after_first_unknown > 0, excluded: counts };
+      maxRealizedDrawdownTwd: null, lastExitDate: null, partial: selection.capped || uncountedResults(counts) > 0, excluded: counts };
     if (knownThrough !== null) {
       const nets = rows.map(row => row.net_pnl_twd!);
       const wins = nets.filter(value => value > 0);

@@ -562,13 +562,19 @@ test("a Portfolio day without price marks draws the recorded exit and stop level
 });
 
 test("the 交易日 tab names an unknown day and the proven days after it by their class", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?scenario=unknown-day");
   await openOverviewTab(page, "交易日");
   const list = page.getByRole("list", { name: "有紀錄的交易日" });
   await expect(list.getByRole("link", { name: /08\/12/ }).locator(".day-flag")).toHaveText("未知（交易日未結算）");
-  await expect(list.getByRole("link", { name: /08\/13/ }).locator(".day-flag")).toContainText("第一個未知日之後");
+  const after = list.getByRole("link", { name: /08\/26/ }).locator(".day-flag");
+  await expect(after).toHaveText("已結算（部分）");
+  await expect(after).toHaveAttribute("title", "第一個未知日（2026-08-12）之後：只有當日淨損益，不計入累計");
   // A proven day before the first unknown one carries no flag.
   await expect(list.getByRole("link", { name: /08\/11/ }).locator(".day-flag")).toHaveCount(0);
+  // Every row keeps its date and flag on one line, so the rows stay one height.
+  const heights = await list.locator(".day-row").evaluateAll(rows => rows.map(row => Math.round(row.getBoundingClientRect().height)));
+  expect(new Set(heights).size).toBe(1);
 });
 
 test("執行原因 → opens the Logs page preset to the viewed trading day", async ({ page }) => {

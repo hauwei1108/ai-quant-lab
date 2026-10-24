@@ -1,7 +1,7 @@
 import { CodeLabel, CodeWithLabel, Facts, InfoTip, PnlTag, StatusBadge, StatusLight, TimelineSteps, type Fact } from "../../components";
 import { afterFirstUnknown, dayKind } from "../../charts/aggregate";
 import {
-  codeLabel, dataStatusLabel, dayEvidenceLabel, formatMoney, formatNumber, formatPercent, formatShortDate, formatTime, formatWeekday, humanize, pnlClass, positionKind, sideName, strategyLabel, strategyName,
+  codeLabel, dataStatusLabel, dayEvidenceLabel, dayEvidenceNote, formatMoney, formatNumber, formatPercent, formatShortDate, formatTime, formatWeekday, humanize, pnlClass, positionKind, sideName, strategyLabel, strategyName,
 } from "../../format";
 import { navigate, routeHash } from "../../router";
 import type { DailyResearchReview, DecisionSummary, HistoricalPerformanceResponse, PaperSessionObservation, PositionView, SelectionSummary, StatusAlert, StatusResponse } from "../../types";
@@ -227,7 +227,7 @@ export function DaysTab({ date, today, performance }: { date: string; today: str
           <li key={point.trading_date}>
             <a className={"day-row" + (point.trading_date === date ? " is-selected" : "")} href={href(point.trading_date)} aria-current={point.trading_date === date ? "true" : undefined}>
               <span className="day-date">{formatShortDate(point.trading_date)} {formatWeekday(point.trading_date)}</span>
-              {(dayKind(point) !== "known" || afterFirstUnknown(point, firstUnknown)) && <span className="day-flag">{dayEvidenceLabel(point, firstUnknown)}</span>}
+              {(dayKind(point) !== "known" || afterFirstUnknown(point, firstUnknown)) && <span className="day-flag" title={dayEvidenceNote(point, firstUnknown) ?? undefined}>{dayEvidenceLabel(point, firstUnknown)}</span>}
               <PnlTag value={point.net_realized_pnl_twd} />
             </a>
           </li>

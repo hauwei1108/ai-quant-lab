@@ -16,18 +16,17 @@ import (
 
 // The v1 golden responses pin the views whose meaning contract v2 keeps: the
 // daily views with explicit dates, which v1 served as routes of their own and
-// /history/day now serves as its today, position and timeline members. They
-// were captured from the v1 code on the equivalence fixture (written through
-// the production ledger writer) with AIQL_DASHBOARD_UPDATE_V1_GOLDEN=1 and
-// re-keyed by script when those routes were removed; v2 must return the same
-// bodies after dropping schema_version and integrity. The today view's system
-// status is not compared: /history/day reads the Operation Log mode-mismatch
-// warnings from the whole history (TestWithheldMarkDayWarnsOfPNL pins the
-// corrected 09-22 status). The Operations events were dropped with their
-// route. The positions' mark_reason, mark_captured_at and mark_basis keys were
-// added to the stored bodies by script as null, v1 having none. The v1 guesses
-// about the held book's mark are corrected in the expected body
-// (v1GoldenCorrections).
+// /history/day now serves as its today, position, timeline and system_status
+// members. They were captured from the v1 code on the equivalence fixture
+// (written through the production ledger writer) with
+// AIQL_DASHBOARD_UPDATE_V1_GOLDEN=1 and re-keyed by script when those routes
+// were removed (the /system-status bodies, and the today view's system status,
+// were restored that way from the captured v1 golden); v2 must return the same
+// bodies after dropping schema_version and integrity. The Operations events
+// were dropped with their route. The positions' mark_reason, mark_captured_at
+// and mark_basis keys were added to the stored bodies by script as null, v1
+// having none. The deliberate v2 changes of meaning are applied to the
+// expected body (v1GoldenCorrections).
 
 const v1GoldenDir = "testdata/v1-golden"
 
@@ -38,7 +37,7 @@ var v1GoldenDates = []string{"2026-09-14", "2026-09-15", "2026-09-16", "2026-09-
 func v1GoldenTargets() []string {
 	targets := []string{}
 	for _, date := range v1GoldenDates {
-		for _, view := range []string{"today", "position", "timeline"} {
+		for _, view := range []string{"today", "position", "timeline", "system_status"} {
 			targets = append(targets, "/history/day?trading_date="+date+"#"+view)
 		}
 	}
@@ -62,7 +61,7 @@ func TestRoutesMatchV1Golden(t *testing.T) {
 					}
 					days[request] = day
 				}
-				got[target] = normalizeV1Golden(target, day[view])
+				got[target] = normalizeV1Golden(day[view])
 			}
 			path := filepath.Join(v1GoldenDir, variant+".json")
 			if update {
@@ -109,12 +108,11 @@ func TestRoutesMatchV1Golden(t *testing.T) {
 	}
 }
 
-// TestWithheldMarkDayWarnsOfPNL pins the system status the v1 golden no longer
-// compares on the day the full fixture's held lot loses its mark: on 09-22 the
-// lot's unrealized P&L is withheld (v1GoldenCorrections), so the day's net is
-// unknown and both the day's and the today view's status is a warning with
-// pnl_observation_unavailable; v1 served it as normal. Reasons from the whole
-// Operation Log (its mode-mismatch warnings) are not checked.
+// TestWithheldMarkDayWarnsOfPNL pins the day the full fixture's held lot loses
+// its mark: on 09-22 the lot's unrealized P&L is withheld (v1GoldenCorrections),
+// so the day's net is unknown and both the day's and the today view's status is
+// a warning with exactly the whole-history mode mismatch and
+// pnl_observation_unavailable; v1 served it as normal.
 func TestWithheldMarkDayWarnsOfPNL(t *testing.T) {
 	reader := openEquivalenceReader(t, historyEquivalenceStore(t, "full"), true)
 	day, err := reader.HistoricalDay(context.Background(), "2026-09-22")
@@ -128,28 +126,26 @@ func TestWithheldMarkDayWarnsOfPNL(t *testing.T) {
 		t.Fatalf("09-22 net %v, want unknown", *day.PNL.TodayNetPNLTWD)
 	}
 	for view, status := range map[string]SystemStatusView{"day": day.System.SystemStatusView, "today": day.Today.System} {
-		if status.Status != SystemWarning || !contains(status.Reasons, "pnl_observation_unavailable") {
-			t.Fatalf("09-22 %s system status %+v, want a warning with pnl_observation_unavailable", view, status)
+		if status.Status != SystemWarning || !reflect.DeepEqual(status.Reasons, []string{"operation_log_mode_mismatch", "pnl_observation_unavailable"}) {
+			t.Fatalf("09-22 %s system status %+v, want a warning with the mode mismatch and pnl_observation_unavailable", view, status)
 		}
 	}
 }
 
-// normalizeV1Golden drops what v2 adds or deliberately changes (see above).
-func normalizeV1Golden(target string, value any) any {
-	value = dropKeys(value, "schema_version", "integrity")
-	object, ok := value.(map[string]any)
-	if !ok {
-		return value
-	}
-	if strings.HasSuffix(target, "#today") {
-		delete(object, "system_status")
-	}
-	return object
+// normalizeV1Golden drops what v2 adds (see above).
+func normalizeV1Golden(value any) any {
+	return dropKeys(value, "schema_version", "integrity")
 }
 
 // v1GoldenCorrections applies to a v1 golden body the deliberate v2 changes
-// of meaning. The full fixture holds a multi-day lot from 2026-09-21 into
-// 2026-09-22 and is read at 2026-09-22 14:30:
+// of meaning:
+//   - /history/day reads the Operation Log's mode-mismatch rows from the whole
+//     history, not the date's: every day's system status (and the today
+//     view's) adds operation_log_mode_mismatch and so is a warning. The other
+//     reasons and evidence_as_of stay v1's.
+//
+// The full fixture holds a multi-day lot from 2026-09-21 into 2026-09-22 and
+// is read at 2026-09-22 14:30:
 //   - A held Portfolio position is as of its account mark's capture, not the
 //     latest ledger row (the fixture writer captures a snapshot one second
 //     before its row), and names that capture as its account_snapshot mark:
@@ -161,13 +157,33 @@ func normalizeV1Golden(target string, value any) any {
 //     missing. The position's unrealized P&L is null with mark_reason
 //     session_close_not_covered, it is not verified and
 //     position.unrealized_mark is unknown.
+//   - So on 2026-09-22 the day's net is unknown: its system status (and the
+//     today view's) adds pnl_observation_unavailable, which v1 did not.
 func v1GoldenCorrections(variant, target string, want any) {
 	body, _ := want.(map[string]any)
-	if variant != "full" || body == nil {
+	if body == nil {
 		return
 	}
 	request, view, _ := strings.Cut(target, "#")
 	_, date, _ := strings.Cut(request, "?trading_date=")
+	status := body
+	if view == "today" {
+		status, _ = body["system_status"].(map[string]any)
+	}
+	if view == "system_status" || view == "today" && status != nil {
+		reasons := []string{"operation_log_mode_mismatch"}
+		if variant == "full" && date == "2026-09-22" {
+			reasons = append(reasons, "pnl_observation_unavailable")
+		}
+		existing, _ := status["reasons"].([]any)
+		for _, reason := range existing {
+			reasons = append(reasons, fmt.Sprint(reason))
+		}
+		status["reasons"], status["status"] = sortedUnique(reasons), string(SystemWarning)
+	}
+	if variant != "full" {
+		return
+	}
 	position, _ := body["position"].(map[string]any)
 	if view != "today" && view != "position" || position == nil || position["contracts"] != 1.0 {
 		return
@@ -187,13 +203,18 @@ func v1GoldenCorrections(variant, target string, want any) {
 		for _, field := range unknown {
 			fields = append(fields, fmt.Sprint(field))
 		}
-		sort.Strings(fields)
-		corrected := make([]any, 0, len(fields))
-		for _, field := range slices.Compact(fields) {
-			corrected = append(corrected, field)
-		}
-		body["unknown_fields"] = corrected
+		body["unknown_fields"] = sortedUnique(fields)
 	}
+}
+
+// sortedUnique is values sorted once each, as a decoded JSON array.
+func sortedUnique(values []string) []any {
+	sort.Strings(values)
+	result := make([]any, 0, len(values))
+	for _, value := range slices.Compact(values) {
+		result = append(result, value)
+	}
+	return result
 }
 
 func dropKeys(value any, keys ...string) any {

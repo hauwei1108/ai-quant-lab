@@ -164,11 +164,14 @@ export function CodeWithLabel({ code }: { code: string | null | undefined }) {
 export function StatusBadge({
   children,
   tone = "neutral",
+  title,
 }: {
   children: ReactNode;
   tone?: "positive" | "negative" | "warning" | "neutral";
+  /** A longer reason, as the badge's tooltip. */
+  title?: string;
 }) {
-  return <span className={`status-badge status-${tone}`}>{children}</span>;
+  return <span className={`status-badge status-${tone}`} title={title}>{children}</span>;
 }
 
 export function StatusLight({ tone }: { tone: StatusTone }) {

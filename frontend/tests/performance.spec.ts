@@ -21,6 +21,25 @@ const changeResponse = <T>(page: Page, path: string, change: (body: T) => void) 
 });
 const changeEquity = (page: Page, change: (equity: PortfolioEquityResponse) => void) => changeResponse(page, "/api/portfolio/equity", change);
 const summaryFits = (page: Page) => section(page, "performance-summary").locator(".panel-body").evaluate(element => element.scrollHeight <= element.clientHeight);
+// The 日 view's days oldest first (the chart's categories), from the period table, which lists them newest first: [date, net].
+const dayColumns = async (page: Page) => (await section(page, "periods").locator("tbody tr")
+  .evaluateAll(rows => rows.map(row => [...row.querySelectorAll("td")].slice(0, 2).map(cell => cell.textContent ?? "")))).reverse();
+// The share of pixels that differ between two categories of the P&L bars, in a column at offset
+// (a fraction of a category from its centre) from y0 to the plot bottom, or to y1.
+// The plot: 34 px of count axis on the left, 68 px of value axis on the right.
+const columnDiff = (page: Page, count: number, index: number, reference: number, offset = 0, y0 = 80, y1: number | null = null) =>
+  page.locator('[data-chart="pnl-trend"] canvas').first().evaluate((element, [count, index, reference, offset, y0, y1]) => {
+    const target = element as HTMLCanvasElement;
+    const scale = target.width / target.clientWidth;
+    const context = target.getContext("2d")!;
+    const category = (target.clientWidth - 34 - 68) / count;
+    const bottom = y1 ?? target.clientHeight - 24;
+    const column = (at: number) => context.getImageData(Math.round((34 + (at + 0.5 + offset) * category) * scale), Math.round(y0 * scale), 1, Math.round((bottom - y0) * scale)).data;
+    const [one, two] = [column(index), column(reference)];
+    let differ = 0;
+    for (let pixel = 0; pixel < one.length; pixel += 4) if (one.slice(pixel, pixel + 4).join() !== two.slice(pixel, pixel + 4).join()) differ++;
+    return differ / (one.length / 4);
+  }, [count, index, reference, offset, y0, y1] as const);
 
 test("at 1440px the summary, trades, scatter and periods fill the left 8 columns, the bars, cumulative, equity and distribution the right 4, both ending together", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -122,8 +141,19 @@ test("an unknown week or month draws no bar and reads 未知; a pre-ledger week 
   await expect(factNote(page, "完整交易")).toHaveText("至 2026-08-11（之後有無法確認的交易日）");
   const days = section(page, "periods").locator("tbody tr");
   await expect(days.filter({ hasText: "08/12" })).toContainText("未知（交易日未結算）");
-  await expect(days.filter({ hasText: "08/13" })).toContainText("已結算 · 第一個未知日之後");
+  await expect(days.filter({ hasText: "08/13" })).toContainText("已結算（部分）");
   await expect(days.filter({ hasText: "07/06" })).toContainText("帳本前");
+
+  // The 日 view's 37 days thin the axis labels; the unknown day's band still covers its own
+  // category (unlike an idle 0 day), and the pre-ledger band stops before 07/08's category.
+  const columns = await dayColumns(page);
+  const at = (date: string) => columns.findIndex(([day]) => day.startsWith(date));
+  const zero = columns.findIndex(([, net], index) => index > 2 && net === "0 TWD");
+  expect([columns.length, at("07/08")]).toEqual([37, 2]);
+  expect(zero).toBeGreaterThan(2);
+  await expect.poll(() => columnDiff(page, columns.length, at("08/12"), zero)).toBeGreaterThan(0.8);
+  // The left part of 07/08 above its loss bar is as empty as a 0 day's.
+  await expect.poll(() => columnDiff(page, columns.length, at("07/08"), zero, -0.3, 58, 75)).toBeLessThan(0.2);
 
   const group = section(page, "pnl-trend").getByRole("group", { name: "彙總期間" });
   await group.getByRole("button", { name: "週" }).click();
@@ -170,6 +200,8 @@ test("holding: the model equity chart and the four equity facts from /api/portfo
   await expect(factNote(page, "模型權益（期末）")).toHaveText(/^截至 (2026\/08\/26 )?12:36$/);
   await expect(factValue(page, "區間模型報酬").locator(".pnl-tag.pnl-up")).toHaveText("+15,290 TWD");
   await expect(factValue(page, "區間模型報酬").locator(".pnl-up").last()).toHaveText("+7.65%");
+  // The change runs from the window's first observation to its last, and the note names both.
+  await expect(factNote(page, "區間模型報酬")).toHaveText(/^自 2026\/07\/0\d \d\d:\d\d 至 (2026\/08\/26 )?12:36$/);
   await expect(factValue(page, "本區間最大回撤")).toHaveText("4,140 TWD · 1.95%");
   await expect(factNote(page, "本區間最大回撤")).toHaveText("高點自帳本開始起算 · 自本區間高點起算 4,140 TWD");
   await expect(factValue(page, "目前回撤")).toHaveText("0 TWD");
@@ -205,6 +237,28 @@ test("an end snapshot after now leaves the end equity and the period return —"
   await expect(factNote(page, "區間模型報酬")).toHaveText("期末帳戶快照晚於目前時間");
   await expect(factValue(page, "目前回撤")).toHaveText("—");
   await expect(page.getByTestId("equity-note")).toContainText("最後一筆帳戶快照晚於目前時間");
+});
+
+test("holding, 日 view: today's in-progress day has its grey band, not the empty slot of an idle 0 day", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?scenario=holding#/performance");
+  await expect(section(page, "periods").locator("tbody tr")).toHaveCount(37);
+  const columns = await dayColumns(page);
+  const zero = columns.findIndex(([, net]) => net === "0 TWD");
+  expect(columns[columns.length - 1][0]).toContain("08/26");
+  expect(zero).toBeGreaterThanOrEqual(0);
+  await expect.poll(() => columnDiff(page, columns.length, columns.length - 1, zero)).toBeGreaterThan(0.8);
+});
+
+test("a window with one observation has no model return: its 0 is withheld, not shown as flat", async ({ page }) => {
+  await changeEquity(page, equity => {
+    Object.assign(equity.summary, { start_at: equity.summary.end_at, start_equity_twd: equity.summary.end_equity_twd, change_twd: 0, return_pct: 0, observation_count: 1 });
+  });
+  await page.goto("/?scenario=holding#/performance");
+  await expect(factValue(page, "區間模型報酬")).toHaveText("—");
+  await expect(factNote(page, "區間模型報酬")).toHaveText("區間內只有一筆觀測");
+  // The end equity itself is still the observation's.
+  await expect(factValue(page, "模型權益（期末）")).toHaveText("215,290 TWD");
 });
 
 test("a past custom window that ends current shows 期末回撤 at its end, never a current drawdown", async ({ page }) => {
@@ -396,6 +450,15 @@ test.describe("on a phone", () => {
     const phrase = page.getByTestId("performance-counts").locator(".nowrap").last();
     await expect(phrase).toHaveText("· 已確認 36 日");
     expect((await boxOf(phrase)).height).toBeLessThan(26);
+    expect(await noHorizontalScroll(page)).toBe(true);
+  });
+
+  test("a proven day after the first unknown one keeps its date on one line in the period table", async ({ page }) => {
+    await page.goto("/?scenario=unknown-day#/performance");
+    const day = section(page, "periods").locator("tbody tr").filter({ hasText: "08/26" });
+    await expect(day.locator(".status-badge")).toHaveText("已結算（部分）");
+    // An inline link broken over lines has one box per line.
+    expect(await day.locator("td").first().locator("a").evaluate(element => element.getClientRects().length)).toBe(1);
     expect(await noHorizontalScroll(page)).toBe(true);
   });
 });

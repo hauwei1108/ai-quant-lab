@@ -21,7 +21,7 @@ import type {
   PortfolioEquityResponse,
   PortfolioPositionsResponse,
 } from "../types";
-import { mergeLogPages } from "./log-pages";
+import { joinLogPages, joinOlderPage, noLogJoin, type LogJoin } from "./log-pages";
 import type { AsyncState } from "./types";
 
 function requestErrorMessage(error: unknown): string {
@@ -159,7 +159,7 @@ export interface LogsFeed {
   pages: LogsResponse[];
   /** The loaded rows, oldest first and once each. */
   rows: LogRow[];
-  /** Older pages were dropped because many new rows pushed the newest page past them. */
+  /** Older pages were dropped because more than a page of new rows came in between two reads. */
   reset: boolean;
   /** The before_sequence of the next older page; null when the last loaded page reached the first row. */
   olderBefore: number | null;
@@ -168,8 +168,8 @@ export interface LogsFeed {
   loadOlder: () => void;
 }
 
-interface OlderPages { scope: string; pages: LogsResponse[]; firstBefore: number | null; reset: boolean; loading: boolean; error: string | null }
-const noOlderPages = (scope: string): OlderPages => ({ scope, pages: [], firstBefore: null, reset: false, loading: false, error: null });
+interface OlderPages { scope: string; join: LogJoin; reset: boolean; loading: boolean; error: string | null }
+const noOlderPages = (scope: string): OlderPages => ({ scope, join: noLogJoin, reset: false, loading: false, error: null });
 
 // /api/logs newest first: the newest page is read again on every tick, and 載入更早 adds
 // the page below the last loaded one. Another trading date starts over from the newest page.
@@ -186,29 +186,41 @@ export function useLogsFeed(tradingDate: string, refreshNonce: number): LogsFeed
     };
   }, [tradingDate]);
   const current = older.scope === tradingDate ? older : noOlderPages(tradingDate);
-  const merged = newest.data ? mergeLogPages(newest.data, current.pages, current.firstBefore) : null;
-  // The dropped pages stay dropped (a later older read starts below the newest page again).
-  const dropped = merged?.reset ?? false;
+  const merged = newest.data ? joinLogPages(newest.data, current.join) : null;
+  // A newest page read again joins the loaded range (the page it replaces stays loaded)
+  // or drops it; the dropped pages stay dropped (a later older read starts below the
+  // newest page again).
   useEffect(() => {
-    if (dropped) setOlder(state => (state.scope === tradingDate ? { ...state, pages: [], firstBefore: null, reset: true } : state));
-  }, [dropped, tradingDate]);
-  const pages = newest.data && merged ? [newest.data, ...merged.older] : [];
+    const page = newest.data;
+    if (!page) return;
+    setOlder(state => {
+      if (state.scope !== tradingDate) return state;
+      const next = joinLogPages(page, state.join);
+      return next.join === state.join ? state : { ...state, join: next.join, reset: state.reset || next.reset };
+    });
+  }, [newest.data, tradingDate, older]);
+  const pages = newest.data && merged ? [newest.data, ...merged.join.pages] : [];
   const olderBefore = pages.length ? pages[pages.length - 1].next_before_sequence : null;
   const loadOlder = () => {
-    if (olderBefore === null || current.loading) return;
+    const shown = newest.data;
+    if (!shown || olderBefore === null || current.loading) return;
     const before = olderBefore;
     const controller = new AbortController();
     reading.current?.abort();
     reading.current = controller;
-    setOlder({ ...current, loading: true, error: null });
+    setOlder(state => ({ ...(state.scope === tradingDate ? state : noOlderPages(tradingDate)), loading: true, error: null }));
     loadLogs(logPageRows, before, tradingDate || undefined, controller.signal)
       .then((page) => {
-        if (!controller.signal.aborted) setOlder(state => (state.scope !== tradingDate ? state
-          : { ...state, pages: [...state.pages, page], firstBefore: state.pages.length ? state.firstBefore : before, reset: false, loading: false, error: null }));
+        if (controller.signal.aborted) return;
+        // A page the server could not read answers nothing about the rows below: they
+        // stay unknown (the error line), never "the first row is reached".
+        setOlder(state => (state.scope !== tradingDate ? state : page.source.status !== "available"
+          ? { ...state, loading: false, error: "日誌來源無法讀取" }
+          : { ...state, join: joinOlderPage(state.join, page, shown, before), reset: false, loading: false, error: null }));
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setOlder(state => (state.scope !== tradingDate ? state : { ...state, loading: false, error: requestErrorMessage(error) }));
       });
   };
-  return { newest, pages, rows: merged?.rows ?? [], reset: current.reset || dropped, olderBefore, olderLoading: current.loading, olderError: current.error, loadOlder };
+  return { newest, pages, rows: merged?.rows ?? [], reset: current.reset || (merged?.reset ?? false), olderBefore, olderLoading: current.loading, olderError: current.error, loadOlder };
 }

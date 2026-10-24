@@ -720,13 +720,43 @@ func TestNonPortfolioPositionWithholdsStaleMark(t *testing.T) {
 		}
 	})
 	t.Run("flat", func(t *testing.T) {
-		// A flat observation is unaffected, with an open order too.
-		pending := poll(t, 0, observedAt)
-		pending.w.operationEvent(exitIntent(observedAt.Add(10 * time.Second)))
-		for name, f := range map[string]*ledgerFixture{"flat": poll(t, 0, observedAt), "flat with an open order": pending} {
-			position := dayOf(t, f.reader(septemberAt(14, 13, 30), ModePaper), "2026-09-14").Position.Position
-			if position.Contracts == nil || *position.Contracts != 0 || position.UnrealizedPNLTWD == nil || *position.UnrealizedPNLTWD != 0 || !position.Verified || position.MarkReason != nil || position.MarkCapturedAt != nil || position.MarkBasis != nil {
-				t.Fatalf("%s: a flat observation changed: %+v", name, position)
+		// A flat observation is unaffected, also once the cycle's working
+		// entry was settled by a reconciled end-of-day safety run.
+		entry := func(f *ledgerFixture) *ledgerFixture {
+			f.w.operationEvent(operationlog.Event{Mode: "paper", TradingDate: "2026-09-14", CycleID: cycle, Component: "execution", Stage: "order.intent", Status: "succeeded", OccurredAt: septemberAt(14, 9, 0),
+				Details: map[string]any{"client_order_id": cycle + "-entry", "side": "Buy", "quantity": 1, "position_effect": "Open", "price_type": "LMT", "limit_price_twd": 22950}})
+			f.w.agentState(cycle, "agent_entry_reconciled", map[string]any{"client_order_id": cycle + "-entry", "state": "submitted"}, septemberAt(14, 9, 1))
+			return f
+		}
+		position := dayOf(t, poll(t, 0, observedAt).reader(septemberAt(14, 13, 30), ModePaper), "2026-09-14").Position.Position
+		if position.Contracts == nil || *position.Contracts != 0 || position.UnrealizedPNLTWD == nil || *position.UnrealizedPNLTWD != 0 || !position.Verified || position.MarkReason != nil || position.MarkCapturedAt != nil || position.MarkBasis != nil {
+			t.Fatalf("a flat observation changed: %+v reason %q", position, valueOrEmpty(position.MarkReason))
+		}
+		// The safety run's own flat row is the day's last observation; with the
+		// entry still open it would be withheld as pending_order.
+		settled := entry(poll(t, 0, observedAt))
+		settled.w.agentState(cycle, "agent_end_of_day_safety_completed", map[string]any{"was_open": false, "flattened": false, "reconciled": true}, septemberAt(14, 13, 46))
+		position = dayOf(t, settled.reader(septemberAt(15, 10, 0), ModePaper), "2026-09-14").Position.Position
+		if position.Contracts == nil || *position.Contracts != 0 || !position.Verified || position.MarkReason != nil || position.AsOf == nil || !position.AsOf.Equal(septemberAt(14, 13, 46)) {
+			t.Fatalf("flat after a reconciled end-of-day safety run: %+v reason %q", position, valueOrEmpty(position.MarkReason))
+		}
+		// A flat poll while the entry (or an exit) is still working proves no
+		// flat book: the order may have filled since, as a pending order on a
+		// flat Portfolio book is unknown.
+		exit := poll(t, 0, observedAt)
+		exit.w.operationEvent(exitIntent(observedAt.Add(10 * time.Second)))
+		for name, f := range map[string]*ledgerFixture{"working entry": entry(poll(t, 0, observedAt)), "open exit": exit} {
+			day := dayOf(t, f.reader(septemberAt(14, 13, 30), ModePaper), "2026-09-14")
+			for view, position := range map[string]PositionView{"today": day.Today.Position, "position": day.Position.Position, "session": day.Session.Position} {
+				if position.Contracts == nil || *position.Contracts != 0 || position.UnrealizedPNLTWD != nil || position.CurrentPriceTWD != nil || position.Verified || valueOrEmpty(position.MarkReason) != string(markReasonPending) || position.MarkCapturedAt != nil || position.MarkBasis != nil {
+					t.Fatalf("%s %s: a flat poll with a working order is shown: %+v reason %q", name, view, position, valueOrEmpty(position.MarkReason))
+				}
+			}
+			if !contains(day.Position.UnknownFields, "position.unrealized_mark") {
+				t.Fatalf("%s: unknown %v", name, day.Position.UnknownFields)
+			}
+			if pnl := day.PNL; pnl.CurrentUnrealizedPNLTWD != nil || pnl.TodayNetPNLTWD != nil || !contains(pnl.UnknownFields, "pnl.unrealized_mark") {
+				t.Fatalf("%s: pnl %+v", name, pnl)
 			}
 		}
 	})
@@ -924,7 +954,8 @@ func writeOperationFixture(t *testing.T, path, mode string) {
 		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "strategy", Stage: "strategy.opening_gap_guard", Status: "succeeded", OccurredAt: at.Add(time.Minute)},
 		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "risk", Stage: "risk.evaluate", Status: "succeeded", OccurredAt: at.Add(2 * time.Minute)},
 		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "execution", Stage: "order.intent", Status: "succeeded", OccurredAt: at.Add(3 * time.Minute), Details: map[string]any{"client_order_id": "entry", "side": "Buy", "quantity": 1}},
-		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "execution", Stage: "entry.result", Status: "succeeded", OccurredAt: at.Add(4 * time.Minute), Details: map[string]any{"state": "filled", "position": 1}},
+		// The executor's filled entry.result names its order (agent_executor.go), which ends it.
+		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "execution", Stage: "entry.result", Status: "succeeded", OccurredAt: at.Add(4 * time.Minute), Details: map[string]any{"client_order_id": "entry", "state": "filled", "position": 1}},
 		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "execution", Stage: "broker.exit_submit", Status: "succeeded", OccurredAt: at.Add(5 * time.Minute), Details: map[string]any{"state": "filled"}},
 		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "runtime", Stage: "paper-day.eod-safety", Status: "succeeded", OccurredAt: at.Add(6 * time.Minute)},
 		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "execution", Stage: "broker.final_reconcile", Status: "succeeded", OccurredAt: at.Add(7 * time.Minute), Details: map[string]any{"position": 0}},

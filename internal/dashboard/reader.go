@@ -674,11 +674,21 @@ func (d dashboardData) withPortfolioMark(position positionEvidence) positionEvid
 // withObservationMark withholds a non-Portfolio position's unrealized P&L and
 // mark price when its own observation time is not a known mark for the
 // requested date under the Portfolio rule, or its cycle has an order without
-// a terminal state (pending_order); a flat observation is unaffected. An
-// observation that prices nothing (no mark price or unrealized P&L) is no
-// mark: the value is withheld as no_snapshot and no mark time is named.
+// a terminal state (pending_order). As in that rule the pending order comes
+// first: a flat observation while an order of its cycle may still fill is no
+// proof of a flat book, so its 0 is withheld too (pending_order, no mark time
+// named); any other flat observation is unaffected. An observation that
+// prices nothing (no mark price or unrealized P&L) is no mark: the value is
+// withheld as no_snapshot and no mark time is named.
 func (d dashboardData) withObservationMark(p positionEvidence) positionEvidence {
-	if !p.known || p.contracts == 0 {
+	if !p.known {
+		return p
+	}
+	pending := d.agent.orderPending(p.cycleID)
+	if p.contracts == 0 {
+		if pending {
+			p.unrealized, p.currentPrice, p.verified, p.markUnknown, p.markReason = nil, nil, false, true, markReasonPending
+		}
 		return p
 	}
 	var snapshot *multidaypaper.AccountSnapshot
@@ -690,7 +700,7 @@ func (d dashboardData) withObservationMark(p positionEvidence) positionEvidence 
 	if lots < 0 {
 		lots = -lots
 	}
-	state, reason := markClassifyForDate(d.tradingDate, d.currentDay, d.now, d.calendars, lots, d.agent.orderPending(p.cycleID), snapshot)
+	state, reason := markClassifyForDate(d.tradingDate, d.currentDay, d.now, d.calendars, lots, pending, snapshot)
 	if markValueKnown(state) {
 		return p
 	}
@@ -832,7 +842,9 @@ func (d dashboardData) pnl() pnlData {
 		result.evidenceMessage = "已由保存的 Runtime Evidence 核對本日損益"
 	}
 	if d.position.known {
-		if d.position.contracts == 0 {
+		// A flat book proves 0 unrealized unless its mark was withheld (a
+		// flat observation while an order of its cycle may still fill).
+		if d.position.contracts == 0 && !d.position.markUnknown {
 			result.currentUnrealized = float64Ptr(0)
 		} else if d.position.unrealized != nil {
 			result.currentUnrealized = d.position.unrealized
@@ -1995,8 +2007,23 @@ func (d *agentData) collectObservation(event agentEvent) {
 		d.explicitCash = true
 	case "agent_end_of_day_safety_completed":
 		if boolValue(event.details, "reconciled") {
+			// The safety run recorded this only after it found the cycle's
+			// entry order no longer working (or cancelled it) and reconciled
+			// the book flat, so the orders seen so far are over: a broker-side
+			// cancel that the session saw without a journal row ends here.
+			d.closeOrders(event.cycleID)
 			d.positions = append(d.positions, d.positionEvidence(event, 0))
 		}
+	}
+}
+
+// closeOrders ends a cycle's orders seen so far; an order whose intent comes
+// later in event order is open again. The day result is not such proof: it is
+// recorded on a flat, reconciled book also when cancelling the pending entry
+// failed.
+func (d *agentData) closeOrders(cycleID string) {
+	for orderID := range d.orders[cycleID] {
+		d.orders[cycleID][orderID] = true
 	}
 }
 

@@ -3,11 +3,12 @@ import { fileURLToPath } from "node:url";
 import { afterFirstUnknown, binLabel, binRange, binWidth, bucketKey, countedTrades, dayKind, histogramBins, pnlBuckets, strategyKey, strategyStats, weekStart, type BucketContext } from "../src/charts/aggregate";
 import { recordedDays } from "../src/charts/options/pnl-trend";
 import { assertHistoricalPerformanceResponse, assertHistoricalTradesResponse } from "../src/contract";
-import { codeLabel, dataStatusLabel, dayEvidenceLabel, formatDigest, formatDuration, formatPercent, formatPercentValue, formatTime, laneLabel } from "../src/format";
+import { codeLabel, dataStatusLabel, dayEvidenceLabel, dayEvidenceNote, formatDigest, formatDuration, formatPercent, formatPercentValue, formatTime, laneLabel } from "../src/format";
 import { markReasonText, markTimeNote, type MarkBasis } from "../src/mark-reason";
 import type { APIDataStatus, DayEvidence, HistoricalPerformanceResponse, HistoricalTrade, HistoricalTradesResponse, LogRow, LogsResponse, PerformancePoint, StatusCommand, StatusResponse } from "../src/types";
-import { mergeLogPages } from "../src/workspace/log-pages";
+import { joinLogPages, joinOlderPage, noLogJoin } from "../src/workspace/log-pages";
 import { apiStatus } from "../src/workspace/page-primitives";
+import { tradeChartEmpty } from "../src/workspace/pages/performance-page";
 import { paperView, strategyEntries, strategyFigures } from "../src/workspace/pages/strategies-page";
 import { pickRuntimeCommand, runtimeSummary } from "../src/workspace/runtime-status";
 import type { StrategiesData } from "../src/workspace/use-dashboard-data";
@@ -72,7 +73,7 @@ test("an in-progress day, pre-ledger days, the days after the first unknown one 
   const current = pnlBuckets([point("2026-08-24", "closed", 300), point("2026-08-25", "idle_flat", 0), point("2026-08-26", "in_progress"), point("2026-08-27", "future"), point("2026-08-28", "future")],
     "week", context("2026-08-03", "2026-08-28"));
   expect(current).toHaveLength(1);
-  expect(current[0]).toMatchObject({ status: "partial", partialReasons: ["in_progress"], netPnlTwd: 300, verifiedTrades: 1, knownDays: 2, inProgressDays: 1, from: "2026-08-24", to: "2026-08-26" });
+  expect(current[0]).toMatchObject({ status: "partial", partialReasons: ["in_progress", "not_ended"], netPnlTwd: 300, verifiedTrades: 1, knownDays: 2, inProgressDays: 1, futureDays: 2, from: "2026-08-24", to: "2026-08-26" });
   // A new week holding only today.
   expect(pnlBuckets([point("2026-08-31", "in_progress"), point("2026-09-01", "future")], "week", context("2026-08-03", "2026-09-04"))[0])
     .toMatchObject({ status: "in_progress", netPnlTwd: null, verifiedTrades: null });
@@ -92,7 +93,20 @@ test("an in-progress day, pre-ledger days, the days after the first unknown one 
   expect(pnlBuckets([point("2026-08-19", "closed", 100)], "day", context("2026-08-19", "2026-08-25"))[0].status).toBe("complete");
 });
 
-test("an idle-flat day adds 0, future days are left out, months follow the calendar and the day period lists exactly the recorded days", () => {
+test("a week or month with days still to come has not ended, also when today is already closed", () => {
+  // Wednesday after the end-of-day marker, before the cycle turns: today is closed, Thursday and Friday are to come.
+  const daily = [point("2026-10-19", "closed", 100), point("2026-10-20", "closed", 200), point("2026-10-21", "closed", -50), point("2026-10-22", "future"), point("2026-10-23", "future")];
+  const summary = (bucket: ReturnType<typeof pnlBuckets>[number]) => [bucket.status, bucket.netPnlTwd, bucket.partialReasons, bucket.knownDays, bucket.futureDays, bucket.to];
+  expect(pnlBuckets(daily, "week", context("2026-10-19", "2026-10-23")).map(summary)).toEqual([["partial", 250, ["not_ended"], 3, 2, "2026-10-21"]]);
+  expect(pnlBuckets(daily, "month", context("2026-10-01", "2026-10-31")).map(summary)).toEqual([["partial", 250, ["not_ended"], 3, 2, "2026-10-21"]]);
+  // A window ending today has no day to come: the window edge says it.
+  expect(pnlBuckets(daily.slice(0, 3), "week", context("2026-10-19", "2026-10-21")).map(summary)).toEqual([["partial", 250, ["window_edge"], 3, 0, "2026-10-21"]]);
+  // A day to come is no bar of its own, and a week holding only days to come is no bucket.
+  expect(pnlBuckets(daily, "day", context("2026-10-19", "2026-10-23")).map(bucket => bucket.to)).toEqual(["2026-10-19", "2026-10-20", "2026-10-21"]);
+  expect(pnlBuckets([...daily, point("2026-10-26", "future")], "week", context("2026-10-19", "2026-10-30"))).toHaveLength(1);
+});
+
+test("an idle-flat day adds 0, future days add no value, months follow the calendar and the day period lists exactly the recorded days", () => {
   const [week] = pnlBuckets([point("2026-08-03", "idle_flat", 0), point("2026-08-04", "closed", 100), point("2026-08-05", "closed", -40), point("2026-08-06", "idle_flat", 0), point("2026-08-07", "closed", 60)],
     "week", context("2026-08-03", "2026-08-07"));
   expect(week).toMatchObject({ status: "complete", netPnlTwd: 120, verifiedTrades: 3, knownDays: 5 });
@@ -103,7 +117,7 @@ test("an idle-flat day adds 0, future days are left out, months follow the calen
   expect(days.map(bucket => bucket.status)).toEqual(["pre_ledger", "complete", "unknown", "partial", "in_progress"]);
   const months = pnlBuckets(daily, "month", context("2026-07-01", "2026-08-31", "2026-07-31"));
   expect(months.map(bucket => [bucket.key, bucket.status, bucket.from, bucket.to])).toEqual([["2026-07", "unknown", "2026-07-07", "2026-07-31"], ["2026-08", "partial", "2026-08-03", "2026-08-04"]]);
-  expect(months[1].partialReasons).toEqual(["in_progress", "after_first_unknown"]);
+  expect(months[1].partialReasons).toEqual(["in_progress", "after_first_unknown", "not_ended"]);
 });
 
 const baseTrade = goHistory.trades.trades.find(row => row.source === "portfolio_ledger" && row.lifecycle === "closed")!;
@@ -204,6 +218,42 @@ test("strategy statistics are null without a known prefix, partial when capped o
   for (const key of ["trades", "wins", "losses", "flats", "netPnlTwd", "winRate", "profitFactor", "averageWinTwd", "averageLossTwd", "maxRealizedDrawdownTwd", "lastExitDate"] as const) expect(empty[key], key).toBeNull();
 });
 
+test("a strategy with a closed trip the figures miss is partial and proves no 0, also when the trip exits on the first unknown day", () => {
+  const key = strategyKey("s-one", "1.0.0");
+  const viewOf = (performance: HistoricalPerformanceResponse, rows: HistoricalTrade[]) => {
+    const selection = countedTrades(tradesOf(rows), performance);
+    return { selection, stats: strategyStats(selection, performance) };
+  };
+  const figures = (view: ReturnType<typeof viewOf>) => {
+    const value = strategyFigures(view, key);
+    return [value.trades, value.netPnlTwd, value.maxRealizedDrawdownTwd, value.partial];
+  };
+  // 10/19 idle flat, 10/20 the first unknown day, 10/21 in progress: the strategy's only trip exits on 10/20.
+  const window = performanceOf([point("2026-10-19", "idle_flat", 0), point("2026-10-20", "unknown"), point("2026-10-21", "in_progress")], "2026-10-19", "2026-10-20");
+  const onFirstUnknown = viewOf(window, [trade("loss", "2026-10-20", { net_pnl_twd: -5000 })]);
+  expect(onFirstUnknown.selection.excluded.day_not_known).toBe(1);
+  expect(figures(onFirstUnknown)).toEqual([null, null, null, true]);
+  // A trip closed today (in progress) and an incomplete record are not in the figures either.
+  expect(figures(viewOf(window, [trade("today", "2026-10-21", { net_pnl_twd: -5000 })]))).toEqual([null, null, null, true]);
+  expect(figures(viewOf(window, [trade("partial", "2026-10-19", { completeness: "partial", net_pnl_twd: null })]))).toEqual([null, null, null, true]);
+  // An open trip has no result yet, so the proven days still show 0 for it.
+  expect(figures(viewOf(window, [trade("open", null, { lifecycle: "open", completeness: "partial", net_pnl_twd: null })]))).toEqual([0, 0, 0, false]);
+  // Counted trips and a loss on a later unknown day: the prefix figures stay, marked partial, as for a known day after the cascade.
+  const later = performanceOf([point("2026-10-16", "closed", 3000), point("2026-10-19", "unknown"), point("2026-10-20", "closed", 0, { data_status: "partial" }), point("2026-10-21", "unknown")], "2026-10-16", "2026-10-19");
+  for (const exit of ["2026-10-21", "2026-10-20"]) {
+    const view = viewOf(later, [trade("win", "2026-10-16", { net_pnl_twd: 3000 }), trade("loss", exit, { net_pnl_twd: -5000 })]);
+    expect(figures(view), exit).toEqual([1, 3000, 0, true]);
+  }
+});
+
+test("without a counted trade the trade charts claim nothing of the period when the newest-first read was capped", () => {
+  const performance = performanceOf([point("2026-10-01", "closed", 100), point("2026-10-02", "unknown"), point("2026-10-05", "closed", 50, { data_status: "partial" })], "2026-10-01", "2026-10-02");
+  const later = [trade("after", "2026-10-05"), trade("legacy", "2026-10-01", { source: "observation", lifecycle: "observation", completeness: "partial", net_pnl_twd: null })];
+  const empty = (total: number) => tradeChartEmpty(tradesOf(later, total), performance, countedTrades(tradesOf(later, total), performance), "分布");
+  expect(empty(650)).toBe("只載入最近 2 筆，其中沒有可計入的交易；較早的交易未載入，分布未知");
+  expect(empty(2)).toBe("這段期間沒有可計入的完整交易");
+});
+
 // The reconciliation invariant: the per-strategy totals and the histogram cover exactly the
 // trades of the server's metrics when the selection is not capped.
 function expectReconciled(performance: HistoricalPerformanceResponse, trades: HistoricalTradesResponse) {
@@ -290,20 +340,47 @@ test("the unknown-day preview has pre-ledger days, an unknown week and month, an
 
 const logBase = scenarioWorld("completed").logs(1);
 const logRow = (sequence: number): LogRow => ({ ...logBase.rows[0], sequence, event_id: "row-" + sequence });
-const logPage = (sequences: number[], next: number | null): LogsResponse => ({ ...logBase, rows: sequences.map(logRow), next_before_sequence: next });
+// A newest-first page of the given sequences; tail is the log's last sequence when it was read.
+const logPage = (sequences: number[], next: number | null, tail = Math.max(0, ...sequences)): LogsResponse =>
+  ({ ...logBase, source: { status: "available", tail_sequence: tail }, rows: sequences.map(logRow), next_before_sequence: next });
+const run = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => to - index);
+const sequencesOf = (rows: LogRow[]) => rows.map(row => row.sequence);
 
-test("log pages merge oldest first without duplicates, and older pages are dropped when the newest page no longer reaches them", () => {
-  const older = [logPage([7, 6, 5, 4, 3], 3)];
-  // The newest page was read again and still reaches the older page (read before 8).
-  const kept = mergeLogPages(logPage([10, 9, 8, 7, 6], 6), older, 8);
-  expect([kept.rows.map(row => row.sequence), kept.older.length, kept.reset]).toEqual([[3, 4, 5, 6, 7, 8, 9, 10], 1, false]);
-  // Many new rows: the newest page ends at 16, past the older range, so it starts over.
-  const reset = mergeLogPages(logPage([20, 19, 18, 17, 16], 16), older, 8);
-  expect([reset.rows.map(row => row.sequence), reset.older, reset.reset]).toEqual([[16, 17, 18, 19, 20], [], true]);
-  // A newest page that reaches the first row keeps them; without older pages nothing resets.
-  expect(mergeLogPages(logPage([4, 3, 2, 1], null), older, 8).reset).toBe(false);
-  expect(mergeLogPages(logPage([20, 19], 19), [], null)).toMatchObject({ older: [], reset: false });
-  expect(mergeLogPages(logPage([20, 19], 19), older, null).reset).toBe(true);
+test("log pages join oldest first without duplicates, and a newest page read again keeps the one it replaces", () => {
+  // Pages of 5: the newest page 6..10 (next 6), then 載入更早 read 1..5 before 6.
+  const shown = logPage(run(6, 10), 6);
+  const joined = joinOlderPage(noLogJoin, logPage(run(1, 5), 1), shown, 6);
+  const first = joinLogPages(shown, joined);
+  expect([sequencesOf(first.rows), first.join, first.reset]).toEqual([run(1, 10).reverse(), joined, false]);
+  // One new row: the newest page 7..11 no longer holds 6, which stays loaded from the page it replaced.
+  const one = joinLogPages(logPage(run(7, 11), 7), first.join);
+  expect([sequencesOf(one.rows), one.reset, sequencesOf(one.join.carried)]).toEqual([run(1, 11).reverse(), false, [6]]);
+  // Two ticks in a row carry both rows that left the newest page.
+  const two = joinLogPages(logPage(run(8, 12), 8), one.join);
+  expect([sequencesOf(two.rows), sequencesOf(two.join.carried)]).toEqual([run(1, 12).reverse(), [7, 6]]);
+  // A page of new rows still touches the tail the replaced page was read at (10 + 1).
+  expect(joinLogPages(logPage(run(11, 15), 11), first.join)).toMatchObject({ reset: false });
+  expect(joinLogPages(logPage(run(11, 15), 11), first.join).rows).toHaveLength(15);
+  // More than a page of new rows (row 11 in neither page) starts over from the newest page.
+  const reset = joinLogPages(logPage(run(12, 16), 12), first.join);
+  expect([sequencesOf(reset.rows), reset.join, reset.reset]).toEqual([run(12, 16).reverse(), noLogJoin, true]);
+  // A newest page the server could not read changes nothing; the next readable page is joined to the last one shown.
+  const unavailable = { ...logPage([], null), source: { status: "unavailable" as const, tail_sequence: null } };
+  const held = joinLogPages(unavailable, first.join);
+  expect([held.join, held.reset, held.rows.length]).toEqual([first.join, false, 10]);
+  expect(joinLogPages(logPage(run(7, 11), 7), held.join).rows).toHaveLength(11);
+  // A newest page that reaches the first row, and no older pages, never reset.
+  expect(joinLogPages(logPage([4, 3, 2, 1], null), joined).reset).toBe(false);
+  expect(joinLogPages(logPage([20, 19], 19), noLogJoin)).toMatchObject({ join: noLogJoin, reset: false });
+});
+
+test("a day's log pages join by the tail, not the top row, since other days' rows fall in between", () => {
+  // 交易日 pages: the day's rows are every other sequence; the log's tail was 12 when 6..10 was read.
+  const shown = logPage([10, 8, 6], 6, 12);
+  const joined = joinOlderPage(noLogJoin, logPage([4, 2], null), shown, 6);
+  // The day's next rows 14 (tail 15): the new page reaches 8, below the old tail + 1.
+  const ticked = joinLogPages(logPage([14, 10, 8], 8, 15), joinLogPages(shown, joined).join);
+  expect([sequencesOf(ticked.rows), ticked.reset]).toEqual([[2, 4, 6, 8, 10, 14], false]);
 });
 
 const today = "2026-08-26";
@@ -405,9 +482,11 @@ test("dayEvidenceLabel words every day class, a proven day without its net, and 
     dayEvidenceLabel(point("2026-08-12", "unknown"), firstUnknown), dayEvidenceLabel(point("2026-07-06", "pre_ledger"), firstUnknown),
     dayEvidenceLabel(point("2026-08-31", "future"), firstUnknown),
   ]).toEqual(["已結算", "帳本證明空手", "無標記已證明", "進行中", "未知（交易日未結算）", "帳本前", "尚未到來"]);
-  // The cascade marks only known days after the first unknown one.
-  expect(dayEvidenceLabel(point("2026-08-13", "closed", 120, { data_status: "partial" }), firstUnknown)).toBe("已結算 · 第一個未知日之後");
-  expect(dayEvidenceLabel(point("2026-08-14", "idle_flat", 0, { data_status: "partial" }), firstUnknown)).toBe("帳本證明空手 · 第一個未知日之後");
+  // The cascade marks only known days after the first unknown one, as 部分 with the reason in the note.
+  expect(dayEvidenceLabel(point("2026-08-13", "closed", 120, { data_status: "partial" }), firstUnknown)).toBe("已結算（部分）");
+  expect(dayEvidenceLabel(point("2026-08-14", "idle_flat", 0, { data_status: "partial" }), firstUnknown)).toBe("帳本證明空手（部分）");
+  expect(dayEvidenceNote(point("2026-08-13", "closed", 120, { data_status: "partial" }), firstUnknown)).toBe("第一個未知日（2026-08-12）之後：只有當日淨損益，不計入累計");
+  expect([dayEvidenceNote(point("2026-08-11", "closed", 120), firstUnknown), dayEvidenceNote(point("2026-08-14", "unknown"), firstUnknown)]).toEqual([null, null]);
   expect(dayEvidenceLabel(point("2026-08-14", "unknown"), firstUnknown)).toBe("未知（交易日未結算）");
   expect(dayEvidenceLabel(point("2026-08-26", "in_progress"), firstUnknown)).toBe("進行中");
   // A proven day without its net is not shown as proven, after the cascade either.

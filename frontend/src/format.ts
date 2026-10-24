@@ -328,10 +328,13 @@ export function laneLabel(lane: string | null | undefined): string {
   return lane === "day" ? "日內" : lane === "multi_day" ? "跨日" : lane;
 }
 
-/** A performance day's class in words (Owner day rules); a known day after the first unknown one says so. */
+/**
+ * A performance day's class in words (Owner day rules); a known day after the first
+ * unknown one is 部分 (dayEvidenceNote says why). Short, so a narrow table cell keeps it.
+ */
 export function dayEvidenceLabel(point: PerformancePoint, firstUnknown: string | null): string {
   const kind = dayKind(point);
-  const after = afterFirstUnknown(point, firstUnknown) ? " · 第一個未知日之後" : "";
+  const after = afterFirstUnknown(point, firstUnknown) ? "（部分）" : "";
   switch (point.day_evidence) {
     case "closed":
     case "idle_flat":
@@ -348,6 +351,12 @@ export function dayEvidenceLabel(point: PerformancePoint, firstUnknown: string |
     default:
       return "未知（" + (point.unknown_reason ? codeLabel(point.unknown_reason) ?? point.unknown_reason : "原因不明") + "）";
   }
+}
+
+/** Why a known day is 部分, for the label's tooltip; null for any other day. */
+export function dayEvidenceNote(point: PerformancePoint, firstUnknown: string | null): string | null {
+  if (!afterFirstUnknown(point, firstUnknown)) return null;
+  return "第一個未知日" + (firstUnknown ? "（" + firstUnknown + "）" : "") + "之後：只有當日淨損益，不計入累計";
 }
 
 export function formatDate(value: string | null | undefined): string {

@@ -392,8 +392,8 @@ input:hover, select:hover { border-color: var(--accent); }
 .day-row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 3px 12px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
 .day-row:hover { background: var(--surface-subtle); }
 .day-row.is-selected, .day-row.is-selected:hover { background: var(--selected); }
-.day-date { flex: 1 1 auto; }
-.day-flag { color: var(--warn); font-size: .86rem; }
+.day-date { flex: 1 1 auto; white-space: nowrap; }
+.day-flag { color: var(--warn); font-size: .86rem; white-space: nowrap; }
 
 /* Right column: one-line states, the trade detail's facts and notes. */
 .panel-line { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 10px 12px; }
@@ -443,6 +443,12 @@ input:hover, select:hover { border-color: var(--accent); }
 .strategy-main > .strategy-rules { grid-column: span 5; }
 .strategy-main > .strategy-paper { grid-column: span 4; }
 .strategy-main > .strategy-research { grid-column: 1 / -1; }
+/* The rules and the Paper figures follow their content (at least the 350px frame), so the
+   Paper facts and the exclusion line are never cut by an inner scroll; side by side both
+   stretch to the taller one. */
+@media (min-width: 640px) {
+  .strategy-main > .panel:is(.strategy-rules, .strategy-paper) { height: auto; min-height: 350px; }
+}
 .strategy-meta { margin: 0 0 4px; color: var(--muted); }
 .source-detail { margin-top: 8px; color: var(--muted); overflow-wrap: anywhere; }
 

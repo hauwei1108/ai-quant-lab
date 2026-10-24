@@ -24,6 +24,14 @@
       "position.product"
     ]
   },
+  "/history/day?trading_date=2026-09-14#system_status": {
+    "evidence_as_of": "2026-09-14T14:05:00+08:00",
+    "mode": "paper",
+    "reasons": [],
+    "status": "normal",
+    "trading_date": "2026-09-14",
+    "unknown_fields": []
+  },
   "/history/day?trading_date=2026-09-14#timeline": {
     "events": [
       {
@@ -221,6 +229,10 @@
     "selection": null,
     "status": "completed",
     "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [],
+      "status": "normal"
+    },
     "trading_date": "2026-09-14",
     "unknown_fields": [
       "position.contract",
@@ -250,6 +262,14 @@
     "unknown_fields": [
       "position.contract"
     ]
+  },
+  "/history/day?trading_date=2026-09-15#system_status": {
+    "evidence_as_of": "2026-09-15T13:46:00+08:00",
+    "mode": "paper",
+    "reasons": [],
+    "status": "normal",
+    "trading_date": "2026-09-15",
+    "unknown_fields": []
   },
   "/history/day?trading_date=2026-09-15#timeline": {
     "events": [
@@ -507,6 +527,10 @@
     },
     "status": "completed",
     "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [],
+      "status": "normal"
+    },
     "trading_date": "2026-09-15",
     "unknown_fields": [
       "position.contract"
@@ -535,6 +559,14 @@
     "unknown_fields": [
       "position.contract"
     ]
+  },
+  "/history/day?trading_date=2026-09-16#system_status": {
+    "evidence_as_of": "2026-09-19T05:10:00+08:00",
+    "mode": "paper",
+    "reasons": [],
+    "status": "normal",
+    "trading_date": "2026-09-16",
+    "unknown_fields": []
   },
   "/history/day?trading_date=2026-09-16#timeline": {
     "events": [
@@ -673,6 +705,10 @@
     "selection": null,
     "status": "completed",
     "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [],
+      "status": "normal"
+    },
     "trading_date": "2026-09-16",
     "unknown_fields": [
       "position.contract"
@@ -701,6 +737,16 @@
     "unknown_fields": [
       "position.contract"
     ]
+  },
+  "/history/day?trading_date=2026-09-17#system_status": {
+    "evidence_as_of": "2026-09-19T05:10:00+08:00",
+    "mode": "paper",
+    "reasons": [
+      "pnl_observation_unavailable"
+    ],
+    "status": "warning",
+    "trading_date": "2026-09-17",
+    "unknown_fields": []
   },
   "/history/day?trading_date=2026-09-17#timeline": {
     "events": [
@@ -770,6 +816,12 @@
     "selection": null,
     "status": "incomplete",
     "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [
+        "pnl_observation_unavailable"
+      ],
+      "status": "warning"
+    },
     "trading_date": "2026-09-17",
     "unknown_fields": [
       "position.contract"
@@ -798,6 +850,14 @@
     "unknown_fields": [
       "position.contract"
     ]
+  },
+  "/history/day?trading_date=2026-09-18#system_status": {
+    "evidence_as_of": "2026-09-21T08:48:00+08:00",
+    "mode": "paper",
+    "reasons": [],
+    "status": "normal",
+    "trading_date": "2026-09-18",
+    "unknown_fields": []
   },
   "/history/day?trading_date=2026-09-18#timeline": {
     "events": [
@@ -945,6 +1005,10 @@
     "selection": null,
     "status": "flat",
     "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [],
+      "status": "normal"
+    },
     "trading_date": "2026-09-18",
     "unknown_fields": [
       "position.contract"
@@ -973,6 +1037,16 @@
     "unknown_fields": [
       "position.contract"
     ]
+  },
+  "/history/day?trading_date=2026-09-19#system_status": {
+    "evidence_as_of": "2026-09-21T08:48:00+08:00",
+    "mode": "paper",
+    "reasons": [
+      "pnl_observation_unavailable"
+    ],
+    "status": "warning",
+    "trading_date": "2026-09-19",
+    "unknown_fields": []
   },
   "/history/day?trading_date=2026-09-19#timeline": {
     "events": [],
@@ -1033,6 +1107,12 @@
     "selection": null,
     "status": "incomplete",
     "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [
+        "pnl_observation_unavailable"
+      ],
+      "status": "warning"
+    },
     "trading_date": "2026-09-19",
     "unknown_fields": [
       "position.contract"
@@ -1061,6 +1141,16 @@
     "unknown_fields": [
       "position.current_price_twd"
     ]
+  },
+  "/history/day?trading_date=2026-09-21#system_status": {
+    "evidence_as_of": "2026-09-21T13:46:00+08:00",
+    "mode": "paper",
+    "reasons": [
+      "operation_log_mode_mismatch"
+    ],
+    "status": "warning",
+    "trading_date": "2026-09-21",
+    "unknown_fields": []
   },
   "/history/day?trading_date=2026-09-21#timeline": {
     "events": [
@@ -1342,6 +1432,12 @@
     "selection": null,
     "status": "holding",
     "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [
+        "operation_log_mode_mismatch"
+      ],
+      "status": "warning"
+    },
     "trading_date": "2026-09-21",
     "unknown_fields": [
       "position.current_price_twd"
@@ -1370,6 +1466,14 @@
     "unknown_fields": [
       "position.current_price_twd"
     ]
+  },
+  "/history/day?trading_date=2026-09-22#system_status": {
+    "evidence_as_of": "2026-09-22T11:20:00+08:00",
+    "mode": "paper",
+    "reasons": [],
+    "status": "normal",
+    "trading_date": "2026-09-22",
+    "unknown_fields": []
   },
   "/history/day?trading_date=2026-09-22#timeline": {
     "events": [
@@ -1540,6 +1644,10 @@
     },
     "status": "holding",
     "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [],
+      "status": "normal"
+    },
     "trading_date": "2026-09-22",
     "unknown_fields": [
       "position.current_price_twd"
@@ -1568,6 +1676,16 @@
     "unknown_fields": [
       "position.current_price_twd"
     ]
+  },
+  "/history/day?trading_date=2026-09-23#system_status": {
+    "evidence_as_of": "2026-09-22T10:00:00+08:00",
+    "mode": "paper",
+    "reasons": [
+      "pnl_observation_unavailable"
+    ],
+    "status": "warning",
+    "trading_date": "2026-09-23",
+    "unknown_fields": []
   },
   "/history/day?trading_date=2026-09-23#timeline": {
     "events": [],
@@ -1627,6 +1745,12 @@
     "selection": null,
     "status": "holding",
     "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [
+        "pnl_observation_unavailable"
+      ],
+      "status": "warning"
+    },
     "trading_date": "2026-09-23",
     "unknown_fields": [
       "position.current_price_twd"

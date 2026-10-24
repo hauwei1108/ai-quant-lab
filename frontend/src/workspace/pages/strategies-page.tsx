@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { countedTrades, strategyKey, strategyStats, type StrategyStats, type TradeExclusion, type TradeSelection } from "../../charts/aggregate";
+import { countedTrades, strategyKey, strategyStats, uncountedResults, type StrategyStats, type TradeExclusion, type TradeSelection } from "../../charts/aggregate";
 import { DataStatusNotice, EmptyBlock, ErrorBlock, Facts, LoadingBlock, Panel, PnlTag, StatusBadge, type Fact } from "../../components";
 import { formatDate, formatMoney, formatNumber, formatPercent, formatSignedNumber, formatTime, humanize, pnlClass, strategyName } from "../../format";
 import { routeHash } from "../../router";
@@ -35,14 +35,15 @@ const noExclusions = (): Record<TradeExclusion, number> => ({ not_portfolio: 0, 
 
 /**
  * A strategy's figures. Without a counted row its 0 筆 and 淨 0 are proven only when the
- * known prefix exists, the selection is not capped and none of its rows fell after the
- * first unknown day; otherwise every count and amount is null ("—").
+ * known prefix exists, the selection is not capped and it has no closed trip the figures
+ * miss (uncountedResults: also one exiting on the first unknown day or an unproven day);
+ * otherwise every count and amount is null ("—").
  */
 export function strategyFigures(view: PaperView, strategy: string): StrategyStats {
   const stats = view.stats.get(strategy);
   if (stats && stats.trades !== null && stats.trades > 0) return stats;
   const excluded = stats?.excluded ?? noExclusions();
-  const zero = view.selection.knownThrough !== null && !view.selection.capped && excluded.after_first_unknown === 0 ? 0 : null;
+  const zero = view.selection.knownThrough !== null && !view.selection.capped && uncountedResults(excluded) === 0 ? 0 : null;
   return { key: strategy, trades: zero, wins: zero, losses: zero, flats: zero, netPnlTwd: zero, winRate: null, profitFactor: null, averageWinTwd: null, averageLossTwd: null,
     maxRealizedDrawdownTwd: zero, lastExitDate: null, partial: stats?.partial ?? view.selection.capped, excluded };
 }
@@ -67,7 +68,7 @@ export function strategyEntries(data: HistoricalStrategiesResponse, view: PaperV
 }
 
 // The list row's Paper figures: net and count, 部分 when the selection is capped or the
-// strategy has rows after the first unknown day, and only "淨 —" when a read failed.
+// strategy has a closed trip the figures miss, and only "淨 —" when a read failed.
 function PaperMeta({ view, strategy }: { view: PaperView | null; strategy: string }) {
   if (!view) return <> · 淨 —</>;
   const figures = strategyFigures(view, strategy);
@@ -145,10 +146,17 @@ function excludedLine(view: PaperView, figures: StrategyStats): string {
     + (capped ? " · 只用最近 " + formatNumber(loaded) + " 筆（部分）" : "");
 }
 
-// Why a strategy's count is "—": no proven first day, a capped selection, or its rows after the first unknown day.
-function missingCountNote({ selection }: PaperView): string {
+// Why a strategy's count is "—": no proven first day, a capped selection, or the
+// closed trips its figures miss, by the rule each failed.
+function missingCountNote({ selection }: PaperView, { excluded }: StrategyStats): string {
   if (selection.knownThrough === null) return "第一個交易日未確認";
-  return selection.capped ? "只用最近 " + formatNumber(selection.loaded) + " 筆（部分）" : "第一個未知日之後的交易不計入";
+  if (selection.capped) return "只用最近 " + formatNumber(selection.loaded) + " 筆（部分）";
+  const missed = [
+    ...(excluded.partial + excluded.no_net > 0 ? ["部分紀錄"] : []),
+    ...(excluded.day_not_known > 0 ? ["交易日未確認"] : []),
+    ...(excluded.after_first_unknown > 0 ? ["第一個未知日之後"] : []),
+  ];
+  return missed.join("、") + "的交易不計入";
 }
 
 // The figures come from the counted trades (the performance page's known prefix); the
@@ -169,7 +177,7 @@ function PaperPanel({ entry, view }: { entry: StrategyEntry; view: PaperView | n
       ) : <>
         <Facts rows={[
           { name: "淨損益", value: <PnlTag value={figures.netPnlTwd} />, note: "已實現 − 費用" },
-          { name: "完整交易", value: (figures.trades === null ? "—" : formatNumber(figures.trades)) + " 筆", note: figures.trades === null ? missingCountNote(view) : figures.partial ? "部分" : undefined },
+          { name: "完整交易", value: (figures.trades === null ? "—" : formatNumber(figures.trades)) + " 筆", note: figures.trades === null ? missingCountNote(view, figures) : figures.partial ? "部分" : undefined },
           { name: "勝率", value: figures.trades ? formatPercent(figures.winRate) : "—" },
           { name: "Profit Factor", value: formatNumber(figures.profitFactor), note: figures.profitFactor === null && figures.trades ? "沒有虧損交易" : undefined },
           { name: "平均淨獲利", value: <span className={pnlClass(figures.averageWinTwd)}>{formatMoney(figures.averageWinTwd)}</span> },

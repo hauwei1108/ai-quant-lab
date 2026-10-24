@@ -1,5 +1,6 @@
 import { boxOf, expect, navLink, noPageScroll, pill, resolvedColor, section, test, withoutFixtureBanner } from "./support";
 import type { Page } from "@playwright/test";
+import type { LogsResponse } from "../src/types";
 
 // The Logs page over /api/logs: the newest 200 rows oldest first, 載入更早 pages down by
 // before_sequence, the 交易日 filter is the #/logs/D route, and every caveat the server
@@ -81,6 +82,68 @@ test("holding: the newest 200 rows oldest first in a frame ending at the window 
   await frame.locator(".log-lines").evaluate(element => { element.scrollTop = 0; });
   await page.getByRole("button", { name: "捲到最新紀錄" }).click();
   expect(await atNewest(page)).toBe(true);
+});
+
+test("a newest page read again keeps the older rows: one new row adds a line, more than a page of new rows starts over", async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The newest page as if `added` rows were written after the preview's last one (400).
+  let added = 0;
+  await page.route("**/api/logs?*", async route => {
+    if (new URL(route.request().url()).searchParams.has("before_sequence") || added === 0) return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json() as LogsResponse;
+    const fresh = Array.from({ length: added }, (_, index) => ({ ...body.rows[0], sequence: 400 + added - index, event_id: "preview-op-" + (400 + added - index) }));
+    const rows = [...fresh, ...body.rows].slice(0, 200);
+    await route.fulfill({ response, json: { ...body, source: { ...body.source, tail_sequence: 400 + added }, rows, next_before_sequence: rows[rows.length - 1].sequence } });
+  });
+  await page.goto("/?scenario=holding#/logs");
+  const frame = section(page, "logs");
+  const lines = frame.locator(".log-line");
+  await expect(lines).toHaveCount(200);
+  await frame.getByRole("button", { name: "載入更早 200 列 ↑" }).click();
+  await expect(lines).toHaveCount(400);
+  const tick = async (rows: number) => {
+    added = rows;
+    const ticked = page.waitForResponse(response => new URL(response.url()).pathname === "/api/logs");
+    await page.clock.fastForward(60_000);
+    await ticked;
+  };
+  // One row in a minute: row 201 left the newest page but stays loaded from the page it replaced.
+  await tick(1);
+  await expect(lines).toHaveCount(401);
+  await expect(page.getByTestId("logs-count")).toHaveText("已載入 401 列");
+  // 201 rows since the last read leave a row in neither page: the older rows are dropped, and the count says why.
+  await tick(202);
+  await expect(lines).toHaveCount(200);
+  await expect(page.getByTestId("logs-count")).toHaveText("已載入 200 列 · 有大量新紀錄，已重新從最新開始");
+  await expect(frame.getByRole("button", { name: "載入更早 200 列 ↑" })).toBeVisible();
+});
+
+test("an older page the server could not read is no end: the rows below stay unknown and 載入更早 stays", async ({ page }) => {
+  await page.route("**/api/logs?*", async route => {
+    if (!new URL(route.request().url()).searchParams.has("before_sequence")) return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, source: { status: "unavailable", tail_sequence: null }, rows: [], next_before_sequence: null, mode_mismatch_rows: null, evidence_as_of: null } });
+  });
+  await page.goto("/?scenario=holding#/logs");
+  const frame = section(page, "logs");
+  const lines = frame.locator(".log-line");
+  await expect(lines).toHaveCount(200);
+  await frame.getByRole("button", { name: "載入更早 200 列 ↑" }).click();
+  await expect(frame.locator(".log-older")).toContainText("較早紀錄讀取失敗：更早的日誌未知，不是沒有");
+  await expect(frame.locator(".log-older")).not.toContainText("已到最早紀錄");
+  await expect(lines).toHaveCount(200);
+  // A filter that matches nothing does not claim the first row is reached.
+  await statusFilter(page, "略過").click();
+  await expect(frame.locator(".log-empty")).toHaveText("已載入的 200 列中沒有略過紀錄；按「載入更早」查看更多");
+  await statusFilter(page, "全部").click();
+  // Readable again, the same 載入更早 reads the page below.
+  await page.unroute("**/api/logs?*");
+  await frame.getByRole("button", { name: "載入更早 200 列 ↑" }).click();
+  await expect(lines).toHaveCount(400);
+  await expect(frame.locator(".log-older")).not.toContainText("讀取失敗");
 });
 
 test("the 交易日 filter is the #/logs/D route: it reads only that day from the newest row and 清除 returns to every day", async ({ page }) => {

@@ -9,7 +9,7 @@ import { PnlDistributionChart } from "../../charts/pnl-distribution-chart";
 import { PnlTrendChart } from "../../charts/pnl-trend-chart";
 import { TradeScatterChart } from "../../charts/trade-scatter-chart";
 import { CodeLabel, DataStatusNotice, EmptyBlock, Facts, HistoricalTradeTable, LoadingBlock, Pager, Panel, PnlTag, StatusBadge, usePage, type Fact } from "../../components";
-import { dayEvidenceLabel, formatEventTime, formatMoney, formatNumber, formatPercent, formatPercentValue, formatShortDate, formatWeekday, pnlClass } from "../../format";
+import { dayEvidenceLabel, dayEvidenceNote, formatEventTime, formatMoney, formatNumber, formatPercent, formatPercentValue, formatShortDate, formatWeekday, pnlClass } from "../../format";
 import { routeHash } from "../../router";
 import type { HistoricalPerformanceResponse, HistoricalTradesResponse, HistoryRange, PerformancePoint, PortfolioEquityResponse } from "../../types";
 import { historyStatus, PageFrame, PageReadError, RangeControls, useIsPhone } from "../page-primitives";
@@ -107,7 +107,11 @@ function equityFacts(equity: PortfolioEquityResponse | null, today: string): Fac
     stale: "最後觀測 " + at + "，之後漏觀測，不是目前權益",
     unknown: afterNow ? "最後一筆帳戶快照 " + at + " 晚於目前時間" : "期末權益未知",
   }[summary.end_status];
-  const change = summary.change_twd;
+  // The return runs from the window's first observation to its last: one observation is
+  // no change at all, so its 0 proves nothing and is withheld.
+  const single = summary.observation_count < 2 || (summary.start_at !== null && summary.start_at === summary.end_at);
+  const change = single ? null : summary.change_twd;
+  const span = (summary.start_at ? "自 " + formatEventTime(summary.start_at) + " " : "") + "至 " + at;
   const lowerBound = summary.max_drawdown_status === "lower_bound" ? "至少 " : "";
   const drawdownKnown = summary.max_drawdown_status !== "unknown" && summary.max_drawdown_twd !== null;
   const current = summary.end_status === "current";
@@ -115,7 +119,7 @@ function equityFacts(equity: PortfolioEquityResponse | null, today: string): Fac
   return [
     { name: "模型權益（期末）", value: summary.end_status === "unknown" ? "—" : formatMoney(summary.end_equity_twd, false), note: endNote },
     { name: "區間模型報酬", value: change === null ? "—" : <><PnlTag value={change} /> <span className={pnlClass(change)}>{formatPercentValue(summary.return_pct, true)}</span></>,
-      note: afterNow ? "期末帳戶快照晚於目前時間" : summary.end_at ? "至最後觀測 " + at : undefined },
+      note: afterNow ? "期末帳戶快照晚於目前時間" : single && summary.change_twd !== null ? "區間內只有一筆觀測" : summary.end_at ? span : undefined },
     { name: "本區間最大回撤", value: drawdownKnown ? lowerBound + formatMoney(summary.max_drawdown_twd, false) + " · " + formatPercentValue(summary.max_drawdown_pct) : "—",
       note: drawdownKnown ? "高點自帳本開始起算 · 自本區間高點起算 " + lowerBound + formatMoney(summary.window_max_drawdown_twd, false)
         + (lowerBound ? "；有 " + summary.missed_gap_count + " 段漏觀測，實際可能更深" : "") : undefined },
@@ -170,9 +174,12 @@ function ClosedTradesPanel({ trades, scope }: { trades: HistoricalTradesResponse
 }
 
 // Why the trade charts have nothing to draw, in order; null when they have counted trades.
-function tradeChartEmpty(trades: HistoricalTradesResponse | null, performance: HistoricalPerformanceResponse, selection: TradeSelection | null, what: string): string | null {
+// The trades come newest first, so a capped read drops the oldest rows, the very ones
+// the known prefix counts: without a counted row among them nothing is said of the period.
+export function tradeChartEmpty(trades: HistoricalTradesResponse | null, performance: HistoricalPerformanceResponse, selection: TradeSelection | null, what: string): string | null {
   if (!trades || !selection) return "交易紀錄讀取失敗：" + what + "未知";
   if (performance.metrics.known_through_trading_date === null && trades.trades.length > 0) return "第一個交易日未確認：" + what + "未知";
+  if (!selection.counted.length && selection.capped) return "只載入最近 " + formatNumber(selection.loaded) + " 筆，其中沒有可計入的交易；較早的交易未載入，" + what + "未知";
   if (!selection.counted.length) return "這段期間沒有可計入的完整交易";
   return null;
 }
@@ -225,7 +232,7 @@ function PnlTrendPanel({ performance, period, setPeriod }: { performance: Histor
   const drawn = pnlBuckets(performance.daily, period, context).some((bucket) => bucket.netPnlTwd !== null);
   return (
     <Panel title="損益走勢" height={6} flush section="pnl-trend"
-      info="長條是每個交易日／週／月的扣費後淨損益（紅賺綠賠，附正負號）；灰點是完整交易筆數。只要一個期間含無法確認的交易日，整個期間標「未知」、不畫長條。期間含進行中的今天、帳本開始前的日子、第一個無法確認日之後的日子，或只有一部分落在所選區間內時，長條只加總已確認的日子，畫成淡色虛框並標「部分」。週六日與休市日不在橫軸上；夜盤歸到下一個交易日。">
+      info="長條是每個交易日／週／月的扣費後淨損益（紅賺綠賠，附正負號）；灰點是完整交易筆數。只要一個期間含無法確認的交易日，整個期間標「未知」、不畫長條。期間含進行中的今天、帳本開始前的日子、第一個無法確認日之後的日子、尚未到的日子，或只有一部分落在所選區間內時，長條只加總已確認的日子，畫成淡色虛框並標「部分」。週六日與休市日不在橫軸上；夜盤歸到下一個交易日。">
       <div className="chart-toolbar period-switch">
         <div className="button-group button-group-small" role="group" aria-label="彙總期間">
           {periods.map((value) => <button type="button" key={value} aria-pressed={period === value} onClick={() => setPeriod(value)}>{periodWord[value]}</button>)}
@@ -313,10 +320,10 @@ function PeriodPanel({ performance, period, today }: { performance: HistoricalPe
             {period === "day"
               ? days.slice(0, shown).map(day => (
                 <tr key={day.trading_date}>
-                  <td data-label="日期"><a className="text-link" href={routeHash(day.trading_date === today ? { name: "home" } : { name: "day", date: day.trading_date })}>{formatShortDate(day.trading_date)} {formatWeekday(day.trading_date)}</a></td>
+                  <td data-label="日期"><a className="text-link nowrap" href={routeHash(day.trading_date === today ? { name: "home" } : { name: "day", date: day.trading_date })}>{formatShortDate(day.trading_date)} {formatWeekday(day.trading_date)}</a></td>
                   <td data-label="淨損益"><PnlTag value={day.net_realized_pnl_twd} /></td>
                   <td data-label="筆數">{day.verified_trades === null ? "—" : `${formatNumber(day.verified_trades)} 筆`}{day.partial_records ? ` · 部分 ${formatNumber(day.partial_records)}` : ""}</td>
-                  <td data-label="狀態"><StatusBadge tone={dayTone(day, firstUnknown)}>{dayEvidenceLabel(day, firstUnknown)}</StatusBadge></td>
+                  <td data-label="狀態"><StatusBadge tone={dayTone(day, firstUnknown)} title={dayEvidenceNote(day, firstUnknown) ?? undefined}>{dayEvidenceLabel(day, firstUnknown)}</StatusBadge></td>
                 </tr>
               ))
               : buckets.slice(0, shown).map(bucket => <BucketRow key={bucket.key} bucket={bucket} />)}

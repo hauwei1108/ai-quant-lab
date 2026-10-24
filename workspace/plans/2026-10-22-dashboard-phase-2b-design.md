@@ -334,7 +334,7 @@ The 10-minute bound is a display bound, not evidence of health. 已開始 claims
 - `dayEvidenceLabel(point, firstUnknown)` [UX-R7]:
   - `closed` 已結算, `idle_flat` 帳本證明空手, `proven_without_marker` 無標記已證明;
   - `in_progress` 進行中, `unknown` 未知（{reason label}）, `pre_ledger` 帳本前;
-  - a known day after `firstUnknown` gets the suffix 「· 第一個未知日之後」.
+  - a known day after `firstUnknown` gets the short suffix 「（部分）」, so the narrow 期間明細 and 交易日 cells keep one line (dates do not wrap); `dayEvidenceNote` gives the reason, 第一個未知日（{date}）之後：只有當日淨損益，不計入累計, as the badge's and the flag's tooltip.
 
 **New `frontend/src/mark-reason.ts`** [FC-F9].
 
@@ -401,7 +401,7 @@ export function markTimeNote(capturedAt: string | null, basis: MarkBasis | null)
   | Row | Value | Note |
   |---|---|---|
   | 模型權益（期末） | by `end_status`, below | below |
-  | 區間模型報酬 | `PnlTag(change_twd)` and `formatPercentValue(return_pct, true)` in `pnlClass(change_twd)` | 至最後觀測 {formatEventTime(end_at)}. "—" when null; with `equity.end_after_now` the note is 期末帳戶快照晚於目前時間 [FC-F5] |
+  | 區間模型報酬 | `PnlTag(change_twd)` and `formatPercentValue(return_pct, true)` in `pnlClass(change_twd)` | 自 {formatEventTime(start_at)} 至 {formatEventTime(end_at)}, naming both ends of the change. "—" when null; with `equity.end_after_now` the note is 期末帳戶快照晚於目前時間 [FC-F5]. "—" with the note 區間內只有一筆觀測 when `observation_count < 2` or `start_at === end_at`: a change over one point is 0 by construction, not evidence that nothing moved |
   | 本區間最大回撤 [FC-F8, CT-F7] | `formatMoney(max_drawdown_twd, false)` and `formatPercentValue(max_drawdown_pct)`, prefixed 至少 when `max_drawdown_status==="lower_bound"`. "—" when `unknown` | 高點自帳本開始起算 · 自本區間高點起算 {至少 }{formatMoney(window_max_drawdown_twd, false)}; with `lower_bound`, also 有 {missed_gap_count} 段漏觀測，實際可能更深 |
   | 目前回撤 / 期末回撤 [FC-F4] | see the rule below | |
   | 區間淨損益 | `PnlTag(metrics.net_realized_pnl_twd)` | 已實現損益 − 已知費用; when `first_unknown_trading_date` is set: 至 {known_through_trading_date ?? "—"}（之後有無法確認的交易日） [FC-F15] |
@@ -462,6 +462,7 @@ The `p.chart-note` lists only the facts that apply:
 - **Empty states, in order:**
   - `trades === null` → 交易紀錄讀取失敗：分布未知.
   - `metrics.known_through_trading_date === null` while rows were loaded → 第一個交易日未確認：分布未知 [FC-F3].
+  - No counted trade in a capped read → 只載入最近 {loaded} 筆，其中沒有可計入的交易；較早的交易未載入，分布未知. The trades come newest first, so a capped read drops the oldest rows, the ones the known prefix counts; the period is not claimed empty.
   - No counted trade → 這段期間沒有可計入的完整交易.
 - **Chart.** `PnlDistributionChart` (`data-chart="pnl-distribution"`).
 - **Note** (`data-testid="distribution-note"`):
@@ -607,7 +608,7 @@ The `明細 ›` dialog action stays.
 *List row meta* (`strategy-row-meta`) [FC-F3]:
 - It appends " · 淨 {signed text in pnlClass} · {n} 筆".
 - When `netPnlTwd`/`trades` is null, it appends " · 淨 — · — 筆".
-- When `selection.capped` or `excluded.after_first_unknown > 0` for that strategy, it adds " · 部分".
+- When `selection.capped` or `uncountedResults(excluded) > 0` for that strategy, it adds " · 部分". `uncountedResults` adds the `partial`, `no_net`, `day_not_known` and `after_first_unknown` rows: every closed model-ledger trip whose result the figures miss. A trip exiting on the first unknown day itself (rule 5 classes it `day_not_known` before rule 6) is past the known prefix as much as one exiting a day later.
 - When either secondary read failed, it appends " · 淨 —".
 
 *Paper 績效 panel facts:*
@@ -619,7 +620,7 @@ The `明細 ›` dialog action stays.
 - 最大已實現回撤（依已確認交易日）.
 - 最近出場日.
 
-A strategy with no counted row shows 0 筆 and 淨 0 only when three conditions all hold: `known_through_trading_date` is set, the selection is not capped, and the strategy has no `after_first_unknown` rows. Otherwise it shows "—".
+A strategy with no counted row shows 0 筆 and 淨 0 only when three conditions all hold: `known_through_trading_date` is set, the selection is not capped, and `uncountedResults(excluded) === 0` for the strategy. Otherwise it shows "—", and the 完整交易 note names the rules its trips failed.
 
 *From the server row* (`StrategyPerformance`) only: 使用次數 (`usage_count`) and 最近使用 (`last_used_at`).
 
@@ -645,11 +646,12 @@ The server's `strategies[].net_realized_pnl_twd`, `win_rate`, `profit_factor`, `
 **Loader.** A new `useLogsFeed(tradingDate, nonce)` in `use-dashboard-data.ts`, plus pure helpers in the new `frontend/src/workspace/log-pages.ts`.
 - `loadLogs` becomes `loadLogs(limit, beforeSequence?, tradingDate?, signal?)`. It has no caller today (F2), so nothing else changes.
 - The newest page is `loadLogs(200, undefined, tradingDate || undefined, signal)`, read on every nonce and every filter change.
-- 載入更早 calls `loadLogs(200, lastPage.next_before_sequence, tradingDate, signal)` and appends the page to `older[]`.
-- `mergeLogPages(newest: LogsResponse, older: LogsResponse[], firstOlderBefore: number | null): { rows: LogRow[]; older: LogsResponse[]; reset: boolean }`:
+- 載入更早 calls `loadLogs(200, lastPage.next_before_sequence, tradingDate, signal)` and appends the page to the loaded range (`joinOlderPage`). A page whose `source.status` is not `available` is not appended: it is the error line 較早紀錄讀取失敗：更早的日誌未知，不是沒有, and 載入更早 stays (a failed read is never 已到最早紀錄).
+- `joinLogPages(newest: LogsResponse, join: LogJoin): { rows: LogRow[]; join: LogJoin; reset: boolean }`, where `LogJoin` holds the older pages, the rows of earlier newest pages the current one no longer holds, and the newest page it was last joined to (`base`):
   - Rows are deduplicated by `sequence` and sorted ascending (oldest first, as FreqUI).
-  - Older pages are kept only when `newest.next_before_sequence === null || newest.next_before_sequence <= firstOlderBefore`, meaning the new first page still reaches the loaded older range.
-  - Otherwise the older pages are dropped, `reset:true` is returned, and the toolbar shows 有大量新紀錄，已重新從最新開始.
+  - A newest page read again replaces `base`, whose rows stay loaded. `base` covered every row up to its `source.tail_sequence`, so the join holds when `newest.next_before_sequence === null || newest.next_before_sequence <= base.tail_sequence + 1`. One new row therefore adds one line; the tail, not the top row, is the bound, because rows of other days or replay rows fall in between under a filter.
+  - Otherwise more than a page of rows came in between: the older pages are dropped, `reset:true` is returned, and the toolbar shows 有大量新紀錄，已重新從最新開始.
+  - A newest page that is not `available` changes nothing; the next readable page is joined to the last one shown.
 - A `trading_date` change discards the older pages.
 
 **Toolbar:**
@@ -783,7 +785,7 @@ export function afterFirstUnknown(point: PerformancePoint, firstUnknown: string 
 export function weekStart(tradingDate: string): string;   // the Monday, by UTC date arithmetic on "YYYY-MM-DD"
 export function bucketKey(period: Period, tradingDate: string): string; // day: the date; week: weekStart; month: "YYYY-MM"
 export type BucketStatus = "complete" | "partial" | "unknown" | "in_progress" | "pre_ledger";
-export type PartialReason = "in_progress" | "pre_ledger" | "after_first_unknown" | "window_edge";
+export type PartialReason = "in_progress" | "pre_ledger" | "after_first_unknown" | "window_edge" | "not_ended";
 export interface BucketContext { firstUnknown: string | null; from: string; to: string } // metrics.first_unknown_trading_date, requested_from, requested_to
 export interface PnlBucket {
   key: string; period: Period;
@@ -793,7 +795,7 @@ export interface PnlBucket {
   partialReasons: PartialReason[];
   netPnlTwd: number | null;            // sum over known days; null unless complete or partial
   verifiedTrades: number | null;       // same rule
-  knownDays: number; unknownDays: number; inProgressDays: number; preLedgerDays: number; afterUnknownDays: number;
+  knownDays: number; unknownDays: number; inProgressDays: number; preLedgerDays: number; futureDays: number; afterUnknownDays: number;
   unknownReasons: string[];            // distinct unknown_reason codes, in date order
 }
 export function pnlBuckets(daily: PerformancePoint[], period: Period, context: BucketContext): PnlBucket[];
@@ -803,7 +805,7 @@ export function pnlBuckets(daily: PerformancePoint[], period: Period, context: B
 - A week is the Monday-to-Friday trading week, keyed by its Monday. This equals the ISO week; keying by date avoids ISO week-year edge cases at New Year.
 - A month is the calendar month of `trading_date`.
 - `trading_date` is the cycle trading day. A Friday night session therefore belongs to Monday's bucket, and a month-end night session can belong to the next month. The ⓘ says so.
-- Buckets come out in ascending `key` order. Only days of kind `skip` are left out. A bucket made only of `skip` days is not emitted.
+- Buckets come out in ascending `key` order. Only days of kind `skip` are left out. A bucket made only of `skip` days is not emitted. A `future` day still counts in `futureDays` of the bucket its earlier days opened.
 
 **Bucket status, applied in order:**
 1. `unknownDays > 0` → `unknown`. `netPnlTwd` and `verifiedTrades` are null. This is the plan rule: a bucket containing an unknown day is wholly UNKNOWN.
@@ -813,10 +815,11 @@ export function pnlBuckets(daily: PerformancePoint[], period: Period, context: B
    - `preLedgerDays > 0` → `pre_ledger`.
    - `afterUnknownDays > 0` → `after_first_unknown` [FC-F6].
    - For week and month, `periodFrom < context.from || periodTo > context.to` → `window_edge` [FC-F18].
+   - `futureDays > 0` → `not_ended` (期間尚未結束): a custom range may end after today, and the tooltip's day count includes the days to come.
 4. Otherwise → `complete`.
 
 **Why `in_progress` is partial and not unknown.**
-- The current cycle day is always `in_progress`; after 15:00 it is already the next trading day.
+- The current cycle day is `in_progress` until its end-of-day marker; after 15:00 it is already the next trading day. Between the marker and 15:00 it is `closed`, so a period that is still running is held partial by its `future` days (`not_ended`) or by the window edge, never by `in_progress` alone.
 - If it made the bucket unknown, the current week and month would never show a value.
 - `partial` sums only the proven days, is drawn hatched-light and is labelled 部分, so it is never read as a full period.
 - A pre-ledger day is not unknown (Owner decision 2026-10-20 item 1), but its period is "部分", as that decision requires.
@@ -881,7 +884,7 @@ export interface StrategyStats {
   netPnlTwd: number | null;
   winRate: number | null; profitFactor: number | null; averageWinTwd: number | null; averageLossTwd: number | null;
   maxRealizedDrawdownTwd: number | null; lastExitDate: string | null;
-  partial: boolean;                    // capped, or after_first_unknown rows for this strategy
+  partial: boolean;                    // capped, or uncountedResults(excluded) > 0 for this strategy
   excluded: Record<TradeExclusion, number>;
 }
 export function strategyStats(selection: TradeSelection, performance: HistoricalPerformanceResponse): Map<string, StrategyStats>;
@@ -1148,9 +1151,16 @@ Unreachability cannot be proven: the Owner-launched Trial (`paper-day session`) 
 ```go
 // withObservationMark withholds a non-Portfolio position's unrealized P&L and
 // mark price when its own observation time is not a known mark for the
-// requested date under the Portfolio rule; a flat observation is unaffected.
+// requested date under the Portfolio rule; as in that rule the pending order
+// comes first, so a flat observation while an order of its cycle may still
+// fill is withheld as pending_order (amended after the final review, GO-1).
 func (d dashboardData) withObservationMark(p positionEvidence) positionEvidence {
-	if !p.known || p.contracts == 0 {
+	if !p.known {
+		return p
+	}
+	pending := d.agent.orderPending(p.cycleID)
+	if p.contracts == 0 {
+		if pending { /* unrealized, current price nil; unverified; markUnknown; pending_order */ }
 		return p
 	}
 	var snapshot *multidaypaper.AccountSnapshot
@@ -1259,12 +1269,12 @@ The `internal/operationlog` pragma order is a Runtime write path, so its fix is 
 
 **Tests.**
 - **`v1_golden_test.go` and `testdata/v1-golden/{full,no_ledger}.json`** [ST-F2]:
-  - Re-key the stored bodies by script, without regenerating any value. `/today?trading_date=D` (minus its `system_status` member), `/position?trading_date=D` and `/timeline?trading_date=D` become `/history/day?trading_date=D#today`, `#position` and `#timeline`.
-  - Drop the `/history/bounds`, `/trades?…` and `/system-status?…` keys.
+  - Re-key the stored bodies by script, without regenerating any value. `/today?trading_date=D`, `/position?trading_date=D`, `/timeline?trading_date=D` and `/system-status?trading_date=D` become `/history/day?trading_date=D#today`, `#position`, `#timeline` and `#system_status`.
+  - Drop the `/history/bounds` and `/trades?…` keys.
   - The test serves `/history/day?trading_date=D` once per date and compares each sub-object.
   - Keep `/history/operations` until Stage 7.
   - Delete the `/trades` normalizer branch (`:114-125`) and re-key `v1GoldenCorrections` (`:147-160`).
-  - `system_status` is not compared, because `/history/day` reads Operation Log mode-mismatch warnings from the whole history (F13). Its reasons stay covered by `evidence_cache_test` (`runtime_event_chain_invalid` on `/history/day`).
+  - `system_status` is compared too (it was first left out, which dropped every check of `pnl_observation_unavailable` but 09-22; restored after the final review, GO-2). `/history/day` reads Operation Log mode-mismatch warnings from the whole history (F13), so `v1GoldenCorrections` adds `operation_log_mode_mismatch` to every day's reasons (a warning), and `pnl_observation_unavailable` on the full fixture's 09-22, whose held lot loses its mark.
 - **`history_test.go`:**
   - delete `TestDailyAndHistoricalDayShareOneEvidenceProjection` (`:123-160`);
   - move `TestHistoricalModeIsolation` (`:58-63`, `:244-252`) to `HistoricalPerformance(range=all)` `AvailableFrom`/`AvailableTo`;
@@ -1442,7 +1452,7 @@ Changing `/history/strategies` to the Owner rules would change field meanings (a
     - **(b)** `scenarioWorld("completed")` and `"unknown-day"` (imported from `../preview/scenarios`).
 
     It asserts that Σ net = `metrics.net_realized_pnl_twd` and that Σ trades = the histogram count = `metrics.verified_trades`.
-- **`mergeLogPages`:** overlap kept, gap reset, dedupe, ascending order.
+- **`joinLogPages`:** one new row and a full page of new rows kept, one row more reset, two ticks in a row, the tail bound under a 交易日 filter, an unavailable newest page, dedupe, ascending order.
 - **`pickRuntimeCommand`/`runtimeSummary`** [FC-F1, UX-R1, UX-R2, FC-F17]:
   - loading, failed, `not_configured`, `unavailable`, no portfolio item;
   - each `last_process_result`;
@@ -1639,7 +1649,8 @@ Changing `/history/strategies` to the Owner rules would change field meanings (a
 - `as_of` after now → `snapshot_after_now`;
 - a runtime event `agent_entry_reconciled` → the same;
 - a `tmf.audit` residual position read on a later date → `session_close_not_covered`;
-- a flat observation → unchanged.
+- a flat observation → unchanged; a flat observation while the cycle's entry or exit order has no terminal state → `pending_order`, contracts 0 with unrealized, current price and the day's current unrealized null (the frontend reads an unverified 0 as UNKNOWN, not 空手); once a reconciled `agent_end_of_day_safety_completed` follows, its flat row is shown verified.
+- **Closing the orders.** A broker-side cancel the session sees only through `refreshPending` writes no journal row, so without an end such a day would stay `pending_order` for good. A reconciled `agent_end_of_day_safety_completed` ends the cycle's orders seen so far (`closeOrders`): the safety run records it only after `RecoverPendingForRiskReduction` found the entry no longer working (or cancelled it) and `Reconcile` found the book flat. The day result (`paper.agent_session.day_result`) does not: it is recorded on a flat, reconciled book also when `CancelPending` failed.
 
 `TestEquityEndAfterNowIsUnknown`:
 - now 09:05:30 → `unknown`, with `CurrentDrawdownTWD`, `ChangeTWD` and `ReturnPct` nil [FC-F5], `equity.end_after_now`, `partial`, and `EndEquityTWD` = the last point;
@@ -1807,7 +1818,7 @@ Stages that change `frontend/src` run `node scripts/dashboard.mjs build` and com
   - The entry pin sits at the ledger's open-confirmation time, not the fill time. The pin label, the tooltip and the chart note say so.
   - There is no price line and no entry-price line. A stop segment is drawn only between two recorded pins.
 - **Test coverage after #119 and Stage 7.**
-  - The v1 golden keeps pinning `today` (without `system_status`), `position` and `timeline` through `/history/day`. `system_status` is pinned only by the unit tests. The Operations events lose their golden together with the route.
+  - The v1 golden keeps pinning `today`, `position`, `timeline` and `system_status` through `/history/day`, with the whole-history mode mismatch as a correction. The Operations events lose their golden together with the route.
   - Warm-ups that move from bounds to `HistoricalTrades(limit=1)` may change Go test runtime. `internal/dashboard` takes 141 s today, and the CI job allows 10 minutes. The measured runtime is `not_observed`.
 - **Bundle size.** Four option modules and `aggregate.ts` are expected to add tens of kilobytes against 203 KB of headroom. The artifact check fails the build when the budget is exceeded.
 

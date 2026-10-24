@@ -19,7 +19,7 @@ const countAxisWidth = 34;
 // Words shared by the chart, its label and the period table.
 export const periodWord: Record<Period, string> = { day: "日", week: "週", month: "月" };
 export const bucketStatusWord: Record<BucketStatus, string> = { complete: "已確認", partial: "部分", unknown: "未知", in_progress: "進行中", pre_ledger: "帳本前" };
-export const partialReasonWord: Record<PartialReason, string> = { in_progress: "含進行中的今天", pre_ledger: "含帳本前的日子", after_first_unknown: "第一個未知日之後", window_edge: "只含區間內的日子" };
+export const partialReasonWord: Record<PartialReason, string> = { in_progress: "含進行中的今天", pre_ledger: "含帳本前的日子", after_first_unknown: "第一個未知日之後", window_edge: "只含區間內的日子", not_ended: "期間尚未結束" };
 const dateParts = (date: string) => date.split("-").map(Number);
 
 /** The bucket's axis label: MM/DD for a day or a week's Monday, YYYY/MM for a month. */
@@ -55,10 +55,11 @@ function bucketNotes(bucket: PnlBucket): string[] {
   if (bucket.preLedgerDays > 0) notes.push("帳本開始前 " + bucket.preLedgerDays + " 日不計");
   if (bucket.partialReasons.includes("after_first_unknown")) notes.push("第一個未知日之後（部分）");
   if (bucket.partialReasons.includes("window_edge")) notes.push("區間只含 " + bucketSpanText(bucket));
+  if (bucket.futureDays > 0) notes.push("尚未到的 " + bucket.futureDays + " 日不計");
   return notes;
 }
 
-const totalDays = (bucket: PnlBucket) => bucket.knownDays + bucket.unknownDays + bucket.inProgressDays + bucket.preLedgerDays;
+const totalDays = (bucket: PnlBucket) => bucket.knownDays + bucket.unknownDays + bucket.inProgressDays + bucket.preLedgerDays + bucket.futureDays;
 const bandLabels: Partial<Record<BucketStatus, string>> = { unknown: "未知", in_progress: "進行中", pre_ledger: "帳本前" };
 
 /** The grouped tooltip of one bucket. */
@@ -87,6 +88,9 @@ function bandRuns(buckets: PnlBucket[]): Array<{ status: BucketStatus; first: st
   return runs;
 }
 
+/** More categories than this draw no visible tick mark (they stay for the bands). */
+const denseTicks = 40;
+
 /** A band's label is drawn when its run covers at least 3 buckets or the chart has at most 12. */
 const labelledBand = (length: number, buckets: number) => length >= 3 || buckets <= 12;
 
@@ -107,7 +111,11 @@ export function pnlTrendOption(buckets: PnlBucket[], period: Period, palette: Ch
       const bucket = buckets[(first as { dataIndex?: number } | undefined)?.dataIndex ?? -1];
       return bucket ? bucketTooltip(bucket, markersOf(params)) : "";
     }),
+    // A tick at every category: ECharts places a band's edges on the category ticks, and on
+    // a thinned axis (37 days in 470px) a category without its tick collapses a one-day band
+    // to nothing or moves its edge onto the neighbour. Dense days draw the ticks at length 0.
     xAxis: topAxis(palette, { type: "category", data: buckets.map((bucket) => bucket.key), axisLine: { onZero: false, lineStyle: { color: palette.lineStrong } },
+      axisTick: { show: true, interval: 0, length: buckets.length > denseTicks ? 0 : 5, lineStyle: { color: palette.lineStrong } },
       axisLabel: { formatter: (value: string) => bucketAxisLabel(period, value) } }, (value) => {
       const bucket = buckets.find((item) => item.key === String(value));
       return bucket ? bucketTitle(bucket) : String(value);

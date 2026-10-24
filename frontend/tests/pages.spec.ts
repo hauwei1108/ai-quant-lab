@@ -152,11 +152,17 @@ test("strategies: the list on the left selects the rules, the Paper performance 
 });
 
 test("strategies: after the first unknown day a strategy's figures are partial, and a count it cannot prove is —, not 0", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?scenario=unknown-day#/strategies");
   const rows = section(page, "strategy-list").getByRole("button");
   const paper = section(page, "strategy-paper");
   await expect(rows.nth(0).locator(".strategy-row-meta")).toHaveText("1.0.0 · TMF · 日盤 · 淨 +4,220 TWD · 14 筆 · 部分");
   await expect(paper.getByTestId("strategy-excluded")).toHaveText("不計入：部分紀錄 0 · 未平倉 0 · 交易日未確認 1 · 第一個未知日（2026-08-12）之後 4");
+  // Every fact and the exclusion line are in view: the panel grows instead of scrolling inside, and the rules beside it match its height.
+  expect(await paper.locator(".panel-body").evaluate(element => element.scrollHeight <= element.clientHeight)).toBe(true);
+  const [rulesBox, paperBox, excludedBox] = await Promise.all([boxOf(section(page, "strategy-rules")), boxOf(paper), boxOf(paper.getByTestId("strategy-excluded"))]);
+  expect(excludedBox.y + excludedBox.height).toBeLessThanOrEqual(paperBox.y + paperBox.height);
+  expect(Math.abs(rulesBox.height - paperBox.height)).toBeLessThan(1);
   await expect(paper.locator(".fact", { hasText: "舊 Paper／其他程式紀錄" })).toContainText("2 筆");
   await expect(paper.locator(".fact", { hasText: "完整交易" })).toContainText("部分");
   // The swing strategy's only trip exited after the first unknown day: nothing is proven for it.

@@ -174,18 +174,22 @@ window shown.
   has the period and its trading days by class (已確認, then 未知 and 帳本前 when
   not zero). The days follow the Owner day rules of read model v2. The left 8
   columns are the summary (12 "name: value" facts, the model equity first: end
-  equity by `end_status`, the period's model return, the window's maximum drawdown
+  equity by `end_status`, the period's model return from its first observation to
+  its last (— when the window has one observation), the window's maximum drawdown
   with "至少" for a lower bound, and the current drawdown, which is — unless the
   window ends on the current cycle day and the end is current; a past window shows
   期末回撤 at its end), the period's trades (10 a page), a scatter of the counted
-  trades (exit time × net P&L, circle long, diamond short) and the period table.
+  trades (exit time × net P&L, circle long, diamond short; a capped read without a
+  counted trade says the older trades were not loaded, not that none exist) and the
+  period table.
   The right 4 columns are the P&L bars, the cumulative step line, the model equity
   and drawdown (stretched so both columns end together; gaps break the line) and a
   histogram of the counted trades (fixed TWD bins anchored at 0, unique labels). A
   日｜週｜月 toggle switches the bars and the period table without a new read: a
   bucket holding an unknown day has no bar and a grey band over its whole
   category; one holding today's in-progress day, pre-ledger days, days after the
-  first unknown day or cut by the window edge sums its known days, is drawn light
+  first unknown day or days still to come (a custom range past today), or cut by
+  the window edge, sums its known days, is drawn light
   with a dashed frame and is labelled 部分. The counted trades are the summary's
   complete trades (closed, complete model-ledger trips exiting on a known day up
   to the first unknown day); every other row is named in the chart notes. The
@@ -216,8 +220,10 @@ window shown.
   `/history/performance` and `/history/trades` (500 rows): each strategy's Paper
   figures (net, count, win rate, profit factor, averages, drawdown over the proven
   days) are computed from the same counted trades as the performance page, so the
-  rows add up to its totals; a capped selection or rows after the first unknown day
-  mark them 部分, and a count that cannot be proven is "—", not 0. Old Paper and
+  rows add up to its totals; a capped selection or a closed trip the figures miss
+  (an incomplete record, or an exit on the first unknown day, an unproven day or
+  after the first unknown day) marks them 部分, and a count that cannot be proven
+  is "—", not 0. Old Paper and
   other-program records are a separate count linked to 交易紀錄, and the rows each
   rule left out are listed. When either secondary read fails the figures read
   績效讀取失敗 and the list shows 淨 —. The server row's own net, ratios, drawdown and
@@ -230,8 +236,11 @@ window shown.
   failures orange and rows with an invalid field amber, each "component - stage"
   with its error code and duration. The newest 200 rows are read on every tick;
   載入更早 adds the 200 before the oldest loaded row (by `before_sequence`) and says
-  when the first row is reached, and when many new rows push the newest page past
-  the loaded ones it starts over from the newest. The 交易日 filter is the route's
+  when the first row is reached; an older page the server could not read is an
+  error line, never the first row. A tick keeps the rows of the newest page it
+  replaces, so the loaded rows grow with the new ones; only when more than a page
+  of rows came in between (the new page no longer reaches the replaced page's
+  `tail_sequence`) does it start over from the newest. The 交易日 filter is the route's
   date (執行原因 → on the home page presets it); the status filter counts only the
   loaded rows and never claims a period has none. The server's caveats are shown as
   sent: dropped rows (the writer's queue), the scan limit, hidden replay rows, nulled
