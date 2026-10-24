@@ -33,8 +33,9 @@ paper_state() {
 if live_row=$(dk inspect --format '{{.State.Status}} {{.State.StartedAt}}' "$live_container" 2>/dev/null); then
   read -r live_state live_started <<<"$live_row" || true
   # A record that cannot be written still alerts (live_ran_detected), and
-  # every later run alerts again until it is written.
-  if test -n "${live_started:-}" && test "$live_started" != "$never_started" && ! test -e "$live_ran"; then
+  # every later run alerts again until it is written; one left empty by a
+  # failed write counts as not written here (Go refuses a restage on it).
+  if test -n "${live_started:-}" && test "$live_started" != "$never_started" && ! test -s "$live_ran"; then
     live_ran_detected=1
     if printf '%s\n' "$live_started" > "$live_ran" 2>/dev/null; then
       live_ran_recorded=1

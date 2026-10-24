@@ -212,6 +212,13 @@ class WatchdogTests(unittest.TestCase):
             self.assertEqual((alerts[0]["live_ran_detected"], alerts[0]["live_ran_recorded"]), (True, False))
         self.assertFalse(unwritable.exists())
 
+    def test_an_empty_live_ran_record_left_by_a_failed_write_is_written_again(self) -> None:
+        (self.state_dir / "live.ran").write_text("")
+        code, _, alerts = self.run_watchdog({"aiql-operational": self.paper("running", "healthy"), "aiql-live": self.live("exited", "2026-10-23T02:00:00Z")})
+        self.assertEqual(code, 1)
+        self.assertEqual((alerts[0]["live_ran_detected"], alerts[0]["live_ran_recorded"]), (True, True))
+        self.assertEqual((self.state_dir / "live.ran").read_text(), "2026-10-23T02:00:00Z\n")
+
     def test_an_absent_live_is_stopped_and_a_healthy_paper_passes(self) -> None:
         code, calls, alerts = self.run_watchdog({"aiql-operational": self.paper("running", "healthy")})
         self.assertEqual((code, self.heals(calls), alerts), (0, 0, []))

@@ -99,11 +99,6 @@ func (c *Controller) Heal(ctx context.Context) (map[string]any, error) {
 			out["broker"] = "listening"
 			return out, nil
 		}
-		// A safety close that began while the Broker was probed owns its repair.
-		if recoveryExists(c.recovery.gate) {
-			out["reason"] = "recovery_gate"
-			return out, nil
-		}
 		if _, err := hostRun(ctx, c.cfg, "broker_restart_failed", 60*time.Second, "systemctl", "restart", hostBrokerUnit); err != nil {
 			return nil, err
 		}

@@ -231,8 +231,9 @@ func TestHealWithInvalidEvidenceOnlyRepairsAHostBrokerThatIsNotListening(t *test
 			t.Fatalf("result=%v err=%v", result, err)
 		}
 	})
-	// A safety close that creates its Gate while heal probes the Broker owns
-	// the Broker repair; heal does not restart it underneath.
+	// A failed tick's safety close can create its Gate while heal probes the
+	// Broker. That close does not repair the Broker itself, so heal's repair
+	// beside invalid evidence goes ahead; Paper is still never restarted.
 	t.Run("gate_appears_during_broker_probe", func(t *testing.T) {
 		f, c, _ := healHost(t)
 		record(f)
@@ -249,7 +250,7 @@ func TestHealWithInvalidEvidenceOnlyRepairsAHostBrokerThatIsNotListening(t *test
 			}
 		}
 		result, err := c.Heal(context.Background())
-		if err != nil || result["reason"] != "recovery_gate" || f.count("systemctl restart") != 0 || f.count("docker restart") != 0 {
+		if err != nil || result["reason"] != "evidence_invalid" || result["broker"] != "restarted" || f.count("systemctl restart aiql-host-broker.service") != 1 || f.count("docker restart") != 0 {
 			t.Fatalf("result=%v err=%v calls=%v", result, err, f.calls)
 		}
 	})
