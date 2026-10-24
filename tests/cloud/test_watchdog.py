@@ -197,10 +197,20 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertNotIn("docker stop -t 20 aiql-live", calls)
         self.assertTrue((self.state_dir / "live.ran").exists())
-        self.assertEqual((alerts[0]["live_skeleton_stopped"], alerts[0]["live_ran_recorded"]), (True, True))
+        self.assertEqual((alerts[0]["live_skeleton_stopped"], alerts[0]["live_ran_detected"], alerts[0]["live_ran_recorded"]), (True, True, True))
         # The record stays; later runs do not alert on it again.
         code, _, alerts = self.run_watchdog(containers)
         self.assertEqual((code, alerts), (0, []))
+
+    def test_a_live_ran_record_that_cannot_be_written_alerts_on_every_run(self) -> None:
+        unwritable = self.tmp / "missing-dir/live.ran"
+        self.script.write_text(self.script.read_text().replace(f"live_ran={self.state_dir}/live.ran", f"live_ran={unwritable}"))
+        containers = {"aiql-operational": self.paper("running", "healthy"), "aiql-live": self.live("exited", "2026-10-23T02:00:00Z")}
+        for _ in range(2):
+            code, _, alerts = self.run_watchdog(containers)
+            self.assertEqual(code, 1)
+            self.assertEqual((alerts[0]["live_ran_detected"], alerts[0]["live_ran_recorded"]), (True, False))
+        self.assertFalse(unwritable.exists())
 
     def test_an_absent_live_is_stopped_and_a_healthy_paper_passes(self) -> None:
         code, calls, alerts = self.run_watchdog({"aiql-operational": self.paper("running", "healthy")})

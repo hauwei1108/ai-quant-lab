@@ -231,4 +231,47 @@ func TestHealWithInvalidEvidenceOnlyRepairsAHostBrokerThatIsNotListening(t *test
 			t.Fatalf("result=%v err=%v", result, err)
 		}
 	})
+	// A safety close that creates its Gate while heal probes the Broker owns
+	// the Broker repair; heal does not restart it underneath.
+	t.Run("gate_appears_during_broker_probe", func(t *testing.T) {
+		f, c, _ := healHost(t)
+		record(f)
+		if err := os.MkdirAll(filepath.Dir(c.recovery.gate), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		f.brokerActive, f.listening = false, false
+		f.health = []string{"running unhealthy"}
+		f.commandHook = func(text string) {
+			if text == "systemctl is-active --quiet aiql-host-broker.service" {
+				if err := os.WriteFile(c.recovery.gate, []byte("{}"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		result, err := c.Heal(context.Background())
+		if err != nil || result["reason"] != "recovery_gate" || f.count("systemctl restart") != 0 || f.count("docker restart") != 0 {
+			t.Fatalf("result=%v err=%v calls=%v", result, err, f.calls)
+		}
+	})
+	// The evidence record goes away while heal runs (the Owner repaired the
+	// data): the unconfirmed stop still keeps heal from restarting anything.
+	t.Run("evidence_removed_mid_heal", func(t *testing.T) {
+		f, c, _ := healHost(t)
+		record(f)
+		if err := os.MkdirAll(ownerStoppedPath(f.cfg), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		f.listening = false
+		f.health = []string{"running healthy"}
+		evidence := filepath.Join(f.cfg.Root, "paper", "runtime", "runtime.sqlite3.chain-invalid.json")
+		f.commandHook = func(text string) {
+			if text == "systemctl is-active --quiet aiql-host-broker.service" {
+				_ = os.Remove(evidence)
+			}
+		}
+		result, err := c.Heal(context.Background())
+		if err != nil || result["reason"] != "paper_state_unknown" || f.count("docker restart") != 0 || f.count("systemctl restart") != 0 || recoveryExists(evidence) {
+			t.Fatalf("result=%v err=%v calls=%v", result, err, f.calls)
+		}
+	})
 }

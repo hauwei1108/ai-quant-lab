@@ -3,6 +3,7 @@ set -euo pipefail
 paper_healthy=0
 paper_owner_stopped=0
 live_stopped=1
+live_ran_detected=0
 live_ran_recorded=0
 paper_container=aiql-operational
 live_container=aiql-live
@@ -31,9 +32,13 @@ paper_state() {
 # cannot inspect is also sent a stop, which leaves a stopped skeleton as it is.
 if live_row=$(dk inspect --format '{{.State.Status}} {{.State.StartedAt}}' "$live_container" 2>/dev/null); then
   read -r live_state live_started <<<"$live_row" || true
+  # A record that cannot be written still alerts (live_ran_detected), and
+  # every later run alerts again until it is written.
   if test -n "${live_started:-}" && test "$live_started" != "$never_started" && ! test -e "$live_ran"; then
-    live_ran_recorded=1
-    printf '%s\n' "$live_started" > "$live_ran" 2>/dev/null || true
+    live_ran_detected=1
+    if printf '%s\n' "$live_started" > "$live_ran" 2>/dev/null; then
+      live_ran_recorded=1
+    fi
   fi
   case "${live_state:-}" in
     created|exited|dead) ;;
@@ -90,7 +95,7 @@ if test -s /srv/aiql/deployments/paper.current; then
     fi
   fi
 fi
-if { test "$paper_healthy" -eq 1 || test "$paper_owner_stopped" -eq 1; } && test "$live_stopped" -eq 1 && test "$live_ran_recorded" -eq 0; then
+if { test "$paper_healthy" -eq 1 || test "$paper_owner_stopped" -eq 1; } && test "$live_stopped" -eq 1 && test "$live_ran_detected" -eq 0; then
   exit 0
 fi
 # There is no cloud metric: the failed unit and this err-priority journal line
@@ -100,7 +105,8 @@ fi
 paper_json=false; test "$paper_healthy" -eq 1 && paper_json=true
 owner_json=false; test "$paper_owner_stopped" -eq 1 && owner_json=true
 live_json=false; test "$live_stopped" -eq 1 && live_json=true
+detected_json=false; test "$live_ran_detected" -eq 1 && detected_json=true
 ran_json=false; test "$live_ran_recorded" -eq 1 && ran_json=true
-printf '{"service":"AI Quant Lab Paper","component":"host","status":"failed","paper_container_healthy":%s,"paper_stopped_by_owner":%s,"live_skeleton_stopped":%s,"live_ran_recorded":%s,"observed_at":"%s","transaction_authority":false,"live_effect":"none"}\n' \
-  "$paper_json" "$owner_json" "$live_json" "$ran_json" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | systemd-cat -t aiql-alert -p err || true
+printf '{"service":"AI Quant Lab Paper","component":"host","status":"failed","paper_container_healthy":%s,"paper_stopped_by_owner":%s,"live_skeleton_stopped":%s,"live_ran_detected":%s,"live_ran_recorded":%s,"observed_at":"%s","transaction_authority":false,"live_effect":"none"}\n' \
+  "$paper_json" "$owner_json" "$live_json" "$detected_json" "$ran_json" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | systemd-cat -t aiql-alert -p err || true
 exit 1
