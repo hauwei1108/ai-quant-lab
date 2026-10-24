@@ -9,17 +9,17 @@ import (
 	"strings"
 )
 
-// Operation Log details reach the browser only through this allowlist. It is
-// the Host log uploader's sanitize_details (deploy/host/agent_paper_log_uploader.py)
-// without the free-text rationale: the same keys with the same value checks,
-// including the rule that failure_kind, elapsed_ms and provider_code count
-// only beside a valid Broker snapshot failure_stage/exception_type pair. The
-// operationlog writer's forbidden key pattern removes anything left that
-// could name a secret, token, account or address; a value the writer already
-// redacted ("[REDACTED]") marks the row redacted and is never sent; nested
-// objects and unknown keys are dropped and counted. The case table in
-// testdata/log-allowlist-cases.json is shared with the uploader's own test
-// (tests/cloud/test_dashboard_log_allowlist.py).
+// Operation Log details reach the browser only through this allowlist. It was
+// ported from the retired Host log uploader's sanitize_details without the
+// free-text rationale, and is now the only implementation: the same keys with
+// the same value checks, including the rule that failure_kind, elapsed_ms and
+// provider_code count only beside a valid Broker snapshot
+// failure_stage/exception_type pair. The operationlog writer's forbidden key
+// pattern removes anything left that could name a secret, token, account or
+// address; a value the writer already redacted ("[REDACTED]") marks the row
+// redacted and is never sent; nested objects and unknown keys are dropped and
+// counted. The case table in testdata/log-allowlist-cases.json is its contract
+// (TestLogDetailsAllowlist).
 
 var (
 	logTokenPattern         = regexp.MustCompile(`^[a-z0-9][a-z0-9._:-]{0,127}$`)

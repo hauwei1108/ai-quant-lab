@@ -1,5 +1,5 @@
 {
- "description": "Operation Log details allowlist cases: the Host uploader's sanitize_details without rationale, then the Dashboard's redaction and forbidden-key rules. Shared by internal/dashboard (TestLogDetailsAllowlist) and tests/cloud/test_dashboard_log_allowlist.py.",
+ "description": "Operation Log details allowlist cases: the retired Host uploader's sanitize_details without rationale, then the Dashboard's redaction and forbidden-key rules. The contract of internal/dashboard's allowlist (TestLogDetailsAllowlist).",
  "cases": [
   {
    "name": "allowlisted_values",
