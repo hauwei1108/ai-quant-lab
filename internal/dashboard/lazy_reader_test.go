@@ -27,7 +27,7 @@ func TestLazyReaderServesUnavailableThenOpensWhenTheStoreAppears(t *testing.T) {
 	}
 	defer reader.Close()
 
-	if _, err = reader.Today(context.Background(), "2026-08-26"); !errors.Is(err, ErrDatabaseUnavailable) {
+	if _, err = reader.HistoricalTrades(context.Background(), warmRequest); !errors.Is(err, ErrDatabaseUnavailable) {
 		t.Fatalf("err=%v, want ErrDatabaseUnavailable", err)
 	}
 	if _, err = os.Stat(path); !errors.Is(err, os.ErrNotExist) {
@@ -55,9 +55,7 @@ func TestLazyReaderServesUnavailableThenOpensWhenTheStoreAppears(t *testing.T) {
 	if !reader.DataSourceAvailable(context.Background()) {
 		t.Fatalf("store did not open after the retry interval: %q", log.String())
 	}
-	if _, err = reader.Today(context.Background(), "2026-08-26"); err != nil {
-		t.Fatalf("today after open: %v", err)
-	}
+	warmEvidence(t, reader)
 }
 
 func TestLazyReaderStillRejectsAnInvalidConfigurationAtStart(t *testing.T) {

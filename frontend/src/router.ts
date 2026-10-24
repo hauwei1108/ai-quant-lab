@@ -7,7 +7,7 @@ export type Route =
   | { name: "performance" }
   | { name: "trades" }
   | { name: "strategies" }
-  | { name: "logs" }
+  | { name: "logs"; date?: string }
   | { name: "settings" };
 
 export type RouteName = Route["name"];
@@ -46,6 +46,9 @@ export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, "").replace(/\/+$/, "");
   const day = /^\/day\/(.+)$/.exec(path);
   if (day) return isTradingDate(day[1]) ? { name: "day", date: day[1] } : { name: "home" };
+  // The Logs page preset to one trading date (#/logs/YYYY-MM-DD).
+  const logs = /^\/logs\/(.+)$/.exec(path);
+  if (logs) return isTradingDate(logs[1]) ? { name: "logs", date: logs[1] } : { name: "home" };
   const match = staticRoutes.find((candidate) => path === "/" + candidate);
   return match ? { name: match } : { name: "home" };
 }
@@ -53,6 +56,7 @@ export function parseRoute(hash: string): Route {
 export function routeHash(route: Route): string {
   if (route.name === "home") return "#/";
   if (route.name === "day") return "#/day/" + route.date;
+  if (route.name === "logs" && route.date) return "#/logs/" + route.date;
   return "#/" + route.name;
 }
 

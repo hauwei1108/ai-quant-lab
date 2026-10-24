@@ -5,17 +5,13 @@ import (
 	"time"
 )
 
+// evidenceAsOf is the latest time of the date's Runtime rows, then of its
+// Operation Log rows, then of its Portfolio ledger fold; on equal times the
+// earlier source keeps its value.
 func (d dashboardData) evidenceAsOf() *time.Time {
-	var latest time.Time
-	for _, event := range d.runtimeEvents {
-		if runtimeEventBelongsToDate(event, d.tradingDate) && event.createdAt.After(latest) {
-			latest = event.createdAt
-		}
-	}
-	for _, event := range d.operationEvents {
-		if !event.replay && event.at.After(latest) {
-			latest = event.at
-		}
+	latest := d.runtimeDay.latest
+	if d.operationDay.latest.After(latest) {
+		latest = d.operationDay.latest
 	}
 	if d.agent.portfolioPNL != nil && d.agent.portfolioPNL.asOf != nil && d.agent.portfolioPNL.asOf.After(latest) {
 		latest = *d.agent.portfolioPNL.asOf
@@ -27,37 +23,12 @@ func (d dashboardData) evidenceAsOf() *time.Time {
 }
 
 // An event succeeding at another stage (notably safety cleanup) cannot erase
-// an execution failure. A later result for the same stage can recover it.
+// an execution failure. A later result for the same stage can recover it. The
+// rows are folded by operationFailureFold.
 func (d dashboardData) executionFailure() *operationEvent {
-	latest := map[string]operationEvent{}
-	captureSuccess := map[string]time.Time{}
-	for _, event := range d.operationEvents {
-		if event.replay || event.tradingDate != d.tradingDate {
-			continue
-		}
-		stage := event.stage
-		if stage == "agent.decision" && stringValue(event.details, "phase") == "intraday" {
-			// A proposal is not execution. Its absence remains visible in the
-			// advisory/diagnostic views; the session result determines execution.
-			continue
-		}
-		if stage == "paper-day.capture-input" && event.status == "succeeded" {
-			key := captureScope(event.cycleID, event.tradingDate)
-			if event.at.After(captureSuccess[key]) {
-				captureSuccess[key] = event.at
-			}
-		}
-		if stage != "paper-day.capture-input" && stage != "paper-day.session" && stage != "paper-day.eod-safety" && stage != "agent.decision" && !strings.HasPrefix(stage, "paper-portfolio.") && !strings.HasPrefix(stage, "input.capture.") && !strings.HasPrefix(stage, "broker.") {
-			continue
-		}
-		key := event.cycleID + ":" + stage
-		previous, exists := latest[key]
-		if !exists || !event.at.Before(previous.at) {
-			latest[key] = event
-		}
-	}
+	captureSuccess := d.failures.captureSuccess
 	var failure *operationEvent
-	for _, event := range latest {
+	for _, event := range d.failures.latest {
 		if event.status != "failed" {
 			continue
 		}

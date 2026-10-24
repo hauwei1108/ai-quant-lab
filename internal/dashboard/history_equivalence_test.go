@@ -16,7 +16,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -77,10 +79,11 @@ func TestPortfolioProjectionMatchesPerDateLedgerFold(t *testing.T) {
 // Saturday, late (repair) ledger events, undecodable ledger payloads, a broken
 // Runtime chain, and a history without any ledger events.
 func TestHistoryRoutesMatchPerDateReference(t *testing.T) {
-	for _, variant := range []string{"full", "no_ledger", "broken_chain"} {
-		t.Run(variant, func(t *testing.T) {
-			reader := historyEquivalenceReader(t, variant)
-			reference, err := reader.loadEvidence(context.Background(), "")
+	for _, name := range []string{"full", "no_ledger", "broken_chain", "ledger_cutoff_row", "ledger_cutoff_chain", "full/cached", "no_ledger/cached", "broken_chain/cached", "ledger_cutoff_row/cached", "ledger_cutoff_chain/cached"} {
+		t.Run(name, func(t *testing.T) {
+			variant, cached := strings.CutSuffix(name, "/cached")
+			reader := openEquivalenceReader(t, historyEquivalenceStore(t, variant), cached)
+			reference, err := referenceSnapshot(reader, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,7 +94,7 @@ func TestHistoryRoutesMatchPerDateReference(t *testing.T) {
 			handler := Handler(reader)
 			compared := 0
 			for _, query := range historyEquivalenceQueries() {
-				for _, route := range []string{"performance", "trades", "strategies", "operations"} {
+				for _, route := range []string{"performance", "trades", "strategies"} {
 					want := referenceHistoryBody(t, reader, reference, route, query)
 					got := serveEquivalence(t, handler, "/history/"+route+"?"+query)
 					if !bytes.Equal(want, got) {
@@ -118,20 +121,20 @@ func TestHistoryRoutesMatchPerDateReference(t *testing.T) {
 	}
 }
 
-// TestDailyProjectionMatchesPerDateReference covers the daily routes (/today,
-// /position, /trades, /pnl, /timeline, /system-status), which are pure
-// functions of one date's projection, for date-filtered and full acquisitions.
+// TestDailyProjectionMatchesPerDateReference covers the date summary
+// (forDate) that the performance days and /portfolio/positions read, a pure
+// function of one date's projection, for date-filtered and full acquisitions.
 func TestDailyProjectionMatchesPerDateReference(t *testing.T) {
-	for _, variant := range []string{"full", "no_ledger", "broken_chain"} {
+	for _, variant := range []string{"full", "no_ledger", "broken_chain", "ledger_cutoff_row", "ledger_cutoff_chain"} {
 		t.Run(variant, func(t *testing.T) {
 			reader := historyEquivalenceReader(t, variant)
-			full, err := reader.loadEvidence(context.Background(), "")
+			full, err := referenceSnapshot(reader, "")
 			if err != nil {
 				t.Fatal(err)
 			}
 			for day := time.Date(2026, 8, 24, 0, 0, 0, 0, taipei); !day.After(time.Date(2026, 9, 26, 0, 0, 0, 0, taipei)); day = day.AddDate(0, 0, 1) {
 				date := day.Format(time.DateOnly)
-				daily, err := reader.loadEvidence(context.Background(), date)
+				daily, err := referenceSnapshot(reader, date)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -146,43 +149,32 @@ func TestDailyProjectionMatchesPerDateReference(t *testing.T) {
 	}
 }
 
-// TestProjectDayMatchesPerDateReference covers the one route-level change:
-// projectDay no longer projects a date without persisted Evidence.
-func TestProjectDayMatchesPerDateReference(t *testing.T) {
-	for _, variant := range []string{"full", "no_ledger", "broken_chain"} {
-		t.Run(variant, func(t *testing.T) {
-			reader := historyEquivalenceReader(t, variant)
-			reference, err := reader.loadEvidence(context.Background(), "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			current, err := reader.loadEvidence(context.Background(), "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			rows := current.historicalTrades()
-			for _, request := range []HistoryRequest{{}, {StrategyID: "tmf-agent-trend"}, {Side: "sell"}} {
-				for day := time.Date(2026, 8, 20, 0, 0, 0, 0, taipei); !day.After(time.Date(2026, 9, 30, 0, 0, 0, 0, taipei)); day = day.AddDate(0, 0, 1) {
-					date := day.Format(time.DateOnly)
-					dayRows := filterHistoricalTrades(rows, date, request)
-					if want, got := referenceProjectDay(reference, date, dayRows), current.projectDay(date, dayRows); !reflect.DeepEqual(want, got) {
-						t.Fatalf("%s %+v: projectDay differs from the per-date reference\nwant %+v\n got %+v", date, request, want, got)
-					}
-				}
-			}
-		})
-	}
-}
-
-// TestEvidenceSlotSerializesAcquisitions: while one request holds the Evidence
-// slot, another waits instead of loading a second full copy, gives up with 504
-// at its deadline, and proceeds once the slot is released; no path leaks it.
-func TestEvidenceSlotSerializesAcquisitions(t *testing.T) {
-	reader := historyEquivalenceReader(t, "full")
+// TestEvidenceRouteSlotsBoundProjections: at most evidenceRouteSlots Evidence
+// routes project at once; another waits, gives up with 504 at its deadline,
+// and proceeds once a slot is released. The single Evidence slot, which
+// /paper/session holds for its whole observation, does not stop a warm history
+// request. No path leaks either slot.
+func TestEvidenceRouteSlotsBoundProjections(t *testing.T) {
+	reader := openEquivalenceReader(t, historyEquivalenceStore(t, "full"), true)
 	handler := Handler(reader)
-	release, err := reader.acquireEvidence(context.Background())
+	serveEquivalence(t, handler, warmTarget)
+	session, err := reader.acquireEvidence(context.Background())
 	if err != nil {
 		t.Fatal(err)
+	}
+	warm, cancelWarm := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelWarm()
+	if _, err = reader.HistoricalPerformance(warm, HistoryRequest{Range: HistoryRangeAll}); err != nil {
+		t.Fatalf("a warm history request waited for the Evidence slot: %v", err)
+	}
+	session()
+	held := make([]func(), 0, evidenceRouteSlots)
+	for range evidenceRouteSlots {
+		release, err := reader.acquireRoute(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, release)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
@@ -203,10 +195,10 @@ func TestEvidenceSlotSerializesAcquisitions(t *testing.T) {
 	}()
 	select {
 	case err := <-done:
-		t.Fatalf("a second acquisition ran while the slot was held: %v", err)
+		t.Fatalf("a projection ran while every route slot was held: %v", err)
 	case <-time.After(100 * time.Millisecond):
 	}
-	release()
+	held[0]()
 	select {
 	case err := <-done:
 		if err != nil {
@@ -215,63 +207,67 @@ func TestEvidenceSlotSerializesAcquisitions(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the waiting request did not proceed after release")
 	}
-	for _, target := range []string{"/history/bounds", "/history/performance?range=all", "/history/trades?range=7d", "/history/strategies?range=all", "/history/operations?range=all", "/history/day?trading_date=2026-09-17", "/today", "/position", "/trades", "/pnl", "/timeline", "/system-status", "/paper/session?trading_date=2026-09-22&session=day", "/history/day?trading_date=bad", "/history/performance?range=bad", "/today?trading_date=bad"} {
+	for _, release := range held[1:] {
+		release()
+	}
+	for _, target := range []string{"/history/performance?range=all", "/history/trades?range=7d", "/history/strategies?range=all", "/history/day?trading_date=2026-09-17", "/history/day", "/portfolio/positions", "/paper/session?trading_date=2026-09-22&session=day", "/history/day?trading_date=bad", "/history/performance?range=bad"} {
 		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, target, nil))
-		if len(reader.evidenceSlots) != 0 {
-			t.Fatalf("%s leaked the Evidence slot", target)
+		if len(reader.evidenceSlots) != 0 || len(reader.routeSlots) != 0 {
+			t.Fatalf("%s leaked a slot", target)
 		}
 	}
 }
 
-// TestEvidenceSlotKeepsUncontendedEndedRequestStatus: the slot only adds a
+// TestEvidenceSlotKeepsUncontendedEndedRequestStatus: the slots only add a
 // wait. A request whose deadline already passed, or that was canceled, and
-// that finds the slot free still ends in the SQLite acquisition with the
+// that finds the slots free still ends in the SQLite acquisition with the
 // pre-slot 503 dashboard_unavailable; only a request that queued past its
-// deadline is a 504 (TestEvidenceSlotSerializesAcquisitions).
+// deadline is a 504 (TestEvidenceRouteSlotsBoundProjections).
 func TestEvidenceSlotKeepsUncontendedEndedRequestStatus(t *testing.T) {
-	reader := historyEquivalenceReader(t, "full")
+	reader := openEquivalenceReader(t, historyEquivalenceStore(t, "full"), true)
 	handler := Handler(reader)
-	targets := []string{"/history/bounds", "/history/performance?range=all", "/history/trades?range=all", "/history/strategies?range=all", "/history/operations?range=all", "/history/day?trading_date=2026-09-18", "/today", "/position", "/trades", "/pnl", "/timeline", "/system-status", "/paper/session?session=day", "/paper/session?trading_date=2026-09-22&session=night"}
-	for _, kind := range []string{"deadline", "canceled"} {
-		for _, target := range targets {
-			var ctx context.Context
-			var cancel context.CancelFunc
-			if kind == "deadline" {
-				ctx, cancel = context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
-			} else {
-				ctx, cancel = context.WithCancel(context.Background())
+	targets := []string{warmTarget, "/history/performance?range=all", "/history/trades?range=all", "/history/strategies?range=all", "/history/day?trading_date=2026-09-18", "/history/day", "/portfolio/positions", "/paper/session?session=day", "/paper/session?trading_date=2026-09-22&session=night"}
+	for _, warm := range []bool{false, true} {
+		if warm {
+			serveEquivalence(t, handler, warmTarget)
+		}
+		for _, kind := range []string{"deadline", "canceled"} {
+			for _, target := range targets {
+				var ctx context.Context
+				var cancel context.CancelFunc
+				if kind == "deadline" {
+					ctx, cancel = context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+				} else {
+					ctx, cancel = context.WithCancel(context.Background())
+					cancel()
+				}
+				response := httptest.NewRecorder()
+				handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx))
 				cancel()
-			}
-			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx))
-			cancel()
-			if body := strings.TrimSpace(response.Body.String()); response.Code != http.StatusServiceUnavailable || body != `{"error":"dashboard_unavailable"}` {
-				t.Fatalf("%s %s: %d %s", kind, target, response.Code, body)
-			}
-			if len(reader.evidenceSlots) != 0 {
-				t.Fatalf("%s %s leaked the Evidence slot", kind, target)
+				if body := strings.TrimSpace(response.Body.String()); response.Code != http.StatusServiceUnavailable || body != `{"error":"dashboard_unavailable"}` {
+					t.Fatalf("warm=%v %s %s: %d %s", warm, kind, target, response.Code, body)
+				}
+				if len(reader.evidenceSlots) != 0 || len(reader.routeSlots) != 0 {
+					t.Fatalf("%s %s leaked a slot", kind, target)
+				}
 			}
 		}
 	}
 }
 
-// TestEvidenceSlotReleasedWhenAcquisitionPanics: net/http recovers a panicking
-// request, so the slot must be released on that path too, or every later
-// request waits for its deadline. A Reader without a database panics inside
-// the SQLite acquisition.
-func TestEvidenceSlotReleasedWhenAcquisitionPanics(t *testing.T) {
-	reader := &Reader{mode: ModePaper, now: func() time.Time { return time.Date(2026, 9, 22, 14, 30, 0, 0, taipei) }, evidenceSlots: make(chan struct{}, evidenceAcquisitionSlots)}
+// TestEvidenceSlotReleasedWhenProjectionPanics: net/http recovers a panicking
+// request, so the route slot must be released on that path too, or every
+// later request waits for its deadline. The hook panics once the request holds
+// its route slot.
+func TestEvidenceSlotReleasedWhenProjectionPanics(t *testing.T) {
+	reader := openEquivalenceReader(t, historyEquivalenceStore(t, "full"), true)
+	reader.cache.hooks.project = func() { panic("injected projection failure") }
 	ctx := context.Background()
 	calls := map[string]func(){
-		"today":         func() { _, _ = reader.Today(ctx, "") },
-		"position":      func() { _, _ = reader.Position(ctx, "") },
-		"trades":        func() { _, _ = reader.Trades(ctx, "", 20) },
-		"pnl":           func() { _, _ = reader.PNL(ctx, "") },
-		"timeline":      func() { _, _ = reader.Timeline(ctx, "") },
-		"system-status": func() { _, _ = reader.SystemStatus(ctx, "") },
-		"bounds":        func() { _, _ = reader.HistoryBounds(ctx) },
-		"performance":   func() { _, _ = reader.HistoricalPerformance(ctx, HistoryRequest{Range: HistoryRangeAll}) },
-		"history-day":   func() { _, _ = reader.HistoricalDay(ctx, "2026-09-18") },
+		"positions":   func() { _, _ = reader.PortfolioPositions(ctx) },
+		"trades":      func() { _, _ = reader.HistoricalTrades(ctx, warmRequest) },
+		"performance": func() { _, _ = reader.HistoricalPerformance(ctx, HistoryRequest{Range: HistoryRangeAll}) },
+		"history-day": func() { _, _ = reader.HistoricalDay(ctx, "2026-09-18") },
 	}
 	for name, call := range calls {
 		recovered := func() (value any) {
@@ -280,23 +276,23 @@ func TestEvidenceSlotReleasedWhenAcquisitionPanics(t *testing.T) {
 			return nil
 		}()
 		if recovered == nil {
-			t.Fatalf("%s: the injected acquisition failure no longer panics", name)
+			t.Fatalf("%s: the injected projection failure no longer panics", name)
 		}
-		if len(reader.evidenceSlots) != 0 {
-			t.Fatalf("%s: a panicking acquisition kept the Evidence slot", name)
+		if len(reader.routeSlots) != 0 || len(reader.evidenceSlots) != 0 {
+			t.Fatalf("%s: a panicking projection kept a slot", name)
 		}
 	}
-	first, err := reader.acquireEvidence(ctx)
+	first, err := reader.acquireRoute(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	first()
-	second, err := reader.acquireEvidence(ctx)
+	second, err := reader.acquireRoute(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	first()
-	if len(reader.evidenceSlots) != 1 {
+	if len(reader.routeSlots) != 1 {
 		t.Fatal("a repeated release must not free a slot another request holds")
 	}
 	second()
@@ -331,8 +327,6 @@ func referenceHistoryBody(t *testing.T, reader *Reader, snapshot evidenceSnapsho
 			value, err = reader.historicalTrades(ctx, snapshot, request)
 		case "strategies":
 			value, err = reader.historicalStrategies(ctx, snapshot, request)
-		case "operations":
-			value, err = reader.historicalOperations(ctx, snapshot, request)
 		}
 		if err != nil {
 			t.Fatalf("%s?%s: %v", route, query, err)
@@ -358,7 +352,7 @@ func serveEquivalence(t *testing.T, handler http.Handler, target string) []byte 
 func historyEquivalenceQueries() []string {
 	return []string{
 		"range=all", "", "range=today", "range=7d", "range=1w", "range=1m", "range=1month", "range=3m", "range=3month", "range=ytd",
-		"range=custom&from=2026-09-12&to=2026-09-21", "range=custom&from=2026-09-19&to=2026-09-20", "range=custom&from=2026-08-01&to=2026-09-30", "range=custom&from=2026-09-23&to=2026-10-02",
+		"range=custom&from=2026-09-12&to=2026-09-21", "range=custom&from=2026-09-19&to=2026-09-20", "range=custom&from=2026-08-01&to=2026-09-30", "range=custom&from=2026-09-23&to=2026-10-02", "range=custom&from=2026-09-24&to=2026-09-30",
 		"range=all&strategy_id=tmf-agent-trend", "range=all&product=TMF", "range=all&side=buy", "range=all&side=sell&limit=1&offset=1", "range=all&limit=2",
 	}
 }
@@ -367,13 +361,44 @@ func historyEquivalenceQueries() []string {
 // the equivalence above already pins to the old behaviour.
 func assertHistoryEvidenceInvariants(t *testing.T, handler http.Handler, variant string) {
 	t.Helper()
-	var bounds HistoryBoundsResponse
-	if err := json.Unmarshal(serveEquivalence(t, handler, "/history/bounds"), &bounds); err != nil {
+	var warm HistoricalTradesResponse
+	if err := json.Unmarshal(serveEquivalence(t, handler, warmTarget), &warm); err != nil {
 		t.Fatal(err)
 	}
-	broken := contains(bounds.UnknownFields, "history.runtime_evidence_integrity")
-	if broken != (variant == "broken_chain") || variant == "broken_chain" && bounds.DataStatus != HistoryDataPartial {
-		t.Fatalf("%s: integrity unknown=%v status=%s", variant, broken, bounds.DataStatus)
+	broken := contains(warm.UnknownFields, "history.runtime_evidence_integrity")
+	chainBroken := variant == "broken_chain" || variant == "ledger_cutoff_chain"
+	if broken != chainBroken || chainBroken && warm.DataStatus != APIDataPartial {
+		t.Fatalf("%s: integrity unknown=%v status=%s", variant, broken, warm.DataStatus)
+	}
+	cutoff := strings.HasPrefix(variant, "ledger_cutoff")
+	if warm.Integrity.Ledger == "untrusted" != (cutoff || variant == "broken_chain") {
+		t.Fatalf("%s: ledger integrity %+v", variant, warm.Integrity)
+	}
+	if cutoff {
+		var performance HistoricalPerformanceResponse
+		if err := json.Unmarshal(serveEquivalence(t, handler, "/history/performance?range=all"), &performance); err != nil {
+			t.Fatal(err)
+		}
+		for _, point := range performance.Daily {
+			wantUnknown := point.TradingDate >= "2026-09-16"
+			if (point.DayEvidence == string(dayUnknown) && valueOrEmpty(point.UnknownReason) == reasonLedgerUntrusted) != wantUnknown {
+				t.Fatalf("%s: %s is %s/%s", variant, point.TradingDate, point.DayEvidence, valueOrEmpty(point.UnknownReason))
+			}
+			if wantUnknown && point.CumulativeNetRealizedPNLTWD != nil {
+				t.Fatalf("%s: an untrusted day has a cumulative value: %+v", variant, point)
+			}
+		}
+		if performance.DataStatus != APIDataPartial || valueOrEmpty(performance.Metrics.KnownThroughTradingDate) != "2026-09-15" {
+			t.Fatalf("%s: performance status %s known through %v", variant, performance.DataStatus, performance.Metrics.KnownThroughTradingDate)
+		}
+		var cutDay HistoricalDayResponse
+		if err := json.Unmarshal(serveEquivalence(t, handler, "/history/day?trading_date=2026-09-22"), &cutDay); err != nil {
+			t.Fatal(err)
+		}
+		if cutDay.PNL.TodayNetPNLTWD != nil || cutDay.PNL.CumulativePNLTWD != nil || cutDay.PNL.CumulativeRealizedPNLTWD != nil || !contains(cutDay.PNL.UnknownFields, "portfolio.ledger_integrity") {
+			t.Fatalf("%s: an untrusted day showed Portfolio values: %+v", variant, cutDay.PNL)
+		}
+		return
 	}
 	var noLedgerDay HistoricalDayResponse
 	if err := json.Unmarshal(serveEquivalence(t, handler, "/history/day?trading_date=2026-09-17"), &noLedgerDay); err != nil {
@@ -396,6 +421,22 @@ func assertHistoryEvidenceInvariants(t *testing.T, handler http.Handler, variant
 
 func historyEquivalenceReader(t *testing.T, variant string) *Reader {
 	t.Helper()
+	return openEquivalenceReader(t, historyEquivalenceStore(t, variant), false)
+}
+
+// equivalenceStore is a Runtime and Operation Log fixture on disk, with the
+// writer that produced it so tests can keep appending to it.
+type equivalenceStore struct {
+	root, runtimePath, operationPath string
+	writer                           *equivalenceWriter
+	now                              func() time.Time
+	// badTimestamps makes appendRound add a Runtime row whose created_at
+	// is not RFC 3339.
+	badTimestamps bool
+}
+
+func historyEquivalenceStore(t *testing.T, variant string) equivalenceStore {
+	t.Helper()
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -403,17 +444,32 @@ func historyEquivalenceReader(t *testing.T, variant string) *Reader {
 	path := newCanonicalRuntimeDB(t)
 	operationPath := filepath.Join(t.TempDir(), "operation-log.sqlite3")
 	insertRuntimeAuditRecords(t, path, validAuditRecords(t))
+	releases, err := openTestWriter(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertCanaryRelease(t, releases, ledgerWriterRelease)
+	_ = releases.Close()
 	w := newEquivalenceWriter(t, root)
 	w.agentDay()
 	if variant != "no_ledger" {
 		w.ledgerHistory()
+	}
+	switch variant {
+	case "ledger_cutoff_row":
+		// A forged realized value on the first 09-21 row: the chain verifies,
+		// replay cuts the ledger there and every later row is untrusted.
+		w.forgeLedgerRow(equivalenceAt(21, 8, 47), eventForge{payload: forgeRealized})
+	case "ledger_cutoff_chain":
+		// The same row with a wrong event_hash: the chain breaks there.
+		w.forgeLedgerRow(equivalenceAt(21, 8, 47), eventForge{brokenHash: true})
 	}
 	w.selectionDay("2026-09-15")
 	w.selectionDay("2026-09-22")
 	w.operationLog()
 	w.write(path, operationPath)
 	if variant == "broken_chain" {
-		db, err := sql.Open("sqlite", path)
+		db, err := openTestWriter(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -422,21 +478,74 @@ func historyEquivalenceReader(t *testing.T, variant string) *Reader {
 		}
 		db.Close()
 	}
-	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: path, OperationLogDBPath: operationPath, RepositoryRoot: root, Now: func() time.Time { return time.Date(2026, 9, 22, 14, 30, 0, 0, taipei) }})
+	w.flushed()
+	return equivalenceStore{root: root, runtimePath: path, operationPath: operationPath, writer: w, now: func() time.Time { return time.Date(2026, 9, 22, 14, 30, 0, 0, taipei) }}
+}
+
+// openEquivalenceReader opens a Reader on the store: the production
+// acquisition when cached, the reference acquisition (every row per request)
+// otherwise.
+func openEquivalenceReader(t *testing.T, store equivalenceStore, cached bool) *Reader {
+	t.Helper()
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: store.runtimePath, OperationLogDBPath: store.operationPath, RepositoryRoot: store.root, Now: store.now})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { reader.Close() })
+	if !cached {
+		useReference(reader)
+	}
 	return reader
 }
 
 type equivalenceWriter struct {
 	t           *testing.T
 	selectorSHA string
-	events      []runtimeEvent
-	operations  []operationlog.Event
-	revision    uint64
-	state       multidaypaper.Ledger
+	// written counts the events already flushed, so appended event ids stay
+	// unique.
+	written    int
+	events     []runtimeEvent
+	operations []operationlog.Event
+	// operationIDs numbers the Operation Log rows' event ids.
+	operationIDs int
+	// ledger is the production Portfolio ledger writer the fixture copies
+	// its ledger rows from.
+	ledger *ledgerWriter
+	state  multidaypaper.Ledger
+	// forges change rows, by event id, as write stores them.
+	forges map[string]eventForge
+}
+
+// eventForge changes a row as it is written: its payload before the digest,
+// or its event_hash after it.
+type eventForge struct {
+	payload    func(string) string
+	brokenHash bool
+}
+
+// forgeLedgerRow forges the queued ledger row created at at.
+func (w *equivalenceWriter) forgeLedgerRow(at time.Time, forge eventForge) {
+	for _, event := range w.events {
+		if event.eventType == portfolioLedgerEventType && event.createdAt.Equal(at) {
+			if w.forges == nil {
+				w.forges = map[string]eventForge{}
+			}
+			w.forges[event.eventID] = forge
+			return
+		}
+	}
+	w.t.Fatalf("no ledger row at %s", at)
+}
+
+// forgeRealized adds one TWD to a ledger row's recorded realized P&L.
+func forgeRealized(raw string) string {
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		panic(err)
+	}
+	state := payload["ledger"].(map[string]any)["state"].(map[string]any)
+	state["realized_pnl_twd"] = state["realized_pnl_twd"].(float64) + 1
+	return string(encodeJSONWithoutHTML(payload))
 }
 
 func newEquivalenceWriter(t *testing.T, root string) *equivalenceWriter {
@@ -445,7 +554,13 @@ func newEquivalenceWriter(t *testing.T, root string) *equivalenceWriter {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256(selector)
-	return &equivalenceWriter{t: t, selectorSHA: hex.EncodeToString(digest[:])}
+	return &equivalenceWriter{t: t, selectorSHA: hex.EncodeToString(digest[:]), ledger: newLedgerWriter(t)}
+}
+
+// flushed forgets the events and operations write has persisted.
+func (w *equivalenceWriter) flushed() {
+	w.written += len(w.events)
+	w.events, w.operations = nil, nil
 }
 
 func equivalenceAt(day, hour, minute int) time.Time {
@@ -453,7 +568,7 @@ func equivalenceAt(day, hour, minute int) time.Time {
 }
 
 func (w *equivalenceWriter) raw(eventType, cycleID, payload string, at time.Time) {
-	w.events = append(w.events, runtimeEvent{eventID: fmt.Sprintf("equivalence-%03d", len(w.events)+1), eventType: eventType, cycleID: cycleID, payload: payload, createdAt: at})
+	w.events = append(w.events, runtimeEvent{eventID: fmt.Sprintf("equivalence-%03d", w.written+len(w.events)+1), eventType: eventType, cycleID: cycleID, payload: payload, createdAt: at})
 }
 
 func (w *equivalenceWriter) event(eventType, cycleID string, payload any, at time.Time) {
@@ -484,122 +599,83 @@ func (w *equivalenceWriter) agentDay() {
 	w.agentState(cycle, "agent_waiting_entry", map[string]any{"reason": "observation"}, equivalenceAt(17, 9, 0))
 }
 
-func (w *equivalenceWriter) account(at time.Time, verified bool, offset int64) multidaypaper.AccountSnapshot {
-	net := map[string]int{}
-	for _, held := range w.state.Positions {
-		net[held.Risk.ContractID] += held.Risk.Contracts
+// rows appends the production writer's rows as fixture events.
+func (w *equivalenceWriter) rows(rows ...ledgerRow) {
+	for _, row := range rows {
+		w.events = append(w.events, row.event(fmt.Sprintf("equivalence-%03d", w.written+len(w.events)+1)))
 	}
-	return multidaypaper.AccountSnapshot{SnapshotID: fmt.Sprintf("snapshot-%d", w.revision+1), CapturedAt: at.Add(-time.Second), VerifiedEquityTWD: 200_000 + int64(w.state.RealizedPNLTWD) + offset, EquityVerified: verified, Reconciled: true, NetByContract: net, ActiveStopConditions: []string{}}
+	w.state = w.ledger.ledger.State
 }
 
-func (w *equivalenceWriter) ledger(cycleDate, reason string, at time.Time, update opsruntime.PortfolioLedgerUpdate, pending *opsruntime.PortfolioOrderIntent) {
-	if err := w.state.Validate(); err != nil {
-		w.t.Fatalf("fixture ledger invalid at %s: %v", at, err)
-	}
-	w.revision++
-	cycle := "agent-paper-" + strings.ReplaceAll(cycleDate, "-", "")
-	update.CycleID, update.Reason, update.At = cycle, reason, at
-	w.event("paper.portfolio_ledger", cycle, map[string]any{"portfolio_ledger_schema_version": 1, "ledger": opsruntime.PortfolioLedger{Revision: w.revision, State: w.state, Pending: pending}, "reason": reason, "source_sha256": strings.Repeat("d", 64), "transition": update}, at)
+func (w *equivalenceWriter) initial(cycleDate string, at time.Time) {
+	w.rows(w.ledger.initial(fixtureCycle(cycleDate), at))
 }
 
-func (w *equivalenceWriter) snapshot(cycleDate string, at time.Time, verified bool, offset int64) {
-	account := w.account(at, verified, offset)
-	w.ledger(cycleDate, "verified_account_snapshot", at, opsruntime.PortfolioLedgerUpdate{Account: &account}, nil)
+func (w *equivalenceWriter) snapshot(cycleDate string, at time.Time, offset int64) {
+	w.rows(w.ledger.snapshot(fixtureCycle(cycleDate), at, offset))
 }
 
 func (w *equivalenceWriter) open(cycleDate string, lane multidaypaper.Lane, side multidaypaper.Side, entry float64, at time.Time) string {
-	cycle := "agent-paper-" + strings.ReplaceAll(cycleDate, "-", "")
-	fill := equivalenceFill(cycle+"-"+string(lane), lane, side, entry, at)
-	before := w.account(at.Add(-10*time.Second), true, 0)
-	w.state.Positions = append(append([]multidaypaper.FilledPosition{}, w.state.Positions...), fill)
-	after := w.account(at, true, -160)
-	w.ledger(cycleDate, "confirmed_open", at, opsruntime.PortfolioLedgerUpdate{Open: &opsruntime.PortfolioOpenConfirmation{Before: before, After: after, Fill: fill}}, nil)
-	return fill.Risk.PositionID
+	rows, position := w.ledger.open(fixtureCycle(cycleDate), lotSpec{lane: lane, side: side, entry: entry}, at)
+	w.rows(rows...)
+	return position
 }
 
 func (w *equivalenceWriter) close(cycleDate, positionID string, exit float64, at time.Time) {
-	var held multidaypaper.FilledPosition
-	remaining := []multidaypaper.FilledPosition{}
-	for _, position := range w.state.Positions {
-		if position.Risk.PositionID == positionID {
-			held = position
-			continue
-		}
-		remaining = append(remaining, position)
-	}
-	sign := 1.0
-	if held.Risk.Side == multidaypaper.Short {
-		sign = -1
-	}
-	w.state.Positions = remaining
-	w.state.RealizedPNLTWD += sign*(exit-held.EntryPricePoints)*10 - held.CostsTWD
-	close := multidaypaper.CloseConfirmation{Lane: held.Risk.Lane, PositionID: held.Risk.PositionID, EntryOrderID: held.EntryOrderID, CloseOrderID: held.Risk.PositionID + "-exit", FillEvidenceSHA: strings.Repeat("c", 64), FilledQuantity: 1, FilledAt: at.Add(-3 * time.Second), ExitPricePoints: exit, Reason: "session_end", After: w.account(at, true, 0)}
-	w.ledger(cycleDate, "confirmed_close", at, opsruntime.PortfolioLedgerUpdate{Close: &close}, nil)
+	w.rows(w.ledger.close(fixtureCycle(cycleDate), positionID, exit, at, "session_end")...)
 }
 
 func (w *equivalenceWriter) completed(cycleDate string, at time.Time) {
-	w.ledger(cycleDate, "completed_trading_date", at, opsruntime.PortfolioLedgerUpdate{TradingDate: cycleDate, SessionClosedAt: at.Add(-time.Minute)}, nil)
+	w.rows(w.ledger.completed(fixtureCycle(cycleDate), cycleDate, at))
 }
 
-func equivalenceFill(id string, lane multidaypaper.Lane, side multidaypaper.Side, entry float64, at time.Time) multidaypaper.FilledPosition {
-	holding := 1
-	if lane == multidaypaper.MultiDayLane {
-		holding = 3
-	}
-	stop := entry - 384
-	if side == multidaypaper.Short {
-		stop = entry + 384
-	}
-	risk := multidaypaper.Position{PositionID: id, Lane: lane, StrategyID: "tmf-portfolio-" + string(lane), StrategyVersion: "1.0.0", ContractID: "TMF202610", Side: side, Contracts: 1, PlannedLossTWD: 4000, OpenedAt: at, MaximumHoldingDays: holding, EntryRegime: "Bull", RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: .7}
-	return multidaypaper.FilledPosition{Risk: risk, OwnerTaskID: "tmf-portfolio-paper", EntryCycleID: "agent-paper-" + at.Format("20060102"), EntryOrderID: id + "-entry", FillEvidenceSHA: strings.Repeat("a", 64), RuleSHA: strings.Repeat("b", 64), EntryPricePoints: entry, StopPricePoints: stop, CostsTWD: 160}
-}
-
-// ledgerHistory covers: a day round trip (09-15), a multi-day short opened on
-// 09-16 and closed on 09-18, no ledger events on 09-17, invalid ledger payloads,
-// a night session for 09-21 opened on Friday and closed on Saturday, late
-// repair events, a pending order intent, and a position held into today.
+// ledgerHistory, written through the production ledger writer, covers: a day
+// round trip (09-15), a multi-day short opened on 09-16 and closed on 09-18,
+// no ledger rows on 09-17, a night session for 09-21 opened on Friday and
+// closed on Saturday, a late end-of-day marker for 09-16, a late snapshot for
+// 09-18, a snapshot written while an order intent was pending, a day round trip
+// on 09-21 and a multi-day long opened on 09-21 and held into today (09-22).
 func (w *equivalenceWriter) ledgerHistory() {
-	initial := multidaypaper.Ledger{}
-	w.ledger("2026-09-15", "initial_reconciliation", equivalenceAt(15, 8, 40), opsruntime.PortfolioLedgerUpdate{InitialState: &initial}, nil)
-	w.snapshot("2026-09-15", equivalenceAt(15, 8, 46), true, 0)
+	w.initial("2026-09-15", equivalenceAt(15, 8, 40))
+	w.snapshot("2026-09-15", equivalenceAt(15, 8, 46), 0)
 	day := w.open("2026-09-15", multidaypaper.DayLane, multidaypaper.Long, 23000, equivalenceAt(15, 8, 47))
-	w.snapshot("2026-09-15", equivalenceAt(15, 10, 0), true, 300)
-	w.snapshot("2026-09-15", equivalenceAt(15, 11, 0), false, 100)
+	w.snapshot("2026-09-15", equivalenceAt(15, 10, 0), 300)
+	w.snapshot("2026-09-15", equivalenceAt(15, 11, 0), 100)
 	w.close("2026-09-15", day, 23050, equivalenceAt(15, 13, 40))
-	w.snapshot("2026-09-15", equivalenceAt(15, 13, 44), true, 0)
+	w.snapshot("2026-09-15", equivalenceAt(15, 13, 44), 0)
 	w.completed("2026-09-15", equivalenceAt(15, 13, 46))
 
-	w.snapshot("2026-09-16", equivalenceAt(16, 8, 47), true, 0)
+	w.snapshot("2026-09-16", equivalenceAt(16, 8, 47), 0)
 	multi := w.open("2026-09-16", multidaypaper.MultiDayLane, multidaypaper.Short, 23100, equivalenceAt(16, 10, 0))
-	w.snapshot("2026-09-16", equivalenceAt(16, 11, 0), true, -200)
+	w.snapshot("2026-09-16", equivalenceAt(16, 11, 0), -200)
 	w.completed("2026-09-16", equivalenceAt(16, 13, 46))
 
-	w.snapshot("2026-09-18", equivalenceAt(18, 8, 47), true, 400)
-	w.raw("paper.portfolio_ledger", "agent-paper-20260918", "{", equivalenceAt(18, 9, 0))
-	w.raw("paper.portfolio_ledger", "agent-paper-20260918", `{"portfolio_ledger_schema_version":2,"ledger":{"revision":99,"state":{"positions":[]}},"reason":"verified_account_snapshot"}`, equivalenceAt(18, 9, 5))
-	w.raw("paper.portfolio_ledger", "agent-paper-20260918", `{"portfolio_ledger_schema_version":1,"ledger":{"revision":0,"state":{"positions":[]}},"reason":"completed_trading_date"}`, equivalenceAt(18, 9, 10))
-	w.raw("paper.portfolio_ledger", "agent-paper-2026091", `{"portfolio_ledger_schema_version":1,"ledger":{"revision":98,"state":{"positions":[]}},"reason":"completed_trading_date"}`, equivalenceAt(18, 9, 15))
+	w.snapshot("2026-09-18", equivalenceAt(18, 8, 47), 400)
 	w.close("2026-09-18", multi, 23000, equivalenceAt(18, 9, 30))
-	w.snapshot("2026-09-18", equivalenceAt(18, 10, 0), true, 0)
+	w.snapshot("2026-09-18", equivalenceAt(18, 10, 0), 0)
 	w.completed("2026-09-18", equivalenceAt(18, 13, 46))
 
-	w.snapshot("2026-09-21", equivalenceAt(18, 15, 1), true, 0)
+	w.snapshot("2026-09-21", equivalenceAt(18, 15, 1), 0)
 	night := w.open("2026-09-21", multidaypaper.DayLane, multidaypaper.Long, 23020, equivalenceAt(18, 15, 5))
-	w.snapshot("2026-09-21", equivalenceAt(18, 20, 0), true, -150)
+	w.snapshot("2026-09-21", equivalenceAt(18, 20, 0), -150)
 	w.close("2026-09-21", night, 22980, equivalenceAt(19, 4, 50))
-	w.snapshot("2026-09-21", equivalenceAt(19, 4, 55), true, 0)
+	w.snapshot("2026-09-21", equivalenceAt(19, 4, 55), 0)
 	w.completed("2026-09-16", equivalenceAt(19, 5, 10))
 
-	w.snapshot("2026-09-21", equivalenceAt(21, 8, 47), true, 0)
-	intent := &opsruntime.PortfolioOrderIntent{ClientOrderID: "agent-paper-20260921-day-entry", CycleID: "agent-paper-20260921", TaskID: "tmf-portfolio-paper", PositionEffect: "open", Lane: multidaypaper.DayLane, AuthorizedAt: equivalenceAt(21, 8, 50), RuleSHA256: strings.Repeat("e", 64), AuthorizationSHA256: strings.Repeat("f", 64), CostsTWD: 160}
-	w.ledger("2026-09-21", "authorized_order_intent", equivalenceAt(21, 8, 50), opsruntime.PortfolioLedgerUpdate{Intent: intent}, intent)
-	w.snapshot("2026-09-18", equivalenceAt(21, 9, 0), true, 0)
-	w.open("2026-09-21", multidaypaper.DayLane, multidaypaper.Long, 23040, equivalenceAt(21, 9, 5))
-	w.snapshot("2026-09-21", equivalenceAt(21, 10, 0), true, 250)
-	w.snapshot("2026-09-21", equivalenceAt(21, 13, 0), true, -90)
+	w.snapshot("2026-09-21", equivalenceAt(21, 8, 47), 0)
+	w.snapshot("2026-09-18", equivalenceAt(21, 8, 48), 0)
+	w.rows(w.ledger.intentOpen(fixtureCycle("2026-09-21"), lotSpec{lane: multidaypaper.DayLane, side: multidaypaper.Long, entry: 23040}, equivalenceAt(21, 8, 50))...)
+	w.snapshot("2026-09-21", equivalenceAt(21, 9, 0), 0)
+	dayLot := w.ledger.ledger.Pending.Opening.PositionID
+	w.rows(w.ledger.confirmOpen(fixtureCycle("2026-09-21"), 23040, equivalenceAt(21, 9, 5), -160))
+	w.snapshot("2026-09-21", equivalenceAt(21, 10, 0), 250)
+	w.open("2026-09-21", multidaypaper.MultiDayLane, multidaypaper.Long, 23060, equivalenceAt(21, 10, 30))
+	w.snapshot("2026-09-21", equivalenceAt(21, 13, 0), -90)
+	w.close("2026-09-21", dayLot, 23010, equivalenceAt(21, 13, 43))
+	w.completed("2026-09-21", equivalenceAt(21, 13, 46))
 
-	w.snapshot("2026-09-22", equivalenceAt(22, 8, 47), true, 120)
-	w.snapshot("2026-09-22", equivalenceAt(22, 10, 0), true, 60)
+	w.snapshot("2026-09-22", equivalenceAt(22, 8, 47), 120)
+	w.snapshot("2026-09-22", equivalenceAt(22, 10, 0), 60)
 }
 
 // selectionDay records a daily selection with its premarket and intraday
@@ -635,7 +711,14 @@ func (w *equivalenceWriter) selectionDay(date string) {
 }
 
 func (w *equivalenceWriter) operation(day, cycleID, stage, status string, at time.Time, details map[string]any) {
-	w.operations = append(w.operations, operationlog.Event{Mode: "paper", TradingDate: day, CycleID: cycleID, Component: "runtime", Stage: stage, Status: status, OccurredAt: at, Details: details})
+	w.operationEvent(operationlog.Event{Mode: "paper", TradingDate: day, CycleID: cycleID, Component: "runtime", Stage: stage, Status: status, OccurredAt: at, Details: details})
+}
+
+// operationEvent queues an Operation Log row with a deterministic event id.
+func (w *equivalenceWriter) operationEvent(event operationlog.Event) {
+	w.operationIDs++
+	event.EventID = fmt.Sprintf("equivalence-op-%03d", w.operationIDs)
+	w.operations = append(w.operations, event)
 }
 
 func (w *equivalenceWriter) operationLog() {
@@ -655,15 +738,15 @@ func (w *equivalenceWriter) operationLog() {
 	w.operation("2026-09-17", "agent-paper-20260917", "paper-portfolio.poll-risk", "failed", equivalenceAt(17, 9, 0), map[string]any{"error": "broker_timeout"})
 	w.operation("2026-09-17", "agent-paper-20260917", "paper-day.capture-input", "succeeded", equivalenceAt(17, 8, 10), map[string]any{})
 	w.operation("2026-09-18", "agent-paper-20260918", "paper-portfolio.close-day", "succeeded", equivalenceAt(18, 13, 45), map[string]any{})
-	w.operations = append(w.operations, operationlog.Event{Mode: "live", TradingDate: "2026-09-18", CycleID: "live-cycle", Component: "runtime", Stage: "paper-portfolio.poll-risk", Status: "succeeded", OccurredAt: equivalenceAt(18, 9, 0)})
-	w.operations = append(w.operations, operationlog.Event{Mode: "paper", TradingDate: "2026-09-21", CycleID: "agent-paper-20260921", Component: "runtime", Stage: "paper-portfolio.poll-risk", Status: "succeeded", OccurredAt: equivalenceAt(21, 9, 30), Replay: true})
+	w.operationEvent(operationlog.Event{Mode: "live", TradingDate: "2026-09-18", CycleID: "live-cycle", Component: "runtime", Stage: "paper-portfolio.poll-risk", Status: "succeeded", OccurredAt: equivalenceAt(18, 9, 0)})
+	w.operationEvent(operationlog.Event{Mode: "paper", TradingDate: "2026-09-21", CycleID: "agent-paper-20260921", Component: "runtime", Stage: "paper-portfolio.poll-risk", Status: "succeeded", OccurredAt: equivalenceAt(21, 9, 30), Replay: true})
 }
 
 // write appends the events to the existing hash chain in one transaction and
 // records the Operation Log.
 func (w *equivalenceWriter) write(path, operationPath string) {
 	t := w.t
-	db, err := sql.Open("sqlite", path)
+	db, err := openTestWriter(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -683,9 +766,18 @@ func (w *equivalenceWriter) write(path, operationPath string) {
 		sequence++
 		event.sequence = sequence
 		event.previousEventHash = hash
-		event.createdRaw = event.createdAt.Format(time.RFC3339Nano)
+		if event.createdRaw == "" {
+			event.createdRaw = event.createdAt.Format(time.RFC3339Nano)
+		}
+		forge := w.forges[event.eventID]
+		if forge.payload != nil {
+			event.payload = forge.payload(event.payload)
+		}
 		event.eventHash = eventDigest(event, hash)
-		if _, err = tx.Exec(`INSERT INTO runtime_events(event_sequence,event_id,event_type,release_id,cycle_id,schedule_id,payload_json,previous_event_hash,event_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, event.sequence, event.eventID, event.eventType, nil, nullableString(event.cycleID), nil, event.payload, nullableString(hash), event.eventHash, event.createdRaw); err != nil {
+		if forge.brokenHash {
+			event.eventHash = strings.Repeat("0", 64)
+		}
+		if _, err = tx.Exec(`INSERT INTO runtime_events(event_sequence,event_id,event_type,release_id,cycle_id,schedule_id,payload_json,previous_event_hash,event_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, event.sequence, event.eventID, event.eventType, nullableString(event.releaseID), nullableString(event.cycleID), nullableString(event.scheduleID), event.payload, nullableString(hash), event.eventHash, event.createdRaw); err != nil {
 			t.Fatal(err)
 		}
 		hash = event.eventHash
@@ -712,25 +804,75 @@ func (s *fuzzLedgerStats) add(other fuzzLedgerStats) {
 }
 
 func fuzzSnapshot(events []runtimeEvent) evidenceSnapshot {
-	prepared := append([]runtimeEvent(nil), events...)
-	for index := range prepared {
-		prepared[index].projection = prepareEventProjection(prepared[index])
-	}
-	return evidenceSnapshot{ctx: context.Background(), cache: &projectionCache{days: map[string]dashboardData{}}, mode: ModePaper, runtimeEvents: prepared, runtimeChainValid: true, operationAvailable: true}
+	return fullSnapshot(events, nil)
 }
 
-// fuzzLedgerHistory generates one ledger history. Cycle dates mostly move
-// forward, but some events carry an earlier date (repairs, late finalizes).
+// fuzzLedgerHistory generates one ledger history through the production
+// ledger writer. Cycle dates mostly move forward, but some rows carry an
+// earlier cycle (repairs, late finalizes), some intents are cancelled or
+// abandoned, some confirmations arrive under a later cycle, and some rows are
+// not ledger rows.
 func fuzzLedgerHistory(t *testing.T, seed uint64) ([]runtimeEvent, fuzzLedgerStats) {
 	t.Helper()
+	fuzzLedgerMemo.Lock()
+	defer fuzzLedgerMemo.Unlock()
+	if memo, found := fuzzLedgerMemo.histories[seed]; found {
+		return slices.Clone(memo.events), memo.stats
+	}
+	events, stats := generateFuzzLedgerHistory(t, seed)
+	if fuzzLedgerMemo.histories == nil {
+		fuzzLedgerMemo.histories = map[uint64]fuzzLedgerMemoEntry{}
+	}
+	fuzzLedgerMemo.histories[seed] = fuzzLedgerMemoEntry{events: slices.Clone(events), stats: stats}
+	return events, stats
+}
+
+// fuzzLedgerMemo keeps each seed's history: the production writer takes about
+// a millisecond a row, and several tests replay the same seeds.
+var fuzzLedgerMemo struct {
+	sync.Mutex
+	histories map[uint64]fuzzLedgerMemoEntry
+}
+
+type fuzzLedgerMemoEntry struct {
+	events []runtimeEvent
+	stats  fuzzLedgerStats
+}
+
+func generateFuzzLedgerHistory(t *testing.T, seed uint64) ([]runtimeEvent, fuzzLedgerStats) {
+	t.Helper()
 	rng := rand.New(rand.NewPCG(seed, seed*7919+1))
-	cycleDates := []string{"20260916", "20260918", "20260921", "20260922", "20260924"}
+	cycleDates := []string{"2026-09-16", "2026-09-18", "2026-09-21", "2026-09-22", "2026-09-24"}
 	at := time.Date(2026, 9, 16, 8, 40, 0, 0, taipei)
-	var state multidaypaper.Ledger
+	w := newLedgerWriter(t)
 	var stats fuzzLedgerStats
-	revision := uint64(0)
 	current, highest := 0, 0
 	events := []runtimeEvent{}
+	add := func(dateIndex int, rows ...ledgerRow) {
+		for _, row := range rows {
+			event := row.event(fmt.Sprintf("fuzz-%d-%d", seed, len(events)))
+			event.sequence = int64(len(events) + 1)
+			events = append(events, event)
+			stats.ledger++
+			stats.valid++
+			if dateIndex < highest {
+				stats.late++
+			}
+			if dateIndex > highest {
+				highest = dateIndex
+			}
+			var payload struct {
+				Reason string `json:"reason"`
+			}
+			_ = json.Unmarshal([]byte(row.payload), &payload)
+			switch payload.Reason {
+			case "confirmed_open":
+				stats.opens++
+			case "confirmed_close":
+				stats.closes++
+			}
+		}
+	}
 	count := 4 + rng.IntN(40)
 	for step := 0; step < count; step++ {
 		at = at.Add(time.Duration(1+rng.IntN(600)) * time.Minute)
@@ -741,139 +883,102 @@ func fuzzLedgerHistory(t *testing.T, seed uint64) ([]runtimeEvent, fuzzLedgerSta
 		if rng.Float64() < 0.18 {
 			dateIndex = rng.IntN(current + 1)
 		}
-		cycleID := "agent-paper-" + cycleDates[dateIndex]
-		switch r := rng.Float64(); {
-		case r < 0.03:
-			cycleID = "agent-paper-2026091"
-		case r < 0.05:
-			cycleID = "paper-cycle-" + cycleDates[dateIndex]
-		}
-		created := at
-		if rng.Float64() < 0.04 {
-			created = time.Time{}
-		}
+		cycleID := fixtureCycle(cycleDates[dateIndex])
 		if rng.Float64() < 0.06 {
-			events = append(events, runtimeEvent{sequence: int64(len(events) + 1), eventID: fmt.Sprintf("fuzz-%d-%d", seed, step), eventType: "paper.agent_session.state", cycleID: cycleID, payload: `{"agent_paper_state_schema_version":1,"state":"agent_waiting_entry","details":{}}`, createdAt: created})
+			events = append(events, runtimeEvent{sequence: int64(len(events) + 1), eventID: fmt.Sprintf("fuzz-%d-%d", seed, len(events)), eventType: "paper.agent_session.state", cycleID: cycleID, payload: `{"agent_paper_state_schema_version":1,"state":"agent_waiting_entry","details":{}}`, createdAt: at})
 			continue
 		}
-		revision++
-		reason, update, next := fuzzLedgerTransition(rng, state, cycleID, at)
-		ledger := opsruntime.PortfolioLedger{Revision: revision, State: next}
-		if reason == "authorized_order_intent" {
-			ledger.Pending = &opsruntime.PortfolioOrderIntent{ClientOrderID: cycleID + "-intent", CycleID: cycleID, TaskID: "fuzz", PositionEffect: "open", Lane: multidaypaper.DayLane, AuthorizedAt: at}
+		if !w.found {
+			add(dateIndex, w.initial(cycleID, at))
+			continue
 		}
-		schema := 1
-		switch r := rng.Float64(); {
-		case r < 0.03:
-			schema = 2
-		case r < 0.06:
-			ledger.Revision = 0
-		case r < 0.09:
-			ledger.State.Positions = append(append([]multidaypaper.FilledPosition{}, next.Positions...), multidaypaper.FilledPosition{})
-		}
-		raw, err := json.Marshal(map[string]any{"portfolio_ledger_schema_version": schema, "ledger": ledger, "reason": reason, "transition": update})
-		if err != nil {
-			t.Fatal(err)
-		}
-		payload := string(raw)
-		if rng.Float64() < 0.04 {
-			payload = payload[:len(payload)/2]
-		}
-		state = next
-		event := runtimeEvent{sequence: int64(len(events) + 1), eventID: fmt.Sprintf("fuzz-%d-%d", seed, step), eventType: "paper.portfolio_ledger", cycleID: cycleID, payload: payload, createdAt: created}
-		events = append(events, event)
-		stats.ledger++
-		if _, ok := decodePortfolioLedgerEntry(&event); ok {
-			stats.valid++
-			if dateIndex < highest {
-				stats.late++
-			}
-			if dateIndex > highest {
-				highest = dateIndex
-			}
-			switch reason {
-			case "confirmed_open":
-				stats.opens++
-			case "confirmed_close":
-				stats.closes++
-			}
-		}
+		fuzzLedgerStep(rng, w, cycleID, cycleDates[dateIndex], at, func(rows ...ledgerRow) { add(dateIndex, rows...) })
 	}
 	return events, stats
 }
 
-func fuzzLedgerTransition(rng *rand.Rand, state multidaypaper.Ledger, cycleID string, at time.Time) (string, opsruntime.PortfolioLedgerUpdate, multidaypaper.Ledger) {
-	account := func(verified bool) multidaypaper.AccountSnapshot {
-		return multidaypaper.AccountSnapshot{SnapshotID: fmt.Sprintf("fuzz-%d", at.Unix()), CapturedAt: at, VerifiedEquityTWD: 200_000 + int64(state.RealizedPNLTWD) + int64(rng.IntN(2001)-1000), EquityVerified: verified || rng.Float64() < 0.4, Reconciled: verified || rng.Float64() < 0.6, NetByContract: map[string]int{}}
-	}
-	verified := rng.Float64() < 0.8
-	next := state
-	next.Positions = append([]multidaypaper.FilledPosition(nil), state.Positions...)
-	update := opsruntime.PortfolioLedgerUpdate{CycleID: cycleID, At: at}
-	occupied := map[multidaypaper.Lane]bool{}
-	for _, held := range state.Positions {
-		occupied[held.Risk.Lane] = true
+// fuzzLedgerStep records one random production transition sequence.
+func fuzzLedgerStep(rng *rand.Rand, w *ledgerWriter, cycleID, date string, at time.Time, add func(...ledgerRow)) {
+	book := w.ledger.State.Book()
+	laterCycle := func() string {
+		if rng.Float64() < 0.15 {
+			day, _ := time.ParseInLocation(time.DateOnly, date, taipei)
+			return fixtureCycle(day.AddDate(0, 0, 1+rng.IntN(3)).Format(time.DateOnly))
+		}
+		return cycleID
 	}
 	switch r := rng.Float64(); {
-	case r < 0.32:
-		snapshot := account(verified)
-		update.Account = &snapshot
-		return "verified_account_snapshot", update, next
-	case r < 0.55:
+	case r < 0.30:
+		add(w.snapshot(cycleID, at, int64(rng.IntN(2001)-1000)))
+	case r < 0.50:
 		lane := multidaypaper.DayLane
 		if rng.Float64() < 0.4 {
 			lane = multidaypaper.MultiDayLane
 		}
-		if occupied[lane] {
-			lane = map[multidaypaper.Lane]multidaypaper.Lane{multidaypaper.DayLane: multidaypaper.MultiDayLane, multidaypaper.MultiDayLane: multidaypaper.DayLane}[lane]
+		if lane == multidaypaper.DayLane && book.Day != nil {
+			lane = multidaypaper.MultiDayLane
+		} else if lane == multidaypaper.MultiDayLane && book.MultiDay != nil {
+			lane = multidaypaper.DayLane
 		}
-		if occupied[lane] || rng.Float64() < 0.08 {
-			return "confirmed_open", update, next
+		if lane == multidaypaper.DayLane && book.Day != nil || lane == multidaypaper.MultiDayLane && book.MultiDay != nil {
+			add(w.snapshot(cycleID, at, 0))
+			return
 		}
-		side := multidaypaper.Long
+		spec := lotSpec{lane: lane, side: multidaypaper.Long, contract: "TMF202610", entry: 22_000 + float64(rng.IntN(2000))}
 		if rng.Float64() < 0.35 {
-			side = multidaypaper.Short
+			spec.side = multidaypaper.Short
 		}
-		fill := equivalenceFill(fmt.Sprintf("%s-%s-%d", cycleID, lane, at.Unix()), lane, side, 22_000+float64(rng.IntN(2000)), at)
-		fill.EntryCycleID = cycleID
 		if rng.Float64() < 0.3 {
-			fill.Risk.ContractID = "TMF202611"
+			spec.contract = "TMF202611"
 		}
-		next.Positions = append(next.Positions, fill)
-		update.Open = &opsruntime.PortfolioOpenConfirmation{Before: account(true), After: account(verified), Fill: fill}
-		return "confirmed_open", update, next
-	case r < 0.75:
-		if len(state.Positions) == 0 || rng.Float64() < 0.1 {
-			close := multidaypaper.CloseConfirmation{Lane: multidaypaper.DayLane, PositionID: cycleID + "-unknown", EntryOrderID: cycleID + "-unknown-entry", CloseOrderID: cycleID + "-unknown-exit", FilledQuantity: 1, FilledAt: at, ExitPricePoints: 22_500, Reason: "session_end", After: account(verified)}
-			update.Close = &close
-			return "confirmed_close", update, next
-		}
-		held := state.Positions[rng.IntN(len(state.Positions))]
-		exit := held.EntryPricePoints + float64(rng.IntN(201)-100)
-		remaining := []multidaypaper.FilledPosition{}
-		for _, position := range state.Positions {
-			if position.Risk.PositionID != held.Risk.PositionID {
-				remaining = append(remaining, position)
+		// The other lane on the same contract keeps its side: an opposite
+		// pair is a hedge the gate admits only with a joint backtest.
+		for _, other := range book.Positions() {
+			if other.ContractID == spec.contract {
+				spec.side = other.Side
 			}
 		}
-		sign := 1.0
-		if held.Risk.Side == multidaypaper.Short {
-			sign = -1
+		strategy := "tmf-portfolio-" + string(lane)
+		if stopped := w.ledger.State.StoppedAtByStrategy[strategy+"@1.0.0"]; !stopped.IsZero() {
+			add(w.must(opsruntime.PortfolioLedgerUpdate{CycleID: cycleID, Reason: "completed_trend_reset", At: at.Add(-time.Minute), ResetStrategyID: strategy, ResetStrategyVersion: "1.0.0", ResetObservedAt: at.Add(-time.Minute)}))
 		}
-		next.Positions = remaining
-		next.RealizedPNLTWD += sign*(exit-held.EntryPricePoints)*10 - held.CostsTWD
-		if rng.Float64() < 0.08 {
-			return "confirmed_close", update, next
+		add(w.intentOpen(cycleID, spec, at.Add(-30*time.Second))...)
+		switch c := rng.Float64(); {
+		case c < 0.08:
+			add(w.cancel(cycleID, at, c < 0.04))
+		default:
+			if rng.Float64() < 0.3 {
+				add(w.snapshot(cycleID, at.Add(-10*time.Second), 0))
+			}
+			add(w.confirmOpen(laterCycle(), spec.entry, at, int64(rng.IntN(401)-200)))
 		}
-		close := multidaypaper.CloseConfirmation{Lane: held.Risk.Lane, PositionID: held.Risk.PositionID, EntryOrderID: held.EntryOrderID, CloseOrderID: held.Risk.PositionID + "-exit", FillEvidenceSHA: strings.Repeat("c", 64), FilledQuantity: 1, FilledAt: at.Add(-3 * time.Second), ExitPricePoints: exit, Reason: "session_end", After: account(verified)}
-		update.Close = &close
-		return "confirmed_close", update, next
-	case r < 0.87:
-		update.TradingDate = at.Format(time.DateOnly)
-		return "completed_trading_date", update, next
-	case r < 0.95:
-		return "authorized_order_intent", update, next
+	case r < 0.72:
+		lots := w.ledger.State.Positions
+		if len(lots) == 0 {
+			add(w.snapshot(cycleID, at, 0))
+			return
+		}
+		lot := lots[rng.IntN(len(lots))]
+		reason := "session_end"
+		if lot.Risk.Lane == multidaypaper.MultiDayLane && rng.Float64() < 0.2 {
+			reason = "protective_stop"
+		}
+		add(w.intentClose(cycleID, lot.Risk.PositionID, reason, at.Add(-30*time.Second))...)
+		add(w.confirmClose(laterCycle(), lot.EntryPricePoints+float64(rng.IntN(201)-100), at.Add(-3*time.Second), at))
+	case r < 0.85:
+		day, _ := time.ParseInLocation(time.DateOnly, date, taipei)
+		if closed := day.Add(13*time.Hour + 45*time.Minute); at.Before(closed) {
+			add(w.snapshot(cycleID, at, 0))
+			return
+		}
+		add(w.completed(cycleID, date, at))
 	default:
-		return "initial_reconciliation", update, next
+		lots := w.ledger.State.Positions
+		if len(lots) == 0 {
+			add(w.snapshot(cycleID, at, 0))
+			return
+		}
+		add(w.intentClose(cycleID, lots[0].Risk.PositionID, "session_end", at.Add(-30*time.Second))...)
+		add(w.cancel(cycleID, at, false))
 	}
 }

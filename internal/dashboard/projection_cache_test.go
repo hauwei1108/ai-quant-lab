@@ -50,14 +50,15 @@ func TestProjectionCacheDoesNotHideNewEvidenceOrBrokenIntegrity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	first, err := reader.HistoryBounds(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	all := HistoryRequest{Range: HistoryRangeAll}
+	first, err := reader.HistoricalPerformance(context.Background(), all)
+	if err != nil || valueOrEmpty(first.AvailableTo) == "2026-09-24" {
+		t.Fatalf("first=%+v err=%v", first.HistoryMeta, err)
 	}
 	insertRuntimeEvent(t, path, runtimeEvent{eventID: "new-observation", eventType: "paper.agent_session.state", payload: "{}", createdAt: time.Date(2026, 9, 24, 9, 0, 0, 0, taipei)})
-	next, err := reader.HistoryBounds(context.Background())
-	if err != nil || len(next.ObservedDates) != len(first.ObservedDates)+1 {
-		t.Fatalf("new request reused stale bounds: %+v %v", next, err)
+	next, err := reader.HistoricalPerformance(context.Background(), all)
+	if err != nil || valueOrEmpty(next.AvailableTo) != "2026-09-24" || valueOrEmpty(next.AvailableFrom) != valueOrEmpty(first.AvailableFrom) {
+		t.Fatalf("new request reused a stale projection: %+v %v", next.HistoryMeta, err)
 	}
 	// Append an invalid chain record only in this synthetic database.
 	writer, err := sql.Open("sqlite", path)
@@ -69,7 +70,7 @@ func TestProjectionCacheDoesNotHideNewEvidenceOrBrokenIntegrity(t *testing.T) {
 		t.Fatal(err)
 	}
 	writer.Close()
-	broken, err := reader.HistoryBounds(context.Background())
+	broken, err := reader.HistoricalPerformance(context.Background(), all)
 	if err != nil {
 		t.Fatal(err)
 	}

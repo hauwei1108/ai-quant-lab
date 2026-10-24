@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { priceGapMilliseconds } from "../../charts/options/session-price";
-import { DataStatusNotice, EmptyBlock, ErrorBlock, HistoricalTradeTable, LoadingBlock, Pager, Panel, usePage } from "../../components";
+import { DataStatusNotice, EmptyBlock, HistoricalTradeTable, LoadingBlock, Pager, Panel, usePage } from "../../components";
 import { formatNumber, formatShortDate, formatTime } from "../../format";
+import { routeHash } from "../../router";
 import type { HistoricalDayResponse, HistoricalTrade, HistoryRange, SessionOrderView, TradingSessionView } from "../../types";
-import { historyStatus, PageFrame, SelectRange, useIsPhone } from "../page-primitives";
+import { historyStatus, PageFrame, PageReadError, SelectRange, useIsPhone } from "../page-primitives";
 import type { AsyncState } from "../types";
 import { useTradeDayData, useTradesData } from "../use-dashboard-data";
 import { DetailDialog, TradeDetail } from "./trade-detail";
@@ -44,7 +45,7 @@ export function TradesPage({ today, refreshNonce, manualNonce }: { today: string
         </div>
         {data && <span className="toolbar-note">{data.total_records === null ? "—" : `${formatNumber(data.total_records)} 筆`} · 完整 {formatNumber(data.verified_trades)} · 部分 {formatNumber(data.partial_records)}</span>}
       </>}>
-      {state.loading && !data ? <LoadingBlock /> : state.error ? <ErrorBlock message={state.error} /> : data ? (
+      {state.loading && !data ? <LoadingBlock /> : state.error ? <PageReadError message={state.error} /> : data ? (
         <div className="grid">
           <DataStatusNotice status={data.data_status} message={data.data_message} missingDates={data.missing_dates} />
           <Panel title="交易紀錄" span={8} flush section="closed-trades" className="page-fill"
@@ -61,7 +62,8 @@ export function TradesPage({ today, refreshNonce, manualNonce }: { today: string
               <Pager label="交易紀錄分頁" page={page} pageSize={tradesPerPage} total={trades.length} onPage={setPage} />
             </div>}
           </Panel>
-          <Panel title={selected ? "交易明細 · " + formatShortDate(selected.trading_date) : "交易明細"} span={4} flush section="trade-detail" className="page-fill trade-detail-side desktop-only">
+          <Panel title={selected ? "交易明細 · " + formatShortDate(selected.trading_date) : "交易明細"} span={4} flush section="trade-detail" className="page-fill trade-detail-side desktop-only"
+            action={selected && <a className="text-link" href={chartHash(selected, today)}>當日圖表 →</a>}>
             {selected ? <SelectedTrade trade={selected} day={day} /> : <EmptyBlock message="這段期間沒有交易可查看" />}
           </Panel>
           <DetailDialog open={dialogOpen && selected !== null} title="交易明細" onClose={() => setDialogOpen(false)}>
@@ -71,6 +73,13 @@ export function TradesPage({ today, refreshNonce, manualNonce }: { today: string
       ) : <EmptyBlock />}
     </PageFrame>
   );
+}
+
+// The price chart with the trade's levels is on the day page of its exit (or its only)
+// trading day; today's is the home page.
+function chartHash(trade: HistoricalTrade, today: string): string {
+  const date = trade.exit_trading_date ?? trade.trading_date;
+  return routeHash(date === today ? { name: "home" } : { name: "day", date });
 }
 
 // The stop and the orders live in the trading day's session, not in the trade record,
@@ -87,7 +96,10 @@ function SelectedTrade({ trade, day }: { trade: HistoricalTrade; day: AsyncState
 
 // Orders confirmed within a poll interval of the entry or the exit still belong to the trade.
 function tradeOrders(session: TradingSessionView, trade: HistoricalTrade): { orders: SessionOrderView[]; note: string | null } {
-  const from = trade.entry_at ? Date.parse(trade.entry_at) : Number.NaN;
+  // A Portfolio round trip does not record its entry fill time; its Risk authorization
+  // comes just before the entry order, so it opens the window instead.
+  const entry = trade.entry_at ?? trade.entry_authorized_at;
+  const from = entry ? Date.parse(entry) : Number.NaN;
   const to = trade.exit_at ? Date.parse(trade.exit_at) : Number.POSITIVE_INFINITY;
   // Without a known entry time the window is unknown, so every order of the day is listed.
   if (!Number.isFinite(from)) return { orders: session.orders, note: null };
@@ -98,7 +110,7 @@ function tradeOrders(session: TradingSessionView, trade: HistoricalTrade): { ord
   const parts = [
     ...(orders.length < session.orders.length ? ["只列出這筆交易進出場時間內的委託"] : []),
     // A multi-day trade entered on an earlier trading day: its entry order is in that day's record.
-    ...(!orders.some(order => order.effect !== "exit") ? [`進場（${formatTime(trade.entry_at)}）的委託在較早交易日的紀錄裡`] : []),
+    ...(!orders.some(order => order.effect !== "exit") ? [`進場（${trade.entry_at ? formatTime(trade.entry_at) : trade.entry_trading_date ?? "—"}）的委託在較早交易日的紀錄裡`] : []),
   ];
   return { orders, note: parts.length ? parts.join("；") + "。" : null };
 }

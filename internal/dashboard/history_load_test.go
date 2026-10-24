@@ -13,11 +13,11 @@ import (
 	"time"
 )
 
-// Exercise the same all-history routes used by the four tabs, with enough
+// Exercise the same all-history routes used by the history tabs, with enough
 // retained observations to expose repeated per-date JSON decoding.
 func TestHistoricalPagesBoundedWork(t *testing.T) {
 	reader := historyLoadFixture(t, 3000, 30)
-	for _, endpoint := range []string{"performance", "trades", "strategies", "operations"} {
+	for _, endpoint := range []string{"performance", "trades", "strategies"} {
 		t.Run(endpoint, func(t *testing.T) {
 			runtime.GC()
 			var before, after runtime.MemStats
@@ -44,7 +44,7 @@ func TestHistoricalPagesBoundedWork(t *testing.T) {
 
 func TestHistoryCancelsProjectionAfterAcquisition(t *testing.T) {
 	reader := historyLoadFixture(t, 3000, 30)
-	for _, endpoint := range []string{"performance", "trades", "strategies", "operations"} {
+	for _, endpoint := range []string{"performance", "trades", "strategies"} {
 		t.Run(endpoint, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -59,8 +59,6 @@ func TestHistoryCancelsProjectionAfterAcquisition(t *testing.T) {
 				_, err = reader.HistoricalTrades(ctx, request)
 			case "strategies":
 				_, err = reader.HistoricalStrategies(ctx, request)
-			case "operations":
-				_, err = reader.HistoricalOperations(ctx, request)
 			}
 			if !errors.Is(err, context.Canceled) {
 				t.Fatalf("canceled projection returned success/partial data: %v", err)

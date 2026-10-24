@@ -1,24 +1,23 @@
 package dashboard
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
+	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperbroker"
 	_ "modernc.org/sqlite"
 )
@@ -40,38 +39,46 @@ type Reader struct {
 	configurationGone  bool
 	mode               Mode
 	now                func() time.Time
-	closeOnce          sync.Once
-	closeErr           error
-	// evidenceSlots bounds how many requests hold a full Evidence acquisition
-	// and its projections at once (see acquireEvidence).
+	// calendars are the yearly TAIFEX calendars under repositoryRoot, loaded
+	// once when the Reader opens (trading_day.go).
+	calendars calendarSet
+	closeOnce sync.Once
+	closeErr  error
+	// evidenceSlots is the single Evidence slot. Generation builds,
+	// revalidation and /paper/session (whose opsruntime observation reads and
+	// verifies the whole chain) take it, so at most one of them reads the
+	// whole store at a time.
 	evidenceSlots chan struct{}
-	// verified remembers the chain prefix this Reader already hashed, so a later
-	// acquisition re-hashes only the rows appended since (see trustedPrefix).
-	verifiedMu sync.Mutex
-	verified   verifiedPrefix
+	// routeSlots bounds how many Evidence routes project at once (see
+	// acquireRoute).
+	routeSlots chan struct{}
+	// cache is the shared generation state; buildDB is this Reader's second
+	// handle for builds, revalidation and on-demand day loads (db stays the
+	// probe handle for the per-request probe, the mutable tables and
+	// /healthz); identity is the Runtime file both handles opened; opLog is the
+	// long-lived Operation Log handle; background tracks the goroutines working
+	// on these handles.
+	cache      *evidenceCache
+	buildDB    *sql.DB
+	identity   fileIdentity
+	opLog      *operationLogSource
+	background backgroundWork
+	stale      atomic.Bool
+	// warmed is closed when the warm-up LazyReader started has ended (nil
+	// without one).
+	warmed chan struct{}
+	// contextCache is the decoded runtime context file (runtime_context.go).
+	contextCache *runtimeContextCache
+	// referenceEvidence is set only by tests: it replaces the acquisition with
+	// the reference that reads and keeps every row (evidence_reference_test.go).
+	referenceEvidence func(ctx context.Context, tradingDate string) (evidenceSnapshot, error)
 }
 
-// verifiedPrefix names the last runtime event whose hash chain has been
-// verified: by the Runtime (the persisted mark beside the database) or by this
-// Reader on an earlier acquisition. Events up to it are not re-hashed.
-type verifiedPrefix struct {
-	sequence int64
-	hash     string
-	// strict marks the Runtime's persisted mark: a missing or changed marked row
-	// is reported as an invalid chain, exactly as the Runtime reports it. The
-	// Reader's own memory is advisory and falls back to a full verification.
-	strict bool
-	// invalid is the Runtime's record that its last full verification found the
-	// store invalid; the chain is reported invalid without reading a row.
-	invalid bool
-}
-
-// evidenceAcquisitionSlots is 1: every acquisition reads and decodes the whole
-// retained Evidence (CPU-bound, pure-Go SQLite and JSON), and the Paper
-// container has 0.5 CPU and 256 MiB. Running two at once only time-slices the
-// same CPU, so neither finishes sooner, while each holds its own full copy.
-// Serving them one at a time keeps the earlier requests fast and peak memory at
-// one copy.
+// evidenceAcquisitionSlots is 1: a build, a revalidation chunk and a
+// /paper/session observation each read and verify Evidence on the CPU-bound
+// pure-Go SQLite and JSON path, and the Paper container has 0.5 CPU and 256
+// MiB. Running two at once only time-slices the same CPU while each holds its
+// own working set.
 const evidenceAcquisitionSlots = 1
 
 // Open opens only existing SQLite files in SQLite's explicit read-only mode.
@@ -84,6 +91,10 @@ func Open(ctx context.Context, config Config) (*Reader, error) {
 	runtimeDBPath, err := filepath.Abs(config.RuntimeDBPath)
 	if err != nil {
 		return nil, ErrInvalidConfig
+	}
+	identity, err := statIdentity(runtimeDBPath)
+	if err != nil {
+		return nil, fmt.Errorf("%w: runtime store", ErrDatabaseUnavailable)
 	}
 	db, err := openReadOnly(ctx, runtimeDBPath)
 	if err != nil {
@@ -101,31 +112,71 @@ func Open(ctx context.Context, config Config) (*Reader, error) {
 	if slots == nil {
 		slots = make(chan struct{}, evidenceAcquisitionSlots)
 	}
-	return &Reader{db: db, runtimeDBPath: runtimeDBPath, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, configurationGone: config.ConfigurationUnavailable, mode: config.Mode, now: now, evidenceSlots: slots}, nil
+	routes := config.evidenceRoutes
+	if routes == nil {
+		routes = make(chan struct{}, evidenceRouteSlots)
+	}
+	reader := &Reader{db: db, runtimeDBPath: runtimeDBPath, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, configurationGone: config.ConfigurationUnavailable, mode: config.Mode, now: now, calendars: loadCalendarSet(config.RepositoryRoot), evidenceSlots: slots, routeSlots: routes}
+	// Both handles must have opened the file that was stat'ed: a file renamed
+	// over the path in between is caught here, and every request repeats the
+	// check (Reader.replaced).
+	if reader.buildDB, err = openReadOnly(ctx, runtimeDBPath); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("%w: runtime store", ErrDatabaseUnavailable)
+	}
+	if after, statErr := statIdentity(runtimeDBPath); statErr != nil || !after.same(identity) {
+		_ = reader.buildDB.Close()
+		_ = db.Close()
+		return nil, fmt.Errorf("%w: runtime store replaced while opening", ErrDatabaseUnavailable)
+	}
+	reader.identity = identity
+	reader.cache = config.evidenceCache
+	if reader.cache == nil {
+		reader.cache = newEvidenceCache(slots, nil)
+	}
+	reader.contextCache = config.contextCache
+	if reader.contextCache == nil {
+		reader.contextCache = &runtimeContextCache{}
+	}
+	reader.background.start()
+	if strings.TrimSpace(config.OperationLogDBPath) != "" {
+		reader.opLog = &operationLogSource{path: config.OperationLogDBPath, forget: reader.cache.forgetOperationLog}
+	}
+	return reader, nil
 }
 
-// acquireEvidence waits for an Evidence slot, or for the request to end. The
-// returned release must be called once the request no longer needs the
-// acquisition; calling it again is a no-op.
-//
-// A free slot is taken without consulting ctx, so an uncontended request ends
-// exactly as before the slot existed (an already-expired or canceled request
-// still fails in the SQLite acquisition as dashboard_unavailable). Only a
-// request that has to queue can end here, with ctx.Err().
+// acquireEvidence waits for the Evidence slot, or for the request to end. The
+// returned release must be called once the caller no longer needs the slot;
+// calling it again is a no-op.
 func (r *Reader) acquireEvidence(ctx context.Context) (func(), error) {
+	return acquireSlotOf(ctx, r.evidenceSlots)
+}
+
+// acquireRoute waits for one of the Evidence route slots, or for the request
+// to end, like acquireEvidence.
+func (r *Reader) acquireRoute(ctx context.Context) (func(), error) {
+	return acquireSlotOf(ctx, r.routeSlots)
+}
+
+// acquireSlotOf takes a slot of slots. A free slot is taken without consulting
+// ctx, so an uncontended request ends exactly as before the slot existed (an
+// already-expired or canceled request still fails in the SQLite acquisition
+// as dashboard_unavailable). Only a request that has to queue can end here,
+// with ctx.Err().
+func acquireSlotOf(ctx context.Context, slots chan struct{}) (func(), error) {
 	if ctx == nil {
 		return nil, ErrInvalidConfig
 	}
-	if r.evidenceSlots == nil {
+	if slots == nil {
 		return func() {}, nil
 	}
 	var once sync.Once
-	release := func() { once.Do(func() { <-r.evidenceSlots }) }
+	release := func() { once.Do(func() { <-slots }) }
 	select {
-	case r.evidenceSlots <- struct{}{}:
+	case slots <- struct{}{}:
 	default:
 		select {
-		case r.evidenceSlots <- struct{}{}:
+		case slots <- struct{}{}:
 			// The slot can free at the same instant the deadline passes; a queued
 			// request that ended meanwhile reports its own end, not a store error.
 			if err := ctx.Err(); err != nil {
@@ -139,176 +190,61 @@ func (r *Reader) acquireEvidence(ctx context.Context) (func(), error) {
 	return release, nil
 }
 
+// Close stops this Reader's background Evidence work, waits for it, and then
+// closes its handles. A generation it published stays in the shared cache.
 func (r *Reader) Close() error {
 	if r == nil || r.db == nil {
 		return nil
 	}
-	r.closeOnce.Do(func() { r.closeErr = r.db.Close() })
+	r.closeOnce.Do(func() {
+		r.background.stop()
+		if r.opLog != nil {
+			r.opLog.close()
+		}
+		if r.buildDB != nil {
+			_ = r.buildDB.Close()
+		}
+		r.closeErr = r.db.Close()
+	})
 	return r.closeErr
-}
-
-func (r *Reader) Today(ctx context.Context, tradingDate string) (TodayResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return TodayResponse{}, err
-	}
-	defer release()
-	pnl := data.pnl()
-	position := data.positionView()
-	status, source := data.todayStatus()
-	unknown := append([]string{}, positionUnknownFields(data.position)...)
-	if status == nil {
-		unknown = append(unknown, "today.status")
-	}
-	result := TodayResponse{
-		ResponseMeta: data.meta(unknown),
-		Status:       status,
-		StatusSource: source,
-		CycleID:      data.latestCycleID(),
-		Selection:    data.selection,
-		Decision:     data.decision,
-		Position:     position,
-		System:       data.systemStatus(pnl),
-		Execution:    data.executionSummary(),
-		Advice:       data.agent.advice,
-	}
-	return result, nil
-}
-
-func (r *Reader) Position(ctx context.Context, tradingDate string) (PositionResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return PositionResponse{}, err
-	}
-	defer release()
-	return PositionResponse{
-		ResponseMeta: data.meta(positionUnknownFields(data.position)),
-		Position:     data.positionView(),
-	}, nil
-}
-
-func (r *Reader) Trades(ctx context.Context, tradingDate string, limit int) (TradesResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return TradesResponse{}, err
-	}
-	defer release()
-	if limit <= 0 {
-		limit = 20
-	}
-	if limit > 100 {
-		return TradesResponse{}, fmt.Errorf("%w: trade limit", ErrInvalidConfig)
-	}
-	allTrades := data.trades()
-	totalTrades := len(allTrades)
-	trades := allTrades
-	if len(trades) > limit {
-		trades = trades[:limit]
-	}
-	unknown := []string{}
-	for _, trade := range trades {
-		if trade.PriceTWD == nil {
-			unknown = appendUnique(unknown, "trades.price_twd")
-		}
-		if trade.RealizedPNLTWD == nil {
-			unknown = appendUnique(unknown, "trades.realized_pnl_twd")
-		}
-	}
-	return TradesResponse{
-		ResponseMeta: data.meta(unknown),
-		Trades:       trades,
-		TotalTrades:  totalTrades,
-	}, nil
-}
-
-func (r *Reader) PNL(ctx context.Context, tradingDate string) (PNLResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return PNLResponse{}, err
-	}
-	defer release()
-	pnl := data.pnl()
-	unknown := pnlUnknownFields(pnl)
-	return PNLResponse{
-		ResponseMeta:             data.meta(unknown),
-		TodayRealizedPNLTWD:      pnl.todayRealized,
-		CumulativeRealizedPNLTWD: pnl.cumulativeRealized,
-		TodayFeesTWD:             pnl.todayFees,
-		CumulativeFeesTWD:        pnl.cumulativeFees,
-		TodayNetPNLTWD:           pnl.todayNet,
-		CumulativePNLTWD:         pnl.cumulative,
-		CurrentUnrealizedPNLTWD:  pnl.currentUnrealized,
-		AsOf:                     pnl.asOf,
-		EvidenceStatus:           pnl.evidenceStatus,
-		EvidenceMessage:          pnl.evidenceMessage,
-		Source:                   pnl.source,
-	}, nil
-}
-
-func (r *Reader) Timeline(ctx context.Context, tradingDate string) (TimelineResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return TimelineResponse{}, err
-	}
-	defer release()
-	events := data.timeline()
-	seen := map[TimelineStage]bool{}
-	for _, event := range events {
-		seen[event.Stage] = true
-	}
-	missing := make([]TimelineStage, 0, len(ExpectedTimelineStages))
-	for _, stage := range ExpectedTimelineStages {
-		if !seen[stage] {
-			missing = append(missing, stage)
-		}
-	}
-	unknown := []string{}
-	if !data.operationAvailable {
-		unknown = append(unknown, "timeline.operation_log")
-	}
-	return TimelineResponse{
-		ResponseMeta:   data.meta(unknown),
-		ExpectedStages: append([]TimelineStage(nil), ExpectedTimelineStages...),
-		MissingStages:  missing,
-		Events:         events,
-	}, nil
-}
-
-func (r *Reader) SystemStatus(ctx context.Context, tradingDate string) (SystemStatusResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return SystemStatusResponse{}, err
-	}
-	defer release()
-	pnl := data.pnl()
-	unknown := append([]string{}, systemUnknownFields(data)...)
-	return SystemStatusResponse{
-		ResponseMeta:     data.meta(unknown),
-		SystemStatusView: data.systemStatus(pnl),
-	}, nil
 }
 
 type dashboardData struct {
 	mode               Mode
 	tradingDate        string
-	runtimeEvents      []runtimeEvent
 	runtimeChainValid  bool
 	warnings           []string
 	cycles             []cycleRow
 	schedules          []scheduleRow
 	openAlerts         int
 	audits             auditData
-	operationEvents    []operationEvent
 	operationAvailable bool
-	decision           *DecisionSummary
-	selection          *SelectionSummary
-	position           positionEvidence
-	agent              agentData
+	// The date's Evidence aggregates (dayInputs) and every trading date's
+	// latest broker profit-loss report.
+	runtimeDay   runtimeDayAggregate
+	operationDay operationDayAggregate
+	failures     operationFailureFold
+	reports      map[string]brokerProfitLossObservation
+	// detail holds the rows the timeline and session views read. A summary
+	// projection has none and never reaches those views.
+	detail    *dayDetail
+	decision  *DecisionSummary
+	selection *SelectionSummary
+	position  positionEvidence
+	agent     agentData
+	// ledger is the acquisition's trusted Portfolio ledger fold; integrity
+	// its trust state. now, currentDay and calendars place the date against
+	// the cycle trading day.
+	ledger     *ledgerFold
+	integrity  IntegrityView
+	now        time.Time
+	currentDay string
+	calendars  *calendarSet
 }
 
-// evidenceSnapshot is the fixed-mode, read-only Evidence acquisition module.
-// It owns SQLite reads, integrity status, warnings, audits, cycles, schedules,
-// and Operation Log observations. Daily and historical projections share this
+// evidenceSnapshot is one request's fixed-mode, read-only Evidence
+// acquisition: integrity status, warnings, audits, cycles, schedules, and the
+// Evidence source. Daily and historical projections share this
 // implementation so the same persisted Evidence cannot acquire divergent
 // meaning through separate loading paths.
 type evidenceSnapshot struct {
@@ -316,178 +252,277 @@ type evidenceSnapshot struct {
 	cache              *projectionCache
 	mode               Mode
 	repositoryRoot     string
-	runtimeEvents      []runtimeEvent
+	source             evidenceSource
 	runtimeChainValid  bool
 	warnings           []string
 	cycles             []cycleRow
 	schedules          []scheduleRow
 	openAlerts         int
 	audits             auditData
-	operationEvents    []operationEvent
 	operationAvailable bool
+	// fold is the source's trusted Portfolio ledger fold and integrity its
+	// trust state; now is the request's clock, currentDay the cycle trading
+	// day at now (the civil date when calendarUnavailable), calendars the
+	// Reader's calendar set and runtimeDBPath the Runtime store, next to
+	// which the Trial context lives.
+	fold                *ledgerFold
+	integrity           IntegrityView
+	now                 time.Time
+	currentDay          string
+	calendarUnavailable bool
+	calendars           *calendarSet
+	runtimeDBPath       string
 }
 
-// load holds an Evidence slot until the caller calls release, so the daily
-// views are composed before another acquisition starts.
-func (r *Reader) load(ctx context.Context, tradingDate string) (dashboardData, func(), error) {
+// evidence acquires the Evidence for one request and an Evidence route slot;
+// the caller projects while holding the slot and then calls release. An empty
+// trading date acquires retained historical Evidence; a concrete trading date
+// reads that date's Operation Log rows instead of the historical log.
+//
+// The request first obtains a verified generation without holding a slot (it
+// may wait for the single builder, which takes the Evidence slot itself), and
+// only then takes a route slot to project. A goroutine therefore never waits
+// for the builder while holding a slot. A private generation (a store without
+// the append-only triggers) stays reserved for the request until release.
+func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnapshot, func(), error) {
 	if ctx == nil {
-		return dashboardData{}, nil, ErrInvalidConfig
+		return evidenceSnapshot{}, nil, ErrInvalidConfig
 	}
-	date, err := r.resolveTradingDate(tradingDate)
+	if r.referenceEvidence != nil {
+		release, err := r.acquireRoute(ctx)
+		if err != nil {
+			return evidenceSnapshot{}, nil, err
+		}
+		snapshot, err := r.referenceEvidence(ctx, tradingDate)
+		if err != nil {
+			release()
+			return evidenceSnapshot{}, nil, err
+		}
+		return snapshot, release, nil
+	}
+	gen, mutable, runtimeDone, err := r.cache.acquireRuntime(ctx, r, tradingDate, acquireForRequest)
 	if err != nil {
-		return dashboardData{}, nil, err
+		return evidenceSnapshot{}, nil, err
 	}
-	release, err := r.acquireEvidence(ctx)
-	if err != nil {
-		return dashboardData{}, nil, err
+	// held are the releases of what this request took, in order; release runs
+	// them in reverse on every return and panic until the snapshot is handed
+	// off, so a private generation's slot is never kept by a request that
+	// failed or panicked before it projected.
+	held := []func(){runtimeDone}
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			for i := len(held) - 1; i >= 0; i-- {
+				held[i]()
+			}
+		})
 	}
-	// Release on every path that does not hand the slot to the caller,
-	// including a panic while loading or projecting (net/http recovers it, and
-	// a held slot would make every later request wait for its deadline).
 	handedOff := false
 	defer func() {
 		if !handedOff {
 			release()
 		}
 	}()
-	snapshot, err := r.loadEvidence(ctx, date)
-	if err != nil {
-		return dashboardData{}, nil, err
-	}
-	data := snapshot.forDate(date)
-	if err = ctx.Err(); err != nil {
-		return dashboardData{}, nil, err
-	}
-	handedOff = true
-	return data, release, nil
-}
-
-// loadEvidence is the one SQLite acquisition implementation for the
-// Dashboard. An empty trading date loads retained historical Evidence; a
-// concrete trading date keeps the daily projection narrow without changing
-// the Evidence semantics.
-func (r *Reader) loadEvidence(ctx context.Context, tradingDate string) (evidenceSnapshot, error) {
-	if ctx == nil {
-		return evidenceSnapshot{}, ErrInvalidConfig
-	}
-	events, chainValid, warnings, tail, err := readRuntimeEventsFrom(ctx, r.db, r.trustedPrefix(ctx))
-	if err != nil {
-		return evidenceSnapshot{}, err
-	}
-	if chainValid {
-		r.rememberVerified(tail)
-	}
-	var cycles []cycleRow
-	var cycleWarnings []string
-	var schedules []scheduleRow
-	var scheduleWarnings []string
-	if tradingDate == "" {
-		cycles, cycleWarnings, err = readAllCycles(ctx, r.db)
-		if err == nil {
-			schedules, scheduleWarnings, err = readAllSchedules(ctx, r.db)
-		}
-	} else {
-		cycles, cycleWarnings, err = readCycles(ctx, r.db, tradingDate)
-		if err == nil {
-			schedules, scheduleWarnings, err = readSchedules(ctx, r.db, tradingDate)
-		}
-	}
-	if err != nil {
-		return evidenceSnapshot{}, err
-	}
-	openAlerts, alertWarnings, err := readOpenAlerts(ctx, r.db)
-	if err != nil {
-		return evidenceSnapshot{}, err
-	}
-	var operations []operationEvent
+	var source evidenceSource
 	var operationAvailable bool
 	var operationWarnings []string
 	if tradingDate == "" {
-		operations, operationAvailable, operationWarnings = readAllOperationEvents(ctx, r.operationLogDBPath, r.mode)
+		operations, warnings, operationsDone, err := r.cache.historyOperations(ctx, r, acquireForRequest)
+		if err != nil {
+			return evidenceSnapshot{}, nil, err
+		}
+		held = append(held, operationsDone)
+		source = generationSource{runtimeSource: runtimeSource{reader: r, runtime: gen}, operations: operations}
+		operationAvailable, operationWarnings = operations != nil, warnings
 	} else {
-		operations, operationAvailable, operationWarnings = readOperationEvents(ctx, r.operationLogDBPath, r.mode, tradingDate)
+		read := r.dayOperations(ctx, tradingDate)
+		source = newDailySource(r, gen, tradingDate, read.events, read.sessionRows[tradingDate], read.stray)
+		operationAvailable, operationWarnings = read.available, read.warnings
 	}
+	releaseRoute, err := r.acquireRoute(ctx)
+	if err != nil {
+		return evidenceSnapshot{}, nil, err
+	}
+	held = append(held, releaseRoute)
+	if r.cache.hooks.project != nil {
+		r.cache.hooks.project()
+	}
+	chainValid, runtimeWarnings := gen.chain.valid, gen.warnings()
+	if runtimeRecordedInvalid(r.runtimeDBPath) {
+		chainValid, runtimeWarnings = false, appendUnique(runtimeWarnings, "runtime_event_chain_invalid")
+	}
+	snapshot, err := r.assembleSnapshot(ctx, source, chainValid, runtimeWarnings, mutable, operationAvailable, operationWarnings)
+	if err != nil {
+		return evidenceSnapshot{}, nil, err
+	}
+	r.cache.maybeRevalidate(r)
+	handedOff = true
+	return snapshot, release, nil
+}
+
+// mutableEvidence holds the Runtime tables that are updated in place, so they
+// are read fresh by every acquisition.
+type mutableEvidence struct {
+	cycles           []cycleRow
+	cycleWarnings    []string
+	schedules        []scheduleRow
+	scheduleWarnings []string
+	openAlerts       int
+	alertWarnings    []string
+}
+
+func readMutableEvidence(ctx context.Context, db queryer, tradingDate string) (mutableEvidence, error) {
+	var result mutableEvidence
+	var err error
+	if tradingDate == "" {
+		result.cycles, result.cycleWarnings, err = readAllCycles(ctx, db)
+		if err == nil {
+			result.schedules, result.scheduleWarnings, err = readAllSchedules(ctx, db)
+		}
+	} else {
+		result.cycles, result.cycleWarnings, err = readCycles(ctx, db, tradingDate)
+		if err == nil {
+			result.schedules, result.scheduleWarnings, err = readSchedules(ctx, db, tradingDate)
+		}
+	}
+	if err != nil {
+		return mutableEvidence{}, err
+	}
+	result.openAlerts, result.alertWarnings, err = readOpenAlerts(ctx, db)
+	if err != nil {
+		return mutableEvidence{}, err
+	}
+	return result, nil
+}
+
+// assembleSnapshot is the one place an acquisition becomes an
+// evidenceSnapshot, so every source assigns the same Evidence the same
+// meaning.
+func (r *Reader) assembleSnapshot(ctx context.Context, source evidenceSource, chainValid bool, runtimeWarnings []string, mutable mutableEvidence, operationAvailable bool, operationWarnings []string) (evidenceSnapshot, error) {
 	configured := strings.TrimSpace(r.operationLogDBPath) != ""
-	warnings = append(warnings, cycleWarnings...)
-	warnings = append(warnings, scheduleWarnings...)
-	warnings = append(warnings, alertWarnings...)
+	warnings := append([]string(nil), runtimeWarnings...)
+	warnings = append(warnings, mutable.cycleWarnings...)
+	warnings = append(warnings, mutable.scheduleWarnings...)
+	warnings = append(warnings, mutable.alertWarnings...)
 	warnings = append(warnings, operationWarnings...)
-	if len(events) == 0 {
+	if source.runtimeRows() == 0 {
 		warnings = appendUnique(warnings, "no_runtime_evidence")
 	}
 	if !configured {
 		warnings = appendUnique(warnings, "operation_log_not_configured")
 	}
-	for index := range events {
-		if err := ctx.Err(); err != nil {
-			return evidenceSnapshot{}, err
-		}
-		events[index].projection = prepareEventProjection(events[index])
-	}
-	audits, auditWarnings := extractAudits(ctx, events)
+	audits, auditWarnings := extractAudits(ctx, source.records())
 	if err := ctx.Err(); err != nil {
 		return evidenceSnapshot{}, err
 	}
 	warnings = append(warnings, auditWarnings...)
+	now := r.now()
+	currentDay, calendarUnavailable := r.cycleDayAt(now)
+	fold := source.ledger()
 	return evidenceSnapshot{
-		ctx:                ctx,
-		cache:              &projectionCache{days: map[string]dashboardData{}},
-		mode:               r.mode,
-		repositoryRoot:     r.repositoryRoot,
-		runtimeEvents:      events,
-		runtimeChainValid:  chainValid,
-		warnings:           uniqueStrings(warnings),
-		cycles:             cycles,
-		schedules:          schedules,
-		openAlerts:         openAlerts,
-		audits:             audits,
-		operationEvents:    operations,
-		operationAvailable: operationAvailable,
+		ctx:                 ctx,
+		cache:               &projectionCache{days: map[string]dashboardData{}},
+		mode:                r.mode,
+		repositoryRoot:      r.repositoryRoot,
+		source:              source,
+		runtimeChainValid:   chainValid,
+		warnings:            uniqueStrings(warnings),
+		cycles:              mutable.cycles,
+		schedules:           mutable.schedules,
+		openAlerts:          mutable.openAlerts,
+		audits:              audits,
+		operationAvailable:  operationAvailable,
+		fold:                fold,
+		integrity:           integrityView(chainValid, fold, source.tailSequence()),
+		now:                 now,
+		currentDay:          currentDay,
+		calendarUnavailable: calendarUnavailable,
+		calendars:           &r.calendars,
+		runtimeDBPath:       r.runtimeDBPath,
 	}, nil
 }
 
+// integrityView is the trust state of an acquisition.
+func integrityView(chainValid bool, fold *ledgerFold, tail int64) IntegrityView {
+	view := IntegrityView{Chain: "verified", Ledger: "verified"}
+	if !chainValid {
+		view.Chain = "untrusted"
+	}
+	if tail > 0 {
+		view.EvidenceTailSequence = &tail
+	}
+	switch {
+	case fold != nil && fold.cut != nil:
+		seq, reason := fold.cut.seq, fold.cut.reason
+		view.Ledger, view.UntrustedFromSequence, view.Reason = "untrusted", &seq, &reason
+	case fold == nil || fold.trustedRows == 0:
+		view.Ledger = "unavailable"
+	}
+	return view
+}
+
+// cycleDayAt is the cycle trading day at now, or now's civil date with
+// calendarUnavailable when the calendar cannot resolve it.
+func (r *Reader) cycleDayAt(now time.Time) (string, bool) {
+	if now.IsZero() {
+		return "", true
+	}
+	if day, err := r.calendars.currentCycleDay(now); err == nil {
+		return day, false
+	}
+	return now.In(taipei).Format(time.DateOnly), true
+}
+
 func (r *Reader) resolveTradingDate(value string) (string, error) {
+	date, _, err := r.resolveTradingDay(value)
+	return date, err
+}
+
+// resolveTradingDay validates a requested trading date; an empty one is the
+// current cycle trading day, or the civil date with calendarUnavailable set
+// when the calendar cannot resolve it.
+func (r *Reader) resolveTradingDay(value string) (string, bool, error) {
+	calendarUnavailable := false
 	if strings.TrimSpace(value) == "" {
 		now := r.now()
 		if now.IsZero() {
-			return "", ErrInvalidTradingDate
+			return "", false, ErrInvalidTradingDate
 		}
-		value = now.In(taipei).Format(time.DateOnly)
+		value, calendarUnavailable = r.cycleDayAt(now)
 	}
 	parsed, err := time.Parse(time.DateOnly, value)
 	if err != nil || parsed.Format(time.DateOnly) != value {
-		return "", ErrInvalidTradingDate
+		return "", false, ErrInvalidTradingDate
 	}
-	return value, nil
+	return value, calendarUnavailable, nil
 }
 
 func (d dashboardData) meta(unknown []string) ResponseMeta {
-	return ResponseMeta{SchemaVersion: SchemaVersion, Mode: d.mode, TradingDate: d.tradingDate, UnknownFields: uniqueStrings(unknown), EvidenceAsOf: d.evidenceAsOf()}
+	if d.agent.portfolioUntrusted {
+		unknown = append(unknown, "portfolio.ledger_integrity")
+	}
+	return ResponseMeta{SchemaVersion: SchemaVersion, Mode: d.mode, TradingDate: d.tradingDate, UnknownFields: uniqueStrings(unknown), EvidenceAsOf: d.evidenceAsOf(), Integrity: d.integrity}
 }
 
 func (d dashboardData) latestCycleID() string {
 	latestAt := time.Time{}
 	latest := ""
+	consider := func(at time.Time, cycleID string) {
+		if at.After(latestAt) || at.Equal(latestAt) && cycleID > latest {
+			latestAt, latest = at, cycleID
+		}
+	}
 	for _, cycle := range d.cycles {
-		if cycle.updatedAt.After(latestAt) || cycle.updatedAt.Equal(latestAt) && cycle.cycleID > latest {
-			latestAt, latest = cycle.updatedAt, cycle.cycleID
-		}
+		consider(cycle.updatedAt, cycle.cycleID)
 	}
-	for _, event := range d.runtimeEvents {
-		if event.cycleID == "" || !runtimeEventBelongsToDate(event, d.tradingDate) || event.createdAt.Before(latestAt) {
-			continue
-		}
-		if event.createdAt.After(latestAt) || event.createdAt.Equal(latestAt) && event.cycleID > latest {
-			latestAt, latest = event.createdAt, event.cycleID
-		}
+	// The date's Runtime and Operation Log rows enter through their greatest
+	// (time, cycle id): the result is the greatest pair over all candidates,
+	// which folding each source first does not change.
+	if d.runtimeDay.bestCycle != "" {
+		consider(d.runtimeDay.bestAt, d.runtimeDay.bestCycle)
 	}
-	for _, event := range d.operationEvents {
-		if event.cycleID == "" || event.at.Before(latestAt) {
-			continue
-		}
-		if event.at.After(latestAt) || event.at.Equal(latestAt) && event.cycleID > latest {
-			latestAt, latest = event.at, event.cycleID
-		}
+	if d.operationDay.bestCycle != "" {
+		consider(d.operationDay.bestAt, d.operationDay.bestCycle)
 	}
 	return latest
 }
@@ -571,12 +606,17 @@ func (d dashboardData) choosePosition() positionEvidence {
 	latestByCycle := map[string]positionEvidence{}
 	for _, cycle := range d.audits.cycles {
 		if cycle.latestDate <= d.tradingDate {
-			candidate := cycle.positionEvidence()
+			candidate := d.withObservationMark(cycle.positionEvidence())
 			key := positionKey(candidate)
 			latestByCycle[key] = newerPosition(latestByCycle[key], candidate)
 		}
 	}
 	for _, candidate := range d.agent.positions {
+		if candidate.portfolio {
+			candidate = d.withPortfolioMark(candidate)
+		} else {
+			candidate = d.withObservationMark(candidate)
+		}
 		key := positionKey(candidate)
 		latestByCycle[key] = newerPosition(latestByCycle[key], candidate)
 	}
@@ -608,6 +648,70 @@ func (d dashboardData) choosePosition() positionEvidence {
 	return positionEvidence{source: "unknown", conflict: active > 1}
 }
 
+// portfolioMark is the account mark of the Portfolio book folded through the
+// requested date, at the end of that cycle day (markClassifyForDate), with
+// the reason it withholds its value; found is false without a Portfolio book.
+func (d dashboardData) portfolioMark() (markState, markReason, bool) {
+	portfolio := d.agent.portfolioPNL
+	if portfolio == nil {
+		return "", markReasonNone, false
+	}
+	state, reason := markClassifyForDate(d.tradingDate, d.currentDay, d.now, d.calendars, portfolio.lots, portfolio.pending, portfolio.account)
+	return state, reason, true
+}
+
+// withPortfolioMark withholds the Portfolio position's unrealized P&L when
+// the book's mark does not prove it, as pnl() does: the value is unknown, the
+// position is not verified and the mark's reason is kept.
+func (d dashboardData) withPortfolioMark(position positionEvidence) positionEvidence {
+	mark, reason, found := d.portfolioMark()
+	if !found || markValueKnown(mark) {
+		return position
+	}
+	position.unrealized = nil
+	position.verified = false
+	position.markUnknown = true
+	position.markReason = reason
+	return position
+}
+
+// withObservationMark withholds a non-Portfolio position's unrealized P&L and
+// mark price when its own observation time is not a known mark for the
+// requested date under the Portfolio rule, or its cycle has an order without
+// a terminal state (pending_order). As in that rule the pending order comes
+// first: a flat observation while an order of its cycle may still fill is no
+// proof of a flat book, so its 0 is withheld too (pending_order, no mark time
+// named); any other flat observation is unaffected. An observation that
+// prices nothing (no mark price or unrealized P&L) is no mark: the value is
+// withheld as no_snapshot and no mark time is named.
+func (d dashboardData) withObservationMark(p positionEvidence) positionEvidence {
+	if !p.known {
+		return p
+	}
+	pending := d.agent.orderPending(p.cycleID)
+	if p.contracts == 0 {
+		if pending {
+			p.unrealized, p.currentPrice, p.verified, p.markUnknown, p.markReason = nil, nil, false, true, markReasonPending
+		}
+		return p
+	}
+	var snapshot *multidaypaper.AccountSnapshot
+	if p.asOf != nil && (p.currentPrice != nil || p.unrealized != nil) {
+		snapshot = &multidaypaper.AccountSnapshot{CapturedAt: *p.asOf}
+		p.markCapturedAt, p.markBasis = p.asOf, markBasisObservation
+	}
+	lots := p.contracts
+	if lots < 0 {
+		lots = -lots
+	}
+	state, reason := markClassifyForDate(d.tradingDate, d.currentDay, d.now, d.calendars, lots, pending, snapshot)
+	if markValueKnown(state) {
+		return p
+	}
+	p.unrealized, p.currentPrice, p.verified, p.markUnknown, p.markReason = nil, nil, false, true, reason
+	return p
+}
+
 func positionKey(value positionEvidence) string {
 	if value.cycleID != "" {
 		return value.cycleID
@@ -634,70 +738,12 @@ func (d dashboardData) positionView() PositionView {
 		UnrealizedPNLTWD: p.unrealized,
 		StopPriceTWD:     p.stopPrice,
 		AsOf:             p.asOf,
+		MarkReason:       optionalString(string(p.markReason)),
+		MarkCapturedAt:   p.markCapturedAt,
+		MarkBasis:        optionalString(p.markBasis),
 		Verified:         p.verified,
 		Source:           p.source,
 	}
-}
-
-func (d dashboardData) trades() []TradeView {
-	trades := make([]TradeView, 0)
-	auditKeys := map[string]bool{}
-	for _, cycle := range d.audits.cycles {
-		for _, event := range cycle.events {
-			if event.TradingDate() != d.tradingDate {
-				continue
-			}
-			if event.Kind() != paperbroker.TMFAuditFilled && event.Kind() != paperbroker.TMFAuditStopFilled && event.Kind() != paperbroker.TMFAuditForceFlat {
-				continue
-			}
-			if event.Kind() != paperbroker.TMFAuditFilled {
-				// A force-flat receipt with no exposure is a lifecycle record, not a trade.
-				if event.PositionAfter() == 0 && !auditHadPositionBefore(cycle.events, event.Sequence()) {
-					continue
-				}
-			}
-			effect := "entry"
-			if event.Kind() != paperbroker.TMFAuditFilled {
-				effect = "exit"
-			}
-			product := "TMF"
-			side := string(event.Side())
-			direction := sideDirection(side)
-			quantity := event.Quantity()
-			price := event.FillPriceTWD()
-			realized := event.RealizedPNLDeltaTWD()
-			fee := event.FeeDeltaTWD()
-			trade := TradeView{
-				ID:             event.CycleID() + ":" + strconv.FormatUint(event.Sequence(), 10),
-				Product:        &product,
-				Effect:         effect,
-				Side:           &side,
-				Direction:      &direction,
-				Quantity:       &quantity,
-				PriceTWD:       &price,
-				RealizedPNLTWD: &realized,
-				FeeTWD:         &fee,
-				Status:         "filled",
-				At:             event.EventAt(),
-				CycleID:        event.CycleID(),
-				Source:         "runtime_evidence",
-			}
-			trades = append(trades, trade)
-			auditKeys[event.CycleID()+"\x00"+effect] = true
-		}
-	}
-	for _, trade := range d.agent.trades {
-		if !auditKeys[trade.CycleID+"\x00"+trade.Effect] {
-			trades = append(trades, trade)
-		}
-	}
-	sort.SliceStable(trades, func(i, j int) bool {
-		if trades[i].At.Equal(trades[j].At) {
-			return trades[i].ID > trades[j].ID
-		}
-		return trades[i].At.After(trades[j].At)
-	})
-	return trades
 }
 
 func (d dashboardData) pnl() pnlData {
@@ -722,7 +768,7 @@ func (d dashboardData) pnl() pnlData {
 			known[event.TradingDate()] = value
 		}
 	}
-	reports := latestBrokerProfitLoss(d.runtimeEvents)
+	reports := d.reports
 	currentReport, hasCurrentReport := reports[d.tradingDate]
 	reportResolvedCurrent := false
 	for date, report := range reports {
@@ -800,7 +846,9 @@ func (d dashboardData) pnl() pnlData {
 		result.evidenceMessage = "已由保存的 Runtime Evidence 核對本日損益"
 	}
 	if d.position.known {
-		if d.position.contracts == 0 {
+		// A flat book proves 0 unrealized unless its mark was withheld (a
+		// flat observation while an order of its cycle may still fill).
+		if d.position.contracts == 0 && !d.position.markUnknown {
 			result.currentUnrealized = float64Ptr(0)
 		} else if d.position.unrealized != nil {
 			result.currentUnrealized = d.position.unrealized
@@ -822,33 +870,83 @@ func (d dashboardData) pnl() pnlData {
 			}
 		}
 	}
+	if d.agent.portfolioUntrusted {
+		// On or after the ledger trust cutoff no Portfolio value is proven, and
+		// no other source stands in for it.
+		return pnlData{evidenceStatus: "unavailable", evidenceMessage: "Portfolio 帳本完整性未通過驗證，無法確認本交易日損益", source: "portfolio_ledger", unknown: []string{"portfolio.ledger_integrity"}}
+	}
 	if d.agent.portfolioPNL != nil && (d.agent.portfolioPNL.currentDayObserved || !hasCurrentReport && result.todayRealized == nil && result.todayFees == nil) {
 		portfolio := d.agent.portfolioPNL
 		result.todayRealized, result.todayFees, result.todayNet = nil, nil, nil
 		if portfolio.currentDayObserved {
-			result.todayRealized = float64Ptr(portfolio.todayRealized)
-			result.todayFees = float64Ptr(portfolio.todayFees)
-			result.todayNet = portfolio.todayNet
+			// Today's realized P&L is the trips whose exit (close intent) day is
+			// the date.
+			realized, fees := d.portfolioExitsOn(d.tradingDate)
+			result.todayRealized = float64Ptr(realized)
+			result.todayFees = float64Ptr(fees)
 		}
 		result.cumulativeRealized = float64Ptr(portfolio.cumulativeRealized)
 		result.cumulativeFees = float64Ptr(portfolio.cumulativeFees)
 		result.currentUnrealized = portfolio.unrealized
 		result.cumulative = portfolio.cumulativeNet
+		if portfolio.currentDayObserved && portfolio.cumulativeNet != nil {
+			baseline := portfolio.baseline
+			if baseline == nil && d.ledger != nil && d.ledger.rev1 != nil && d.ledger.rev1.cycleDay == d.tradingDate {
+				value := d.ledger.rev1.realized
+				baseline = &value
+			}
+			if baseline != nil {
+				result.todayNet = float64Ptr(*portfolio.cumulativeNet - *baseline)
+			} else {
+				result.unknown = append(result.unknown, "pnl.today_net_baseline")
+			}
+		}
+		if mark, _, _ := d.portfolioMark(); !markValueKnown(mark) {
+			result.currentUnrealized, result.todayNet, result.cumulative = nil, nil, nil
+			if portfolio.pending {
+				result.unknown = append(result.unknown, "pnl.pending_order")
+			} else {
+				result.unknown = append(result.unknown, "pnl.unrealized_mark")
+			}
+		}
 		result.asOf = portfolio.asOf
 		result.source = "portfolio_ledger"
 		switch {
 		case !portfolio.currentDayObserved:
 			result.evidenceStatus = "unavailable"
 			result.evidenceMessage = "此交易日尚無已保存的 Portfolio 帳本事件"
-		case !portfolio.currentDayCompleted || portfolio.todayNet == nil:
+		case !portfolio.currentDayCompleted || result.todayNet == nil:
 			result.evidenceStatus = "partial"
 			result.evidenceMessage = "Portfolio 帳本已有本日紀錄，但交易日終態或核對後淨損益尚未齊全"
 		default:
 			result.evidenceStatus = "observed"
 			result.evidenceMessage = "已由 append-only Portfolio 帳本核對本交易日損益"
 		}
+	} else if d.position.markUnknown {
+		// The position's mark withheld its unrealized P&L (today net is null
+		// with it): a verified realized day is not a verified net.
+		result.unknown = append(result.unknown, "pnl.unrealized_mark")
+		if result.evidenceStatus == "observed" {
+			result.evidenceStatus = "partial"
+			result.evidenceMessage = "本日已實現已核對，但部位的未實現損益無法確認"
+		}
 	}
 	return result
+}
+
+// portfolioExitsOn sums the trusted round trips whose exit day is date.
+func (d dashboardData) portfolioExitsOn(date string) (float64, float64) {
+	realized, fees := 0.0, 0.0
+	if d.ledger == nil {
+		return realized, fees
+	}
+	for index := range d.ledger.trips {
+		if trip := &d.ledger.trips[index]; trip.exitDay == date {
+			realized += trip.realized
+			fees += trip.fee
+		}
+	}
+	return realized, fees
 }
 
 func (d dashboardData) observedFillUnmatched() bool {
@@ -924,6 +1022,9 @@ func positionUnknownFields(p positionEvidence) []string {
 		return []string{"position"}
 	}
 	unknown := []string{}
+	if p.markUnknown {
+		unknown = append(unknown, "position.unrealized_mark")
+	}
 	if p.product == nil {
 		unknown = append(unknown, "position.product")
 	}
@@ -959,10 +1060,12 @@ type pnlData struct {
 	evidenceStatus                    string
 	evidenceMessage                   string
 	source                            string
+	// unknown names why a value is null beyond its own field.
+	unknown []string
 }
 
 func pnlUnknownFields(p pnlData) []string {
-	unknown := []string{}
+	unknown := append([]string{}, p.unknown...)
 	if p.todayRealized == nil {
 		unknown = append(unknown, "pnl.today_realized_pnl_twd")
 	}
@@ -1020,6 +1123,18 @@ type operationEvent struct {
 	details                                      map[string]any
 }
 
+// readOnlyDSNQuery is the query of every Dashboard SQLite handle: SQLite's
+// read-only open mode, query_only as a second refusal of writes, a bounded
+// busy wait instead of an immediate SQLITE_BUSY, temporary tables in memory
+// (the container root filesystem is read-only), and a 512 KiB page cache per
+// connection.
+const readOnlyDSNQuery = "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(2000)&_pragma=temp_store(2)&_pragma=cache_size(-512)"
+
+func readOnlyDSN(path string) string {
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: readOnlyDSNQuery, OmitHost: true}
+	return u.String()
+}
+
 func openReadOnly(ctx context.Context, path string) (*sql.DB, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, ErrInvalidConfig
@@ -1028,8 +1143,7 @@ func openReadOnly(ctx context.Context, path string) (*sql.DB, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, ErrDatabaseUnavailable
 	}
-	dsn := "file:" + filepath.ToSlash(path) + "?mode=ro"
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", readOnlyDSN(path))
 	if err != nil {
 		return nil, err
 	}
@@ -1067,155 +1181,37 @@ func verifyDashboardSchema(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-func readRuntimeEvents(ctx context.Context, db *sql.DB) ([]runtimeEvent, bool, []string, error) {
-	events, valid, warnings, _, err := readRuntimeEventsFrom(ctx, db, verifiedPrefix{})
-	return events, valid, warnings, err
+// queryer is the read surface shared by a pooled handle and a read
+// transaction, so the probe can run today's reads inside one snapshot.
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// readRuntimeEventsFrom reads every retained event and verifies the hash chain
-// after the trusted prefix. The returned prefix is the verified tail, which the
-// caller may remember for its next acquisition.
-func readRuntimeEventsFrom(ctx context.Context, db *sql.DB, trusted verifiedPrefix) ([]runtimeEvent, bool, []string, verifiedPrefix, error) {
-	rows, err := db.QueryContext(ctx, `SELECT event_sequence,event_id,event_type,COALESCE(release_id,''),COALESCE(cycle_id,''),COALESCE(schedule_id,''),payload_json,COALESCE(previous_event_hash,''),event_hash,created_at FROM runtime_events ORDER BY event_sequence`)
-	if err != nil {
-		return nil, false, nil, verifiedPrefix{}, fmt.Errorf("%w: runtime events", ErrDatabaseUnavailable)
+// runtimeEventColumns and scanRuntimeEvent are the one definition of a Runtime
+// event row, shared by the full read and the cache's range reads.
+const runtimeEventColumns = `event_sequence,event_id,event_type,COALESCE(release_id,''),COALESCE(cycle_id,''),COALESCE(schedule_id,''),payload_json,COALESCE(previous_event_hash,''),event_hash,created_at`
+
+// scanRuntimeEvent reads one row; timestampValid is false when created_at is
+// not RFC 3339 (createdAt then stays zero).
+func scanRuntimeEvent(rows *sql.Rows) (event runtimeEvent, timestampValid bool, err error) {
+	if err = rows.Scan(&event.sequence, &event.eventID, &event.eventType, &event.releaseID, &event.cycleID, &event.scheduleID, &event.payload, &event.previousEventHash, &event.eventHash, &event.createdRaw); err != nil {
+		return runtimeEvent{}, false, err
 	}
-	defer rows.Close()
-	events := []runtimeEvent{}
-	warnings := []string{}
-	for rows.Next() {
-		var event runtimeEvent
-		if err = rows.Scan(&event.sequence, &event.eventID, &event.eventType, &event.releaseID, &event.cycleID, &event.scheduleID, &event.payload, &event.previousEventHash, &event.eventHash, &event.createdRaw); err != nil {
-			return nil, false, warnings, verifiedPrefix{}, fmt.Errorf("%w: runtime events", ErrDatabaseUnavailable)
-		}
-		event.createdAt, err = time.Parse(time.RFC3339Nano, event.createdRaw)
-		if err != nil {
-			warnings = appendUnique(warnings, "runtime_event_timestamp_invalid")
-		}
-		events = append(events, event)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, false, warnings, verifiedPrefix{}, fmt.Errorf("%w: runtime events", ErrDatabaseUnavailable)
-	}
-	valid, tail := verifyRuntimeEventChainFrom(ctx, events, trusted)
-	if err := ctx.Err(); err != nil {
-		return nil, false, nil, verifiedPrefix{}, err
-	}
-	if !valid {
-		warnings = appendUnique(warnings, "runtime_event_chain_invalid")
-	}
-	return events, valid, warnings, tail, nil
+	var parseErr error
+	event.createdAt, parseErr = time.Parse(time.RFC3339Nano, event.createdRaw)
+	return event, parseErr == nil, nil
 }
 
-func verifyRuntimeEventChain(ctx context.Context, events []runtimeEvent) bool {
-	valid, _ := verifyRuntimeEventChainFrom(ctx, events, verifiedPrefix{})
-	return valid
-}
-
-// verifyRuntimeEventChainFrom checks sequence order for every row and the hash
-// chain for the rows after trusted. The trusted row itself must still carry the
-// trusted hash. When the trusted sequence is absent, a strict (Runtime) mark
-// makes the chain invalid and an advisory (Reader memory) prefix falls back to
-// a full verification. The returned prefix is the verified tail.
-func verifyRuntimeEventChainFrom(ctx context.Context, events []runtimeEvent, trusted verifiedPrefix) (bool, verifiedPrefix) {
-	if trusted.invalid {
-		return false, verifiedPrefix{}
-	}
-	previous := ""
-	trustedSeen := trusted.sequence <= 0
-	tail := verifiedPrefix{}
-	for index, event := range events {
-		if ctx.Err() != nil {
-			return false, verifiedPrefix{}
-		}
-		if event.sequence <= 0 || index > 0 && event.sequence <= events[index-1].sequence || event.createdAt.IsZero() {
-			return false, verifiedPrefix{}
-		}
-		if !trustedSeen {
-			switch {
-			case event.sequence < trusted.sequence:
-				continue
-			case event.sequence == trusted.sequence:
-				if event.eventHash != trusted.hash {
-					return false, verifiedPrefix{}
-				}
-				trustedSeen = true
-				previous = event.eventHash
-				tail = verifiedPrefix{sequence: event.sequence, hash: event.eventHash}
-				continue
-			default:
-				if trusted.strict {
-					return false, verifiedPrefix{}
-				}
-				return verifyRuntimeEventChainFrom(ctx, events, verifiedPrefix{})
-			}
-		}
-		if event.previousEventHash != previous || eventDigest(event, previous) != event.eventHash {
-			return false, verifiedPrefix{}
-		}
-		previous = event.eventHash
-		tail = verifiedPrefix{sequence: event.sequence, hash: event.eventHash}
-	}
-	if !trustedSeen {
-		if trusted.strict {
-			return false, verifiedPrefix{}
-		}
-		return verifyRuntimeEventChainFrom(ctx, events, verifiedPrefix{})
-	}
-	return true, tail
-}
-
-// trustedPrefix prefers the Runtime's persisted verification mark (the sidecar
-// beside the database, which the read-only mount exposes) and otherwise this
-// Reader's own memory of the last verified tail. A store without a mark yields
-// a full verification; a Runtime record of an invalid store is honoured as is.
-func (r *Reader) trustedPrefix(ctx context.Context) verifiedPrefix {
-	mark, found, err := opsruntime.ReadChainMark(r.runtimeDBPath)
-	if err != nil || found && mark.Invalid {
-		// A record the Runtime wrote, or one this reader cannot read, is never
-		// bypassed by this reader's own memory.
-		return verifiedPrefix{strict: true, invalid: true}
-	}
-	if found {
-		return verifiedPrefix{sequence: mark.Sequence, hash: mark.Hash, strict: true}
-	}
-	r.verifiedMu.Lock()
-	defer r.verifiedMu.Unlock()
-	return r.verified
-}
-
-func (r *Reader) rememberVerified(tail verifiedPrefix) {
-	if tail.sequence <= 0 || tail.hash == "" {
-		return
-	}
-	r.verifiedMu.Lock()
-	defer r.verifiedMu.Unlock()
-	if tail.sequence > r.verified.sequence {
-		r.verified = verifiedPrefix{sequence: tail.sequence, hash: tail.hash}
-	}
-}
-
-func eventDigest(event runtimeEvent, previous string) string {
-	value := map[string]any{
-		"event_id": event.eventID, "event_type": event.eventType,
-		"release_id": nullableString(event.releaseID), "cycle_id": nullableString(event.cycleID),
-		"schedule_id": nullableString(event.scheduleID), "payload_json": event.payload,
-		"previous_event_hash": nullableString(previous), "created_at": event.createdRaw,
-	}
-	encoded := encodeJSONWithoutHTML(value)
-	sum := sha256.Sum256(encoded)
-	return fmt.Sprintf("%x", sum[:])
-}
-
-func readCycles(ctx context.Context, db *sql.DB, date string) ([]cycleRow, []string, error) {
+func readCycles(ctx context.Context, db queryer, date string) ([]cycleRow, []string, error) {
 	return readCyclesQuery(ctx, db, date, true)
 }
 
-func readAllCycles(ctx context.Context, db *sql.DB) ([]cycleRow, []string, error) {
+func readAllCycles(ctx context.Context, db queryer) ([]cycleRow, []string, error) {
 	return readCyclesQuery(ctx, db, "", false)
 }
 
-func readCyclesQuery(ctx context.Context, db *sql.DB, date string, filterDate bool) ([]cycleRow, []string, error) {
+func readCyclesQuery(ctx context.Context, db queryer, date string, filterDate bool) ([]cycleRow, []string, error) {
 	query := `SELECT cycle_id,release_id,state,runtime_mode,trading_date,updated_at FROM cycles`
 	args := []any{}
 	if filterDate {
@@ -1245,15 +1241,15 @@ func readCyclesQuery(ctx context.Context, db *sql.DB, date string, filterDate bo
 	return result, warnings, rows.Err()
 }
 
-func readSchedules(ctx context.Context, db *sql.DB, date string) ([]scheduleRow, []string, error) {
+func readSchedules(ctx context.Context, db queryer, date string) ([]scheduleRow, []string, error) {
 	return readSchedulesQuery(ctx, db, date, true)
 }
 
-func readAllSchedules(ctx context.Context, db *sql.DB) ([]scheduleRow, []string, error) {
+func readAllSchedules(ctx context.Context, db queryer) ([]scheduleRow, []string, error) {
 	return readSchedulesQuery(ctx, db, "", false)
 }
 
-func readSchedulesQuery(ctx context.Context, db *sql.DB, date string, filterDate bool) ([]scheduleRow, []string, error) {
+func readSchedulesQuery(ctx context.Context, db queryer, date string, filterDate bool) ([]scheduleRow, []string, error) {
 	query := `SELECT sr.cycle_id,sr.schedule_id,sr.state,COALESCE(sr.outcome,''),COALESCE(sr.transaction_state,''),COALESCE(sr.governance_state,'') FROM schedule_runs sr JOIN cycles c ON c.cycle_id=sr.cycle_id`
 	args := []any{}
 	if filterDate {
@@ -1277,7 +1273,7 @@ func readSchedulesQuery(ctx context.Context, db *sql.DB, date string, filterDate
 	return result, nil, rows.Err()
 }
 
-func readOpenAlerts(ctx context.Context, db *sql.DB) (int, []string, error) {
+func readOpenAlerts(ctx context.Context, db queryer) (int, []string, error) {
 	var count int
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(1) FROM alerts WHERE status='open'`).Scan(&count); err != nil {
 		return 0, nil, fmt.Errorf("%w: alerts", ErrDatabaseUnavailable)
@@ -1288,24 +1284,162 @@ func readOpenAlerts(ctx context.Context, db *sql.DB) (int, []string, error) {
 	return 0, nil, nil
 }
 
-func readOperationEvents(ctx context.Context, path string, mode Mode, date string) ([]operationEvent, bool, []string) {
-	return readOperationEventsQuery(ctx, path, mode, date)
+// operationEventColumns and operationRow are the one definition of an
+// Operation Log row, shared by the full read and the cache's range reads.
+const operationEventColumns = `event_sequence,event_id,cycle_id,trading_date,stage,status,COALESCE(error_code,''),occurred_at,duration_ms,replay,details_json`
+
+type operationRow struct {
+	sequence                                                          int64
+	eventID, cycleID, tradingDate, stage, status, errorCode, occurred string
+	duration                                                          int64
+	replay                                                            int
+	details                                                           string
 }
 
-func readAllOperationEvents(ctx context.Context, path string, mode Mode) ([]operationEvent, bool, []string) {
-	return readOperationEventsQuery(ctx, path, mode, "")
+func scanOperationRow(rows *sql.Rows) (operationRow, error) {
+	var row operationRow
+	err := rows.Scan(&row.sequence, &row.eventID, &row.cycleID, &row.tradingDate, &row.stage, &row.status, &row.errorCode, &row.occurred, &row.duration, &row.replay, &row.details)
+	return row, err
 }
 
-func readOperationEventsQuery(ctx context.Context, path string, mode Mode, date string) ([]operationEvent, bool, []string) {
-	if strings.TrimSpace(path) == "" {
-		return nil, false, []string{}
-	}
-	db, err := openReadOnly(ctx, path)
+// paperDaySession reports a paper-day.session row by its raw stage column,
+// whether or not classify accepts the row.
+func (row operationRow) paperDaySession() bool { return row.stage == paperDaySessionStage }
+
+// classify applies the Operation Log acceptance rules. A rejected row (keep
+// false) and an accepted row with an invalid trading date carry a warning.
+func (row operationRow) classify() (event operationEvent, warning string, keep bool) {
+	event = operationEvent{sequence: row.sequence, eventID: row.eventID, cycleID: row.cycleID, tradingDate: row.tradingDate, stage: row.stage, status: row.status, errorCode: row.errorCode}
+	var err error
+	event.at, err = time.Parse(time.RFC3339Nano, row.occurred)
 	if err != nil {
-		return nil, false, []string{"operation_log_unavailable"}
+		return operationEvent{}, "operation_log_timestamp_invalid", false
 	}
-	defer db.Close()
-	query := `SELECT event_sequence,event_id,cycle_id,trading_date,stage,status,COALESCE(error_code,''),occurred_at,duration_ms,replay,details_json FROM operation_log_events WHERE mode=?`
+	if err = json.Unmarshal([]byte(row.details), &event.details); err != nil {
+		return operationEvent{}, "operation_log_details_invalid", false
+	}
+	event.replay = row.replay == 1
+	if event.replay {
+		return operationEvent{}, "operation_log_mode_mismatch", false
+	}
+	if _, dateErr := parseHistoryDate(event.tradingDate); dateErr != nil {
+		return event, "operation_log_trading_date_invalid", true
+	}
+	return event, "", true
+}
+
+// operationRead is one read of Operation Log rows: the accepted rows, and
+// sessionRows, the paper-day.session rows of each trading_date value counted
+// by their raw stage column, accepted or not. A session row that fails
+// classify still shows that a Paper day session ran (non_portfolio_sources.go).
+// stray are the session rows whose trading_date is not a canonical date; a
+// daily read finds them among every trading_date value of the mode.
+type operationRead struct {
+	events      []operationEvent
+	sessionRows map[string]int
+	stray       []straySession
+	available   bool
+	warnings    []string
+}
+
+// straySession is a paper-day.session Operation Log row whose raw
+// trading_date is not a canonical date, so no read or group by trading_date
+// counts it for its day. A date with surrounding space is that date; any
+// other value counts for the cycle day of the row's occurred_at, and a row
+// that cannot be placed on the calendar could be any day's.
+type straySession struct {
+	date       string
+	occurredAt time.Time
+}
+
+func newStraySession(row operationRow) straySession {
+	var stray straySession
+	if parsed, err := parseHistoryDate(row.tradingDate); err == nil {
+		stray.date = parsed.Format(time.DateOnly)
+	} else if at, err := time.Parse(time.RFC3339Nano, row.occurred); err == nil {
+		stray.occurredAt = at
+	}
+	return stray
+}
+
+// straySessionRows counts the stray sessions of a cycle day; known is false
+// when one of them cannot be placed, since it may be that day's.
+func straySessionRows(stray []straySession, date string, calendars *calendarSet) (int, bool) {
+	rows, known := 0, true
+	for _, session := range stray {
+		if session.date != "" {
+			if session.date == date {
+				rows++
+			}
+			continue
+		}
+		if session.occurredAt.IsZero() || calendars == nil {
+			known = false
+			continue
+		}
+		switch day, err := calendars.currentCycleDay(session.occurredAt); {
+		case err != nil:
+			known = false
+		case day == date:
+			rows++
+		}
+	}
+	return rows, known
+}
+
+// operationTradingDatesQuery lists the distinct trading_date values of a
+// mode, one idx_operation_log_day seek per value, so a daily read finds the
+// values that are not a canonical date without reading every row.
+const operationTradingDatesQuery = `WITH RECURSIVE dates(value) AS (
+	SELECT MIN(trading_date) FROM operation_log_events WHERE mode=?1
+	UNION ALL
+	SELECT (SELECT MIN(trading_date) FROM operation_log_events WHERE mode=?1 AND trading_date>dates.value) FROM dates WHERE dates.value IS NOT NULL
+) SELECT value FROM dates WHERE value IS NOT NULL`
+
+// readStraySessions reads the session rows of every trading_date value of the
+// mode that is not a canonical date.
+func readStraySessions(ctx context.Context, db queryer, mode Mode) ([]straySession, error) {
+	rows, err := db.QueryContext(ctx, operationTradingDatesQuery, string(mode))
+	if err != nil {
+		return nil, err
+	}
+	malformed := []string{}
+	for rows.Next() {
+		var value string
+		if err = rows.Scan(&value); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if !validDate(value) {
+			malformed = append(malformed, value)
+		}
+	}
+	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	stray := []straySession{}
+	for _, value := range malformed {
+		rows, err := db.QueryContext(ctx, `SELECT trading_date,occurred_at FROM operation_log_events WHERE mode=? AND trading_date=? AND stage=? ORDER BY event_sequence`, string(mode), value, paperDaySessionStage)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var row operationRow
+			if err = rows.Scan(&row.tradingDate, &row.occurred); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			stray = append(stray, newStraySession(row))
+		}
+		if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, err
+		}
+	}
+	return stray, nil
+}
+
+func readOperationEventsFrom(ctx context.Context, db queryer, mode Mode, date string) operationRead {
+	query := `SELECT ` + operationEventColumns + ` FROM operation_log_events WHERE mode=?`
 	args := []any{string(mode)}
 	if date != "" {
 		query += ` AND trading_date=?`
@@ -1314,42 +1448,43 @@ func readOperationEventsQuery(ctx context.Context, path string, mode Mode, date 
 	query += ` ORDER BY event_sequence`
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, false, []string{"operation_log_unavailable"}
+		return operationRead{warnings: []string{"operation_log_unavailable"}}
 	}
 	defer rows.Close()
 	result := []operationEvent{}
+	sessionRows := map[string]int{}
+	stray := []straySession{}
 	warnings := []string{}
 	for rows.Next() {
-		var event operationEvent
-		var occurred, details string
-		var duration int64
-		var replay int
-		if err = rows.Scan(&event.sequence, &event.eventID, &event.cycleID, &event.tradingDate, &event.stage, &event.status, &event.errorCode, &occurred, &duration, &replay, &details); err != nil {
-			return nil, false, []string{"operation_log_unavailable"}
-		}
-		event.at, err = time.Parse(time.RFC3339Nano, occurred)
+		row, err := scanOperationRow(rows)
 		if err != nil {
-			warnings = appendUnique(warnings, "operation_log_timestamp_invalid")
-			continue
+			return operationRead{warnings: []string{"operation_log_unavailable"}}
 		}
-		if err = json.Unmarshal([]byte(details), &event.details); err != nil {
-			warnings = appendUnique(warnings, "operation_log_details_invalid")
-			continue
+		if row.paperDaySession() {
+			sessionRows[row.tradingDate]++
+			if !validDate(row.tradingDate) {
+				stray = append(stray, newStraySession(row))
+			}
 		}
-		event.replay = replay == 1
-		if event.replay {
-			warnings = appendUnique(warnings, "operation_log_mode_mismatch")
-			continue
+		event, warning, keep := row.classify()
+		if warning != "" {
+			warnings = appendUnique(warnings, warning)
 		}
-		if _, dateErr := parseHistoryDate(event.tradingDate); dateErr != nil {
-			warnings = appendUnique(warnings, "operation_log_trading_date_invalid")
+		if keep {
+			result = append(result, event)
 		}
-		result = append(result, event)
 	}
 	if err = rows.Err(); err != nil {
-		return nil, false, []string{"operation_log_unavailable"}
+		return operationRead{warnings: []string{"operation_log_unavailable"}}
 	}
-	return result, true, warnings
+	if date != "" {
+		// The date's rows were selected by trading_date: a session row whose
+		// trading_date is not a canonical date is among the other values.
+		if stray, err = readStraySessions(ctx, db, mode); err != nil {
+			return operationRead{warnings: []string{"operation_log_unavailable"}}
+		}
+	}
+	return operationRead{events: result, sessionRows: sessionRows, stray: stray, available: true, warnings: warnings}
 }
 
 type tmfAuditPayload struct {
@@ -1599,6 +1734,15 @@ type positionEvidence struct {
 	source            string
 	verified          bool
 	conflict          bool
+	// portfolio marks the Portfolio book's position (portfolioPosition);
+	// markUnknown is set when its mark withheld the unrealized P&L, with
+	// markReason. markCapturedAt is the time of the mark that prices a held
+	// book and markBasis its kind (markBasisAccountSnapshot or
+	// markBasisObservation); both are unset when flat or unknown.
+	portfolio, markUnknown bool
+	markReason             markReason
+	markCapturedAt         *time.Time
+	markBasis              string
 }
 
 func (p positionEvidence) contractsPtr() *int {
@@ -1630,6 +1774,15 @@ type agentData struct {
 	contract        map[string]string
 	advice          *AdviceSummary
 	portfolioPNL    *portfolioPNL
+	// agentFill is an observed fill outside the Portfolio ledger.
+	agentFill bool
+	// portfolioUntrusted is a date on or after the ledger trust cutoff: no
+	// Portfolio value of it is shown.
+	portfolioUntrusted bool
+	// orders are the date's client order ids per cycle (collectOrder): true
+	// once a state names the order filled or cancelled, false while it is
+	// open.
+	orders map[string]map[string]bool
 }
 
 type agentEvent struct {
@@ -1640,14 +1793,10 @@ type agentEvent struct {
 	sequence                          int64
 }
 
-func extractAgentData(ctx context.Context, events []runtimeEvent, operations []operationEvent, date string) agentData {
-	return extractAgentDataFrom(ctx, slices.Values(events), operations, date, buildPortfolioProjection(ctx, events))
-}
-
 // extractAgentDataFrom projects one date. dayEvents must contain, in sequence
 // order, at least every Runtime event that belongs to date; the Portfolio
 // ledger comes from the acquisition-wide projection.
-func extractAgentDataFrom(ctx context.Context, dayEvents iter.Seq[runtimeEvent], operations []operationEvent, date string, portfolio *portfolioProjection) agentData {
+func extractAgentDataFrom(ctx context.Context, dayEvents iter.Seq[runtimeEvent], operations []operationEvent, date string, portfolio *portfolioProjection, portfolioUntrusted bool) agentData {
 	data := agentData{entrySide: map[string]string{}, exitSide: map[string]string{}, quantity: map[string]int{}, entryOrder: map[string]string{}, exitOrder: map[string]string{}, contract: map[string]string{}}
 	agentEvents := []agentEvent{}
 	for _, event := range operations {
@@ -1719,7 +1868,7 @@ func extractAgentDataFrom(ctx context.Context, dayEvents iter.Seq[runtimeEvent],
 	for _, event := range agentEvents {
 		data.collectObservation(event)
 	}
-	data.applyPortfolio(ctx, portfolio, date)
+	data.applyPortfolio(ctx, portfolio, date, portfolioUntrusted)
 	return data
 }
 
@@ -1820,6 +1969,7 @@ func (d *agentData) collectObservation(event agentEvent) {
 	if event.source == "operation_log" && event.status != "succeeded" {
 		return
 	}
+	d.collectOrder(event)
 	if position, ok := intValueOK(event.details, "position"); ok {
 		d.positions = append(d.positions, d.positionEvidence(event, position))
 	}
@@ -1829,7 +1979,7 @@ func (d *agentData) collectObservation(event agentEvent) {
 	}
 	orderState := stringValue(event.details, "state")
 	if event.stage == "entry.result" && orderState == "filled" {
-		d.hasObservedFill = true
+		d.hasObservedFill, d.agentFill = true, true
 		position := intSign(d.entrySide[event.cycleID])
 		if _, ok := intValueOK(event.details, "position"); !ok && position != 0 {
 			d.positions = append(d.positions, d.positionEvidence(event, position))
@@ -1837,14 +1987,14 @@ func (d *agentData) collectObservation(event agentEvent) {
 		d.addTrade(event, "entry", d.entryOrder[event.cycleID], d.entrySide[event.cycleID])
 	}
 	if event.stage == "broker.exit_reconcile" && orderState == "filled" {
-		d.hasObservedFill = true
+		d.hasObservedFill, d.agentFill = true, true
 		d.positions = append(d.positions, d.positionEvidence(event, 0))
 		d.addTrade(event, "exit", d.exitOrder[event.cycleID], d.exitSide[event.cycleID])
 	}
 	switch state {
 	case "agent_entry_reconciled", "agent_entry_fill_observed":
 		if orderState == "filled" {
-			d.hasObservedFill = true
+			d.hasObservedFill, d.agentFill = true, true
 			position := intSign(d.entrySide[event.cycleID])
 			if position != 0 {
 				d.positions = append(d.positions, d.positionEvidence(event, position))
@@ -1853,7 +2003,7 @@ func (d *agentData) collectObservation(event agentEvent) {
 		}
 	case "agent_exit_reconciled":
 		if orderState == "filled" {
-			d.hasObservedFill = true
+			d.hasObservedFill, d.agentFill = true, true
 			d.positions = append(d.positions, d.positionEvidence(event, 0))
 			d.addTrade(event, "exit", stringValue(event.details, "client_order_id"), d.exitSide[event.cycleID])
 		}
@@ -1861,9 +2011,70 @@ func (d *agentData) collectObservation(event agentEvent) {
 		d.explicitCash = true
 	case "agent_end_of_day_safety_completed":
 		if boolValue(event.details, "reconciled") {
+			// The safety run recorded this only after it found the cycle's
+			// entry order no longer working (or cancelled it) and reconciled
+			// the book flat, so the orders seen so far are over: a broker-side
+			// cancel that the session saw without a journal row ends here.
+			d.closeOrders(event.cycleID)
 			d.positions = append(d.positions, d.positionEvidence(event, 0))
 		}
 	}
+}
+
+// closeOrders ends a cycle's orders seen so far; an order whose intent comes
+// later in event order is open again. The day result is not such proof: it is
+// recorded on a flat, reconciled book also when cancelling the pending entry
+// failed.
+func (d *agentData) closeOrders(cycleID string) {
+	for orderID := range d.orders[cycleID] {
+		d.orders[cycleID][orderID] = true
+	}
+}
+
+// collectOrder follows a cycle's orders of the date: an order is open from
+// its intent or submission, or any state that names it without a terminal
+// state, until a state names it filled or cancelled (the only terminal
+// Broker states). A terminal order stays terminal in any event order.
+func (d *agentData) collectOrder(event agentEvent) {
+	orderID := stringValue(event.details, "client_order_id")
+	if orderID == "" {
+		return
+	}
+	state := event.state
+	if state == "" {
+		state = event.stage
+	}
+	terminal := false
+	switch state {
+	case "order.intent", "order.exit_intent", "agent_entry_submitted", "agent_exit_submitted":
+	case "agent_pending_entry_cancelled":
+		terminal = true
+	case "entry.result", "broker.exit_reconcile", "agent_entry_reconciled", "agent_entry_fill_observed", "agent_exit_reconciled":
+		orderState := stringValue(event.details, "state")
+		terminal = orderState == "filled" || orderState == "cancelled"
+	default:
+		return
+	}
+	if d.orders == nil {
+		d.orders = map[string]map[string]bool{}
+	}
+	orders := d.orders[event.cycleID]
+	if orders == nil {
+		orders = map[string]bool{}
+		d.orders[event.cycleID] = orders
+	}
+	orders[orderID] = orders[orderID] || terminal
+}
+
+// orderPending reports whether a cycle has an order of the date that no
+// state names filled or cancelled: submitted, or of unknown result.
+func (d agentData) orderPending(cycleID string) bool {
+	for _, terminal := range d.orders[cycleID] {
+		if !terminal {
+			return true
+		}
+	}
+	return false
 }
 
 func (d agentData) positionEvidence(event agentEvent, position int) positionEvidence {
@@ -1968,16 +2179,17 @@ func (d *agentData) addTrade(event agentEvent, effect, orderID, exposureSide str
 	d.trades = append(d.trades, TradeView{ID: id, Product: product, Contract: contract, Effect: effect, Side: side, Direction: direction, Quantity: quantityPtr, PriceTWD: price, Status: "observed", At: event.at, CycleID: event.cycleID, Source: event.source})
 }
 
+// timeline needs the detailed day (detailForDate).
 func (d dashboardData) timeline() []TimelineEvent {
 	items := []timelineItem{}
-	for _, event := range d.operationEvents {
+	for _, event := range d.detail.operations {
 		stage, ok := operationTimelineStage(event.stage, event.details)
 		if !ok {
 			continue
 		}
 		items = append(items, timelineItem{at: event.at, sequence: event.sequence, event: TimelineEvent{ID: event.eventID, Stage: stage, Source: "operation_log", OriginalStage: event.stage, CycleID: event.cycleID, Status: event.status, ErrorCode: event.errorCode, At: event.at}})
 	}
-	for _, event := range d.runtimeEvents {
+	for _, event := range d.detail.timeline {
 		stage, at, status, original, ok := runtimeTimelineStage(event, d.tradingDate)
 		if !ok {
 			continue
@@ -2148,25 +2360,39 @@ func runtimeTimelineStage(event runtimeEvent, date string) (TimelineStage, time.
 			Schema int    `json:"portfolio_ledger_schema_version"`
 			Reason string `json:"reason"`
 		}
-		if json.Unmarshal([]byte(event.payload), &payload) != nil || payload.Schema != 1 {
+		if json.Unmarshal([]byte(event.payload), &payload) != nil {
 			return "", time.Time{}, "", "", false
 		}
-		switch payload.Reason {
-		case "authorized_order_intent":
-			return StageRisk, at, "succeeded", payload.Reason, true
-		case "confirmed_open":
-			return StageFill, at, "succeeded", payload.Reason, true
-		case "confirmed_close":
-			return StageExit, at, "succeeded", payload.Reason, true
-		case "completed_trading_date":
-			return StageEOD, at, "succeeded", payload.Reason, true
-		case "initial_reconciliation", "verified_account_snapshot":
-			return StageReconcile, at, "succeeded", payload.Reason, true
-		case "cancelled_order_intent", "abandoned_unsubmitted_intent":
-			return StageOrder, at, "succeeded", payload.Reason, true
+		if stage, ok := ledgerTimelineStage(payload.Schema, payload.Reason); ok {
+			return stage, at, "succeeded", payload.Reason, true
 		}
 	}
 	return "", time.Time{}, "", "", false
+}
+
+// ledgerTimelineStage is the timeline stage of a decoded Portfolio ledger
+// payload on its cycle date (at its created_at, status succeeded, original
+// event its reason). The generation build passes the payload it has already
+// decoded for the ledger fold.
+func ledgerTimelineStage(schema int, reason string) (TimelineStage, bool) {
+	if schema != 1 {
+		return "", false
+	}
+	switch reason {
+	case "authorized_order_intent":
+		return StageRisk, true
+	case "confirmed_open":
+		return StageFill, true
+	case "confirmed_close":
+		return StageExit, true
+	case "completed_trading_date":
+		return StageEOD, true
+	case "initial_reconciliation", "verified_account_snapshot":
+		return StageReconcile, true
+	case "cancelled_order_intent", "abandoned_unsubmitted_intent":
+		return StageOrder, true
+	}
+	return "", false
 }
 
 func stateTimelineStage(state string) (TimelineStage, time.Time, string, string, bool) {
@@ -2244,21 +2470,6 @@ func auditHadPositionBefore(events []paperbroker.TMFAuditEvent, sequence uint64)
 		position = event.PositionAfter()
 	}
 	return position != 0
-}
-
-func nullableString(value string) any {
-	if value == "" {
-		return nil
-	}
-	return value
-}
-
-func encodeJSONWithoutHTML(value any) []byte {
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	_ = encoder.Encode(value)
-	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n"))
 }
 
 func stringValue(values map[string]any, key string) string {

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { InfoTip } from "../components";
 import { formatClock } from "../format";
 import { navLabels, navRoutes, routeHash, routeLabels, type NavRoute, type Route, type RouteName } from "../router";
 import { updateSettings, useSettings } from "../settings";
 import { usePageStatus, type PageStatus, type StatusTone } from "./page-status";
+import { runtimeSummary, useRuntimeStatus, type RuntimeSummary } from "./runtime-status";
 
 function modeBadge(mode: string): string {
   if (mode === "paper") return "PAPER · SIMULATION";
@@ -11,7 +13,6 @@ function modeBadge(mode: string): string {
 }
 
 const toneNames: Record<StatusTone, string> = { ok: "正常", warn: "注意", error: "錯誤", unknown: "未知" };
-const runtimeUnknown = "Runtime 是否在線要等 Phase 2a 的 /api/status，目前是 UNKNOWN。";
 
 // Simple line icons for the phone bottom bar (presentation attributes only; CSP has no inline styles).
 const icons: Record<NavRoute, ReactNode> = {
@@ -32,18 +33,19 @@ function NavIcon({ route }: { route: NavRoute }) {
 
 // Event time and read time stay separate: a page that reads fine can still show old evidence.
 // The pill sits in the navbar row; on phones the same pill is a row under the sticky bar
-// that scrolls away (styles.css shows one of the two).
-function StatusPill({ status }: { status: PageStatus | null }) {
+// that scrolls away (styles.css shows one of the two). The Runtime part is the newest
+// Portfolio command in a fixed short form, without a light: it never claims "online".
+function StatusPill({ status, runtime }: { status: PageStatus | null; runtime: RuntimeSummary }) {
   const tone = status?.tone ?? "unknown";
   const read = status?.readAt ? formatClock(status.readAt) : "—";
   return (
-    <div className={"status-pill tone-" + tone} title={runtimeUnknown}>
+    <div className={"status-pill tone-" + tone}>
       <span className="status-light" aria-hidden="true" />
       <span className="sr-only">狀態燈：{toneNames[tone]}，</span>
       <span className="pill-label">{status?.label ?? "讀取中"}</span>
       {status?.eventLabel && <span className="pill-part pill-event">{status.eventLabel} {status.eventText ?? "—"}</span>}
-      {(status?.refreshable ?? true) && <span className="pill-part pill-read">讀取 {read}</span>}
-      <span className="pill-part pill-runtime">Runtime UNKNOWN</span>
+      <span className="pill-part pill-read">讀取 {read}</span>
+      <span className="pill-part pill-runtime">{runtime.short}</span>
     </div>
   );
 }
@@ -78,8 +80,8 @@ export function Shell({ route, onRefresh, children }: { route: Route; onRefresh:
   // A day view is the home page for another date.
   const active: RouteName = route.name === "day" ? "home" : route.name;
   const status = usePageStatus(active);
-  // Settings only reads this browser's preferences; there is nothing to refresh.
-  const refreshable = route.name !== "settings";
+  // Re-rendered on every settled /api/status read (each minute and ↻).
+  const runtime = runtimeSummary(useRuntimeStatus(), Date.now());
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -134,12 +136,14 @@ export function Shell({ route, onRefresh, children }: { route: Route; onRefresh:
         </nav>
         <ThemeToggle className="wide-only" />
         <div className="navbar-status">
-          <StatusPill status={status} />
+          <StatusPill status={status} runtime={runtime} />
+          {/* The Runtime caveats open by keyboard and tap, not only on hover. */}
+          <span className="runtime-info"><InfoTip label="說明：Runtime 指令紀錄" text={runtime.detail} /></span>
           <span className="auto-refresh">每分鐘自動更新</span>
         </div>
         <div className="navbar-actions">
-          <button id="refresh" className="nav-icon-button" type="button" onClick={onRefresh} disabled={!refreshable}
-            aria-label="立即重新整理" title={refreshable ? "立即重新整理" : "這個頁面沒有需要重新讀取的資料"}>
+          {/* On Settings, ↻ reads /api/status again (its only data). */}
+          <button id="refresh" className="nav-icon-button" type="button" onClick={onRefresh} aria-label="立即重新整理" title="立即重新整理">
             <span aria-hidden="true">↻</span>
           </button>
           <div className="account-menu" ref={menu}>
@@ -156,7 +160,8 @@ export function Shell({ route, onRefresh, children }: { route: Route; onRefresh:
                   <p><span className={"status-light tone-" + (status?.tone ?? "unknown")} aria-hidden="true" /> {status?.label ?? "讀取中"}</p>
                   {status?.eventLabel && <p>{status.eventLabel} {status.eventText ?? "—"}</p>}
                   <p>讀取 {status?.readAt ? formatClock(status.readAt) : "—"} · 每分鐘自動更新</p>
-                  <p>Runtime 在線：UNKNOWN（需要 Phase 2a）</p>
+                  <p>{runtime.line}</p>
+                  {runtime.hostUnknown && <p>主機是否在線：UNKNOWN（Dashboard 無法探測主機）</p>}
                   <ThemeToggle className="menu-theme compact-only" withText />
                 </div>
                 <a className="menu-item" href={routeHash({ name: "settings" })} onClick={() => setMenuOpen(false)}>設定</a>
@@ -166,7 +171,7 @@ export function Shell({ route, onRefresh, children }: { route: Route; onRefresh:
           </div>
         </div>
       </header>
-      <div className="phone-status"><StatusPill status={status} /></div>
+      <div className="phone-status"><StatusPill status={status} runtime={runtime} /></div>
       <main id="main-content" tabIndex={-1}>{children}</main>
     </div>
   );

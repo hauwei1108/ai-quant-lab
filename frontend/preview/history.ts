@@ -5,7 +5,8 @@ import type {
   SessionOrderView, SessionPricePoint, StrategyProfile, TimelineEvent, TimelineStage, TodayStatus, TradingSessionState,
 } from "../src/types";
 import { at, between, calendarDates, firstPaperDate, frontContract, holdingMarks, isTradingDate, iso, previewToday, previousTradingDate, random, sessionWindow, tradingDateAt, type Mark, type Session } from "./market";
-import { expectedStages, type DayRecord, type SessionEvidence } from "./world";
+import { DASHBOARD_SCHEMA_VERSION } from "../src/contract";
+import { expectedStages, previewIntegrity, type DayRecord, type SessionEvidence } from "./world";
 
 const minute = 60_000;
 const pointValue = 10; // TWD per TMF point
@@ -98,24 +99,37 @@ const realizedOf = (held: Held) => (held.exit ? held.side * (held.exit.price - h
 const feesOf = (held: Held) => (held.exit ? sideFee(held.entry.price) + sideFee(held.exit.price) : null);
 const onDate = (instant: number, date: string) => tradingDateAt(instant) === date;
 
-function tradeRow(held: Held, date: string): HistoricalTrade {
+const noTrip = { lane: null, position_id: null, entry_trading_date: null, exit_trading_date: null, entry_recorded_at: null, entry_authorized_at: null, exit_reason: null,
+  stop_price_twd: null, planned_loss_twd: null, holding_trading_days: null, price_unit: null, fee_basis: null } as const;
+const laneOf = (lane: Lane) => (lane === "swing" ? "multi_day" : "day");
+
+// The trading date a lot was entered on: its cycle's day, the night session's next trading date.
+const entryDay = (held: Held) => tradingDateAt(held.entry.at) ?? held.cycle.slice("fixture-cycle-".length, "fixture-cycle-".length + 10);
+
+export function tradeRow(held: Held, date: string): HistoricalTrade {
   const strategy = strategies[held.lane];
   const base = { trading_date: date, cycle_id: held.cycle, strategy_id: strategy.id, strategy_version: strategy.version, product: "TMF", side: sideName(held.side),
-    direction: held.side === 1 ? "long" : "short", quantity: 1, entry_at: iso(held.entry.at), entry_price_twd: held.entry.price };
+    direction: held.side === 1 ? "long" : "short", quantity: 1, entry_price_twd: held.entry.price };
   if (!held.reconciled) {
-    // An Agent observation: fills seen, but no verified execution evidence or fee report.
-    return { ...base, id: held.cycle + ":agent", contract: frontContract(date), exit_at: held.exit ? iso(held.exit.at) : null, exit_price_twd: held.exit?.price ?? null,
-      realized_pnl_twd: null, fee_twd: null, net_pnl_twd: null, result: null, completeness: "partial", verified: false, source: "observation",
+    // An Agent observation outside the 200k model ledger: fills seen, but no verified execution evidence or fee report.
+    return { ...base, ...noTrip, id: held.cycle + ":agent", contract: frontContract(date), entry_at: iso(held.entry.at), exit_at: held.exit ? iso(held.exit.at) : null, exit_price_twd: held.exit?.price ?? null,
+      realized_pnl_twd: null, fee_twd: null, net_pnl_twd: null, result: null, completeness: "partial", verified: false, source: "observation", lifecycle: "observation",
       unknown_fields: ["fee_twd", "realized_pnl_twd", "result", "verified_execution_evidence"] };
   }
   const realized = realizedOf(held);
   const fees = feesOf(held);
   const net = realized === null || fees === null ? null : realized - fees;
-  // Audit round trips carry no contract code; an open one is dated by its entry.
-  return { ...base, id: held.cycle + ":roundtrip", contract: null, exit_at: held.exit ? iso(held.exit.at) : null, exit_price_twd: held.exit?.price ?? null,
+  // A Portfolio round trip (round_trips.go): the lot's own fields from the ledger; the entry
+  // fill time is not persisted (entry_recorded_at is the confirmation row's time). A closed
+  // trip is dated by its exit, an open lot by its entry.
+  const trip = { lane: laneOf(held.lane), position_id: held.cycle + "-lot", entry_trading_date: entryDay(held), exit_trading_date: held.exit ? date : null,
+    entry_recorded_at: iso(held.entry.at), entry_authorized_at: iso(held.entry.at - 30_000), exit_reason: held.exitReason, stop_price_twd: held.stop, planned_loss_twd: 4000,
+    holding_trading_days: held.lane === "swing" ? 2 : 0, price_unit: "index_points" as const, fee_basis: held.exit ? "model_round_trip_cost" as const : null };
+  return { ...base, ...trip, id: "portfolio:" + held.cycle, contract: frontContract(entryDay(held)), entry_at: null, exit_at: held.exit ? iso(held.exit.at) : null, exit_price_twd: held.exit?.price ?? null,
     realized_pnl_twd: realized, fee_twd: fees, net_pnl_twd: net, result: net === null ? null : net > 0 ? "win" : net < 0 ? "loss" : "flat",
-    completeness: held.exit ? "complete" : "partial", verified: !!held.exit, source: "runtime_evidence",
-    unknown_fields: held.exit ? ["contract"] : ["contract", "exit_at", "exit_price_twd", "fee_twd", "realized_pnl_twd", "result"] };
+    completeness: held.exit ? "complete" : "partial", verified: !!held.exit, source: "portfolio_ledger", lifecycle: held.exit ? "closed" : "open",
+    trading_date: held.exit ? date : entryDay(held),
+    unknown_fields: held.exit ? ["entry_at"] : ["entry_at", "exit_at", "exit_price_twd", "exit_reason", "exit_trading_date", "fee_twd", "net_pnl_twd", "realized_pnl_twd", "result"] };
 }
 
 export function ordersOn(held: Held, date: string): SessionOrderView[] {
@@ -237,13 +251,16 @@ function reviewFor(date: string, subjects: Subject[], earlier: DailyResearchRevi
   };
 }
 
+// A flat book's 0 is proven by the ledger, so it names no mark; a held book is priced
+// by the account snapshot captured at its latest mark.
 const flatPosition = (date: string, price: number | null, asOf: number): PositionView => ({ product: "TMF", contract: frontContract(date), direction: null, contracts: 0,
-  entry_price_twd: null, current_price_twd: price, unrealized_pnl_twd: 0, stop_price_twd: null, as_of: iso(asOf), verified: true, source: "runtime_evidence" });
+  entry_price_twd: null, current_price_twd: price, unrealized_pnl_twd: 0, stop_price_twd: null, as_of: iso(asOf), mark_reason: null, mark_captured_at: null, mark_basis: null,
+  verified: true, source: "runtime_evidence" });
 
 export function heldPosition(held: Held, date: string, mark: Mark): PositionView {
   return { product: "TMF", contract: frontContract(date), direction: held.side === 1 ? "long" : "short", contracts: 1, entry_price_twd: held.entry.price,
     current_price_twd: mark.price, unrealized_pnl_twd: held.side * (mark.price - held.entry.price) * pointValue, stop_price_twd: held.lane === "swing" ? swingStop(date) : held.stop,
-    as_of: iso(mark.at), verified: true, source: "runtime_evidence" };
+    as_of: iso(mark.at), mark_reason: null, mark_captured_at: iso(mark.at), mark_basis: "account_snapshot", verified: true, source: "runtime_evidence" };
 }
 
 export interface History {
@@ -301,7 +318,7 @@ export function buildHistory(open: boolean, now: string): History {
       : dayOutcome.kind === "unreconciled" || dayOutcome.kind === "refused" ? "cash" : "completed";
     const lossLimitHit = nightHeld?.exitReason === "protective_stop" && dayOutcome.kind === "refused";
     const decision = decisionFor(date, dayOutcome, dayHeld, swingHeld);
-    const meta = { schema_version: 1, mode: "paper" as const, trading_date: date, evidence_as_of: iso(asOf) };
+    const meta = { schema_version: DASHBOARD_SCHEMA_VERSION, mode: "paper" as const, trading_date: date, evidence_as_of: iso(asOf), integrity: previewIntegrity };
     const systemReasons = dayOutcome.kind === "failed" ? ["runtime_failed_closed"] : unmatched || unreported ? ["pnl_observation_unavailable"] : [];
     const system = { status: systemReasons.length ? "warning" as const : "normal" as const, reasons: systemReasons };
     const pnlNull = (value: number | null, key: string) => (value === null ? [key] : []);
@@ -328,8 +345,8 @@ export function buildHistory(open: boolean, now: string): History {
         cumulative_realized_pnl_twd: cumulativeKnown ? totals.realized : null, cumulative_fees_twd: cumulativeKnown ? totals.fees : null,
         cumulative_pnl_twd: cumulativeKnown && unrealized !== null ? totals.realized - totals.fees + unrealized : null, current_unrealized_pnl_twd: unrealized,
         as_of: iso(asOf), ...pnlEvidence },
-      trades: { schema_version: 1, mode: "paper", range: "custom", requested_from: date, requested_to: date, available_from: null, available_to: null, data_status: "complete",
-        data_message: "", missing_dates: [], unknown_fields: [], trades: rows, total_records: rows.length, verified_trades: null, partial_records: null },
+      trades: { schema_version: DASHBOARD_SCHEMA_VERSION, mode: "paper", range: "custom", requested_from: date, requested_to: date, available_from: null, available_to: null, data_status: "complete",
+        data_message: "", missing_dates: [], unknown_fields: [], integrity: previewIntegrity, trades: rows, total_records: rows.length, verified_trades: null, partial_records: null, undated_records: null },
       timeline: { ...meta, unknown_fields: [], expected_stages: [...expectedStages], missing_stages: expectedStages.filter(stage => !events.some(item => item.stage === stage)), events },
       system_status: { ...meta, unknown_fields: [], ...system },
       session: {
@@ -342,8 +359,12 @@ export function buildHistory(open: boolean, now: string): History {
         orders, price_series: series, timeline: events, unknown_fields: sessionUnknown,
       },
     };
+    // The 200k model ledger's view of the day: a run that failed before its decision left no
+    // ledger row and a flat book (idle_flat); a day whose P&L report never arrived has
+    // ledger rows proving it flat but no end-of-day marker (proven_without_marker).
+    const evidence = dayOutcome.kind === "failed" ? "idle_flat" as const : dayOutcome.kind === "unreconciled" ? "proven_without_marker" as const : "closed" as const;
     records.push({
-      day, completed: status === "completed", failed: status === "failed", cash: status === "completed" && !filled,
+      day, evidence, completed: status === "completed", failed: status === "failed", cash: status === "completed" && !filled,
       cycles: [...held.filter(item => onDate(item.entry.at, date)).map(item => ({ id: item.cycle, strategy_id: strategies[item.lane].id, strategy_version: strategies[item.lane].version, at: iso(item.entry.at) })),
         ...(dayOutcome.kind === "refused" ? [{ id: `fixture-cycle-${date}-day`, strategy_id: strategies.day.id, strategy_version: strategies.day.version, at: iso(sessionWindow(date, "day").open + minute) }] : [])],
       sessions: { day: laneEvidence(date, "day", dayOutcome, dayHeld, now), night: laneEvidence(date, "night", nightOutcome, nightHeld, now) },
