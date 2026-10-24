@@ -4,6 +4,8 @@ After=docker.service network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/aiql-watchdog
-# heal's own steps are bounded (about 17 minutes at worst); this only ends a
-# run that hangs anyway, as a failed unit.
-TimeoutStartSec=30min
+# Every step is bounded: heal at about 21 minutes at worst (its waitHealthy
+# alone is 24 x 45 s) and this script's own docker calls and wait loop at
+# about 14. A run that exceeds this anyway ends as a failed unit, which
+# `status` lists, without the journal alert line.
+TimeoutStartSec=45min

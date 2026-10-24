@@ -209,4 +209,26 @@ func TestHealWithInvalidEvidenceOnlyRepairsAHostBrokerThatIsNotListening(t *test
 			}
 		})
 	}
+	// An Owner-stop record heal cannot confirm keeps it away from Paper, but
+	// not from the Broker repair that keeps the risk-reducing path reachable.
+	t.Run("unconfirmed_owner_stop", func(t *testing.T) {
+		f, c, _ := healHost(t)
+		record(f)
+		if err := os.MkdirAll(ownerStoppedPath(f.cfg), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		f.brokerActive, f.listening = false, false
+		f.health = []string{"running unhealthy"}
+		result, err := c.Heal(context.Background())
+		if err != nil || result["reason"] != "evidence_invalid" || result["broker"] != "restarted" || f.count("docker restart") != 0 {
+			t.Fatalf("result=%v err=%v calls=%v", result, err, f.calls)
+		}
+		// Once the evidence record is gone the unconfirmed stop still holds.
+		if err := os.Remove(filepath.Join(f.cfg.Root, "paper", "runtime", "runtime.sqlite3.chain-invalid.json")); err != nil {
+			t.Fatal(err)
+		}
+		if result, err := c.Heal(context.Background()); err != nil || result["reason"] != "paper_state_unknown" || f.count("docker restart") != 0 {
+			t.Fatalf("result=%v err=%v", result, err)
+		}
+	})
 }

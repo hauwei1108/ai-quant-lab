@@ -129,7 +129,7 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 - `install-host-broker <image>`：Host Broker 換成該映像的版本；Paper 指標存在時只接受同一映像，等待 tick 鎖。
 - `validate-shioaji <image>`：要求 Paper 暫停且閒置，以模擬帳戶驗證 Shioaji 後恢復原 Broker；結果只回報可用或不可用。
 - `install`：依已安裝的 Plan 重新產生交易單元。
-- `stage-live`：以健康 Paper 的同一映像重建停止的 Live skeleton。它不啟動 Live；Live 的任何啟用都是 Owner 另外的決定。Live 一旦曾有程序（watchdog 或重建時 docker 回報它啟動過，或重建要移除的 Live 旁有自己的資料庫），主機記在 `/var/lib/aiql-host/live.ran`；之後沒有 Live 資料庫的重建一律回 `live_skeleton_ran`，由 Owner 判斷 Live 證據後處理，程式不會移除這筆紀錄。watchdog 停掉從未啟動、卻不在停止狀態（例如移除中）的 skeleton 時只告警不記。docker 列得出 Live 卻查不到狀態時，`stage-live` 回 `paper_live_state_unknown` 且不移除它，watchdog 送出停止並告警。
+- `stage-live`：以健康 Paper 的同一映像重建停止的 Live skeleton。它不啟動 Live；Live 的任何啟用都是 Owner 另外的決定。Live 一旦曾有程序（watchdog 或重建時 docker 回報它啟動過，或重建要移除的 Live 旁有自己的資料庫），主機記在 `/var/lib/aiql-host/live.ran`（watchdog 第一次記下時告警，告警行的 `live_ran_recorded=true`，即使 Live 已經停止）；之後沒有 Live 資料庫的重建一律回 `live_skeleton_ran`，由 Owner 判斷 Live 證據後處理，程式不會移除這筆紀錄。watchdog 停掉從未啟動、卻不在停止狀態（例如移除中）的 skeleton 時只告警不記。docker 列得出 Live 卻查不到狀態時，`stage-live` 回 `paper_live_state_unknown` 且不移除它，watchdog 送出停止並告警。
 
 ### 單日 Trial
 

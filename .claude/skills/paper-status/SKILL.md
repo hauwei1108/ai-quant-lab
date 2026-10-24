@@ -30,7 +30,7 @@ Paper 在 Owner 本機的 Linux 主機運行（`docs/operations/local-paper-host
 - `sudo aiql-agent-paper status`：完整狀態。最後一行是結果 JSON。
 - 需要某交易日事件時：`sudo aiql-agent-paper timeline YYYY-MM-DD`，依 `next_offset` 用 `YYYY-MM-DD/OFFSET` 續讀到 null；`event_count` 是全日事件數，單頁不能代表整日。`/signal` 可唯讀讀原始訊號；不用 `/report`（它會查券商並寫入 SQLite）。
 - 需要容器或單元 log 時：`journalctl CONTAINER_NAME=aiql-operational -n 200 --no-pager`、`journalctl -u <unit> -n 50 --no-pager`。
-- 需要告警時：`journalctl -t aiql-alert -n 50 --no-pager`；`status` 也列出未確認的告警。
+- 需要告警時：`journalctl -t aiql-alert -n 50 --no-pager`；`status` 也列出未確認的告警。watchdog 的告警行若有 `live_ran_recorded=true`，表示 watchdog 第一次發現 Live 曾啟動並寫下 `/var/lib/aiql-host/live.ran`：Live 永不應啟動，這是重大異常，交給 Owner。
 
 ## 3. 判讀
 

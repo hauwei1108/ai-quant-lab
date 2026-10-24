@@ -32,7 +32,7 @@ if state.get("docker_down"):
     sys.exit(1)
 args = sys.argv[1:]
 containers = state["containers"]
-if state.get("docker_hangs") and args[0] != "stop":
+if state.get("docker_hangs") and args[0] != "stop" or state.get("stop_hangs") and args[0] == "stop":
     import time
     time.sleep(10)
 if args[0] == "inspect":
@@ -95,19 +95,25 @@ class WatchdogTests(unittest.TestCase):
             path = self.bin / name
             path.write_text(body)
             path.chmod(0o755)
+        self.script = self.tmp / "aiql-watchdog"
+        self.rewrite_state_dir()
+        self.calls = self.tmp / "calls.log"
+        self.alerts = self.tmp / "alerts.log"
+
+    def rewrite_state_dir(self) -> None:
+        """Writes the script with its host paths moved under the temporary root."""
         script = (ROOT / "deploy/host/aiql-watchdog").read_text(encoding="utf-8")
         for old, new in (("/usr/local/bin/aiql-agent-paper", str(self.bin / "aiql-agent-paper")),
                          ("/var/lib/aiql-host", str(self.state_dir)),
                          ("/srv/aiql", str(self.srv)),
                          ("/run/aiql-broker", str(self.tmp / "run/aiql-broker"))):
             script = script.replace(old, new)
-        # A docker that hangs is cut after one second here, not thirty.
+        # A docker that hangs is cut after one second here, not thirty, and a
+        # stop that hangs after two, not sixty.
         script = script.replace("docker_timeout=30", "docker_timeout=1")
-        self.script = self.tmp / "aiql-watchdog"
+        script = script.replace("timeout 60 docker stop", "timeout 2 docker stop")
         self.script.write_text(script)
         self.script.chmod(0o755)
-        self.calls = self.tmp / "calls.log"
-        self.alerts = self.tmp / "alerts.log"
 
     def run_watchdog(self, containers: dict, **flags) -> tuple[int, list[str], list[dict]]:
         state = self.tmp / "state.json"
@@ -174,7 +180,7 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("docker stop -t 20 aiql-live", calls)
         self.assertEqual((self.state_dir / "live.ran").read_text(), "2026-10-23T02:00:00Z\n")
-        self.assertEqual((alerts[0]["paper_container_healthy"], alerts[0]["live_skeleton_stopped"]), (True, False))
+        self.assertEqual((alerts[0]["paper_container_healthy"], alerts[0]["live_skeleton_stopped"], alerts[0]["live_ran_recorded"]), (True, False, True))
         # Live is handled before any Paper repair.
         self.assertLess(calls.index("docker stop -t 20 aiql-live"), calls.index(next(c for c in calls if "aiql-operational" in c)))
 
@@ -185,11 +191,16 @@ class WatchdogTests(unittest.TestCase):
         self.assertFalse((self.state_dir / "live.ran").exists())
         self.assertFalse(alerts[0]["live_skeleton_stopped"])
 
-    def test_an_exited_live_that_once_started_is_recorded_without_an_alert(self) -> None:
-        code, calls, alerts = self.run_watchdog({"aiql-operational": self.paper("running", "healthy"), "aiql-live": self.live("exited", "2026-10-23T02:00:00Z")})
-        self.assertEqual((code, alerts), (0, []))
+    def test_an_exited_live_that_once_started_is_recorded_and_alerted_once(self) -> None:
+        containers = {"aiql-operational": self.paper("running", "healthy"), "aiql-live": self.live("exited", "2026-10-23T02:00:00Z")}
+        code, calls, alerts = self.run_watchdog(containers)
+        self.assertEqual(code, 1)
         self.assertNotIn("docker stop -t 20 aiql-live", calls)
         self.assertTrue((self.state_dir / "live.ran").exists())
+        self.assertEqual((alerts[0]["live_skeleton_stopped"], alerts[0]["live_ran_recorded"]), (True, True))
+        # The record stays; later runs do not alert on it again.
+        code, _, alerts = self.run_watchdog(containers)
+        self.assertEqual((code, alerts), (0, []))
 
     def test_an_absent_live_is_stopped_and_a_healthy_paper_passes(self) -> None:
         code, calls, alerts = self.run_watchdog({"aiql-operational": self.paper("running", "healthy")})
@@ -207,6 +218,30 @@ class WatchdogTests(unittest.TestCase):
 
     def test_a_live_docker_lists_but_cannot_inspect_is_stopped_and_alerted(self) -> None:
         code, calls, alerts = self.run_watchdog({"aiql-operational": self.paper("running", "healthy"), "aiql-live": self.live("running", "2026-10-23T02:00:00Z")}, inspect_fails=["aiql-live"])
+        self.assertEqual(code, 1)
+        self.assertIn("docker stop -t 20 aiql-live", calls)
+        self.assertFalse(alerts[0]["live_skeleton_stopped"])
+
+    def test_a_record_that_is_not_a_small_regular_file_is_not_honoured(self) -> None:
+        target = self.tmp / "elsewhere"
+        target.write_text(f"{PAPER_ID} {STOPPED_AT}\n")
+        makers = {
+            "fifo": os.mkfifo,
+            "symlink": lambda path: path.symlink_to(target),
+            "directory": lambda path: path.mkdir(),
+            "oversized": lambda path: path.write_text(f"{PAPER_ID} {STOPPED_AT}" + "\n" * 5000),
+        }
+        for kind, make in makers.items():
+            with self.subTest(kind=kind):
+                self.state_dir = self.tmp / kind / "var/lib/aiql-host"
+                self.state_dir.mkdir(parents=True)
+                self.rewrite_state_dir()
+                make(self.state_dir / "paper.stopped-by-owner")
+                code, calls, _ = self.run_watchdog({"aiql-operational": self.paper("exited", finished=STOPPED_AT), "aiql-live": self.live()})
+                self.assertEqual((code, self.heals(calls)), (1, 1))
+
+    def test_a_live_stop_that_hangs_is_cut_off_and_alerted(self) -> None:
+        code, calls, alerts = self.run_watchdog({"aiql-operational": self.paper("running", "healthy"), "aiql-live": self.live("running", "2026-10-23T02:00:00Z")}, stop_hangs=True)
         self.assertEqual(code, 1)
         self.assertIn("docker stop -t 20 aiql-live", calls)
         self.assertFalse(alerts[0]["live_skeleton_stopped"])

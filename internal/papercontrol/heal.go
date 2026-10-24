@@ -55,15 +55,20 @@ func (c *Controller) Heal(ctx context.Context) (map[string]any, error) {
 	// container is still exited at the recorded moment, only `start paper` or a
 	// release brings it back. A record that no longer describes the container
 	// (something started it since) is stale and ignored; one docker cannot
-	// confirm keeps heal away and the watchdog's alert still fires.
+	// confirm keeps heal away from Paper and the watchdog's alert still fires.
+	// Beside invalid evidence heal never touches Paper anyway and only repairs
+	// a Host Broker that is not listening, which it still does then.
+	evidenceInvalid := opsruntime.ChainInvalidPath(filepath.Join(c.cfg.Root, "paper", "runtime", "runtime.sqlite3"))
 	ownerStop := ownerStopState(ctx, c.cfg)
 	switch ownerStop {
 	case "honoured":
 		out["reason"] = "owner_stopped"
 		return out, nil
 	case "unknown":
-		out["reason"] = "paper_state_unknown"
-		return out, nil
+		if !recoveryExists(evidenceInvalid) {
+			out["reason"] = "paper_state_unknown"
+			return out, nil
+		}
 	}
 	if string(state) == "running healthy" && (!required || broker.active(ctx)) {
 		out["reason"] = "already_healthy"
@@ -88,7 +93,7 @@ func (c *Controller) Heal(ctx context.Context) (map[string]any, error) {
 		out["reason"] = "recovery_gate"
 		return out, nil
 	}
-	if recoveryExists(opsruntime.ChainInvalidPath(filepath.Join(c.cfg.Root, "paper", "runtime", "runtime.sqlite3"))) {
+	if recoveryExists(evidenceInvalid) {
 		out["reason"] = "evidence_invalid"
 		if broker.active(ctx) {
 			out["broker"] = "listening"
@@ -102,6 +107,12 @@ func (c *Controller) Heal(ctx context.Context) (map[string]any, error) {
 			return out, nil
 		}
 		out["broker"] = "restarted"
+		return out, nil
+	}
+	// The evidence record went away meanwhile; an unconfirmed Owner stop still
+	// keeps heal away from Paper.
+	if ownerStop == "unknown" {
+		out["reason"] = "paper_state_unknown"
 		return out, nil
 	}
 	if _, err := hostRun(ctx, c.cfg, "broker_restart_failed", 60*time.Second, "systemctl", "restart", hostBrokerUnit); err != nil {
