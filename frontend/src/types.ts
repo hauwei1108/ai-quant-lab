@@ -1,3 +1,5 @@
+import type { MarkBasis, MarkReason } from "./mark-reason";
+
 export type Nullable<T> = T | null;
 
 export type TodayStatus = "cash" | "long" | "short" | "holding" | "completed" | "failed" | "incomplete" | "flat";
@@ -47,6 +49,11 @@ export interface PositionView {
   unrealized_pnl_twd: Nullable<number>;
   stop_price_twd: Nullable<number>;
   as_of: Nullable<string>;
+  // Why unrealized_pnl_twd is withheld (null when it is not), and the mark that prices
+  // a held book: its time and kind, both null when flat or without a mark.
+  mark_reason: Nullable<MarkReason>;
+  mark_captured_at: Nullable<string>;
+  mark_basis: Nullable<MarkBasis>;
   verified: boolean;
   source: string;
 }
@@ -198,28 +205,6 @@ export interface TimelineResponse extends ResponseMeta {
   events: TimelineEvent[];
 }
 
-export interface TradeView {
-  id: string;
-  product: Nullable<string>;
-  contract: Nullable<string>;
-  effect: string;
-  side: Nullable<string>;
-  direction: Nullable<string>;
-  quantity: Nullable<number>;
-  price_twd: Nullable<number>;
-  realized_pnl_twd: Nullable<number>;
-  fee_twd: Nullable<number>;
-  status: string;
-  at: string;
-  cycle_id: string;
-  source: string;
-}
-
-export interface TradesResponse extends ResponseMeta {
-  trades: TradeView[];
-  total_trades: number;
-}
-
 export interface HistoryMeta {
   schema_version: number;
   mode: "paper" | "live";
@@ -368,24 +353,6 @@ export interface StrategyProfile {
   id: string; version: string; stage: string; hypothesis: string;
   product: string; session: string; signal: string; entry: string; exit: string;
   round_trip_cost_points: Nullable<number>; evidence_note: string;
-}
-
-export interface HistoricalOperation {
-  id: string;
-  trading_date: string;
-  cycle_id: string;
-  stage: TimelineStage;
-  original_stage?: string;
-  status: string;
-  human_status: string;
-  error_code?: string;
-  at: string;
-  source: string;
-}
-
-export interface HistoricalOperationsResponse extends HistoryMeta {
-  events: HistoricalOperation[];
-  total_records: Nullable<number>;
 }
 
 export interface HistoricalDayResponse extends ResponseMeta {
@@ -565,6 +532,8 @@ export interface PortfolioPositionsResponse extends APIMeta {
     realized_pnl_twd: Nullable<number>;
     unrealized_pnl_twd: Nullable<number>;
     unrealized_status: UnrealizedStatus;
+    // Why the value is withheld; null when known, or when the mark was never classified.
+    unrealized_reason: Nullable<MarkReason>;
     gross_contracts: Nullable<number>;
   };
   // null when the book cannot be read; [] only when the trusted ledger proves it flat.

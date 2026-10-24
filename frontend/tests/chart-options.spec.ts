@@ -1,11 +1,21 @@
+import { use } from "echarts/core";
+import { SVGRenderer } from "echarts/renderers";
+import { binLabel, histogramBins, pnlBuckets, type BucketContext } from "../src/charts/aggregate";
 import { cumulativePnlOption } from "../src/charts/options/cumulative-pnl";
-import { pnlTrendOption, recordedDays } from "../src/charts/options/pnl-trend";
+import { describeModelEquity, modelEquityOption } from "../src/charts/options/model-equity";
+import { describePnlDistribution, pnlDistributionOption } from "../src/charts/options/pnl-distribution";
+import { bucketStatusText, bucketTooltip, describePnlTrend, pnlTrendOption, recordedDays } from "../src/charts/options/pnl-trend";
 import { sessionChartModel, sessionPriceOption, sessionTooltip, type SessionPriceInput } from "../src/charts/options/session-price";
+import { describeTradeLevels, levelTooltip, tradeLevelsModel, tradeLevelsOption } from "../src/charts/options/trade-levels";
+import { describeTradeScatter, tradeScatterOption } from "../src/charts/options/trade-scatter";
 import { currentZoom, keepZoom, zoomText } from "../src/charts/zoom";
-import type { ChartOption } from "../src/charts/echarts";
+import { init, type ChartOption } from "../src/charts/echarts";
 import { formatEventTime } from "../src/format";
-import type { HistoricalTrade, PerformancePoint, SessionOrderView } from "../src/types";
+import type { EquityPoint, EquitySummary, HistoricalTrade, PerformancePoint, PortfolioEquityResponse, SessionOrderView } from "../src/types";
 import { expect, readPaletteForTest, test } from "./support";
+
+// The band test renders an option to SVG in Node (ECharts SSR); the page uses the canvas.
+use([SVGRenderer]);
 
 // Pure option builders and helpers: no page is opened.
 
@@ -204,7 +214,7 @@ test("a short trade gets a ▼ signal and purple pins, and an open position's st
   expect(exit.label.color).toBe(palette.pnlDown);
 });
 
-test("performance chart options: recorded days with grey count bars, and a dotted unrealized tail only while holding", () => {
+test("the cumulative chart option draws a dotted unrealized tail only while holding", () => {
   const palette = readPaletteForTest();
   const point = (trading_date: string, data_status: PerformancePoint["data_status"], net: number | null, trades: number | null, cumulative: number | null, day_evidence = evidenceOf(data_status)): PerformancePoint => ({
     trading_date, data_status, day_evidence, unknown_reason: null, realized_pnl_twd: net, fees_twd: null, net_realized_pnl_twd: net, cumulative_net_realized_pnl_twd: cumulative, verified_trades: trades, partial_records: null,
@@ -212,19 +222,6 @@ test("performance chart options: recorded days with grey count bars, and a dotte
   // v2 lists trading days only: Friday, Monday, Tuesday, and Wednesday still to come.
   const daily = [point("2026-08-21", "complete", 1200, 1, 1200), point("2026-08-24", "partial", null, null, null), point("2026-08-25", "complete", -400, 1, 800),
     point("2026-08-26", "empty", null, null, null, "future")];
-  type Trend = { xAxis: { data: string[] }; yAxis: Array<{ position: string }>; series: Array<{ id: string; type: string; yAxisIndex?: number; data: Array<number | { value: number; itemStyle: { color: string } } | null>; itemStyle?: { color?: string } }> };
-  const trend = pnlTrendOption(daily, palette) as unknown as Trend;
-  // Only recorded days are on the axis; an unknown P&L and an unknown count stay blank, not 0.
-  expect(trend.xAxis.data).toEqual(["2026-08-21", "2026-08-24", "2026-08-25"]);
-  const [bars, line] = trend.series;
-  expect([bars.type, bars.yAxisIndex, bars.itemStyle?.color]).toEqual(["bar", 1, palette.muted]);
-  expect(bars.data).toEqual([1, null, 1]);
-  expect(line.type).toBe("line");
-  expect(line.data[1]).toBeNull();
-  expect((line.data[0] as { itemStyle: { color: string } }).itemStyle.color).toBe(palette.pnlUp);
-  expect((line.data[2] as { itemStyle: { color: string } }).itemStyle.color).toBe(palette.pnlDown);
-  expect(trend.yAxis.map(axis => axis.position)).toEqual(["right", "left"]);
-
   type Cumulative = { xAxis: { data: string[] }; series: Array<{ id: string; step?: string; connectNulls: boolean; lineStyle: { color: string; type?: string }; data: unknown[] }>; tooltip: { formatter: (params: unknown) => string } };
   const flat = cumulativePnlOption(daily, palette, 0) as unknown as Cumulative;
   expect(flat.series.map(series => series.id)).toEqual(["cumulative"]);
@@ -307,4 +304,286 @@ test("the trend axis lists recorded trading days: a day before the model ledger 
   const daily = [point("2026-08-19", "empty", "pre_ledger"), point("2026-08-20", "unavailable", "pre_ledger"), point("2026-08-21", "complete", "idle_flat"),
     point("2026-08-24", "unknown", "unknown"), point("2026-08-25", "partial", "in_progress"), point("2026-08-26", "empty", "future")];
   expect(recordedDays(daily).map(day => day.trading_date)).toEqual(["2026-08-20", "2026-08-21", "2026-08-24", "2026-08-25"]);
+});
+
+// Performance days for the bucket charts: a class, a net and a trade count.
+const performanceDay = (trading_date: string, day_evidence: PerformancePoint["day_evidence"], net: number | null, trades: number | null = null,
+  data_status: PerformancePoint["data_status"] = "complete", unknown_reason: string | null = null): PerformancePoint => ({
+  trading_date, data_status, day_evidence, unknown_reason, realized_pnl_twd: net, fees_twd: null, net_realized_pnl_twd: net, cumulative_net_realized_pnl_twd: null,
+  verified_trades: trades, partial_records: null,
+});
+// Six weeks: a flat week, a profit, a loss, two unknown weeks (the first unknown day starts the
+// cascade) and a week of a known day after it with today in progress, cut by the window end.
+const weekDays = [
+  ...["2026-07-27", "2026-07-28", "2026-07-29", "2026-07-30", "2026-07-31"].map(date => performanceDay(date, "idle_flat", 0, 0)),
+  performanceDay("2026-08-03", "closed", 1200, 1), performanceDay("2026-08-04", "closed", -400, 1),
+  performanceDay("2026-08-10", "closed", -900, 1),
+  performanceDay("2026-08-17", "unknown", null, null, "unknown", "day_not_closed"),
+  performanceDay("2026-08-24", "unknown", null, null, "unknown", "non_portfolio_trading_evidence"),
+  performanceDay("2026-08-31", "closed", 500, 1, "partial"), performanceDay("2026-09-01", "in_progress", null, null, "partial"),
+];
+const weekContext: BucketContext = { firstUnknown: "2026-08-17", from: "2026-07-27", to: "2026-09-01" };
+type TrendForTest = {
+  xAxis: { data: string[] };
+  tooltip: { formatter: (params: unknown) => string };
+  series: Array<{ id: string; type: string; symbol?: string; yAxisIndex?: number; label?: { show?: boolean }; data: unknown[];
+    markArea?: { data: Array<[{ xAxis: string; name?: string }, { xAxis: string }]> } }>;
+};
+
+test("the P&L bars: Taiwan colours by value, no bar for an unknown bucket, a light dashed partial bucket and one grey band per run of unknown buckets", () => {
+  const palette = readPaletteForTest();
+  const buckets = pnlBuckets(weekDays, "week", weekContext);
+  expect(buckets.map(bucket => bucket.status)).toEqual(["complete", "complete", "complete", "unknown", "unknown", "partial"]);
+  const option = pnlTrendOption(buckets, "week", palette) as unknown as TrendForTest;
+  expect(option.xAxis.data).toEqual(["2026-07-27", "2026-08-03", "2026-08-10", "2026-08-17", "2026-08-24", "2026-08-31"]);
+  const net = option.series.find(series => series.id === "net")!;
+  expect(net.type).toBe("bar");
+  const items = net.data as Array<{ value: number; itemStyle: Record<string, unknown> } | null>;
+  // A known 0 is drawn as 0 in the neutral colour; an unknown week draws nothing.
+  expect(items.map(item => item?.itemStyle.color ?? null)).toEqual([palette.muted, palette.pnlUp, palette.pnlDown, null, null, palette.pnlUp]);
+  expect(items.map(item => item?.value ?? null)).toEqual([0, 800, -900, null, null, 500]);
+  expect(items[5]!.itemStyle).toMatchObject({ opacity: 0.45, borderType: "dashed", borderColor: palette.pnlUp });
+  expect(items[1]!.itemStyle.opacity).toBeUndefined();
+  // The two unknown weeks are one band on the bar series, so it spans whole categories.
+  expect(net.markArea!.data).toEqual([[expect.objectContaining({ xAxis: "2026-08-17", name: "未知" }), { xAxis: "2026-08-24" }]]);
+  // No bar labels: the values are in the tooltip, the label and the table.
+  expect(option.series.every(series => !series.label?.show)).toBe(true);
+  // Complete trades are grey dots on the left axis; an unknown count is blank, not 0.
+  const count = option.series.find(series => series.id === "count")!;
+  expect(count).toMatchObject({ type: "scatter", symbol: "rect", yAxisIndex: 1 });
+  expect(count.data).toEqual([0, 2, 1, null, null, 1]);
+  expect(describePnlTrend(buckets, "week")).toBe("每週淨損益，共 6 個期間：已確認 3、部分 1、未知 2；最近 08/31–09/04 部分 +500 TWD");
+});
+
+test("the P&L bar tooltip names each status and partial reason", () => {
+  const palette = readPaletteForTest();
+  const buckets = pnlBuckets(weekDays, "week", weekContext);
+  const option = pnlTrendOption(buckets, "week", palette) as unknown as TrendForTest;
+  const tooltip = (index: number) => option.tooltip.formatter([{ dataIndex: index }]);
+  expect(tooltip(1)).toContain("2026/08/03–08/07");
+  expect(tooltip(1)).toContain("+800 TWD");
+  expect(tooltip(1)).toContain("已確認 2/2 日");
+  expect(tooltip(3)).toContain("未知");
+  expect(tooltip(3)).toContain("— (無可靠資料)");
+  expect(tooltip(3)).toContain("含無法確認日：交易日未結算");
+  expect(tooltip(4)).toContain("含無法確認日：當日有模型帳本以外的交易");
+  for (const text of ["部分", "已確認 1/2 日", "今日進行中不計", "第一個未知日之後（部分）", "區間只含 08/31–09/01"]) expect(tooltip(5)).toContain(text);
+  // Pre-ledger days in a week with known days, and buckets of in-progress or pre-ledger days only.
+  const [ledgerStart, inProgress] = pnlBuckets([performanceDay("2026-07-06", "pre_ledger", null, null, "unavailable"), performanceDay("2026-07-07", "closed", 300, 1),
+    performanceDay("2026-07-13", "in_progress", null, null, "partial")], "week", { firstUnknown: null, from: "2026-07-06", to: "2026-07-17" });
+  expect(bucketTooltip(ledgerStart)).toContain("帳本開始前 1 日不計");
+  expect(bucketTooltip(inProgress)).toContain("進行中");
+  const [preLedger] = pnlBuckets([performanceDay("2026-07-06", "pre_ledger", null, null, "unavailable")], "month", { firstUnknown: null, from: "2026-07-01", to: "2026-07-31" });
+  expect(preLedger.status).toBe("pre_ledger");
+  expect(bucketTooltip(preLedger)).toContain("2026 年 7 月");
+  expect(bucketTooltip(preLedger)).toContain("帳本前");
+  // A custom range past today: the week's days to come count in its days and name why it is partial.
+  const [running] = pnlBuckets([performanceDay("2026-10-19", "closed", 100, 1), performanceDay("2026-10-20", "closed", 200, 1), performanceDay("2026-10-21", "closed", -50, 1),
+    performanceDay("2026-10-22", "future", null, null, "empty"), performanceDay("2026-10-23", "future", null, null, "empty")], "week", { firstUnknown: null, from: "2026-10-19", to: "2026-10-23" });
+  expect(bucketStatusText(running)).toBe("部分（期間尚未結束）");
+  for (const text of ["部分", "已確認 3/5 日", "尚未到的 2 日不計"]) expect(bucketTooltip(running)).toContain(text);
+});
+
+test("rendered on a thinned day axis, a one-day band spans its own category and a band never reaches into its neighbour", () => {
+  const palette = readPaletteForTest();
+  // 37 weekdays from 07/06, as in the 1440px 日 view: two before the ledger, one unknown day (index 26) among known days.
+  const dates = Array.from({ length: 60 }, (_, index) => new Date(Date.UTC(2026, 6, 6) + index * 86_400_000).toISOString().slice(0, 10))
+    .filter(date => ![0, 6].includes(new Date(date + "T00:00:00Z").getUTCDay())).slice(0, 37);
+  const days = dates.map((date, index) => index < 2 ? performanceDay(date, "pre_ledger", null, null, "unavailable")
+    : index === 26 ? performanceDay(date, "unknown", null, null, "unknown", "day_not_closed") : performanceDay(date, "closed", index % 3 === 0 ? 0 : index % 2 ? 300 : -400, 1));
+  const buckets = pnlBuckets(days, "day", { firstUnknown: dates[26], from: dates[0], to: dates[36] });
+  expect(buckets.map(bucket => bucket.status).filter(status => status !== "complete" && status !== "partial")).toEqual(["pre_ledger", "pre_ledger", "unknown"]);
+  const width = 472;
+  const chart = init(null, null, { renderer: "svg", ssr: true, width, height: 300 });
+  chart.setOption(pnlTrendOption(buckets, "day", palette));
+  const svg = chart.renderToSVGString();
+  chart.dispose();
+  const bands = [...svg.matchAll(new RegExp('<polygon points="([^"]+)" fill="' + palette.line + '"', "g"))].map(match => {
+    const xs = match[1].split(" ").map(Number).filter((_, index) => index % 2 === 0);
+    return [Math.min(...xs), Math.max(...xs)];
+  }).sort((left, right) => left[0] - right[0]);
+  const category = (width - 34 - 68) / buckets.length;
+  expect(bands).toHaveLength(2);
+  // The pre-ledger band ends where the first known day's category starts.
+  expect(Math.abs(bands[0][0] - 34)).toBeLessThanOrEqual(1);
+  expect(Math.abs(bands[0][1] - (34 + 2 * category))).toBeLessThanOrEqual(1);
+  // The unknown day's band covers exactly its own category.
+  expect(Math.abs(bands[1][0] - (34 + 26 * category))).toBeLessThanOrEqual(1);
+  expect(Math.abs(bands[1][1] - bands[1][0] - category)).toBeLessThanOrEqual(1);
+});
+
+test("rendered, an unknown bucket's grey band spans its whole category", () => {
+  const palette = readPaletteForTest();
+  // One unknown week among five (the 08-24 week is left out).
+  const buckets = pnlBuckets(weekDays.filter(day => day.trading_date !== "2026-08-24"), "week", weekContext);
+  expect(buckets.map(bucket => bucket.status)).toEqual(["complete", "complete", "complete", "unknown", "partial"]);
+  const chart = init(null, null, { renderer: "svg", ssr: true, width: 400, height: 300 });
+  chart.setOption(pnlTrendOption(buckets, "week", palette));
+  const svg = chart.renderToSVGString();
+  chart.dispose();
+  const band = new RegExp('<polygon points="([^"]+)" fill="' + palette.line + '"').exec(svg);
+  expect(band).not.toBeNull();
+  const xs = band![1].split(" ").map(Number).filter((_, index) => index % 2 === 0);
+  // The plot is 400 px less the count axis (34) and the value axis (68), split into five categories.
+  const category = (400 - 34 - 68) / buckets.length;
+  expect(Math.abs(Math.max(...xs) - Math.min(...xs) - category)).toBeLessThanOrEqual(1);
+  // It covers the fourth category, where the unknown week would stand.
+  expect(Math.abs(Math.min(...xs) - (34 + 3 * category))).toBeLessThanOrEqual(1);
+});
+
+// A model equity window of five points with one missed observation.
+const at0826 = (clock: string) => Date.parse(`2026-08-26T${clock}:00+08:00`);
+function equityResponse(): PortfolioEquityResponse {
+  const point = (clock: string, equity: number | null, drawdown: number | null, pct: number | null, basis: EquityPoint["basis"] = "verified_snapshot"): EquityPoint => ({
+    at: new Date(at0826(clock)).toISOString(), trading_date: "2026-08-26", kind: equity === null ? "gap" : "observation", basis: equity === null ? null : basis,
+    equity_twd: equity, drawdown_twd: drawdown, drawdown_pct: pct,
+  });
+  const points = [point("09:00", 201000, 0, 0), point("09:01", 200500, 500, 0.25), point("09:04", null, null, null), point("09:10", 200800, 200, 0.1, "flat_realized"), point("09:11", 201200, 0, 0)];
+  const summary = { end_equity_twd: 201200, end_at: points[4].at, end_status: "current", max_drawdown_twd: 500, max_drawdown_status: "lower_bound", observation_count: 4, missed_gap_count: 1 } as Partial<EquitySummary>;
+  return {
+    schema_version: 2, mode: "paper", generated_at: points[4].at, evidence_as_of: points[4].at, data_status: "partial", unknown_fields: ["equity.missed_observation_gap"],
+    integrity: { chain: "verified", ledger: "verified", evidence_tail_sequence: 1, untrusted_from_sequence: null, reason: null },
+    basis: "model_200k", model_capital_twd: 200000,
+    window: { range: "today", from: "2026-08-26", to: "2026-08-26", ledger_start_trading_date: "2026-07-06", date_basis: "cycle_trading_day" },
+    summary: summary as EquitySummary, points,
+    downsampling: { method: "m4_with_drawdown", status: "within_budget", source_points: 5, returned_points: 5, max_points: 500, applied: false },
+  };
+}
+
+test("the model equity option breaks both lines at a gap, draws the drawdown below zero in the loss colour and the capital line at 200,000, without zoom", () => {
+  const palette = readPaletteForTest();
+  const equity = equityResponse();
+  const option = modelEquityOption(equity, palette) as unknown as OptionForTest & { dataZoom?: unknown };
+  expect(option.grid).toHaveLength(2);
+  expect(option.axisPointer.link).toEqual([{ xAxisIndex: "all" }]);
+  const line = pointsOf(seriesById(option, "equity"));
+  const drawdown = pointsOf(seriesById(option, "drawdown"));
+  expect(line.map(([, value]) => value)).toEqual([201000, 200500, null, 200800, 201200]);
+  expect(drawdown[2]).toEqual([at0826("09:04"), null]);
+  expect(seriesById(option, "equity")!.connectNulls).toBe(false);
+  expect(seriesById(option, "drawdown")!.connectNulls).toBe(false);
+  expect(seriesById(option, "drawdown")!.xAxisIndex).toBe(1);
+  expect(drawdown.every(([, value]) => value === null || value <= 0)).toBe(true);
+  expect(drawdown[1]).toEqual([at0826("09:01"), -500]);
+  const drawdownSeries = seriesById(option, "drawdown") as SeriesForTest & { areaStyle?: { color?: string } };
+  expect([drawdownSeries.lineStyle?.color, drawdownSeries.areaStyle?.color]).toEqual([palette.pnlDown, palette.pnlDown]);
+  const capital = seriesById(option, "capital")!;
+  expect(capital.data).toEqual([[at0826("09:00"), 200000], [at0826("09:11"), 200000]]);
+  expect(capital.lineStyle?.type).toBe("dashed");
+  expect(capital.endLabel).toMatchObject({ show: true, formatter: "模型資金 200,000" });
+  expect(option.dataZoom).toBeUndefined();
+  const tooltip = (option as unknown as { tooltip: { formatter: (params: unknown) => string } }).tooltip.formatter;
+  expect(tooltip([{ axisValue: at0826("09:04") }])).toContain("漏觀測（斷線）");
+  const atPoint = tooltip([{ axisValue: at0826("09:01") }]);
+  for (const text of ["200,500 TWD", "帳戶快照", "500 TWD · 0.25%"]) expect(atPoint).toContain(text);
+  expect(tooltip([{ axisValue: at0826("09:10") }])).toContain("空手·帳本已實現");
+  expect(describeModelEquity(equity)).toBe("模型權益 2026-08-26 至 2026-08-26：4 個觀測，期末 201,200 TWD（目前），本區間最大回撤 至少 500 TWD（下限），漏觀測 1 段");
+});
+
+test("the P&L distribution colours each bin by its side of 0, labels every bin uniquely and gives each bin's range and share", () => {
+  const palette = readPaletteForTest();
+  const bins = histogramBins([-1500, -200, 0, 0, 300, 2600]);
+  type DistributionForTest = { xAxis: { data: string[] }; tooltip: { formatter: (params: unknown) => string }; series: Array<{ id: string; type: string; data: Array<{ value: number; itemStyle: { color: string } }> }> };
+  const option = pnlDistributionOption(bins, palette) as unknown as DistributionForTest;
+  expect(option.xAxis.data).toEqual(bins.map(binLabel));
+  expect(new Set(option.xAxis.data).size).toBe(bins.length);
+  const [bars] = option.series;
+  expect(bars).toMatchObject({ id: "count", type: "bar" });
+  expect(bars.data.map(item => item.itemStyle.color)).toEqual(bins.map(bin => (bin.kind === "loss" ? palette.pnlDown : bin.kind === "profit" ? palette.pnlUp : palette.muted)));
+  expect(bars.data.map(item => item.value)).toEqual(bins.map(bin => bin.count));
+  const flat = bins.findIndex(bin => bin.kind === "flat");
+  expect(option.tooltip.formatter([{ dataIndex: flat }])).toMatch(/淨損益 = 0[\s\S]*2 筆[\s\S]*占 33.33%/);
+  expect(option.tooltip.formatter([{ dataIndex: flat + 1 }])).toContain("0 < 淨損益 < +500");
+  expect(option.tooltip.formatter([{ dataIndex: 0 }])).toContain("−1,500 ≤ 淨損益 < −1,000");
+  expect(describePnlDistribution(bins)).toBe("逐筆淨損益分布，每格 500 TWD：虧損 2 筆、= 0 2 筆、獲利 2 筆；最多的一格 淨損益 = 0，2 筆");
+});
+
+test("the trade scatter draws a long as a circle and a short as a diamond in the Taiwan colours, with item tooltips", () => {
+  const palette = readPaletteForTest();
+  const trade = (id: string, direction: string, exit: string | null, net: number) => ({ id, direction, side: null, exit_at: exit === null ? null : taipei(exit), net_pnl_twd: net,
+    strategy_id: "fixture-strategy", strategy_version: "1.0.0", contract: "TMF202609", exit_reason: "protective_stop", holding_trading_days: 1 }) as unknown as HistoricalTrade;
+  const trades = [trade("a", "long", "10:00", 500), trade("b", "short", "11:00", -300), trade("c", "long", "12:00", 0), trade("d", "short", null, 900)];
+  type ScatterForTest = { tooltip: { trigger: string; formatter: (params: unknown) => string }; series: Array<{ id: string; symbol: string; data: Array<{ value: [number, number]; itemStyle: { color: string } }> }> };
+  const option = tradeScatterOption(trades, palette) as unknown as ScatterForTest;
+  expect(option.series.map(series => [series.id, series.symbol])).toEqual([["long", "circle"], ["short", "diamond"]]);
+  expect(option.series.some(series => series.symbol === "triangle")).toBe(false);
+  const [long, short] = option.series;
+  expect(long.data.map(item => item.itemStyle.color)).toEqual([palette.pnlUp, palette.muted]);
+  expect(short.data.map(item => item.itemStyle.color)).toEqual([palette.pnlDown]);
+  // A trade without an exit time is not drawn.
+  expect(short.data).toHaveLength(1);
+  expect(short.data[0].value).toEqual([Date.parse(taipei("11:00")), -300]);
+  expect(option.tooltip.trigger).toBe("item");
+  const text = option.tooltip.formatter({ seriesId: "short", dataIndex: 0 });
+  for (const part of ["空單", "TMF202609", "-300 TWD", "保護性停損", "1 日"]) expect(text).toContain(part);
+  expect(describeTradeScatter(trades)).toBe("逐筆交易的出場時間與扣費後淨損益，共 3 筆：獲利 1 筆、虧損 1 筆，最佳 +500 TWD，最差 -300 TWD");
+});
+
+test("trade levels: pins at the ledger's recorded times, the exit labelled by its net, a stop segment only between two pins, and no price or entry-price line", () => {
+  const palette = readPaletteForTest();
+  const trade = (id: string, fields: Partial<HistoricalTrade>) => ({ id, source: "portfolio_ledger", lifecycle: "closed", direction: "long", side: "Buy",
+    entry_trading_date: "2026-08-26", exit_trading_date: "2026-08-26", entry_recorded_at: null, entry_authorized_at: null, entry_price_twd: 45000,
+    exit_at: null, exit_price_twd: null, stop_price_twd: 44600, net_pnl_twd: null, ...fields }) as unknown as HistoricalTrade;
+  const trades = [
+    // Opened and closed today: entry confirmed, exit filled, so the stop is a segment.
+    trade("round", { entry_recorded_at: taipei("09:01"), entry_authorized_at: taipei("09:00"), exit_at: taipei("10:30"), exit_price_twd: 45120, net_pnl_twd: 1040 }),
+    // Only authorized (no confirmation time), still open: an authorized entry pin and a stop tick.
+    trade("authorized", { lifecycle: "open", direction: "short", side: "Sell", entry_authorized_at: taipei("11:00"), entry_price_twd: 45200, stop_price_twd: 45600, exit_trading_date: null }),
+    // Carried in from an earlier day and closed at a loss: no entry pin, a stop tick at the exit.
+    trade("carried", { entry_trading_date: "2026-08-25", entry_recorded_at: "2026-08-25T10:00:00+08:00", exit_at: taipei("12:00"), exit_price_twd: 44700, net_pnl_twd: -3160 }),
+    // Not a model-ledger row: never drawn.
+    trade("legacy", { source: "runtime_evidence", entry_recorded_at: taipei("09:30"), exit_at: taipei("09:40"), exit_price_twd: 45100, net_pnl_twd: 900 }),
+  ];
+  const model = tradeLevelsModel(trades, "2026-08-26");
+  expect(model.pins.map(pin => [pin.tradeId, pin.kind, pin.at, pin.price])).toEqual([
+    ["round", "entry_confirmed", at0826("09:01"), 45000], ["round", "exit", at0826("10:30"), 45120],
+    ["authorized", "entry_authorized", at0826("11:00"), 45200], ["carried", "exit", at0826("12:00"), 44700],
+  ]);
+  expect(model.pins.find(pin => pin.tradeId === "carried")).toMatchObject({ points: -300, netTwd: -3160 });
+  expect(model.stops).toEqual([
+    { from: at0826("09:01"), to: at0826("10:30"), price: 44600, tradeId: "round" },
+    { from: at0826("11:00"), to: null, price: 45600, tradeId: "authorized" },
+    { from: at0826("12:00"), to: null, price: 44600, tradeId: "carried" },
+  ]);
+  // The axis frames the pins with at least 30 minutes on each side; nothing is drawn across it.
+  expect([model.start, model.end]).toEqual([at0826("08:31"), at0826("12:30")]);
+
+  type LevelsForTest = { dataZoom?: unknown; tooltip: { trigger: string; formatter: (params: unknown) => string };
+    series: Array<{ id: string; type: string; symbol?: string; data: Array<[number, number] | { value: [number, number]; label?: { formatter: string; color: string; borderColor: string } }>; endLabel?: { show: boolean; formatter: string }; lineStyle?: { type: string; color: string } }> };
+  const option = tradeLevelsOption(model, palette) as unknown as LevelsForTest;
+  expect(option.series.map(series => series.id)).toEqual(["entries-long", "entries-short", "exits", "stop-round", "stop-ticks"]);
+  expect(option.series.some(series => /price|entry-level/.test(series.id))).toBe(false);
+  const lines = option.series.filter(series => series.type === "line");
+  expect(lines.map(series => series.id)).toEqual(["stop-round"]);
+  for (const line of lines) {
+    expect(line.endLabel).toMatchObject({ show: true, formatter: "停損 44,600" });
+    expect(line.data.filter(point => Array.isArray(point) && point[1] !== null)).toHaveLength(2);
+    expect(line.lineStyle).toMatchObject({ type: "dashed", color: palette.warn });
+  }
+  const exits = option.series.find(series => series.id === "exits")!.data as Array<{ value: [number, number]; label: { formatter: string; color: string; borderColor: string } }>;
+  expect(exits.map(item => item.label.formatter)).toEqual(["+1,040 TWD", "-3,160 TWD"]);
+  expect(exits.map(item => [item.label.color, item.label.borderColor])).toEqual([[palette.pnlUp, palette.pnlUp], [palette.pnlDown, palette.pnlDown]]);
+  const ticks = option.series.find(series => series.id === "stop-ticks")!;
+  expect(ticks.symbol).toBe("rect");
+  expect(option.dataZoom).toBeUndefined();
+  expect(option.tooltip.trigger).toBe("item");
+  expect(option.tooltip.formatter({ seriesId: "entries-long", dataIndex: 0 })).toMatch(/^開倉確認 09:01 · 多單 · 45,000 點（成交時間未保存）$/);
+  expect(option.tooltip.formatter({ seriesId: "entries-short", dataIndex: 0 })).toMatch(/^授權時間 11:00（非確認、非成交） · 空單 · 45,200 點$/);
+  expect(option.tooltip.formatter({ seriesId: "exits", dataIndex: 1 })).toBe("出場成交 12:00 · 44,700 點 · 毛 -300 點 · 淨 -3,160 TWD");
+  expect(levelTooltip(model.pins[1])).toBe("出場成交 10:30 · 45,120 點 · 毛 +120 點 · 淨 +1,040 TWD");
+  const label = describeTradeLevels(model);
+  for (const part of ["不畫價格線", "出場 45,120（10:30） 毛 +120 點 淨 +1,040 TWD", "停損 44,600（09:01–10:30）", "停損 44,600（12:00）"]) expect(label).toContain(part);
+
+  // A day whose only trade is not on the model ledger has nothing to draw.
+  expect(tradeLevelsModel([trades[3]], "2026-08-26").pins).toEqual([]);
+
+  // A trade whose direction is not recorded: a neutral entry pin of its own, never long or short, and no gross points.
+  const unknown = tradeLevelsModel([trade("unknown", { direction: null, side: null, entry_recorded_at: taipei("09:05"), exit_at: taipei("09:50"), exit_price_twd: 45080, net_pnl_twd: 640 })], "2026-08-26");
+  expect(unknown.pins.map(pin => [pin.kind, pin.direction, pin.points])).toEqual([["entry_confirmed", null, null], ["exit", null, null]]);
+  const neutral = tradeLevelsOption(unknown, palette) as unknown as LevelsForTest & { series: Array<{ name: string; itemStyle?: { color: string } }> };
+  expect(neutral.series.map(series => series.id)).toEqual(["entries-unknown", "exits", "stop-unknown"]);
+  expect(neutral.series[0]).toMatchObject({ name: "進場（方向未確認）", itemStyle: { color: palette.muted } });
+  expect(neutral.tooltip.formatter({ seriesId: "entries-unknown", dataIndex: 0 })).toBe("開倉確認 09:05 · 方向未確認 · 45,000 點（成交時間未保存）");
+  expect(neutral.tooltip.formatter({ seriesId: "exits", dataIndex: 0 })).toBe("出場成交 09:50 · 45,080 點 · 毛 — 點 · 淨 +640 TWD");
+  expect(describeTradeLevels(unknown)).toContain("進場方向未確認 45,000（開倉確認 09:05）");
 });

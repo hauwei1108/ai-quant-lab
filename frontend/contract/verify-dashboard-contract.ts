@@ -2,7 +2,6 @@ import fixture from "./dashboard-read-model-v2.json";
 import { assertDashboardContractFixture } from "../src/contract";
 import type {
   HistoricalDayResponse,
-  HistoricalOperationsResponse,
   HistoricalPerformanceResponse,
   HistoricalStrategiesResponse,
   HistoricalTradesResponse,
@@ -19,7 +18,6 @@ const performance: HistoricalPerformanceResponse =
   fixture.historical_performance;
 const trades: HistoricalTradesResponse = fixture.historical_trades;
 const strategies: HistoricalStrategiesResponse = fixture.historical_strategies;
-const operations: HistoricalOperationsResponse = fixture.historical_operations;
 const positions: PortfolioPositionsResponse = fixture.portfolio_positions;
 // The pending order and the last verified state are null in the main example; these
 // cases give the type checker their fields.
@@ -41,8 +39,6 @@ console.log(
     trades.range +
     " " +
     strategies.range +
-    " " +
-    operations.range +
     " positions " +
     positions.status +
     " equity " +

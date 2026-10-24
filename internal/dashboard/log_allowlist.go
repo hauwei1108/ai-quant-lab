@@ -27,6 +27,10 @@ var (
 	logContractPattern      = regexp.MustCompile(`^[A-Z0-9]{1,16}$`)
 	logDeliveryMonthPattern = regexp.MustCompile(`^[0-9]{6}$`)
 	logTimestampPattern     = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T`)
+	// operationlog.newID: 16 random bytes in hex; the night diagnostic's batch id. Like a
+	// SHA-256 digest, random hex names no account, so the 12-digit AWS guard does not apply.
+	logEventIDPattern           = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	logDiagnosticEventIDPattern = regexp.MustCompile(`^agent-paper-stage-[0-9a-f]{32}$`)
 	// awsIdentifier is an AWS resource name (an arn: prefix) or an AWS
 	// account id (twelve consecutive digits) anywhere in a value.
 	awsIdentifier = regexp.MustCompile(`(?i)^arn:|[0-9]{12}`)
@@ -179,6 +183,12 @@ func namesAWSResource(value string) bool {
 // and component ids) that names no AWS resource or account.
 func logIdentifier(value string) bool {
 	return logTokenPattern.MatchString(value) && !namesAWSResource(value)
+}
+
+// logEventID is an Operation Log event id: a random hex id (logEventIDPattern,
+// logDiagnosticEventIDPattern) or a logIdentifier.
+func logEventID(value string) bool {
+	return logEventIDPattern.MatchString(value) || logDiagnosticEventIDPattern.MatchString(value) || logIdentifier(value)
 }
 
 // releaseIdentifier is a release, alert or schedule id that names no AWS

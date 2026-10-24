@@ -1,6 +1,5 @@
 import type {
   HistoricalDayResponse,
-  HistoricalOperationsResponse,
   HistoricalPerformanceResponse,
   HistoricalStrategiesResponse,
   HistoricalTradesResponse,
@@ -15,7 +14,6 @@ import {
   DASHBOARD_SCHEMA_VERSION,
   assertHistoricalDayResponse,
   assertPaperSessionObservation,
-  assertHistoricalOperationsResponse,
   assertHistoricalPerformanceResponse,
   assertHistoricalStrategiesResponse,
   assertHistoricalTradesResponse,
@@ -144,9 +142,11 @@ export function loadTrades(
   to?: string,
   strategyID?: string,
   signal?: AbortSignal,
+  // After signal, so the existing callers keep their arguments; the server allows 1–500.
+  limit = 100,
 ): Promise<HistoricalTradesResponse> {
   const params = new URLSearchParams(queryForRange(range, from, to));
-  params.set("limit", "100");
+  params.set("limit", String(limit));
   if (strategyID?.trim()) params.set("strategy_id", strategyID.trim());
   return fetchJSON<HistoricalTradesResponse>(
     `/history/trades?${params.toString()}`,
@@ -165,21 +165,6 @@ export function loadStrategies(
     `/history/strategies?${queryForRange(range, from, to)}`,
     signal,
     assertHistoricalStrategiesResponse,
-  );
-}
-
-export function loadOperations(
-  range: HistoryRange,
-  from?: string,
-  to?: string,
-  signal?: AbortSignal,
-): Promise<HistoricalOperationsResponse> {
-  const params = new URLSearchParams(queryForRange(range, from, to));
-  params.set("limit", "500");
-  return fetchJSON<HistoricalOperationsResponse>(
-    `/history/operations?${params.toString()}`,
-    signal,
-    assertHistoricalOperationsResponse,
   );
 }
 
@@ -203,8 +188,9 @@ export function loadPortfolioEquity(range: HistoryRange, from?: string, to?: str
   return fetchJSON<PortfolioEquityResponse>(`/portfolio/equity?${params.toString()}`, signal, assertPortfolioEquityResponse);
 }
 
-export function loadLogs(limit = 100, beforeSequence?: number, signal?: AbortSignal): Promise<LogsResponse> {
+export function loadLogs(limit = 100, beforeSequence?: number, tradingDate?: string, signal?: AbortSignal): Promise<LogsResponse> {
   const params = new URLSearchParams({ limit: String(limit) });
   if (beforeSequence !== undefined) params.set("before_sequence", String(beforeSequence));
+  if (tradingDate) params.set("trading_date", tradingDate);
   return fetchJSON<LogsResponse>(`/logs?${params.toString()}`, signal, assertLogsResponse);
 }

@@ -144,7 +144,7 @@ func TestIncrementalPortfolioProjectionMatchesSinglePass(t *testing.T) {
 // statuses and detail keys, agent data from those rows equals agent data from
 // every row.
 func TestInertOperationRowsDoNotAffectAgentData(t *testing.T) {
-	stages := []string{"agent.decision", "order.intent", "order.exit_intent", "entry.result", "broker.exit_reconcile", "agent_entry_reconciled", "agent_entry_fill_observed", "agent_exit_reconciled", "agent_entry_reduced_to_cash", "agent_end_of_day_safety_completed", "strategy.opening_observation", "x.opening_observation.y",
+	stages := []string{"agent.decision", "order.intent", "order.exit_intent", "entry.result", "broker.exit_reconcile", "agent_entry_submitted", "agent_exit_submitted", "agent_pending_entry_cancelled", "agent_entry_reconciled", "agent_entry_fill_observed", "agent_exit_reconciled", "agent_entry_reduced_to_cash", "agent_end_of_day_safety_completed", "strategy.opening_observation", "x.opening_observation.y",
 		"paper-portfolio.poll-risk", "broker.snapshot_read", "broker.order_state", "broker.submit", "risk.evaluate", "paper-day.session", "intraday_advice_observed", "premarket_decision_accepted", "unknown"}
 	keys := []string{"position", "state", "side", "quantity", "client_order_id", "contract", "action", "phase", "strategy_id", "product", "entry_price_twd", "fill_price_twd", "reconciled", "as_of"}
 	values := []any{"filled", "Buy", "sell", 1, 1.0, -1.0, "cash", "intraday", true, "TMF202610", 22950.0, "2026-09-22T09:00:00+08:00", "x"}
@@ -184,65 +184,6 @@ func TestInertOperationRowsDoNotAffectAgentData(t *testing.T) {
 	if kept == 0 {
 		t.Fatal("the generator produced no agent-relevant rows")
 	}
-}
-
-// TestOperationsPagingMatchesStableSort: the operations page, which loads
-// dates by their latest item, equals v1's full listing and stable sort on
-// timelines that overlap across dates, with equal times and equal ids across
-// dates, for every offset and limit, including an offset past the total.
-func TestOperationsPagingMatchesStableSort(t *testing.T) {
-	now := time.Date(2026, 9, 26, 14, 0, 0, 0, taipei)
-	reader := &Reader{mode: ModePaper, now: func() time.Time { return now }}
-	for seed := uint64(1); seed <= 60; seed++ {
-		rng := rand.New(rand.NewPCG(seed, 41))
-		base := time.Date(2026, 9, 20, 9, 0, 0, 0, taipei)
-		operations := []operationEvent{}
-		for index := 0; index < 5+rng.IntN(40); index++ {
-			date := fmt.Sprintf("2026-09-%02d", 20+rng.IntN(5))
-			// Times overlap across dates (a night session's rows precede the
-			// previous date's last rows) and repeat.
-			at := base.Add(time.Duration(rng.IntN(60)) * 2 * time.Hour)
-			id := fmt.Sprintf("op-%d", rng.IntN(12))
-			operations = append(operations, operationEvent{sequence: int64(index + 1), eventID: id, cycleID: "agent-paper-" + strings.ReplaceAll(date, "-", ""), tradingDate: date, stage: []string{"paper-portfolio.poll-risk", "paper-portfolio.open-daily", "broker.snapshot_read", "order.intent"}[rng.IntN(4)], status: "succeeded", at: at, details: map[string]any{}})
-		}
-		events := []runtimeEvent{}
-		for index := 0; index < rng.IntN(20); index++ {
-			date := fmt.Sprintf("202609%02d", 20+rng.IntN(5))
-			payload := `{"portfolio_ledger_schema_version":1,"reason":"verified_account_snapshot","ledger":{"revision":1,"state":{"positions":[]}}}`
-			events = append(events, runtimeEvent{sequence: int64(index + 1), eventID: fmt.Sprintf("op-%d", rng.IntN(12)), eventType: "paper.portfolio_ledger", cycleID: "agent-paper-" + date, payload: payload, createdAt: base.Add(time.Duration(rng.IntN(60)) * 2 * time.Hour)})
-		}
-		ctx := context.Background()
-		for _, query := range []HistoryRequest{{Range: HistoryRangeAll}, {Range: HistoryRangeCustom, From: "2026-09-21", To: "2026-09-23"}} {
-			total := len(fullSnapshotTimeline(events, operations, reader, query))
-			for _, offset := range []int{0, 1, 3, total / 2, total - 1, total, total + 4} {
-				for _, limit := range []int{1, 2, 5, 17, 500} {
-					query.Offset, query.Limit = offset, limit
-					got, err := reader.historicalOperations(ctx, fullSnapshot(events, operations), query)
-					if err != nil {
-						t.Fatal(err)
-					}
-					want, err := v1HistoricalOperations(reader, ctx, fullSnapshot(events, operations), query)
-					if err != nil {
-						t.Fatal(err)
-					}
-					gotJSON, _ := json.Marshal(got)
-					wantJSON, _ := json.Marshal(want)
-					if !bytes.Equal(gotJSON, wantJSON) {
-						t.Fatalf("seed %d %+v: page differs\nwant %s\n got %s", seed, query, wantJSON, gotJSON)
-					}
-				}
-			}
-		}
-	}
-}
-
-func fullSnapshotTimeline(events []runtimeEvent, operations []operationEvent, reader *Reader, query HistoryRequest) []HistoricalOperation {
-	query.Offset, query.Limit = 0, 500
-	response, _ := v1HistoricalOperations(reader, context.Background(), fullSnapshot(events, operations), query)
-	if response.TotalRecords == nil {
-		return nil
-	}
-	return make([]HistoricalOperation, *response.TotalRecords)
 }
 
 // TestDerivedAggregatesMatchReferenceAcrossAppends appends the cases the
@@ -326,8 +267,8 @@ func TestOnDemandDayLoadDetectsRewrite(t *testing.T) {
 					`CREATE TRIGGER operation_log_events_no_update BEFORE UPDATE ON operation_log_events BEGIN SELECT RAISE(ABORT,'operation log events are append-only'); END`,
 				)
 			}
-			if code, _ := serveRecorded(handler, "/history/bounds"); code != http.StatusOK {
-				t.Fatalf("bounds %d", code)
+			if code, _ := serveRecorded(handler, warmTarget); code != http.StatusOK {
+				t.Fatalf("%s %d", warmTarget, code)
 			}
 			if reader.cache.runtime.current.Load() != gen || reader.cache.operations.current.Load() != ops {
 				t.Fatal("the probe saw the hidden edit; the test does not isolate the on-demand load")
@@ -379,12 +320,12 @@ func TestDayDetailCountMismatchRebuilds(t *testing.T) {
 			reader := openEquivalenceReader(t, store, true)
 			reader.cache.log = &log
 			handler := Handler(reader)
-			serveEquivalence(t, handler, "/history/bounds")
+			serveEquivalence(t, handler, warmTarget)
 			want := "runtime ledger rows of agent-paper-20260922"
 			if kind == "gap insert" {
 				tail := reader.cache.runtime.current.Load().key.tail
 				appendChained(t, store, tail.seq+5, tail.key, "after-gap")
-				serveEquivalence(t, handler, "/history/bounds")
+				serveEquivalence(t, handler, warmTarget)
 				payload := `{"portfolio_ledger_schema_version":1,"reason":"verified_account_snapshot","ledger":{"revision":7,"state":{"positions":[]}}}`
 				store.writable(t, fmt.Sprintf(`INSERT INTO runtime_events(event_sequence,event_id,event_type,cycle_id,payload_json,previous_event_hash,event_hash,created_at) VALUES(%d,'gap-ledger','paper.portfolio_ledger','agent-paper-20260922','%s','x','y','2026-09-22T11:00:00+08:00')`, tail.seq+2, payload))
 				want = fmt.Sprintf("runtime row changed at sequence %d", tail.seq+2)
@@ -401,7 +342,7 @@ func TestDayDetailCountMismatchRebuilds(t *testing.T) {
 					`CREATE TRIGGER runtime_events_no_update BEFORE UPDATE ON runtime_events BEGIN SELECT RAISE(ABORT, 'runtime_events are append-only'); END`,
 				)
 			}
-			serveEquivalence(t, handler, "/history/bounds")
+			serveEquivalence(t, handler, warmTarget)
 			if reader.cache.runtime.current.Load() != gen {
 				t.Fatal("the probe saw the change; the test does not isolate the on-demand load")
 			}
@@ -416,7 +357,7 @@ func TestDayDetailCountMismatchRebuilds(t *testing.T) {
 			}
 			reader.cache.hooks.runtimeProbe, reader.cache.hooks.operationProbe, reader.cache.hooks.tickRows = nil, nil, nil
 			assertCacheMatchesUncached(t, "after the rebuild", store, handler, false)
-			if _, body := serveRecorded(handler, "/history/bounds"); !bytes.Contains(body, []byte("history.runtime_evidence_integrity")) {
+			if _, body := serveRecorded(handler, warmTarget); !bytes.Contains(body, []byte("history.runtime_evidence_integrity")) {
 				t.Fatal("the change must break the chain")
 			}
 		})
@@ -455,12 +396,12 @@ func TestOverBudgetFailsClosed(t *testing.T) {
 				cache.dayDetailBudget = 1 << 10
 			}
 			handler := Handler(lazy)
-			unavailable := []string{"/history/bounds", "/history/performance?range=all", "/today?trading_date=2026-09-22", "/history/day?trading_date=2026-09-15"}
+			unavailable := []string{warmTarget, "/history/performance?range=all", "/portfolio/positions", "/history/day?trading_date=2026-09-15"}
 			switch part {
 			case "operation log":
-				unavailable = []string{"/history/bounds", "/history/performance?range=all", "/history/day?trading_date=2026-09-15"}
+				unavailable = []string{warmTarget, "/history/performance?range=all", "/history/day?trading_date=2026-09-15"}
 			case "day detail":
-				unavailable = []string{"/history/day?trading_date=2026-09-15", "/timeline?trading_date=2026-09-15", "/history/operations?range=all"}
+				unavailable = []string{"/history/day?trading_date=2026-09-15"}
 			}
 			for _, target := range unavailable {
 				if code, body := serveRecorded(handler, target); code != http.StatusServiceUnavailable || strings.TrimSpace(string(body)) != `{"error":"dashboard_unavailable"}` {
@@ -474,7 +415,7 @@ func TestOverBudgetFailsClosed(t *testing.T) {
 				t.Fatal("an Evidence budget made /healthz report the data source unavailable")
 			}
 			if part == "day detail" {
-				serveEquivalence(t, handler, "/history/bounds")
+				serveEquivalence(t, handler, warmTarget)
 				return
 			}
 			if cache.runtime.current.Load() != nil && part == "runtime" || cache.operations.current.Load() != nil && part == "operation log" {
@@ -484,7 +425,7 @@ func TestOverBudgetFailsClosed(t *testing.T) {
 			builds := cache.runtime.coldBuilds.Load() + cache.operations.coldBuilds.Load()
 			cache.runtimeBudget, cache.operationBudget = runtimeGenerationBudget, operationGenerationBudget
 			clock.Advance(24 * time.Hour)
-			if code, _ := serveRecorded(handler, "/history/bounds"); code != http.StatusServiceUnavailable {
+			if code, _ := serveRecorded(handler, warmTarget); code != http.StatusServiceUnavailable {
 				t.Fatalf("a build started again for the same file and schema: %d", code)
 			}
 			if again := cache.runtime.coldBuilds.Load() + cache.operations.coldBuilds.Load(); again != builds {
@@ -508,11 +449,11 @@ func TestPublishedGenerationUnchangedByAppends(t *testing.T) {
 	store := historyEquivalenceStore(t, "full")
 	reader := openEquivalenceReader(t, store, true)
 	handler := Handler(reader)
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	gen, ops := reader.cache.runtime.current.Load(), reader.cache.operations.current.Load()
 	views := func() []byte {
 		ctx := context.Background()
-		snapshot, err := reader.assembleSnapshot(ctx, generationSource{reader: reader, runtime: gen, operations: ops}, gen.chain.valid, gen.warnings(), mutableEvidence{}, true, ops.warned.list())
+		snapshot, err := reader.assembleSnapshot(ctx, generationSource{runtimeSource: runtimeSource{reader: reader, runtime: gen}, operations: ops}, gen.chain.valid, gen.warnings(), mutableEvidence{}, true, ops.warned.list())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -522,12 +463,12 @@ func TestPublishedGenerationUnchangedByAppends(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			operations, err := reader.historicalOperations(ctx, snapshot, request)
+			trades, err := reader.historicalTrades(ctx, snapshot, request)
 			if err != nil {
 				t.Fatal(err)
 			}
 			_ = json.NewEncoder(&buffer).Encode(performance)
-			_ = json.NewEncoder(&buffer).Encode(operations)
+			_ = json.NewEncoder(&buffer).Encode(trades)
 		}
 		for _, date := range []string{"2026-09-15", "2026-09-21", "2026-09-22"} {
 			day, err := reader.historicalDay(ctx, snapshot, date)
@@ -565,13 +506,13 @@ func overBudgetAppend(t *testing.T) {
 	reader := openEquivalenceReader(t, store, true)
 	reader.cache.log = &log
 	handler := Handler(reader)
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	gen := reader.cache.runtime.current.Load()
 	reader.cache.runtimeBudget = gen.accounted + 64
 	rng := rand.New(rand.NewPCG(4, 4))
 	open := heldDayLanePosition(store.writer)
 	appendRound(t, store, rng, 0, &open)
-	if code, body := serveRecorded(handler, "/history/bounds"); code != http.StatusServiceUnavailable || strings.TrimSpace(string(body)) != `{"error":"dashboard_unavailable"}` {
+	if code, body := serveRecorded(handler, warmTarget); code != http.StatusServiceUnavailable || strings.TrimSpace(string(body)) != `{"error":"dashboard_unavailable"}` {
 		t.Fatalf("an append over budget: %d %s", code, body)
 	}
 	if reader.cache.runtime.current.Load() != nil {
@@ -595,13 +536,13 @@ func TestOperationRevalidationFindsARowUnderANewTradingDate(t *testing.T) {
 	reader.cache.log = &log
 	reader.cache.revalidationOperationRows = 1 << 30
 	handler := Handler(reader)
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	tail := reader.cache.operations.current.Load().key.tail
 	insert := func(sequence int64, id, tradingDate string) {
 		execOperationLog(t, store.operationPath, fmt.Sprintf(`INSERT INTO operation_log_events(event_sequence,event_id,mode,trading_date,cycle_id,component,stage,status,error_code,occurred_at,duration_ms,replay,details_json) VALUES(%d,'%s','paper','%s','agent-paper-20260922','runtime','paper-portfolio.poll-risk','succeeded',NULL,'2026-09-22T09:30:00+08:00',0,0,'{}')`, sequence, id, tradingDate))
 	}
 	insert(tail.seq+5, "after-gap", "2026-09-22")
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	gen := reader.cache.operations.current.Load()
 	if gen.key.tail.seq != tail.seq+5 {
 		t.Fatalf("the append was not taken: %+v", gen.key.tail)
@@ -611,7 +552,7 @@ func TestOperationRevalidationFindsARowUnderANewTradingDate(t *testing.T) {
 	// pass's closing count of the mode does.
 	hideRowCounts(reader.cache, 0, 1)
 	insert(tail.seq+2, "in-gap", "2026-10-01")
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	if reader.cache.operations.current.Load() != gen {
 		t.Fatal("the probe saw the gap insert; the test does not isolate revalidation")
 	}
@@ -620,7 +561,7 @@ func TestOperationRevalidationFindsARowUnderANewTradingDate(t *testing.T) {
 			t.Fatal("revalidation did not find the inserted row")
 		}
 		clock.Advance(time.Minute)
-		serveEquivalence(t, handler, "/history/bounds")
+		serveEquivalence(t, handler, warmTarget)
 		waitRevalidation(t, reader.cache)
 	}
 	if !strings.Contains(log.String(), "operation log has") {
@@ -642,7 +583,7 @@ func TestOperationRevalidationFindsAnEditedRow(t *testing.T) {
 	reader.cache.log = &log
 	reader.cache.revalidationOperationRows = 1 << 30
 	handler := Handler(reader)
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	gen := reader.cache.operations.current.Load()
 	hidden := gen.key
 	reader.cache.hooks.operationProbe = func(probe *sourceProbe) {
@@ -653,7 +594,7 @@ func TestOperationRevalidationFindsAnEditedRow(t *testing.T) {
 		`UPDATE operation_log_events SET error_code='edited' WHERE trading_date='2026-09-18' AND stage='paper-portfolio.close-day'`,
 		`CREATE TRIGGER operation_log_events_no_update BEFORE UPDATE ON operation_log_events BEGIN SELECT RAISE(ABORT,'operation log events are append-only'); END`,
 	)
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	if reader.cache.operations.current.Load() != gen {
 		t.Fatal("the probe saw the edit; the test does not isolate revalidation")
 	}
@@ -662,7 +603,7 @@ func TestOperationRevalidationFindsAnEditedRow(t *testing.T) {
 			t.Fatal("revalidation did not find the edited row")
 		}
 		clock.Advance(time.Minute)
-		serveEquivalence(t, handler, "/history/bounds")
+		serveEquivalence(t, handler, warmTarget)
 		waitRevalidation(t, reader.cache)
 	}
 	if !strings.Contains(log.String(), `operation log rows of trading date "2026-09-18" changed`) {

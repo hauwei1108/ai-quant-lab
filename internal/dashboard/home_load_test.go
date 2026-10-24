@@ -37,7 +37,7 @@ import (
 //
 //	AIQL_DASHBOARD_LOAD=1                    enable
 //	AIQL_DASHBOARD_LOAD_SCENARIOS=a,b        subset of takeover,go30,go90,go180 (default: all)
-//	AIQL_DASHBOARD_LOAD_ROUTES=a,b           subset of day,performance,bounds,trades,strategies,operations,
+//	AIQL_DASHBOARD_LOAD_ROUTES=a,b           subset of day,performance,trades,strategies,logs,
 //	                                         session-day,session-night (default: all)
 //	AIQL_DASHBOARD_LOAD_MODES=a,b            subset of cold,serial,append,parallel,uncapped,floor
 //	                                         (default: cold,serial,parallel)
@@ -296,10 +296,6 @@ func homeLoadRoutes(day string) []homeLoadRoute {
 			_, err := r.HistoricalPerformance(ctx, HistoryRequest{Range: HistoryRangeAll})
 			return err
 		}},
-		{name: "bounds", path: "/history/bounds", direct: func(ctx context.Context, r *Reader) error {
-			_, err := r.HistoryBounds(ctx)
-			return err
-		}},
 		{name: "trades", path: "/history/trades?range=all&limit=100", direct: func(ctx context.Context, r *Reader) error {
 			_, err := r.HistoricalTrades(ctx, HistoryRequest{Range: HistoryRangeAll, Limit: 100})
 			return err
@@ -308,8 +304,8 @@ func homeLoadRoutes(day string) []homeLoadRoute {
 			_, err := r.HistoricalStrategies(ctx, HistoryRequest{Range: HistoryRangeAll})
 			return err
 		}},
-		{name: "operations", path: "/history/operations?range=all&limit=500", direct: func(ctx context.Context, r *Reader) error {
-			_, err := r.HistoricalOperations(ctx, HistoryRequest{Range: HistoryRangeAll, Limit: 500})
+		{name: "logs", path: "/logs?limit=200", direct: func(ctx context.Context, r *Reader) error {
+			_, err := r.Logs(ctx, LogsRequest{Limit: 200})
 			return err
 		}},
 		{name: "session-day", path: "/paper/session?trading_date=" + day + "&session=day", direct: func(ctx context.Context, r *Reader) error {
@@ -355,7 +351,7 @@ func reportHomeLoadCache(t *testing.T, label string, result homeLoadResult, read
 	heap := float64(retained) - float64(emptyHeap)
 	days := len(fixture.tradingDates)
 	ratio := float64(accounted) / heap
-	t.Logf("%-8s bounds         status=%d elapsed=%8s alloc=%7.1f MiB peak heap %.1f MiB; live heap after GC %.1f MiB (+%.1f MiB over the empty Reader); accounted %.1f MiB (runtime %.1f, operation log %.1f) = %.0f KiB per trading date over %d dates, %.2fx the retained heap",
+	t.Logf("%-8s first request  status=%d elapsed=%8s alloc=%7.1f MiB peak heap %.1f MiB; live heap after GC %.1f MiB (+%.1f MiB over the empty Reader); accounted %.1f MiB (runtime %.1f, operation log %.1f) = %.0f KiB per trading date over %d dates, %.2fx the retained heap",
 		label, result.status, result.elapsed.Round(time.Millisecond), float64(result.alloc)/(1<<20), float64(peak)/(1<<20), float64(retained)/(1<<20), heap/(1<<20), float64(accounted)/(1<<20), float64(runtimeGen.accounted)/(1<<20), float64(operationGen.accounted)/(1<<20), float64(accounted)/1024/float64(days), days, ratio)
 	if result.status != http.StatusOK {
 		t.Errorf("%s: the first request returned %d", label, result.status)
@@ -440,7 +436,7 @@ func measureHomeLoadAppend(t *testing.T, root string, fixture homeLoadFixture, r
 	}
 }
 
-// serveHomeLoadUntilReady repeats /history/bounds until it is served: a
+// serveHomeLoadUntilReady repeats warmTarget until it is served: a
 // build longer than the request deadline answers 504 and keeps running, as
 // after a container start. elapsed is the time to the first 200, alloc the
 // allocation of every attempt.
@@ -449,7 +445,7 @@ func serveHomeLoadUntilReady(t *testing.T, handler http.Handler) homeLoadResult 
 	started := time.Now()
 	var total homeLoadResult
 	for attempt := 1; ; attempt++ {
-		result := serveHomeLoad(handler, homeLoadRoute{name: "cold", path: "/history/bounds"})
+		result := serveHomeLoad(handler, homeLoadRoute{name: "cold", path: warmTarget})
 		total.status, total.bytes, total.alloc = result.status, result.bytes, total.alloc+result.alloc
 		if result.status != http.StatusGatewayTimeout || time.Since(started) > 10*time.Minute {
 			total.elapsed = time.Since(started)

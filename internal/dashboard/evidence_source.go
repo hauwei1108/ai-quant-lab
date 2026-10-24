@@ -24,10 +24,6 @@ type evidenceSource interface {
 	// day is the summary of one date: enough for agent data, P&L, completion,
 	// failure and position, but not for the timeline or the session views.
 	day(date string) dayInputs
-	// detail is the full day: every Operation Log row of the date and every
-	// Runtime row with a timeline item on it. It may read the store and fails
-	// when the rows it reads differ from the generation.
-	detail(ctx context.Context, date string) (dayInputs, error)
 	// portfolio is the acquisition-wide Portfolio ledger fold.
 	portfolio() *portfolioProjection
 	// brokerReports is the latest broker profit-loss report per trading date.
@@ -41,9 +37,6 @@ type evidenceSource interface {
 	// cycleOperationDate is the greatest Operation Log history date of the
 	// cycle ("" when none).
 	cycleOperationDate(cycleID string) string
-	// timelineStats is the number of timeline items of the date and the latest
-	// of their times.
-	timelineStats(date string) (int, time.Time)
 	// ledger is the trusted Portfolio ledger fold (ledger_fold.go).
 	ledger() *ledgerFold
 	// ledgerCycle reports a cycle with Portfolio ledger rows, trusted or not.
@@ -60,6 +53,17 @@ type evidenceSource interface {
 	tailSequence() int64
 }
 
+// detailSource is a source that also loads a detailed day. Only the historical
+// acquisition is one (generationSource): the daily acquisition serves
+// /portfolio/positions, which reads summaries only.
+type detailSource interface {
+	evidenceSource
+	// detail is the full day: every Operation Log row of the date and every
+	// Runtime row with a timeline item on it. It may read the store and fails
+	// when the rows it reads differ from the generation.
+	detail(ctx context.Context, date string) (dayInputs, error)
+}
+
 // dayInputs is what one date's projection reads from the source.
 type dayInputs struct {
 	// belongs yields, in sequence order, at least every Runtime row whose
@@ -74,7 +78,7 @@ type dayInputs struct {
 	runtime    runtimeDayAggregate
 	operation  operationDayAggregate
 	failures   operationFailureFold
-	// detail is set only by evidenceSource.detail.
+	// detail is set only by detailSource.detail.
 	detail *dayDetail
 }
 
@@ -205,6 +209,7 @@ func operationAffectsAgent(event *operationEvent) bool {
 	}
 	switch event.stage {
 	case "agent.decision", "order.intent", "order.exit_intent", "entry.result", "broker.exit_reconcile",
+		"agent_entry_submitted", "agent_exit_submitted", "agent_pending_entry_cancelled",
 		"agent_entry_reconciled", "agent_entry_fill_observed", "agent_exit_reconciled", "agent_entry_reduced_to_cash", "agent_end_of_day_safety_completed":
 		return true
 	}

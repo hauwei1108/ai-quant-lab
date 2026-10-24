@@ -2,7 +2,6 @@ import type {
   APIDataStatus,
   DayEvidence,
   HistoricalDayResponse,
-  HistoricalOperationsResponse,
   HistoricalPerformanceResponse,
   HistoricalStrategiesResponse,
   HistoricalTradesResponse,
@@ -22,7 +21,6 @@ export interface DashboardContractFixture {
   historical_performance: HistoricalPerformanceResponse;
   historical_trades: HistoricalTradesResponse;
   historical_strategies: HistoricalStrategiesResponse;
-  historical_operations: HistoricalOperationsResponse;
   portfolio_positions: PortfolioPositionsResponse;
   portfolio_positions_cases: PortfolioPositionsResponse[];
   portfolio_equity: PortfolioEquityResponse;
@@ -163,6 +161,9 @@ function historyMeta(value: unknown, location: string): JSONRecord {
   return result;
 }
 
+const markReasons = new Set(["pending_order", "no_snapshot", "snapshot_after_now", "snapshot_stale", "session_close_not_covered", "calendar_unavailable"]);
+const markBases = new Set(["account_snapshot", "observation"]);
+
 function position(value: unknown, location: string): void {
   const result = record(value, location);
   for (const key of ["product", "contract", "direction", "as_of"]) {
@@ -177,6 +178,15 @@ function position(value: unknown, location: string): void {
   ]) {
     nullableNumber(required(result, key, location), location + "." + key);
   }
+  const reason = required(result, "mark_reason", location);
+  oneOf(reason, markReasons, location + ".mark_reason", true);
+  const captured = required(result, "mark_captured_at", location);
+  nullableString(captured, location + ".mark_captured_at");
+  const basis = required(result, "mark_basis", location);
+  oneOf(basis, markBases, location + ".mark_basis", true);
+  // A withheld value has no number, and a mark has both its time and its kind.
+  if (reason !== null && result.unrealized_pnl_twd !== null) fail(location + ".unrealized_pnl_twd", "null when mark_reason is set");
+  if ((captured === null) !== (basis === null)) fail(location + ".mark_basis", "null exactly when mark_captured_at is null");
   booleanValue(required(result, "verified", location), location + ".verified");
   stringValue(required(result, "source", location), location + ".source");
 }
@@ -564,34 +574,6 @@ function strategies(value: unknown): void {
   nullableNumber(required(result, "undated_records", "historical_strategies"), "historical_strategies.undated_records");
 }
 
-function operations(value: unknown): void {
-  const result = historyMeta(value, "historical_operations");
-  const events = required(result, "events", "historical_operations");
-  if (!Array.isArray(events)) fail("historical_operations.events", "an array");
-  events.forEach((event, index) => {
-    const item = record(event, "historical_operations.events[" + index + "]");
-    for (const key of [
-      "id",
-      "trading_date",
-      "cycle_id",
-      "stage",
-      "status",
-      "human_status",
-      "at",
-      "source",
-    ]) {
-      stringValue(
-        required(item, key, "historical_operations.events[" + index + "]"),
-        "historical_operations.events[" + index + "]." + key,
-      );
-    }
-  });
-  nullableNumber(
-    required(result, "total_records", "historical_operations"),
-    "historical_operations.total_records",
-  );
-}
-
 function numberValue(value: unknown, location: string): void {
   if (typeof value !== "number" || !Number.isFinite(value)) fail(location, "a number");
 }
@@ -627,6 +609,15 @@ function apiMeta(value: unknown, location: string): JSONRecord {
 }
 
 const unrealizedStatuses = new Set(["known", "zero_flat", "stale", "last_session_mark", "unknown"]);
+// The reasons each unrealized_status may carry (mark_status.go): a shown value has
+// none, stale is an old or uncovered mark, unknown is the rest or not classified.
+const unrealizedReasons: Record<string, ReadonlySet<string>> = {
+  known: new Set(),
+  zero_flat: new Set(),
+  last_session_mark: new Set(),
+  stale: new Set(["snapshot_stale", "session_close_not_covered"]),
+  unknown: new Set(["pending_order", "no_snapshot", "snapshot_after_now", "calendar_unavailable"]),
+};
 const lanes = new Set(["day", "multi_day"]);
 
 function portfolioLot(value: unknown, location: string): void {
@@ -675,7 +666,12 @@ function portfolioPositions(value: unknown): void {
   numberValue(required(account, "model_capital_twd", location + ".account"), location + ".account.model_capital_twd");
   numbers(account, ["verified_equity_twd", "snapshot_age_seconds", "realized_pnl_twd", "unrealized_pnl_twd", "gross_contracts"], location + ".account", true);
   nullableString(required(account, "captured_at", location + ".account"), location + ".account.captured_at");
-  oneOf(required(account, "unrealized_status", location + ".account"), unrealizedStatuses, location + ".account.unrealized_status");
+  const unrealizedStatus = required(account, "unrealized_status", location + ".account");
+  oneOf(unrealizedStatus, unrealizedStatuses, location + ".account.unrealized_status");
+  const unrealizedReason = required(account, "unrealized_reason", location + ".account");
+  const allowedReasons = unrealizedReasons[unrealizedStatus as string];
+  if (unrealizedStatus === "stale") oneOf(unrealizedReason, allowedReasons, location + ".account.unrealized_reason");
+  else oneOf(unrealizedReason, allowedReasons, location + ".account.unrealized_reason", true);
   const positions = required(result, "positions", location);
   if (positions === null) {
     if (status === "holding" || status === "flat") fail(location + ".positions", "a list for a read book");
@@ -831,7 +827,6 @@ export function assertDashboardContractFixture(
     "historical_trades",
   );
   strategies(required(fixture, "historical_strategies", "fixture"));
-  operations(required(fixture, "historical_operations", "fixture"));
   portfolioPositions(required(fixture, "portfolio_positions", "fixture"));
   arrayOf(required(fixture, "portfolio_positions_cases", "fixture"), "fixture.portfolio_positions_cases", (value) => portfolioPositions(value));
   portfolioEquity(required(fixture, "portfolio_equity", "fixture"));
@@ -877,12 +872,6 @@ export function assertHistoricalStrategiesResponse(
   value: unknown,
 ): asserts value is HistoricalStrategiesResponse {
   strategies(value);
-}
-
-export function assertHistoricalOperationsResponse(
-  value: unknown,
-): asserts value is HistoricalOperationsResponse {
-  operations(value);
 }
 
 export function assertPaperSessionObservation(value: unknown): void {

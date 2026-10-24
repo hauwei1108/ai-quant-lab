@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { priceGapMilliseconds } from "../../charts/options/session-price";
-import { DataStatusNotice, EmptyBlock, ErrorBlock, HistoricalTradeTable, LoadingBlock, Pager, Panel, usePage } from "../../components";
+import { DataStatusNotice, EmptyBlock, HistoricalTradeTable, LoadingBlock, Pager, Panel, usePage } from "../../components";
 import { formatNumber, formatShortDate, formatTime } from "../../format";
+import { routeHash } from "../../router";
 import type { HistoricalDayResponse, HistoricalTrade, HistoryRange, SessionOrderView, TradingSessionView } from "../../types";
-import { historyStatus, PageFrame, SelectRange, useIsPhone } from "../page-primitives";
+import { historyStatus, PageFrame, PageReadError, SelectRange, useIsPhone } from "../page-primitives";
 import type { AsyncState } from "../types";
 import { useTradeDayData, useTradesData } from "../use-dashboard-data";
 import { DetailDialog, TradeDetail } from "./trade-detail";
@@ -44,7 +45,7 @@ export function TradesPage({ today, refreshNonce, manualNonce }: { today: string
         </div>
         {data && <span className="toolbar-note">{data.total_records === null ? "—" : `${formatNumber(data.total_records)} 筆`} · 完整 {formatNumber(data.verified_trades)} · 部分 {formatNumber(data.partial_records)}</span>}
       </>}>
-      {state.loading && !data ? <LoadingBlock /> : state.error ? <ErrorBlock message={state.error} /> : data ? (
+      {state.loading && !data ? <LoadingBlock /> : state.error ? <PageReadError message={state.error} /> : data ? (
         <div className="grid">
           <DataStatusNotice status={data.data_status} message={data.data_message} missingDates={data.missing_dates} />
           <Panel title="交易紀錄" span={8} flush section="closed-trades" className="page-fill"
@@ -61,7 +62,8 @@ export function TradesPage({ today, refreshNonce, manualNonce }: { today: string
               <Pager label="交易紀錄分頁" page={page} pageSize={tradesPerPage} total={trades.length} onPage={setPage} />
             </div>}
           </Panel>
-          <Panel title={selected ? "交易明細 · " + formatShortDate(selected.trading_date) : "交易明細"} span={4} flush section="trade-detail" className="page-fill trade-detail-side desktop-only">
+          <Panel title={selected ? "交易明細 · " + formatShortDate(selected.trading_date) : "交易明細"} span={4} flush section="trade-detail" className="page-fill trade-detail-side desktop-only"
+            action={selected && <a className="text-link" href={chartHash(selected, today)}>當日圖表 →</a>}>
             {selected ? <SelectedTrade trade={selected} day={day} /> : <EmptyBlock message="這段期間沒有交易可查看" />}
           </Panel>
           <DetailDialog open={dialogOpen && selected !== null} title="交易明細" onClose={() => setDialogOpen(false)}>
@@ -71,6 +73,13 @@ export function TradesPage({ today, refreshNonce, manualNonce }: { today: string
       ) : <EmptyBlock />}
     </PageFrame>
   );
+}
+
+// The price chart with the trade's levels is on the day page of its exit (or its only)
+// trading day; today's is the home page.
+function chartHash(trade: HistoricalTrade, today: string): string {
+  const date = trade.exit_trading_date ?? trade.trading_date;
+  return routeHash(date === today ? { name: "home" } : { name: "day", date });
 }
 
 // The stop and the orders live in the trading day's session, not in the trade record,

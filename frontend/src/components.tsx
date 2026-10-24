@@ -164,11 +164,14 @@ export function CodeWithLabel({ code }: { code: string | null | undefined }) {
 export function StatusBadge({
   children,
   tone = "neutral",
+  title,
 }: {
   children: ReactNode;
   tone?: "positive" | "negative" | "warning" | "neutral";
+  /** A longer reason, as the badge's tooltip. */
+  title?: string;
 }) {
-  return <span className={`status-badge status-${tone}`}>{children}</span>;
+  return <span className={`status-badge status-${tone}`} title={title}>{children}</span>;
 }
 
 export function StatusLight({ tone }: { tone: StatusTone }) {
@@ -405,22 +408,5 @@ export function Pager({ label, page, pageSize, total, onPage }: {
       <span className="pager-page">{page + 1} / {pages}</span>
       <button type="button" className="button button-small" aria-label="下一頁" disabled={page >= pages - 1} onClick={() => onPage(page + 1)}>›</button>
     </nav>
-  );
-}
-
-// A panel whose widget arrives with Phase 2b: the title says what it will show, the bar
-// says why it is empty, and nothing is drawn in its place (no 0, no flat line).
-export function PhasePanel({ title, phase = "2b", reason, span, height, section }: {
-  title: string;
-  phase?: string;
-  reason: string;
-  span?: GridSpan;
-  height?: PanelHeight;
-  section?: string;
-}) {
-  return (
-    <Panel title={title} span={span} height={height} section={section} className="phase-panel" action={<StatusBadge>Phase {phase} 顯示</StatusBadge>}>
-      <p className="phase-note"><strong>Phase {phase} 顯示</strong><span>{reason}</span></p>
-    </Panel>
   );
 }

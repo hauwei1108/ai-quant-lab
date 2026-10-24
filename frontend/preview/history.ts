@@ -251,13 +251,16 @@ function reviewFor(date: string, subjects: Subject[], earlier: DailyResearchRevi
   };
 }
 
+// A flat book's 0 is proven by the ledger, so it names no mark; a held book is priced
+// by the account snapshot captured at its latest mark.
 const flatPosition = (date: string, price: number | null, asOf: number): PositionView => ({ product: "TMF", contract: frontContract(date), direction: null, contracts: 0,
-  entry_price_twd: null, current_price_twd: price, unrealized_pnl_twd: 0, stop_price_twd: null, as_of: iso(asOf), verified: true, source: "runtime_evidence" });
+  entry_price_twd: null, current_price_twd: price, unrealized_pnl_twd: 0, stop_price_twd: null, as_of: iso(asOf), mark_reason: null, mark_captured_at: null, mark_basis: null,
+  verified: true, source: "runtime_evidence" });
 
 export function heldPosition(held: Held, date: string, mark: Mark): PositionView {
   return { product: "TMF", contract: frontContract(date), direction: held.side === 1 ? "long" : "short", contracts: 1, entry_price_twd: held.entry.price,
     current_price_twd: mark.price, unrealized_pnl_twd: held.side * (mark.price - held.entry.price) * pointValue, stop_price_twd: held.lane === "swing" ? swingStop(date) : held.stop,
-    as_of: iso(mark.at), verified: true, source: "runtime_evidence" };
+    as_of: iso(mark.at), mark_reason: null, mark_captured_at: iso(mark.at), mark_basis: "account_snapshot", verified: true, source: "runtime_evidence" };
 }
 
 export interface History {

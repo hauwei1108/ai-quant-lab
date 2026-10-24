@@ -1,10 +1,13 @@
-import { CodeLabel, CodeWithLabel, Facts, InfoTip, PnlTag, StatusBadge, StatusLight, TimelineSteps } from "../../components";
+import { CodeLabel, CodeWithLabel, Facts, InfoTip, PnlTag, StatusBadge, StatusLight, TimelineSteps, type Fact } from "../../components";
+import { afterFirstUnknown, dayKind } from "../../charts/aggregate";
 import {
-  codeLabel, dataStatusLabel, formatMoney, formatNumber, formatPercent, formatShortDate, formatTime, formatWeekday, humanize, pnlClass, positionKind, sideName, strategyLabel, strategyName,
+  codeLabel, dataStatusLabel, dayEvidenceLabel, dayEvidenceNote, formatMoney, formatNumber, formatPercent, formatShortDate, formatTime, formatWeekday, humanize, pnlClass, positionKind, sideName, strategyLabel, strategyName,
 } from "../../format";
 import { navigate, routeHash } from "../../router";
-import type { DailyResearchReview, DecisionSummary, HistoricalPerformanceResponse, PaperSessionObservation, PositionView, SelectionSummary } from "../../types";
+import type { DailyResearchReview, DecisionSummary, HistoricalPerformanceResponse, PaperSessionObservation, PositionView, SelectionSummary, StatusAlert, StatusResponse } from "../../types";
 import type { StatusTone } from "../page-status";
+import { alertSeverityLabel, commandOutcomeLabel, corroborationText, ledgerText, pickRuntimeCommand, runtimeSummary, useRuntimeStatus } from "../runtime-status";
+import type { AsyncState } from "../types";
 import type { HomeData } from "../use-dashboard-data";
 import { RiskLimits } from "./trading-details";
 
@@ -77,7 +80,7 @@ export function StatusBlock({ data, prefix }: { data: HomeData; prefix: string }
           {unread && <span className="risk-reason">{unread}</span>}
           {unread && today.status !== "cash" && " · "}
           {((!refusal && !unread) || today.status !== "cash") && today.execution.message}
-          {" "}<a className="text-link" href={routeHash({ name: "logs" })}>執行原因 →</a>
+          {" "}<a className="text-link" href={routeHash({ name: "logs", date: day.trading_date })}>執行原因 →</a>
         </p>
       </section>
       <div className="status-item" data-section="position" data-metric="position">
@@ -106,7 +109,7 @@ export function StatusBlock({ data, prefix }: { data: HomeData; prefix: string }
           <StatusLight tone={day.system_status.status === "normal" ? "ok" : "warn"} />
           <span>系統：</span>
           <strong className="status-value">{humanize(day.system_status.status)}</strong>
-          <InfoTip label="說明：系統" text="系統狀態來自 Runtime 證據。Dashboard 唯讀，目前沒有 Host timer 與 Gate 的證據來源，所以寫 UNKNOWN；Runtime 是否在線：/api/status 已提供指令執行紀錄，狀態面板要到 Phase 2b 才顯示。" />
+          <InfoTip label="說明：系統" text="系統狀態來自當日 Runtime 證據。Dashboard 唯讀，沒有 Host timer 與 Gate 的證據來源，所以寫 UNKNOWN。Runtime 最近一次指令紀錄見「一般」分頁。" />
         </div>
         <p className="status-note">
           {reasons.length ? reasons.map((reason, index) => <span key={reason}>{index > 0 && "、"}<CodeLabel code={reason} /></span>) : "系統沒有回報原因"}
@@ -201,8 +204,11 @@ function PerformanceRows({ performance }: { performance: HistoricalPerformanceRe
 
 // 交易日: FreqUI's pair list becomes the recorded days, newest first, each with its net
 // P&L tag; the selected day is the teal row and a click switches the whole page.
+// A day that is not plainly proven carries its class (Owner day rules): unknown, in
+// progress, before the ledger, or a proven day after the first unknown one.
 export function DaysTab({ date, today, performance }: { date: string; today: string; performance: HistoricalPerformanceResponse | null | undefined }) {
   const days = performance ? performance.daily.filter(point => point.data_status !== "empty").reverse() : [];
+  const firstUnknown = performance?.metrics.first_unknown_trading_date ?? null;
   const href = (value: string) => routeHash(value === today ? { name: "home" } : { name: "day", date: value });
   return (
     <>
@@ -221,7 +227,7 @@ export function DaysTab({ date, today, performance }: { date: string; today: str
           <li key={point.trading_date}>
             <a className={"day-row" + (point.trading_date === date ? " is-selected" : "")} href={href(point.trading_date)} aria-current={point.trading_date === date ? "true" : undefined}>
               <span className="day-date">{formatShortDate(point.trading_date)} {formatWeekday(point.trading_date)}</span>
-              {point.data_status === "partial" && <span className="day-flag">部分資料</span>}
+              {(dayKind(point) !== "known" || afterFirstUnknown(point, firstUnknown)) && <span className="day-flag" title={dayEvidenceNote(point, firstUnknown) ?? undefined}>{dayEvidenceLabel(point, firstUnknown)}</span>}
               <PnlTag value={point.net_realized_pnl_twd} />
             </a>
           </li>
@@ -298,9 +304,12 @@ function DailyReviewSummary({ review }: { review: DailyResearchReview }) {
   </div>;
 }
 
-// 一般: what this page is reading — strategy version, contract, Paper period and sources.
+// 一般: what this page is reading — strategy version, contract, Paper period and sources —
+// then the Runtime facts of the shell's /api/status read.
 export function GeneralTab({ data }: { data: HomeData }) {
   const { day, performance } = data;
+  const runtime = useRuntimeStatus();
+  const now = Date.now();
   const session = day.session;
   const strategy = session.strategy ?? (day.today.decision?.strategy_id ? { id: day.today.decision.strategy_id, version: day.today.decision.strategy_version ?? "" } : null);
   const position = session.position;
@@ -315,9 +324,40 @@ export function GeneralTab({ data }: { data: HomeData }) {
         { name: "資料狀態", value: dataStatusLabel(day.data_status), note: day.data_message },
         { name: "資料來源", value: `損益：${humanize(day.pnl.source)}`, note: `部位：${humanize(position.source)} · 決策：${humanize(day.today.decision?.source)}` },
         { name: "事件紀錄截至", value: formatTime(day.evidence_as_of), note: `頁面讀取時間在導覽列；兩者分開判讀` },
-        { name: "Runtime 在線", value: "UNKNOWN", note: "/api/status 已提供，Phase 2b 顯示" },
+        ...runtimeRows(runtime, now),
       ]} />
+      <p className="tab-note">告警是否已處理：UNKNOWN（Dashboard 看不到處理紀錄）</p>
     </div>
   );
+}
+
+// The newest alert of the shell's status read (the list is not promised in order).
+function newestAlert(latest: StatusAlert[]): StatusAlert | null {
+  const at = (alert: StatusAlert) => (alert.created_at ? Date.parse(alert.created_at) : Number.NEGATIVE_INFINITY);
+  return latest.reduce<StatusAlert | null>((best, alert) => (best === null || at(alert) > at(best) ? alert : best), null);
+}
+
+// The four Runtime rows of 一般, from the shell's /api/status read; a failed read is — in each.
+function runtimeRows(state: AsyncState<StatusResponse>, now: number): Fact[] {
+  const status = state.data;
+  const summary = runtimeSummary(state, now);
+  if (!status) {
+    const note = state.error ? "伺服器狀態讀取失敗" : "伺服器狀態讀取中";
+    return ["Runtime 最近指令", "Paper Release", "帳本", "告警"].map(name => ({ name, value: "—", note }));
+  }
+  const pick = pickRuntimeCommand(status, now);
+  const release = status.identity.paper_release;
+  const ledger = ledgerText(status.ledger, now);
+  const alert = newestAlert(status.alerts.latest);
+  const commandNote = [...(pick ? [commandOutcomeLabel(pick.item.last_outcome)] : []), ...(summary.hostUnknown ? ["主機是否在線 UNKNOWN"] : [])].join(" · ");
+  return [
+    { name: "Runtime 最近指令", value: summary.line, note: commandNote || undefined },
+    { name: "Paper Release", value: release.release_id ?? "—",
+      note: release.status === "unavailable" ? <CodeLabel code={release.reason} /> : (release.release_state ?? "狀態未知") + " · " + corroborationText(release.corroborated) },
+    { name: "帳本", value: ledger.value, note: ledger.note },
+    status.alerts.status === "unavailable" ? { name: "告警", value: "告警無法讀取" }
+      : { name: "告警", value: status.alerts.recorded_total === null ? "— 筆" : status.alerts.recorded_total + " 筆",
+        note: alert ? <>{alertSeverityLabel(alert.severity)} · <CodeLabel code={alert.code} /></> : "沒有告警紀錄" },
+  ];
 }
 

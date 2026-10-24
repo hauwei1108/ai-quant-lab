@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 )
@@ -385,17 +384,6 @@ func (s *referenceSource) tailSequence() int64 {
 	return s.events[len(s.events)-1].sequence
 }
 
-func (s *referenceSource) timelineStats(date string) (int, time.Time) {
-	events := v1DayData{tradingDate: date, runtimeEvents: s.events, operationEvents: s.dateOperations(date)}.timeline()
-	latest := time.Time{}
-	for _, event := range events {
-		if event.At.After(latest) {
-			latest = event.At
-		}
-	}
-	return len(events), latest
-}
-
 // referenceAcquisition is v1's loadEvidenceUncached on r's files.
 func referenceAcquisition(r *Reader) func(context.Context, string) (evidenceSnapshot, error) {
 	return func(ctx context.Context, tradingDate string) (evidenceSnapshot, error) {
@@ -551,69 +539,4 @@ func (d v1DayData) executionFailure() *operationEvent {
 		}
 	}
 	return failure
-}
-
-func (d v1DayData) timeline() []TimelineEvent {
-	items := []timelineItem{}
-	for _, event := range d.operationEvents {
-		stage, ok := operationTimelineStage(event.stage, event.details)
-		if !ok {
-			continue
-		}
-		items = append(items, timelineItem{at: event.at, sequence: event.sequence, event: TimelineEvent{ID: event.eventID, Stage: stage, Source: "operation_log", OriginalStage: event.stage, CycleID: event.cycleID, Status: event.status, ErrorCode: event.errorCode, At: event.at}})
-	}
-	for _, event := range d.runtimeEvents {
-		stage, at, status, original, ok := runtimeTimelineStage(event, d.tradingDate)
-		if !ok {
-			continue
-		}
-		items = append(items, timelineItem{at: at, sequence: event.sequence, event: TimelineEvent{ID: event.eventID, Stage: stage, Source: "runtime_evidence", OriginalStage: original, CycleID: event.cycleID, Status: status, At: at}})
-	}
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].at.Equal(items[j].at) {
-			return items[i].sequence < items[j].sequence
-		}
-		return items[i].at.Before(items[j].at)
-	})
-	result := make([]TimelineEvent, 0, len(items))
-	for _, item := range items {
-		result = append(result, item.event)
-	}
-	return result
-}
-
-// v1HistoricalOperations is v1's body: every date's timeline, then a stable
-// sort and the page.
-func v1HistoricalOperations(r *Reader, ctx context.Context, snapshot evidenceSnapshot, request HistoryRequest) (HistoricalOperationsResponse, error) {
-	window, err := r.resolveHistoryWindow(snapshot, request)
-	if err != nil {
-		return HistoricalOperationsResponse{}, err
-	}
-	events := make([]HistoricalOperation, 0)
-	for _, date := range window.dates() {
-		if snapshot.canceled() {
-			break
-		}
-		data, err := snapshot.detailForDate(date)
-		if err != nil {
-			return HistoricalOperationsResponse{}, err
-		}
-		for _, event := range data.timeline() {
-			events = append(events, HistoricalOperation{ID: event.ID, TradingDate: date, CycleID: event.CycleID, Stage: event.Stage, OriginalStage: event.OriginalStage, Status: event.Status, HumanStatus: humanOperationStatus(event.Status), ErrorCode: event.ErrorCode, At: event.At, Source: event.Source})
-		}
-	}
-	sort.SliceStable(events, func(i, j int) bool {
-		if events[i].At.Equal(events[j].At) {
-			return events[i].ID > events[j].ID
-		}
-		return events[i].At.After(events[j].At)
-	})
-	start, end := historyPagination(request, len(events))
-	visible := events[start:end]
-	meta := snapshot.historyMeta(window, window.dates(), false)
-	var totalPtr *int
-	if meta.DataStatus != APIDataEmpty && len(window.dates()) > 0 {
-		totalPtr = intPtr(len(events))
-	}
-	return HistoricalOperationsResponse{HistoryMeta: meta, Events: visible, TotalRecords: totalPtr}, ctx.Err()
 }

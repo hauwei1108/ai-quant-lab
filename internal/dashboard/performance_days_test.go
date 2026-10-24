@@ -327,9 +327,12 @@ func TestPerformanceListsCalendarYearsOnly(t *testing.T) {
 	f.w.initial("2026-09-14", septemberAt(14, 8, 40))
 	f.dayRound(14, 23000, 23050, true)
 	reader := f.reader(time.Date(2026, 12, 31, 15, 30, 0, 0, taipei), ModePaper)
-	today, err := reader.Today(context.Background(), "")
-	if err != nil || today.TradingDate != "2026-12-31" || !contains(today.UnknownFields, "trading_date.calendar_unavailable") {
-		t.Fatalf("today %+v %v", today.ResponseMeta, err)
+	positions, err := reader.PortfolioPositions(context.Background())
+	if err != nil || !contains(positions.UnknownFields, "trading_date.calendar_unavailable") {
+		t.Fatalf("positions %+v %v", positions.APIMeta, err)
+	}
+	if day, err := reader.HistoricalDay(context.Background(), ""); err != nil || day.TradingDate != "2026-12-31" {
+		t.Fatalf("day %+v %v", day.ResponseMeta, err)
 	}
 	if !contains(performanceOf(t, reader, HistoryRequest{Range: HistoryRange7D}).UnknownFields, "trading_date.calendar_unavailable") {
 		t.Fatal("a named range anchored without a calendar must say so")

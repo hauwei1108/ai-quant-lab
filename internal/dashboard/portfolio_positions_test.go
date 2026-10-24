@@ -5,10 +5,12 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 )
 
 func positionsOf(t *testing.T, reader *Reader) PortfolioPositionsResponse {
@@ -63,13 +65,13 @@ func TestPortfolioPositionsStatuses(t *testing.T) {
 		if valueOrEmpty(lot.EntryTradingDate) != "2026-09-14" || lot.EntryRecordedAt == nil || lot.EntryAuthorizedAt == nil || !contains(lot.UnknownFields, "entry_at") {
 			t.Fatalf("lot dates %+v", lot)
 		}
-		if value.Account.UnrealizedStatus != string(markKnown) || *value.Account.UnrealizedPNLTWD != 500 || *value.Account.VerifiedEquityTWD != 200500 || *value.Account.SnapshotAgeSeconds != 61 || *value.Account.GrossContracts != 1 {
+		if value.Account.UnrealizedStatus != string(markKnown) || value.Account.UnrealizedReason != nil || *value.Account.UnrealizedPNLTWD != 500 || *value.Account.VerifiedEquityTWD != 200500 || *value.Account.SnapshotAgeSeconds != 61 || *value.Account.GrossContracts != 1 {
 			t.Fatalf("account %+v", value.Account)
 		}
 	})
 	t.Run("holding_stale", func(t *testing.T) {
 		value := holding(t, septemberAt(14, 9, 40))
-		if value.Status != positionsHolding || value.DataStatus != APIDataPartial || value.Account.UnrealizedStatus != string(markStale) || value.Account.UnrealizedPNLTWD != nil || value.Positions[0].UnrealizedPNLTWD != nil {
+		if value.Status != positionsHolding || value.DataStatus != APIDataPartial || value.Account.UnrealizedStatus != string(markStale) || valueOrEmpty(value.Account.UnrealizedReason) != string(markReasonStale) || value.Account.UnrealizedPNLTWD != nil || value.Positions[0].UnrealizedPNLTWD != nil {
 			t.Fatalf("stale: %+v", value)
 		}
 	})
@@ -97,7 +99,7 @@ func TestPortfolioPositionsStatuses(t *testing.T) {
 		f.w.open("2026-09-14", multidaypaper.DayLane, multidaypaper.Short, 23000, septemberAt(14, 9, 0))
 		f.w.snapshot("2026-09-14", septemberAt(14, 14, 40), 500)
 		future := positionsOf(t, f.reader(septemberAt(14, 14, 30), ModePaper))
-		if future.Account.UnrealizedStatus != string(markUnknown) || future.Account.UnrealizedPNLTWD != nil || future.Positions[0].UnrealizedPNLTWD != nil || future.DataStatus != APIDataPartial {
+		if future.Account.UnrealizedStatus != string(markUnknown) || valueOrEmpty(future.Account.UnrealizedReason) != string(markReasonAfterNow) || future.Account.UnrealizedPNLTWD != nil || future.Positions[0].UnrealizedPNLTWD != nil || future.DataStatus != APIDataPartial {
 			t.Fatalf("a snapshot from after now became %s: %+v", future.Account.UnrealizedStatus, future.Account)
 		}
 	})
@@ -155,7 +157,7 @@ func TestPortfolioPositionsStatuses(t *testing.T) {
 		if value.Status != positionsUnknown || !contains(value.StatusReasons, reasonPositionsPending) || value.Positions == nil || len(value.Positions) != 0 || value.DataStatus != APIDataPartial {
 			t.Fatalf("pending: %+v", value)
 		}
-		if value.PendingOrder == nil || value.PendingOrder.PositionEffect != "Open" || value.PendingOrder.Lane != "day" || value.Account.UnrealizedStatus != string(markUnknown) || value.Account.UnrealizedPNLTWD != nil {
+		if value.PendingOrder == nil || value.PendingOrder.PositionEffect != "Open" || value.PendingOrder.Lane != "day" || value.Account.UnrealizedStatus != string(markUnknown) || valueOrEmpty(value.Account.UnrealizedReason) != string(markReasonPending) || value.Account.UnrealizedPNLTWD != nil {
 			t.Fatalf("pending order %+v account %+v", value.PendingOrder, value.Account)
 		}
 	})
@@ -172,7 +174,9 @@ func TestPortfolioPositionsStatuses(t *testing.T) {
 		if value.LastVerifiedState == nil || value.LastVerifiedState.LotCount != 0 || value.LastVerifiedState.PendingOrder || value.Ledger.Integrity != "untrusted" || value.Ledger.UntrustedFromSequence == nil || valueOrEmpty(value.Ledger.UntrustedReason) != ledgerFailStateMismatch {
 			t.Fatalf("untrusted ledger %+v %+v", value.LastVerifiedState, value.Ledger)
 		}
-		if value.Account.RealizedPNLTWD != nil || value.Account.UnrealizedPNLTWD != nil || !contains(value.UnknownFields, "positions") {
+		// The mark of an untrusted book is never classified: its cause is in
+		// status_reasons, not in unrealized_reason.
+		if value.Account.RealizedPNLTWD != nil || value.Account.UnrealizedPNLTWD != nil || value.Account.UnrealizedReason != nil || !contains(value.UnknownFields, "positions") {
 			t.Fatalf("untrusted account %+v", value.Account)
 		}
 	})
@@ -281,10 +285,10 @@ func TestPerLotUnrealized(t *testing.T) {
 	}
 }
 
-// TestDailyPositionWithholdsStaleMark: the daily position views (/today,
-// /position and /history/day, whose session panel the home page reads) show
-// the Portfolio book's unrealized P&L only when its account mark is known
-// (mark_status.go), as /api/portfolio/positions and /pnl do. A 09:30 snapshot
+// TestDailyPositionWithholdsStaleMark: the daily position views of
+// /history/day (today, position and the session panel the home page reads)
+// show the Portfolio book's unrealized P&L only when its account mark is
+// known (mark_status.go), as /api/portfolio/positions and the day's P&L do. A 09:30 snapshot
 // read at 13:30, 13:46 or 14:30 is stale: the value is null, the position is
 // not verified, position.unrealized_mark is unknown and as_of is the
 // snapshot's capture time, never the time of a later ledger row.
@@ -301,21 +305,11 @@ func TestDailyPositionWithholdsStaleMark(t *testing.T) {
 		f.w.snapshot("2026-09-14", septemberAt(14, 9, 30), 500)
 		reader := f.reader(now, ModePaper)
 		ctx := context.Background()
-		today, err := reader.Today(ctx, "2026-09-14")
-		if err != nil {
-			t.Fatal(err)
-		}
-		position, err := reader.Position(ctx, "2026-09-14")
-		if err != nil {
-			t.Fatal(err)
-		}
 		day, err := reader.HistoricalDay(ctx, "2026-09-14")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return []view{
-			{"/today", today.Position, today.UnknownFields},
-			{"/position", position.Position, position.UnknownFields},
 			{"/history/day position", day.Position.Position, day.Position.UnknownFields},
 			{"/history/day today", day.Today.Position, day.Today.UnknownFields},
 			{"/history/day session", day.Session.Position, day.Session.UnknownFields},
@@ -347,4 +341,103 @@ func TestDailyPositionWithholdsStaleMark(t *testing.T) {
 			t.Fatalf("%s: a fresh mark is withheld: unrealized=%v verified=%v as_of=%v unknown=%v", v.name, num(v.position.UnrealizedPNLTWD), v.position.Verified, v.position.AsOf, v.unknown)
 		}
 	}
+}
+
+// TestDailyPositionMarkReason: the daily position views of /history/day name
+// why a held Portfolio book's unrealized P&L is withheld (mark_reason) and the
+// account snapshot that prices it (mark_captured_at, mark_basis); without a
+// snapshot after the last change of the book they name no capture, and a flat
+// book's 0, proven by the ledger, names none either.
+func TestDailyPositionMarkReason(t *testing.T) {
+	type want struct {
+		reason   markReason
+		captured time.Time
+		withheld bool
+	}
+	held := func(t *testing.T) *ledgerFixture {
+		f := newLedgerFixture(t)
+		f.w.initial("2026-09-14", septemberAt(14, 8, 40))
+		f.w.open("2026-09-14", multidaypaper.DayLane, multidaypaper.Long, 23000, septemberAt(14, 9, 0))
+		f.w.snapshot("2026-09-14", septemberAt(14, 9, 30), 500)
+		return f
+	}
+	// The fixture writer captures a snapshot one second before its row.
+	snapshotAt := septemberAt(14, 9, 30).Add(-time.Second)
+	check := func(t *testing.T, name string, reader *Reader, date string, expected want) HistoricalDayResponse {
+		t.Helper()
+		day, err := reader.HistoricalDay(context.Background(), date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for view, position := range map[string]PositionView{"today": day.Today.Position, "position": day.Position.Position, "session": day.Session.Position} {
+			if valueOrEmpty(position.MarkReason) != string(expected.reason) || (position.UnrealizedPNLTWD == nil) != expected.withheld {
+				t.Fatalf("%s %s: reason %q unrealized %v, want %q withheld %v", name, view, valueOrEmpty(position.MarkReason), position.UnrealizedPNLTWD, expected.reason, expected.withheld)
+			}
+			if expected.captured.IsZero() {
+				if position.MarkCapturedAt != nil || position.MarkBasis != nil {
+					t.Fatalf("%s %s: a mark is named without one: %v %v", name, view, position.MarkCapturedAt, valueOrEmpty(position.MarkBasis))
+				}
+				continue
+			}
+			if position.MarkCapturedAt == nil || !position.MarkCapturedAt.Equal(expected.captured) || valueOrEmpty(position.MarkBasis) != markBasisAccountSnapshot {
+				t.Fatalf("%s %s: mark %v %q, want %s account_snapshot", name, view, position.MarkCapturedAt, valueOrEmpty(position.MarkBasis), expected.captured)
+			}
+		}
+		return day
+	}
+	t.Run("pending_close", func(t *testing.T) {
+		f := held(t)
+		lot := f.w.ledger.ledger.State.Positions[0].Risk.PositionID
+		f.w.rows(f.w.ledger.intentClose(fixtureCycle("2026-09-14"), lot, "session_end", septemberAt(14, 9, 40))...)
+		check(t, "pending close", f.reader(septemberAt(14, 9, 40), ModePaper), "2026-09-14", want{markReasonPending, septemberAt(14, 9, 40).Add(-time.Second), true})
+	})
+	t.Run("snapshot_after_now", func(t *testing.T) {
+		check(t, "capture after now", held(t).reader(snapshotAt.Add(-30*time.Second), ModePaper), "2026-09-14", want{markReasonAfterNow, snapshotAt, true})
+	})
+	t.Run("no_snapshot", func(t *testing.T) {
+		// The open's account is reconciled but its equity is not verified, so
+		// no snapshot recorded after the open prices the book.
+		f := newLedgerFixture(t)
+		f.w.initial("2026-09-14", septemberAt(14, 8, 40))
+		f.w.rows(f.w.ledger.intentOpen(fixtureCycle("2026-09-14"), lotSpec{lane: multidaypaper.DayLane, side: multidaypaper.Long, entry: 23000}, septemberAt(14, 8, 59))...)
+		w := f.w.ledger
+		intent := w.ledger.Pending
+		after := w.account(septemberAt(14, 9, 0), -160, map[string]int{intent.Opening.ContractID: 1})
+		after.EquityVerified = false
+		fill := multidaypaper.FilledPosition{OwnerTaskID: intent.TaskID, EntryCycleID: intent.CycleID, EntryOrderID: intent.ClientOrderID, FillEvidenceSHA: strings.Repeat("c", 64), RuleSHA: intent.RuleSHA256, EntryPricePoints: 23000, StopPricePoints: intent.StopPricePoints, CostsTWD: intent.CostsTWD}
+		f.w.rows(w.must(opsruntime.PortfolioLedgerUpdate{CycleID: intent.CycleID, Reason: "confirmed_open", At: septemberAt(14, 9, 0), Open: &opsruntime.PortfolioOpenConfirmation{Before: intent.Before, Request: intent.Opening, After: after, Fill: fill}}))
+		reader := f.reader(septemberAt(14, 9, 1), ModePaper)
+		day := check(t, "no snapshot", reader, "2026-09-14", want{markReasonNoSnapshot, time.Time{}, true})
+		if asOf := day.Position.Position.AsOf; asOf == nil || !asOf.Equal(septemberAt(14, 9, 0)) {
+			t.Fatalf("no snapshot: as_of %v, want the ledger row time", asOf)
+		}
+		if account := positionsOf(t, reader).Account; valueOrEmpty(account.UnrealizedReason) != string(markReasonNoSnapshot) || account.CapturedAt != nil {
+			t.Fatalf("no snapshot account %+v", account)
+		}
+	})
+	t.Run("stale", func(t *testing.T) {
+		check(t, "stale in the session", held(t).reader(septemberAt(14, 13, 30), ModePaper), "2026-09-14", want{markReasonStale, snapshotAt, true})
+	})
+	t.Run("past_day_not_covered", func(t *testing.T) {
+		check(t, "a past day", held(t).reader(septemberAt(15, 10, 0), ModePaper), "2026-09-14", want{markReasonCloseNotCovered, snapshotAt, true})
+	})
+	t.Run("no_calendar", func(t *testing.T) {
+		f := held(t)
+		f.reader(septemberAt(14, 9, 31), ModePaper)
+		reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: f.runtimePath, OperationLogDBPath: f.operationLog, RepositoryRoot: t.TempDir(), Now: func() time.Time { return septemberAt(14, 9, 31) }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		check(t, "no calendar", reader, "2026-09-14", want{markReasonCalendar, snapshotAt, true})
+	})
+	t.Run("fresh", func(t *testing.T) {
+		check(t, "fresh", held(t).reader(septemberAt(14, 9, 31), ModePaper), "2026-09-14", want{markReasonNone, snapshotAt, false})
+	})
+	t.Run("flat", func(t *testing.T) {
+		f := newLedgerFixture(t)
+		f.w.initial("2026-09-14", septemberAt(14, 8, 40))
+		f.dayRound(14, 23000, 23050, true)
+		check(t, "flat", f.reader(septemberAt(14, 14, 30), ModePaper), "2026-09-14", want{markReasonNone, time.Time{}, false})
+	})
 }

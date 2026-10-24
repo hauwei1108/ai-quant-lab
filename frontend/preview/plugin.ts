@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Connect, Plugin } from "vite";
-import { scenarios, scenarioWorld, type Scenario } from "./scenarios";
+import { scenarios, scenarioWorld, stoppedScenarios, type Scenario } from "./scenarios";
 import { calendarDates, firstPaperDate, previewToday } from "./market";
 import { InvalidHistoryRequest, type HistoryQuery, type World } from "./world";
 import {
-  assertHistoricalDayResponse, assertHistoricalOperationsResponse, assertHistoricalPerformanceResponse, assertHistoricalStrategiesResponse,
+  assertHistoricalDayResponse, assertHistoricalPerformanceResponse, assertHistoricalStrategiesResponse,
   assertHistoricalTradesResponse, assertLogsResponse, assertPaperSessionObservation, assertPortfolioEquityResponse, assertPortfolioPositionsResponse,
   assertStatusResponse,
 } from "../src/contract";
@@ -17,7 +17,8 @@ const contentSecurityPolicy = readFileSync(
   "utf8",
 ).trim();
 
-const scenarioLabels: Record<Scenario, string> = { incomplete: "尚未完成", cash: "空手", completed: "交易完成", loss: "虧損", holding: "持倉中", error: "讀取失敗" };
+const scenarioLabels: Record<Scenario, string> = { incomplete: "尚未完成", cash: "空手", completed: "交易完成", loss: "虧損", holding: "持倉中", error: "讀取失敗",
+  "unknown-day": "未知交易日", degraded: "資料降級", stopped: "服務停止", "stopped-cache": "服務停止（快取）" };
 
 // The Phase 2a routes take Go's query rules (internal/dashboard/handler.go handleReadOnlyAPI,
 // parseEquityRequest, parseLogsRequest), so the preview never accepts a request production
@@ -75,6 +76,8 @@ const fixtureApi: Connect.NextHandleFunction = (request, response, next) => {
   // The error scenario fails the pages' reads; the shell's clock (/api/status) still
   // answers, so each page shows its own failure.
   if (selected === "error" && url.pathname !== "/api/status") { response.statusCode = 503; response.end('{"error":"synthetic_unavailable"}'); return; }
+  // The stopped service: LazyReader answers every data route like this (lazy_reader.go).
+  if (stoppedScenarios.has(selected as Scenario) && url.pathname !== "/api/status") { response.statusCode = 503; response.end('{"error":"dashboard_unavailable"}'); return; }
   const checked = checkReadOnlyQuery(url.pathname, url.searchParams);
   if (checked.error) { response.statusCode = 400; response.end(JSON.stringify({ error: checked.error })); return; }
   const world = scenarioWorld(selected as Scenario);
@@ -86,7 +89,6 @@ const fixtureApi: Connect.NextHandleFunction = (request, response, next) => {
   const routes: Record<string, () => unknown> = {
     "/api/history/day": () => world.day(date), "/api/history/performance": () => world.performance(query),
     "/api/history/trades": () => world.trades(query), "/api/history/strategies": () => world.strategies(query),
-    "/api/history/operations": () => world.operations(query),
     "/api/paper/session": () => world.session(date, parameter("session") === "night" ? "night" : "day"),
     "/api/portfolio/positions": () => world.positions(),
     "/api/portfolio/equity": () => world.equity(equityQuery, Number(parameter("max_points") ?? 500)),
@@ -103,7 +105,12 @@ const fixtureApi: Connect.NextHandleFunction = (request, response, next) => {
 };
 
 // Every response the preview can serve passes the same contract checks the page runs.
-function assertWorld(world: World): void {
+// A stopped scenario serves its status only.
+function assertWorld(world: World, scenario: Scenario): void {
+  const status = world.status();
+  assertStatusResponse(status);
+  if (status.clock.current_trading_date !== previewToday) throw new Error("the preview status clock must be the preview trading day");
+  if (stoppedScenarios.has(scenario)) return;
   for (const date of calendarDates("2026-07-01", "2026-08-31")) {
     assertHistoricalDayResponse(world.day(date));
     for (const session of ["day", "night"] as const) assertPaperSessionObservation(world.session(date, session));
@@ -113,22 +120,23 @@ function assertWorld(world: World): void {
     assertHistoricalPerformanceResponse(world.performance(query));
     assertHistoricalTradesResponse(world.trades(query));
     assertHistoricalStrategiesResponse(world.strategies(query));
-    assertHistoricalOperationsResponse(world.operations(query));
   }
   assertHistoricalPerformanceResponse(world.performance({ range: "custom", from: firstPaperDate, to: previewToday }));
   assertPortfolioPositionsResponse(world.positions());
-  for (const range of ["today", "7d", "all"]) assertPortfolioEquityResponse(world.equity({ range }, 500));
+  for (const range of ["today", "7d", "1m", "3m", "ytd", "all"]) assertPortfolioEquityResponse(world.equity({ range }, 500));
   assertPortfolioEquityResponse(world.equity({ range: "all" }, 50));
-  const status = world.status();
-  assertStatusResponse(status);
-  if (status.clock.current_trading_date !== previewToday) throw new Error("the preview status clock must be the preview trading day");
+  for (const date of ["2026-08-21", previewToday]) assertPortfolioEquityResponse(world.equity({ range: "custom", from: date, to: date }, 500));
   assertLogsResponse(world.logs(100));
   assertLogsResponse(world.logs(10, 5));
   assertLogsResponse(world.logs(10, undefined, previewToday));
+  const newest = world.logs(200);
+  assertLogsResponse(newest);
+  if (newest.next_before_sequence !== null) assertLogsResponse(world.logs(200, newest.next_before_sequence));
+  assertLogsResponse(world.logs(200, undefined, previewToday));
 }
 
 export function fixturePreview(): Plugin {
-  for (const scenario of scenarios) assertWorld(scenarioWorld(scenario));
+  for (const scenario of scenarios) assertWorld(scenarioWorld(scenario), scenario);
   return {
     name: "dashboard-fixture-preview",
     apply: "serve",

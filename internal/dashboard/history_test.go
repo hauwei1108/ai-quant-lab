@@ -2,11 +2,13 @@ package dashboard
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,14 +57,6 @@ func TestHistoricalReadModelProjectsVerifiedRoundTrip(t *testing.T) {
 	}
 	defer reader.Close()
 
-	bounds, err := reader.HistoryBounds(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bounds.Mode != ModePaper || len(bounds.ObservedDates) != 1 || bounds.ObservedDates[0] != "2026-08-26" || bounds.AvailableFrom == nil || *bounds.AvailableFrom != "2026-08-26" || bounds.Integrity.Ledger != "unavailable" {
-		t.Fatalf("bounds=%+v", bounds)
-	}
-
 	trades, err := reader.HistoricalTrades(context.Background(), HistoryRequest{Range: HistoryRangeAll})
 	if err != nil {
 		t.Fatal(err)
@@ -78,6 +72,9 @@ func TestHistoricalReadModelProjectsVerifiedRoundTrip(t *testing.T) {
 	performance, err := reader.HistoricalPerformance(context.Background(), HistoryRequest{Range: HistoryRangeAll})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if performance.Mode != ModePaper || valueOrEmpty(performance.AvailableFrom) != "2026-08-26" || valueOrEmpty(performance.AvailableTo) != "2026-08-26" || performance.Integrity.Ledger != "unavailable" {
+		t.Fatalf("performance meta=%+v", performance.HistoryMeta)
 	}
 	if performance.DataStatus != APIDataPartial || len(performance.Daily) != 1 || performance.Daily[0].DayEvidence != string(dayUnknown) || valueOrEmpty(performance.Daily[0].UnknownReason) != reasonLedgerUnavailable || performance.Daily[0].NetRealizedPNLTWD != nil {
 		t.Fatalf("performance=%+v", performance)
@@ -118,46 +115,6 @@ func calendarRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return root
-}
-
-func TestDailyAndHistoricalDayShareOneEvidenceProjection(t *testing.T) {
-	runtimeDB := newCanonicalRuntimeDB(t)
-	insertRuntimeAuditRecords(t, runtimeDB, validAuditRecords(t))
-	operationDB := t.TempDir() + "/operation.sqlite3"
-	writeOperationFixture(t, operationDB, "paper")
-	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, OperationLogDBPath: operationDB, Now: fixedNow})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reader.Close()
-
-	today, err := reader.Today(context.Background(), "2026-08-26")
-	if err != nil {
-		t.Fatal(err)
-	}
-	position, err := reader.Position(context.Background(), "2026-08-26")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pnl, err := reader.PNL(context.Background(), "2026-08-26")
-	if err != nil {
-		t.Fatal(err)
-	}
-	timeline, err := reader.Timeline(context.Background(), "2026-08-26")
-	if err != nil {
-		t.Fatal(err)
-	}
-	system, err := reader.SystemStatus(context.Background(), "2026-08-26")
-	if err != nil {
-		t.Fatal(err)
-	}
-	historical, err := reader.HistoricalDay(context.Background(), "2026-08-26")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(today, historical.Today) || !reflect.DeepEqual(position, historical.Position) || !reflect.DeepEqual(pnl, historical.PNL) || !reflect.DeepEqual(timeline, historical.Timeline) || !reflect.DeepEqual(system, historical.System) {
-		t.Fatalf("daily and historical views diverged: today=%+v historical=%+v", today, historical)
-	}
 }
 
 // TestHistoricalAgentObservationRemainsPartial: an agent observation is a
@@ -241,16 +198,17 @@ func TestHistoricalModeIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer live.Close()
-	paperBounds, err := paper.HistoryBounds(context.Background())
+	paperPerformance, err := paper.HistoricalPerformance(context.Background(), HistoryRequest{Range: HistoryRangeAll})
 	if err != nil {
 		t.Fatal(err)
 	}
-	liveBounds, err := live.HistoryBounds(context.Background())
+	livePerformance, err := live.HistoricalPerformance(context.Background(), HistoryRequest{Range: HistoryRangeAll})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(paperBounds.ObservedDates) != 1 || paperBounds.ObservedDates[0] != "2026-08-26" || len(liveBounds.ObservedDates) != 1 || liveBounds.ObservedDates[0] != "2026-08-27" || paperBounds.Mode != ModePaper || liveBounds.Mode != ModeLive {
-		t.Fatalf("paper=%+v live=%+v", paperBounds, liveBounds)
+	paperMeta, liveMeta := paperPerformance.HistoryMeta, livePerformance.HistoryMeta
+	if valueOrEmpty(paperMeta.AvailableFrom) != "2026-08-26" || valueOrEmpty(paperMeta.AvailableTo) != "2026-08-26" || valueOrEmpty(liveMeta.AvailableFrom) != "2026-08-27" || valueOrEmpty(liveMeta.AvailableTo) != "2026-08-27" || paperMeta.Mode != ModePaper || liveMeta.Mode != ModeLive {
+		t.Fatalf("paper=%+v live=%+v", paperMeta, liveMeta)
 	}
 }
 
@@ -297,16 +255,157 @@ func TestHistoricalHTTPRoutesRemainGETOnly(t *testing.T) {
 	response.Body.Close()
 }
 
-func appendOperationEvents(t *testing.T, path string, events ...operationlog.Event) {
-	t.Helper()
-	recorder, err := operationlog.OpenSQLite(path)
+// TestRemovedRoutesAreNotFound: the daily view routes that /history/day
+// composes and the history date bounds route (issue #119), and the Operations
+// route the Logs page replaced with /logs, are gone from the Handler and from
+// the app's authenticated API.
+func TestRemovedRoutesAreNotFound(t *testing.T) {
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: newCanonicalRuntimeDB(t), OperationLogDBPath: filepath.Join(t.TempDir(), "operation.sqlite3"), Now: fixedNow})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, event := range events {
-		recorder.Record(event)
+	defer reader.Close()
+	app, err := NewApp(reader, testAppConfig(ModePaper, "http://paper.example.test"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err = recorder.Close(context.Background()); err != nil {
+	session, err := app.(*dashboardApp).authenticator.createSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := Handler(reader)
+	for _, path := range []string{"/today", "/position", "/trades", "/pnl", "/timeline", "/system-status", "/history/bounds", "/history/operations"} {
+		for _, target := range []string{path, path + "?trading_date=2026-08-26", path + "?range=all"} {
+			if code, body := serveRecorded(handler, target); code != http.StatusNotFound || strings.TrimSpace(string(body)) != `{"error":"not_found"}` {
+				t.Fatalf("Handler %s: %d %s", target, code, body)
+			}
+			request := httptest.NewRequest(http.MethodGet, "/api"+target, nil)
+			request.AddCookie(&http.Cookie{Name: dashboardSessionCookie, Value: session})
+			response := httptest.NewRecorder()
+			app.ServeHTTP(response, request)
+			if body := strings.TrimSpace(response.Body.String()); response.Code != http.StatusNotFound || body != `{"error":"not_found"}` {
+				t.Fatalf("app /api%s: %d %s", target, response.Code, body)
+			}
+		}
+	}
+}
+
+// TestDailyAcquisitionLoadsNoDayDetail: the daily acquisition (the Portfolio
+// positions) reads day summaries only; asked for a detailed day, which no
+// route does, it fails instead of projecting a day without its rows.
+func TestDailyAcquisitionLoadsNoDayDetail(t *testing.T) {
+	reader := openEquivalenceReader(t, historyEquivalenceStore(t, "full"), true)
+	snapshot, release, err := reader.evidence(context.Background(), "2026-09-22")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, ok := snapshot.source.(dailySource); !ok {
+		t.Fatalf("a dated acquisition is not the daily one: %T", snapshot.source)
+	}
+	if _, err = snapshot.detailForDate("2026-09-22"); !errors.Is(err, errNoDayDetail) {
+		t.Fatalf("a detailed day from the daily acquisition: %v", err)
+	}
+}
+
+// TestAppendOperationEventsWaitsForWriter: the test writer waits for another
+// writer instead of failing with SQLITE_BUSY (issue #128 item 5). A second
+// connection holds the write lock for 2 s, longer than the recorder's 1,000 ms
+// busy timeout, while appendOperationEvents runs.
+func TestAppendOperationEventsWaitsForWriter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "operation-log.sqlite3")
+	appendOperationEvents(t, path)
+	holder, err := openTestWriter(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Close()
+	connection, err := holder.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	if _, err = connection.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	const hold = 2 * time.Second
+	committed := make(chan error, 1)
+	go func() {
+		time.Sleep(hold)
+		_, err := connection.ExecContext(context.Background(), "COMMIT")
+		committed <- err
+	}()
+	started := time.Now()
+	appendOperationEvents(t, path, operationlog.Event{Mode: "paper", TradingDate: "2026-09-22", CycleID: "agent-paper-20260922", Component: "runtime", Stage: "paper-portfolio.poll-risk", Status: "succeeded", OccurredAt: time.Date(2026, 9, 22, 9, 0, 0, 0, taipei)})
+	if waited := time.Since(started); waited < hold/2 {
+		t.Fatalf("the writer did not wait for the held lock: %v", waited)
+	}
+	if err = <-committed; err != nil {
+		t.Fatal(err)
+	}
+	events, err := operationlog.Timeline(context.Background(), path, "paper", "2026-09-22")
+	if err != nil || len(events) != 1 || events[0].Stage != "paper-portfolio.poll-risk" || len(events[0].EventID) != 32 {
+		t.Fatalf("events=%+v err=%v", events, err)
+	}
+}
+
+// appendOperationEvents appends events to the Operation Log at path as the
+// recorder writes them: each event normalized and redacted by
+// operationlog.Normalize (an event it rejects is skipped, as Record skips it),
+// with writeLoop's columns and formats, in one transaction. The writer sets
+// its busy timeout before its first statement, so it waits for the
+// Dashboard's read connections and other writers; the recorder sets
+// journal_mode first and only creates the schema of a new file, which no
+// reader can hold yet.
+func appendOperationEvents(t *testing.T, path string, events ...operationlog.Event) {
+	t.Helper()
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		recorder, err := operationlog.OpenSQLite(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = recorder.Close(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	db, err := openTestWriter(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	connection, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	if _, err = connection.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		event, err := operationlog.Normalize(event)
+		if err != nil {
+			continue
+		}
+		details, err := json.Marshal(event.Details)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var errorCode any
+		if event.ErrorCode != "" {
+			errorCode = event.ErrorCode
+		}
+		replay := 0
+		if event.Replay {
+			replay = 1
+		}
+		if _, err = connection.ExecContext(context.Background(), `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,error_code,occurred_at,duration_ms,replay,details_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+			event.EventID, event.Mode, event.TradingDate, event.CycleID, event.Component, event.Stage, event.Status, errorCode, event.OccurredAt.Format(time.RFC3339), event.DurationMS, replay, string(details)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = connection.ExecContext(context.Background(), "COMMIT"); err != nil {
 		t.Fatal(err)
 	}
 }

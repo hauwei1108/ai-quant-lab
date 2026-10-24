@@ -128,7 +128,12 @@ code { font-family: var(--font-mono); }
 .pill-label { min-width: 0; overflow: hidden; font-weight: 700; text-overflow: ellipsis; }
 .pill-part { flex: none; }
 .pill-part::before { margin-right: 6px; opacity: .7; content: "·"; }
-.pill-runtime { color: var(--nav-ink-muted); }
+/* The Runtime part gives way first, so the page's own state keeps its full width. */
+.pill-runtime { flex: 0 100 auto; min-width: 0; overflow: hidden; color: var(--nav-ink-muted); text-overflow: ellipsis; }
+/* The Runtime caveats beside the pill: the text opens under the navbar, not inside its row. */
+.runtime-info { position: relative; flex: none; }
+.runtime-info > .info-button { color: var(--nav-ink-muted); }
+.runtime-info > .info-text { position: absolute; z-index: 30; top: calc(100% + 12px); right: 0; width: min(340px, calc(100vw - 20px)); margin: 0; border: 1px solid var(--line-strong); border-left: 2px solid var(--accent); background: var(--surface-raised); color: var(--ink); box-shadow: 0 10px 28px rgba(0, 0, 0, .35); }
 .auto-refresh { flex: none; color: var(--nav-ink-muted); font-size: .93rem; white-space: nowrap; }
 .navbar-actions { display: flex; flex: none; align-items: center; gap: 6px; }
 .account-menu { position: relative; }
@@ -229,15 +234,14 @@ input:hover, select:hover { border-color: var(--accent); }
 .button-primary:hover { border-color: var(--brand); background: #005261; }
 .button-small { min-height: 28px; padding: 2px 10px; font-size: .93rem; }
 .button-group { display: inline-flex; flex-wrap: wrap; }
-.button-group button, .button-group-current { min-height: 32px; margin-left: -1px; padding: 4px 11px; border: 1px solid var(--line-strong); background: var(--surface-raised); color: var(--ink); }
+.button-group button { min-height: 32px; margin-left: -1px; padding: 4px 11px; border: 1px solid var(--line-strong); background: var(--surface-raised); color: var(--ink); }
 .button-group > :first-child { margin-left: 0; border-radius: 4px 0 0 4px; }
 .button-group > :last-child { border-radius: 0 4px 4px 0; }
 .button-group button:hover { background: var(--surface-subtle); }
-/* The pressed choice of a toggle group, and a label for the only choice shown (not a button). */
-.button-group button[aria-pressed="true"], .button-group-current { position: relative; border-color: var(--brand); background: var(--brand); color: #ffffff; }
-.button-group-current { display: inline-flex; align-items: center; }
+/* The pressed choice of a toggle group. */
+.button-group button[aria-pressed="true"] { position: relative; border-color: var(--brand); background: var(--brand); color: #ffffff; }
 .button-group button:disabled { color: var(--faint); cursor: not-allowed; }
-.button-group-small button, .button-group-small .button-group-current { min-height: 26px; padding: 1px 10px; }
+.button-group-small button { min-height: 26px; padding: 1px 10px; }
 .text-link { display: inline-block; padding: 0; border: 0; background: transparent; color: var(--accent); text-decoration: none; }
 .text-link:hover { text-decoration: underline; }
 .date-control { display: flex; align-items: center; gap: 8px; color: var(--muted); white-space: nowrap; }
@@ -246,7 +250,6 @@ input:hover, select:hover { border-color: var(--accent); }
 .filter-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .inline-filter { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 /* Settings: FreqUI's bordered groups; each field is a label, its choices and a hint. */
-.settings-version { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; margin: 0 0 10px; }
 .settings-group { margin: 0 0 10px; padding: 8px 12px 10px; border: 1px solid var(--line-strong); border-radius: 3px; }
 .settings-subtitle { margin: 0 0 6px; font-size: 1.07rem; font-weight: 600; }
 .choice-group { margin: 0 0 10px; padding: 0; border: 0; }
@@ -257,6 +260,14 @@ input:hover, select:hover { border-color: var(--accent); }
 .choice:has(input:checked) { border-color: var(--accent); background: var(--selected); }
 .choice input { width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--brand); }
 .field-hint { margin: 4px 0 0; color: var(--muted); font-size: .93rem; }
+/* Settings: two cards side by side from 980px, each as tall as its content. */
+[data-page="settings"] > .grid { align-items: start; }
+.runtime-read { margin: 0 0 6px; color: var(--muted); }
+.runtime-facts { margin-bottom: 10px; }
+.runtime-section { margin: 0 0 10px; }
+.command-table code { display: block; }
+.alert-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.alert-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 
 /* Read states and evidence status */
 .state-block { display: flex; min-height: 120px; align-items: center; justify-content: center; gap: 10px; margin: 6px; padding: 20px; border: 1px dashed var(--line-strong); border-radius: 3px; color: var(--muted); text-align: center; }
@@ -311,6 +322,8 @@ input:hover, select:hover { border-color: var(--accent); }
 .toolbar-item-wrap { white-space: normal; }
 .chart-toolbar-sep { margin-right: 6px; color: var(--faint); }
 .period-switch { justify-content: space-between; gap: 4px 10px; padding: 5px 10px; }
+/* A bucket cut by the window edge names the part it holds under its period. */
+.period-note { display: block; color: var(--muted); font-size: .86rem; }
 .chart-toolbar-note { color: var(--muted); font-size: .93rem; }
 .chart-note { flex: none; margin: 0; padding: 4px 12px 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: .93rem; }
 .chart-empty { display: grid; flex: 1 1 auto; min-height: 120px; place-items: center; margin: 0; padding: 20px 12px; color: var(--muted); text-align: center; }
@@ -379,12 +392,17 @@ input:hover, select:hover { border-color: var(--accent); }
 .day-row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 3px 12px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
 .day-row:hover { background: var(--surface-subtle); }
 .day-row.is-selected, .day-row.is-selected:hover { background: var(--selected); }
-.day-date { flex: 1 1 auto; }
-.day-flag { color: var(--warn); font-size: .86rem; }
+.day-date { flex: 1 1 auto; white-space: nowrap; }
+.day-flag { color: var(--warn); font-size: .86rem; white-space: nowrap; }
 
 /* Right column: one-line states, the trade detail's facts and notes. */
 .panel-line { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 10px 12px; }
 .panel-line span, .detail-empty span { color: var(--muted); }
+/* Today's model-ledger book: why it is UNKNOWN, then the model account above the lots. */
+.position-banners { display: grid; gap: 4px; margin: 0 12px 6px; padding: 0; list-style: none; }
+.position-banners li { padding: 4px 8px; border-left: 3px solid var(--warn); background: var(--surface-subtle); }
+.position-account { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.position-account .fact-note { display: inline; margin-left: 6px; }
 .detail-empty { display: flex; flex-direction: column; gap: 2px; margin: 0; }
 .detail-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; color: var(--muted); }
 .detail-note { margin: 8px 0 0; color: var(--muted); }
@@ -413,10 +431,6 @@ input:hover, select:hover { border-color: var(--accent); }
 .daily-review-questions ul { margin: 6px 0 0; padding-left: 20px; }
 .repeat-note { display: block; color: var(--muted); font-size: .9rem; }
 
-/* Phase 2b placeholders: one centred line, nothing drawn in their place. */
-.phase-note { display: flex; height: 100%; min-height: 80px; flex-direction: column; align-items: center; justify-content: center; gap: 4px; margin: 0; padding: 12px 16px; color: var(--muted); text-align: center; }
-.phase-note strong { color: var(--ink); }
-
 /* Strategies: the selector column (selected row teal) and the 5 + 4 / 9 right side. */
 .select-list { margin: 0; padding: 0; list-style: none; }
 .select-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 8px; width: 100%; padding: 7px 12px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); text-align: left; }
@@ -429,6 +443,12 @@ input:hover, select:hover { border-color: var(--accent); }
 .strategy-main > .strategy-rules { grid-column: span 5; }
 .strategy-main > .strategy-paper { grid-column: span 4; }
 .strategy-main > .strategy-research { grid-column: 1 / -1; }
+/* The rules and the Paper figures follow their content (at least the 350px frame), so the
+   Paper facts and the exclusion line are never cut by an inner scroll; side by side both
+   stretch to the taller one. */
+@media (min-width: 640px) {
+  .strategy-main > .panel:is(.strategy-rules, .strategy-paper) { height: auto; min-height: 350px; }
+}
 .strategy-meta { margin: 0 0 4px; color: var(--muted); }
 .source-detail { margin-top: 8px; color: var(--muted); overflow-wrap: anywhere; }
 
@@ -441,8 +461,16 @@ input:hover, select:hover { border-color: var(--accent); }
 .log-lines:focus-visible { outline-offset: -2px; }
 .log-line { color: var(--muted); white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
 .log-time { color: var(--faint); }
+/* A row with an invalid field is amber; a failure keeps its orange state. */
+.log-invalid .log-status, .log-invalid-note { color: var(--warn); }
 .log-failed .log-status { color: var(--bad); font-weight: 700; }
 .log-message { color: var(--ink); }
+.log-details { margin: 0 0 2px 2ch; }
+.log-details > summary { width: max-content; color: var(--accent); cursor: pointer; }
+.log-detail { color: var(--ink); }
+.log-detail-note { color: var(--warn); }
+.log-banner { flex: none; margin: 6px 8px 0; padding: 4px 8px; border-left: 3px solid var(--warn); background: var(--surface-subtle); }
+.log-older { flex: none; margin: 0; padding: 4px 8px; color: var(--muted); }
 .log-actions { display: flex; flex: none; flex-direction: column; gap: 4px; }
 .log-actions .button { width: 32px; padding: 0; font-size: 1.07rem; }
 
@@ -455,15 +483,26 @@ input:hover, select:hover { border-color: var(--accent); }
   .compact-only, .menu-status .theme-toggle.compact-only { display: none !important; }
 }
 
+/* From 640px (a full-width panel under 980px): two facts a row; a narrower name and
+   tighter lines keep the performance summary's twelve facts inside its frame. */
+@media (min-width: 640px) {
+  .facts-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; line-height: 1.4; }
+  .facts-columns .fact { grid-template-columns: minmax(84px, 30%) minmax(0, 1fr); padding: 4px 0; }
+  .facts-columns .fact:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
+}
+
 /* Wide screens. */
 @media (min-width: 980px) {
-  .grid > .settings-panel { grid-column: 4 / span 6; }
+  /* Two lots or a reason banner: the panel follows its content, so the account line and
+     every lot stay outside an inner scroll. */
+  .panel.panel-grow { height: auto; min-height: 250px; }
   /* The last panel of a column takes the rest of the row; size containment keeps its own
      content from making the row taller (it scrolls inside instead). */
   .page-column > .panel.panel-stretch { contain: size; flex: 1 1 auto; height: auto; min-height: 300px; }
+  /* Performance: the model equity takes what the right column has left (at least 400px),
+     so both columns end together. */
+  .page-column > .panel.panel-stretch[data-section="equity"] { min-height: 400px; }
   .panel.column-fill { contain: size; min-height: 400px; }
-  .facts-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
-  .facts-columns .fact:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
   .trade-detail-panel .detail-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
   .trade-detail-panel .detail-facts .fact:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
   /* Pages that end at the bottom of the window (trades, logs): the page is a column whose
@@ -476,7 +515,7 @@ input:hover, select:hover { border-color: var(--accent); }
 /* Laptops: the navbar keeps one row by moving the Runtime part, the auto-refresh note
    and then the event time into the AQ menu; the home overview takes 4 columns. */
 @media (max-width: 1365.98px) {
-  .pill-runtime, .auto-refresh { display: none; }
+  .pill-runtime, .runtime-info, .auto-refresh { display: none; }
 }
 @media (min-width: 1366px) {
   .menu-status { display: none; }
@@ -517,6 +556,23 @@ input:hover, select:hover { border-color: var(--accent); }
   .panel.trade-detail-side { height: 400px; }
   .strategy-main { grid-template-columns: minmax(0, 1fr); }
   .strategy-main > .strategy-rules, .strategy-main > .strategy-paper { grid-column: 1 / -1; }
+  /* Performance: the two column stacks dissolve into the grid, the summary and the
+     charts before the lists. */
+  [data-page="performance"] .page-column { display: contents; }
+  [data-page="performance"] .page-column > .panel { grid-column: 1 / -1; }
+  [data-page="performance"] [data-section="performance-summary"] { order: 1; }
+  [data-page="performance"] [data-section="pnl-trend"] { order: 2; }
+  [data-page="performance"] [data-section="cumulative"] { order: 3; }
+  [data-page="performance"] [data-section="equity"] { order: 4; }
+  [data-page="performance"] [data-section="distribution"] { order: 5; }
+  [data-page="performance"] [data-section="trade-scatter"] { order: 6; }
+  [data-page="performance"] [data-section="closed-trades"] { order: 7; }
+  [data-page="performance"] [data-section="periods"] { order: 8; }
+}
+
+/* Tablets: the P&L bars beside the cumulative line, the distribution beside the scatter. */
+@media (min-width: 640px) and (max-width: 979.98px) {
+  [data-page="performance"] .page-column > .panel:is([data-section="pnl-trend"], [data-section="cumulative"], [data-section="distribution"], [data-section="trade-scatter"]) { grid-column: span 3; }
 }
 
 @media (max-width: 639.98px) {
@@ -540,7 +596,6 @@ input:hover, select:hover { border-color: var(--accent); }
   .panel.log-panel { height: max(320px, calc(100vh - 340px)); height: max(320px, calc(100dvh - 340px)); }
   .panel-body, .table-scroll { overflow: visible; }
   .log-panel > .panel-body { overflow: hidden; }
-  .phase-note { min-height: 0; }
   /* A long action (a count, a note) wraps under the title instead of cutting it. */
   .panel-bar { display: flex; flex-wrap: wrap; justify-content: space-between; }
   .panel-title { flex: 0 1 auto; max-width: 100%; }
@@ -553,15 +608,6 @@ input:hover, select:hover { border-color: var(--accent); }
   .filter-row input, .filter-row select { flex: 1; min-width: 0; }
   .fact { grid-template-columns: minmax(0, 1fr); }
   .tab-panel { overflow: visible; }
-  /* Performance on phones: the summary and both charts before the lists. */
-  [data-page="performance"] .page-column { display: contents; }
-  [data-page="performance"] [data-section="performance-summary"] { order: 1; }
-  [data-page="performance"] [data-section="pnl-trend"] { order: 2; }
-  [data-page="performance"] [data-section="cumulative"] { order: 3; }
-  [data-page="performance"] [data-section="closed-trades"] { order: 4; }
-  [data-page="performance"] [data-section="periods"] { order: 5; }
-  [data-page="performance"] [data-section="equity"] { order: 6; }
-  [data-page="performance"] [data-section="distribution"] { order: 7; }
 }
 
 /* In a narrow frame (phones, a 4-column panel, the dialog) tables become cards; each cell

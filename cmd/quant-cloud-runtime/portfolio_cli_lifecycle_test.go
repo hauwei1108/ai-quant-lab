@@ -198,20 +198,18 @@ func (f *lifecycleFixture) assertDashboardFault(t *testing.T, stage string, flat
 		t.Fatal(err)
 	}
 	defer r.Close()
-	today, err := r.Today(context.Background(), f.config.TradingDate)
+	day, err := r.HistoricalDay(context.Background(), f.config.TradingDate)
 	if err != nil {
 		t.Fatal(err)
 	}
+	today := day.Today
 	if !flat && today.Status != nil && *today.Status == dashboard.StatusCompleted {
 		t.Fatal("Dashboard called a failed pending lifecycle completed")
 	}
 	if flat && (today.Position.Contracts == nil || *today.Position.Contracts != 0 || !today.Position.Verified) {
 		t.Fatalf("Dashboard does not reflect the reconciled flat ledger: %+v", today.Position)
 	}
-	timeline, err := r.Timeline(context.Background(), f.config.TradingDate)
-	if err != nil {
-		t.Fatal(err)
-	}
+	timeline := day.Timeline
 	found := false
 	for _, event := range timeline.Events {
 		found = found || event.OriginalStage == "paper-portfolio."+stage && event.Status == "failed"

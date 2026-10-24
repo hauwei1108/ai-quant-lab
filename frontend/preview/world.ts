@@ -4,14 +4,14 @@
 // pre_ledger, future); only Portfolio round trips count, from the first unknown day on the
 // cumulative values are unknown, and unknown values stay null.
 import type {
-  APIDataStatus, DailyResearchReview, DayEvidence, HistoricalDayResponse, HistoricalOperation, HistoricalOperationsResponse, HistoricalPerformanceResponse,
+  APIDataStatus, DailyResearchReview, DayEvidence, HistoricalDayResponse, HistoricalPerformanceResponse,
   HistoricalStrategiesResponse, HistoricalTrade, HistoricalTradesResponse, HistoryMeta, HistoryRange, IntegrityView, LogsResponse,
   PaperSessionObservation, PerformanceMetrics, PerformancePoint, PortfolioEquityResponse, PortfolioPositionsResponse, PositionView, ResearchTrial,
   StatusResponse, StrategyPerformance, StrategyProfile,
 } from "../src/types";
 import { DASHBOARD_SCHEMA_VERSION } from "../src/contract";
 import { addDays, calendarDates, firstPaperDate, isTradingDate, iso, sessionWindow, type Session } from "./market";
-import { previewEquity, previewLogs, previewPositions, previewStatus } from "./portfolio";
+import { previewEquity, previewLedgerSeries, previewLogs, previewPositions, previewStatus } from "./portfolio";
 
 export type SessionEvidence = PaperSessionObservation["evidence"];
 
@@ -37,7 +37,6 @@ export interface World {
   performance(query: HistoryQuery): HistoricalPerformanceResponse;
   trades(query: HistoryQuery): HistoricalTradesResponse;
   strategies(query: HistoryQuery): HistoricalStrategiesResponse;
-  operations(query: HistoryQuery): HistoricalOperationsResponse;
   session(date: string, session: Session): PaperSessionObservation;
   positions(): PortfolioPositionsResponse;
   equity(query: HistoryQuery, maxPoints: number): PortfolioEquityResponse;
@@ -49,8 +48,6 @@ export interface World {
 export const expectedStages = ["preparation", "decision", "gap_check", "risk", "order", "fill", "exit", "eod", "reconcile"] as const;
 const partialMessage = "部分資料不完整；統計只使用已驗證紀錄";
 const emptyMessage = "這段期間沒有可用資料";
-// The preview's 200k model ledger starts with its first Paper day; earlier days are pre_ledger.
-export const ledgerStart = firstPaperDate;
 export const previewIntegrity: IntegrityView = { chain: "verified", ledger: "verified", evidence_tail_sequence: 4120, untrusted_from_sequence: null, reason: null };
 
 interface DayClass { date: string; evidence: DayEvidence; reason: string | null; hasEvidence: boolean }
@@ -86,11 +83,37 @@ function validDate(value: string | undefined): value is string {
   return !!value && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value;
 }
 
-export function createWorld(records: DayRecord[], options: { today: string; now: string; latestReview: DailyResearchReview | null; library: StrategyProfile[]; trials: ResearchTrial[] }): World {
+// A scenario's own versions of the Phase 2a responses, from the generated ones.
+export interface PortfolioOverrides {
+  positions?(response: PortfolioPositionsResponse): PortfolioPositionsResponse;
+  equity?(response: PortfolioEquityResponse, query: HistoryQuery): PortfolioEquityResponse;
+  status?(response: StatusResponse): StatusResponse;
+  logs?(response: LogsResponse, limit: number, before?: number, tradingDate?: string): LogsResponse;
+}
+
+export interface WorldOptions {
+  today: string; now: string; latestReview: DailyResearchReview | null; library: StrategyProfile[]; trials: ResearchTrial[];
+  // The first trading day of the 200k model ledger (default: the first Paper day); earlier days are pre_ledger.
+  ledgerStart?: string;
+  portfolio?: PortfolioOverrides;
+}
+
+// A round trip before the ledger existed is a legacy Runtime audit trip (history.go
+// runtimeRoundTrip), never a Portfolio one.
+function legacyTrip(row: HistoricalTrade): HistoricalTrade {
+  return { ...row, id: row.cycle_id + ":roundtrip", source: "runtime_evidence", entry_at: row.entry_recorded_at, lane: null, position_id: null, entry_recorded_at: null, entry_authorized_at: null,
+    stop_price_twd: null, planned_loss_twd: null, holding_trading_days: null, price_unit: null, fee_basis: row.lifecycle === "closed" ? "recorded_fee" : null, unknown_fields: [] };
+}
+
+export function createWorld(records: DayRecord[], options: WorldOptions): World {
+  const ledgerStart = options.ledgerStart ?? firstPaperDate;
   const byDate = new Map(records.map(record => [record.day.trading_date, record]));
   const observed = [...byDate.keys()].sort();
-  const rows = records.flatMap(record => record.day.trades.trades).filter((row, index, all) => all.findIndex(other => other.id === row.id) === index).sort(newestFirst);
+  const rows = records.flatMap(record => record.day.trades.trades).filter((row, index, all) => all.findIndex(other => other.id === row.id) === index)
+    .map(row => (isPortfolio(row) && row.trading_date < ledgerStart ? legacyTrip(row) : row)).sort(newestFirst);
   const { today } = options;
+  const overrides = options.portfolio ?? {};
+  const closedDays = records.filter(record => record.evidence === "closed").map(record => record.day.trading_date);
 
   // performance_days.go classifyDay, from the day records.
   function classOf(date: string): DayClass {
@@ -111,19 +134,6 @@ export function createWorld(records: DayRecord[], options: { today: string; now:
     ? (row.lifecycle === "open" ? !!row.entry_trading_date && row.entry_trading_date <= date : row.entry_trading_date === date || row.exit_trading_date === date)
     : row.trading_date === date;
   const undated = rows.filter(row => row.trading_date === "").length;
-
-  // history.go historyMeta: the observed-date meta the Operations route keeps.
-  function observedMeta(range: HistoryRange, from: string, to: string, dates: string[]): HistoryMeta {
-    const missing = dates.filter(date => !byDate.has(date));
-    const anyObserved = dates.length > 0 && missing.length < dates.length;
-    return {
-      schema_version: DASHBOARD_SCHEMA_VERSION, mode: "paper", range, requested_from: from, requested_to: to,
-      available_from: observed[0] ?? null, available_to: observed[observed.length - 1] ?? null,
-      data_status: !anyObserved ? "empty" : missing.length ? "partial" : "complete",
-      data_message: !anyObserved ? emptyMessage : missing.length ? partialMessage : "資料完整",
-      missing_dates: missing, unknown_fields: missing.length ? ["history.missing_dates"] : [], integrity: previewIntegrity,
-    };
-  }
 
   // history.go classifiedMeta: the missing dates are the unknown trading days.
   function historyMeta(range: HistoryRange, from: string, to: string, classes: DayClass[], partialReasons: string[], anyRows: boolean, extra: string[]): HistoryMeta {
@@ -269,18 +279,6 @@ export function createWorld(records: DayRecord[], options: { today: string; now:
         research: { status: "available", total_records: options.trials.length, trials: options.trials } };
     },
 
-    operations(query) {
-      const span = window(query);
-      const events: HistoricalOperation[] = span.dates.flatMap(date => (byDate.get(date)?.day.timeline.events ?? []).map(event => ({
-        id: event.id, trading_date: date, cycle_id: event.cycle_id, stage: event.stage,
-        ...(event.original_stage ? { original_stage: event.original_stage } : {}), status: event.status, human_status: humanStatus(event.status),
-        ...(event.error_code ? { error_code: event.error_code } : {}), at: event.at, source: event.source,
-      })));
-      events.sort((left, right) => Date.parse(right.at) - Date.parse(left.at) || (right.id > left.id ? 1 : right.id < left.id ? -1 : 0));
-      const meta = observedMeta(span.range, span.from, span.to, span.dates);
-      return { ...meta, events: page(events, query), total_records: meta.data_status !== "empty" && span.dates.length > 0 ? events.length : null };
-    },
-
     session(date, session) {
       const evidence = byDate.get(date)?.sessions[session] ?? notObserved(date, session, options.now);
       // The Dashboard never has a fresh Host snapshot, so a full cycle is never claimed.
@@ -289,10 +287,28 @@ export function createWorld(records: DayRecord[], options: { today: string; now:
     },
 
     // The Phase 2a routes (portfolio.ts); the status clock is the preview's trading day.
-    positions: () => previewPositions(byDate.get(today)?.day, options.now),
-    equity: (query, maxPoints) => previewEquity(world.performance(query), options.now, maxPoints),
-    status: () => previewStatus(today, options.now, world.operations({ range: "today", limit: 500 })),
-    logs: (limit, before, tradingDate) => previewLogs(world.operations({ range: "all", limit: 500 }), options.now, limit, before, tradingDate),
+    positions: () => {
+      const response = previewPositions(byDate.get(today)?.day, rows, options.now);
+      return overrides.positions ? overrides.positions(response) : response;
+    },
+    // The ledger's equity series, whatever the day classes, priced at the end by the
+    // account snapshot the positions route reads; a closed day has its day marker row.
+    equity: (query, maxPoints) => {
+      const response = previewEquity(previewLedgerSeries(rows, ledgerStart, closedDays, world.positions(), today), world.performance(query), options.now, maxPoints, ledgerStart);
+      return overrides.equity ? overrides.equity(response, query) : response;
+    },
+    status: () => {
+      const opened = rows.some(row => isPortfolio(row) && row.entry_trading_date === today);
+      const response = previewStatus(today, options.now, opened);
+      return overrides.status ? overrides.status(response) : response;
+    },
+    // Every observed date's timeline items, newest first, stand for the Operation Log rows.
+    logs: (limit, before, tradingDate) => {
+      const events = window({ range: "all" }).dates.flatMap(date => (byDate.get(date)?.day.timeline.events ?? []).map(event => ({ ...event, trading_date: date })));
+      events.sort((left, right) => Date.parse(right.at) - Date.parse(left.at) || (right.id > left.id ? 1 : right.id < left.id ? -1 : 0));
+      const response = previewLogs(events, options.now, limit, before, tradingDate);
+      return overrides.logs ? overrides.logs(response, limit, before, tradingDate) : response;
+    },
   };
   return world;
 }
@@ -301,15 +317,6 @@ function notObserved(date: string, session: Session, now: string): SessionEviden
   const window = sessionWindow(date, session);
   return { trading_date: date, session, observed_at: now, open_at: iso(window.open), close_at: iso(window.close), selection_action: "not_observed",
     cash_category: "unknown", decision_reason: "not_observed", entry_fill_count: 0, exit_fill_count: 0, session_closed: window.close <= Date.parse(now) };
-}
-
-function humanStatus(status: string): string {
-  const value = status.toLowerCase();
-  if (["succeeded", "success", "completed"].includes(value)) return "已完成";
-  if (["failed", "error"].includes(value)) return "執行失敗";
-  if (value === "skipped") return "已略過";
-  if (["started", "running"].includes(value)) return "進行中";
-  return "狀態未知";
 }
 
 const netOf = (row: HistoricalTrade) => (row.realized_pnl_twd === null || row.fee_twd === null ? null : row.realized_pnl_twd - row.fee_twd);
@@ -379,7 +386,7 @@ function strategyPerformance(entry: { id: string; version: string | null; usage:
 function emptyDay(date: string, latestReview: DailyResearchReview | null, dayClass: DayClass | null, tradesMeta: HistoryMeta): HistoricalDayResponse {
   const meta = { schema_version: DASHBOARD_SCHEMA_VERSION, mode: "paper" as const, trading_date: date, evidence_as_of: null, integrity: previewIntegrity };
   const position: PositionView = { product: null, contract: null, direction: null, contracts: null, entry_price_twd: null, current_price_twd: null,
-    unrealized_pnl_twd: null, stop_price_twd: null, as_of: null, verified: false, source: "unknown" };
+    unrealized_pnl_twd: null, stop_price_twd: null, as_of: null, mark_reason: null, mark_captured_at: null, mark_basis: null, verified: false, source: "unknown" };
   const system = { status: "warning" as const, reasons: ["position_observation_unavailable", "pnl_observation_unavailable"] };
   const pnlUnknown = ["pnl.today_realized_pnl_twd", "pnl.today_fees_twd", "pnl.current_unrealized_pnl_twd"];
   const sessionUnknown = ["position.contracts", "session.state", "session.strategy", "session.eod_flat_at", "session.price_series"];

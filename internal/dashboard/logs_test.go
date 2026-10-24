@@ -3,8 +3,11 @@ package dashboard
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -241,6 +244,60 @@ func TestLogsRejectAWSIdentifiers(t *testing.T) {
 		if strings.Contains(encoded, leaked) {
 			t.Fatalf("%s reached the logs: %s", leaked, encoded)
 		}
+	}
+}
+
+// TestLogsAcceptRandomEventIDs: an Operation Log event id is 16 random bytes
+// in hex (operationlog.newID), or the night diagnostic's batch id; like a
+// SHA-256 digest it names no account, so a run of twelve digits inside one is
+// valid. Any other id still passes the identifier check with its AWS guard.
+func TestLogsAcceptRandomEventIDs(t *testing.T) {
+	digits := "aaaa" + "123456789012" + strings.Repeat("b", 16)
+	ids := []struct {
+		id    string
+		valid bool
+	}{
+		{digits, true},
+		{"agent-paper-stage-" + digits, true},
+		{digits[1:], false},   // 31 hex
+		{"a" + digits, false}, // 33 hex
+		{strings.ToUpper(digits), false},
+		{"x" + digits[1:], false},
+		{"agent-paper-stage-" + digits[1:], false},
+	}
+	reader, path := logsFixture(t)
+	statements := make([]string, 0, len(ids))
+	for _, value := range ids {
+		statements = append(statements, fmt.Sprintf(`INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,occurred_at,duration_ms,replay,details_json) VALUES('%s','paper','2026-09-15','agent-paper-20260915','runtime','paper-portfolio.tick','succeeded','2026-09-15T09:00:00+08:00',1,0,'{}')`, value.id))
+	}
+	execLogRows(t, path, statements...)
+	rows := logsOf(t, reader, LogsRequest{Limit: len(ids)}).Rows
+	if len(rows) != len(ids) {
+		t.Fatalf("%d rows, want %d", len(rows), len(ids))
+	}
+	// Rows are newest first.
+	for index, row := range rows {
+		value := ids[len(ids)-1-index]
+		if value.valid != (row.EventID != nil && *row.EventID == value.id) || value.valid == contains(row.InvalidFields, "event_id") {
+			t.Fatalf("%s: valid %v, event_id %s, invalid %v", value.id, value.valid, valueOrEmpty(row.EventID), row.InvalidFields)
+		}
+	}
+	rng := rand.New(rand.NewPCG(128, 3))
+	guarded := 0
+	for range 10_000 {
+		raw := make([]byte, 16)
+		binary.BigEndian.PutUint64(raw, rng.Uint64())
+		binary.BigEndian.PutUint64(raw[8:], rng.Uint64())
+		id := hex.EncodeToString(raw)
+		if !logEventID(id) {
+			t.Fatalf("a random event id %s is invalid", id)
+		}
+		if namesAWSResource(id) {
+			guarded++
+		}
+	}
+	if guarded == 0 {
+		t.Fatal("no random id held twelve digits: the test no longer covers the guard")
 	}
 }
 

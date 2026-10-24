@@ -87,8 +87,8 @@ At most two Evidence routes project at once. Builds, revalidation and the Paper
 session observation share a separate single slot, and a request never waits for
 a build while holding a slot; a Reader reopened after a store failure keeps both
 and the verified generation. A request still waiting at its 10-second deadline
-returns 504 request_timeout. Daily routes read their date's Operation Log rows
-fresh by the trading_date column.
+returns 504 request_timeout. /portfolio/positions reads the current day's
+Operation Log rows fresh by the trading_date column.
 
 ## Portfolio ledger replay
 
@@ -140,15 +140,21 @@ that ends on or after its entry day and on every day from its entry. Rows from
 other programs (Agent observations, audits) keep `lifecycle` observation and
 are never Portfolio performance.
 
-## Daily API
+## Day API
 
-GET /today, /position, /pnl, /trades, /timeline and /system-status retain the
-same-origin API routes. /history/day composes those projections and the current
-session details from one evidence snapshot.
+GET /history/day?trading_date=YYYY-MM-DD is the one route for a trading date's
+views; an empty trading_date is the current cycle trading day (the civil date,
+without an unknown field, when the calendar cannot resolve it; the frontend
+always sends a date). It composes,
+from one evidence snapshot, the views `today`, `position`, `pnl`, `timeline`,
+`system_status` and `session`, the date's rows in the historical trade shape
+(`trades`, with its own history meta) and the daily reviews. The day's
+`system_status` takes the Operation Log mode-mismatch warnings from the whole
+retained history.
 
-Response metadata includes schema_version, fixed mode, trading_date,
-unknown_fields, nullable evidence_as_of and integrity. Today additionally
-includes:
+The response and each view carry metadata: schema_version, fixed mode,
+trading_date, unknown_fields, nullable evidence_as_of and integrity. Today
+additionally includes:
 
 - status: cash, long, short, holding, flat, completed, failed, incomplete, or null.
 - execution: a plain-language message, nullable failed_stage/error_code and
@@ -166,13 +172,43 @@ date with a trusted ledger, realized P&L is the date's closed round trips and
 the opening baseline is the ledger's; an untrusted ledger makes the date's P&L
 unavailable (`portfolio.ledger_integrity`). Unrealized P&L needs a fresh mark (at
 most 180 seconds old) for every open lot and no pending order; otherwise it is
-null with `pnl.unrealized_mark` or `pnl.pending_order`. The daily position
-(/today, /position, /history/day and its session) follows the same mark of the
+null with `pnl.unrealized_mark` or `pnl.pending_order`. The day's position
+(the today, position and session views) follows the same mark of the
 requested cycle day: when it is not known, position.unrealized_pnl_twd is null,
 verified is false and `position.unrealized_mark` is unknown; a held Portfolio
 position's as_of is the capture time of the account snapshot that prices it,
 not the time of a later ledger row. A snapshot captured after the time of the
-read is no mark. A broker profit/loss
+read is no mark, for the current day or a past one. A past day's mark is its
+day session close: a snapshot captured after that close is its mark only until
+the next night session opens. A position outside the Portfolio ledger (an
+Agent or Trial broker poll, a runtime Agent state, a legacy audit cycle) is
+priced by its own observation time under the same rule; when that is no mark,
+its unrealized P&L and current price (so the session's distance to the stop)
+are null, and the day's P&L adds `pnl.unrealized_mark` (a verified realized day
+becomes partial). The rule's pending order is an order of its cycle on that
+date that no state names filled or cancelled after its intent or submission (a
+reconcile that still names it submitted does not end it); a reconciled
+`agent_end_of_day_safety_completed` ends the cycle's orders seen before it (the
+safety run found the entry no longer working, or cancelled it, and the book
+flat). As in the Portfolio rule the pending order comes first: a flat
+observation while such an order is open is withheld too (pending_order, with
+the day's current unrealized P&L null), since the order may have filled
+since; any other flat observation is never withheld. A legacy audit cycle has no
+pending order while it holds a lot: the Paper broker submits only on a flat
+book with no working order, and its exits are fills.
+
+Each position carries `mark_reason`, null unless its unrealized P&L is
+withheld: pending_order, no_snapshot (no snapshot recorded after the last
+change of the book, or no observation that prices the position: no observation
+time, or one without a mark price or unrealized P&L), snapshot_after_now,
+snapshot_stale (older than 180 seconds in a session), session_close_not_covered
+(the polls from the mark to the close are missing, or a past day's mark was
+taken from the next night session's open) or calendar_unavailable.
+`mark_captured_at` is the time of the mark that prices a held book and
+`mark_basis` its kind: `account_snapshot` for the Portfolio book,
+`observation` for any other position. Both are null exactly together: for a
+flat book (its 0 is proven by the ledger, not by a snapshot) and for a held
+book without a mark. A broker profit/loss
 observation is attributed to its declared trading_date even when it is
 recorded the next morning. Partial or ambiguous broker results remain nullable.
 
@@ -182,10 +218,9 @@ Preparation and runtime events are available in the diagnostic timeline.
 
 ## Historical API
 
-GET /history/bounds, /history/performance, /history/trades,
-/history/strategies and /history/operations retain named/custom inclusive
-ranges; a named range ends on the current cycle trading day. Data status is
-complete, partial, unknown, unavailable or empty.
+GET /history/performance, /history/trades and /history/strategies retain
+named/custom inclusive ranges; a named range ends on the current cycle trading
+day. Data status is complete, partial, unknown, unavailable or empty.
 
 Performance is counted per trading day by the Owner day rules
 (`workspace/decisions/2026-10-20-dashboard-performance-day-rules.md`). Each
@@ -200,8 +235,8 @@ pre_ledger (before the model ledger's first row; not performance) or future.
 A paper-day.session Operation Log row counts as other-program evidence even
 when its timestamp or details cannot be read. One whose trading_date is not a
 date counts for the cycle day of its occurred_at (a date with surrounding space
-for that date), also on the daily routes, and one that cannot be placed leaves
-every day unknown. Only closed Portfolio
+for that date), also on /history/day and /portfolio/positions, and one that
+cannot be placed leaves every day unknown. Only closed Portfolio
 round trips on known days count. From the first unknown day on, cumulative
 values are null and later known days are partial; window metrics cover the
 known prefix (`known_through_trading_date`, `first_unknown_trading_date`).
@@ -241,7 +276,12 @@ last_session_mark (outside every session, when the inner poll windows from the
 snapshot to now miss at most 180 seconds: the equity route's trailing-gap rule),
 stale or unknown (pending order, no snapshot, a snapshot captured after now, no
 calendar). A past day's mark is checked the same way against that day's day
-session close. Per-lot marks are not
+session close. `unrealized_reason` names why the value is withheld, with the
+position's `mark_reason` values: snapshot_stale or session_close_not_covered
+for stale; pending_order, no_snapshot, snapshot_after_now or
+calendar_unavailable for unknown; null when the value is shown, and when the
+mark was never classified (Live, an untrusted or unavailable ledger:
+`status_reasons` names the cause). Per-lot marks are not
 persisted: one lot takes the account value, lots of one contract and side share
 the solved mark, any other book is null (`per_lot_mark_not_persisted`).
 
@@ -259,7 +299,11 @@ polls) by more than 180 seconds is missed: a null `gap` point,
 `missed_gap_count`, and the drawdown is a `lower_bound`; other unobserved
 exposed time is `scheduled_unobserved_seconds`. An exposed end is a trailing gap
 (end_status stale, or last_session_mark outside the poll windows; current
-drawdown null), and an untrusted ledger always ends in a missed gap. The high
+drawdown null), and an untrusted ledger always ends in a missed gap. An exposed
+end whose last point was captured after now (a clock ahead of the reader's) is
+`end_status` unknown with `equity.end_after_now` (partial): `change_twd`,
+`return_pct` and the current drawdown are null, while `end_equity_twd` and
+`end_at` stay the recorded point. A flat end is current whatever its time. The high
 water runs since the ledger start; the window drawdown restarts at the window's
 first point. The summary is computed at full resolution; points are downsampled
 deterministically to exact source values (missed gaps, segment ends, peak,
@@ -290,8 +334,11 @@ details tokens and contracts) may name an AWS resource or carry an AWS account
 id: a value with an `arn:` prefix or a run of twelve consecutive digits is
 null (a /logs column is also named in `invalid_fields`) or dropped from the
 details, and a runtime context binding such a release id is invalid. SHA-256
-digests are exempt. A random hex id can contain such a run by chance; it is
-then null too, never guessed.
+digests are exempt, and so are event ids that are random hex: 32 lower-case
+hex characters (the Operation Log's own ids) or `agent-paper-stage-` and 32
+(the night diagnostic's batch id). Such an id names no account even when it
+holds twelve digits by chance; any other event id is checked like an
+identifier.
 
 /logs (`limit` 1 to 500, default 100; `before_sequence`; `trading_date`) pages
 the mode's Operation Log rows newest first in one read transaction, scanning at

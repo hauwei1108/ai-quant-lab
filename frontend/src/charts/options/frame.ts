@@ -1,4 +1,4 @@
-import { formatAxisNumber, formatDate, formatWeekday } from "../../format";
+import { formatAxisNumber, formatClock, formatDate, formatTime, formatWeekday } from "../../format";
 import type { ChartOption } from "../echarts";
 import type { ChartPalette } from "../palette";
 
@@ -58,10 +58,8 @@ export function rightValueAxis(palette: ChartPalette, axis: ValueAxis, pointerTe
   } as ValueAxis;
 }
 
-export function tooltipFrame(palette: ChartPalette, formatter: (params: unknown) => string): Tooltip {
-  const crosshair = { color: palette.muted, width: 1, type: "dashed" as const };
+function tooltipBox(palette: ChartPalette, formatter: (params: unknown) => string): Tooltip {
   return {
-    trigger: "axis",
     renderMode: "richText",
     confine: true,
     backgroundColor: palette.surface,
@@ -69,9 +67,31 @@ export function tooltipFrame(palette: ChartPalette, formatter: (params: unknown)
     borderWidth: 1,
     padding: [7, 10],
     textStyle: { color: palette.ink, fontFamily: palette.font, fontSize: 12 },
-    axisPointer: { type: "cross", snap: true, lineStyle: crosshair, crossStyle: crosshair, label: pointerLabel(palette) },
     formatter: formatter as Tooltip["formatter"],
   };
+}
+
+export function tooltipFrame(palette: ChartPalette, formatter: (params: unknown) => string): Tooltip {
+  const crosshair = { color: palette.muted, width: 1, type: "dashed" as const };
+  return {
+    trigger: "axis",
+    ...tooltipBox(palette, formatter),
+    axisPointer: { type: "cross", snap: true, lineStyle: crosshair, crossStyle: crosshair, label: pointerLabel(palette) },
+  };
+}
+
+/** Item tooltips (scatter, levels): trigger "item", no crosshair, same frame and richText. */
+export function itemTooltipFrame(palette: ChartPalette, formatter: (params: unknown) => string): Tooltip {
+  return { trigger: "item", ...tooltipBox(palette, formatter) };
+}
+
+const twoDays = 2 * 86_400_000;
+
+/** A time axis on top whose labels are clocks for a span ≤ 2 days and MM/DD otherwise. */
+export function timeTopAxis(palette: ChartPalette, from: number, to: number, gridIndex = 0): Axis {
+  // MM/DD of an instant in the display time zone (formatTime is "YYYY/MM/DD HH:MM").
+  const label = to - from <= twoDays ? (value: number) => formatClock(value) : (value: number) => formatTime(new Date(value).toISOString()).slice(5, 10);
+  return topAxis(palette, { type: "time", gridIndex, min: from, max: to, axisLabel: { formatter: label } }, (value) => formatTime(new Date(Number(value)).toISOString()));
 }
 
 /** Mouse-wheel zoom and drag inside the plot, plus FreqUI's slider underneath (time axes). */

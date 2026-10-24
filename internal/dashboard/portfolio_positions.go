@@ -130,10 +130,13 @@ func (s evidenceSnapshot) portfolioPositions(date string, calendarUnavailable bo
 		response.PendingOrder = view
 	}
 	account := fold.markSnapshot()
-	mark := markStatus(s.now, s.calendars, len(lots), latest.Pending != nil, account)
+	mark, reason := markClassify(s.now, s.calendars, len(lots), latest.Pending != nil, account)
 	realized := latest.State.RealizedPNLTWD
 	response.Account.RealizedPNLTWD = float64Ptr(realized)
 	response.Account.UnrealizedStatus = string(mark)
+	if reason != markReasonNone {
+		response.Account.UnrealizedReason = stringPtr(string(reason))
+	}
 	gross := 0
 	for _, lot := range lots {
 		gross += lot.Risk.Contracts

@@ -27,13 +27,6 @@ func statusOf(t *testing.T, query StatusQuery) StatusResponse {
 	return value
 }
 
-func warmReader(t *testing.T, reader *Reader) {
-	t.Helper()
-	if _, err := reader.HistoryBounds(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func writeRuntimeContext(t *testing.T, runtimePath, content string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(filepath.Dir(runtimePath), runtimeContextName), []byte(content), 0o600); err != nil {
@@ -89,7 +82,7 @@ func TestStatusIdentity(t *testing.T) {
 	if cold.Identity.PaperRelease.Status != "bound" || valueOrEmpty(cold.Identity.PaperRelease.ReleaseState) != "canary" || cold.Identity.PaperRelease.Corroborated != nil || cold.Ledger.Status != "unavailable" || cold.Cache.State != "empty" {
 		t.Fatalf("before any build: %+v ledger %+v cache %+v", cold.Identity, cold.Ledger, cold.Cache)
 	}
-	warmReader(t, reader)
+	warmEvidence(t, reader)
 	value := statusOf(t, reader)
 	release, image := value.Identity.PaperRelease, value.Identity.PaperImage
 	if release.Status != "bound" || valueOrEmpty(release.ReleaseID) != ledgerWriterRelease || release.Corroborated == nil || !*release.Corroborated || release.ReleaseUpdatedAt == nil {
@@ -167,7 +160,7 @@ func statusCommandFixture(t *testing.T) *ledgerFixture {
 func TestStatusCommands(t *testing.T) {
 	f := statusCommandFixture(t)
 	reader := f.reader(septemberAt(14, 14, 0), ModePaper)
-	warmReader(t, reader)
+	warmEvidence(t, reader)
 	value := statusOf(t, reader)
 	if value.Commands.Status != "available" || value.Commands.Completeness != "unknown" {
 		t.Fatalf("commands %+v", value.Commands)
@@ -221,7 +214,7 @@ func TestStatusSameSecondPairMatchesExecutionFailure(t *testing.T) {
 			f.w.operationEvent(row)
 		}
 		reader := f.reader(septemberAt(14, 14, 0), ModePaper)
-		warmReader(t, reader)
+		warmEvidence(t, reader)
 		value := statusOf(t, reader)
 		var item StatusCommand
 		for _, candidate := range value.Commands.Items {
@@ -297,7 +290,7 @@ func TestStatusRejectsAWSIdentifiers(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	warmReader(t, reader)
+	warmEvidence(t, reader)
 	value := statusOf(t, reader)
 	if len(value.Alerts.Latest) != 2 {
 		t.Fatalf("alerts %+v", value.Alerts)
@@ -369,7 +362,7 @@ func TestStatusDuringBuilds(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := reader.HistoryBounds(context.Background())
+		_, err := reader.HistoricalTrades(context.Background(), warmRequest)
 		done <- err
 	}()
 	<-entered
@@ -397,7 +390,7 @@ func TestStatusDuringBuilds(t *testing.T) {
 		return nil
 	}
 	go func() {
-		_, err := reader.HistoryBounds(context.Background())
+		_, err := reader.HistoricalTrades(context.Background(), warmRequest)
 		done <- err
 	}()
 	<-appended

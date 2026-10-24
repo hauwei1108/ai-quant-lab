@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperbroker"
 	_ "modernc.org/sqlite"
 )
@@ -208,147 +209,6 @@ func (r *Reader) Close() error {
 	return r.closeErr
 }
 
-func (r *Reader) Today(ctx context.Context, tradingDate string) (TodayResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return TodayResponse{}, err
-	}
-	defer release()
-	pnl := data.pnl()
-	position := data.positionView()
-	status, source := data.todayStatus()
-	unknown := append([]string{}, positionUnknownFields(data.position)...)
-	if status == nil {
-		unknown = append(unknown, "today.status")
-	}
-	result := TodayResponse{
-		ResponseMeta: data.meta(unknown),
-		Status:       status,
-		StatusSource: source,
-		CycleID:      data.latestCycleID(),
-		Selection:    data.selection,
-		Decision:     data.decision,
-		Position:     position,
-		System:       data.systemStatus(pnl),
-		Execution:    data.executionSummary(),
-		Advice:       data.agent.advice,
-	}
-	return result, nil
-}
-
-func (r *Reader) Position(ctx context.Context, tradingDate string) (PositionResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return PositionResponse{}, err
-	}
-	defer release()
-	return PositionResponse{
-		ResponseMeta: data.meta(positionUnknownFields(data.position)),
-		Position:     data.positionView(),
-	}, nil
-}
-
-func (r *Reader) Trades(ctx context.Context, tradingDate string, limit int) (TradesResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return TradesResponse{}, err
-	}
-	defer release()
-	if limit <= 0 {
-		limit = 20
-	}
-	if limit > 100 {
-		return TradesResponse{}, fmt.Errorf("%w: trade limit", ErrInvalidConfig)
-	}
-	allTrades := data.trades()
-	totalTrades := len(allTrades)
-	trades := allTrades
-	if len(trades) > limit {
-		trades = trades[:limit]
-	}
-	unknown := []string{}
-	for _, trade := range trades {
-		if trade.PriceTWD == nil {
-			unknown = appendUnique(unknown, "trades.price_twd")
-		}
-		if trade.RealizedPNLTWD == nil {
-			unknown = appendUnique(unknown, "trades.realized_pnl_twd")
-		}
-	}
-	return TradesResponse{
-		ResponseMeta: data.meta(unknown),
-		Trades:       trades,
-		TotalTrades:  totalTrades,
-	}, nil
-}
-
-func (r *Reader) PNL(ctx context.Context, tradingDate string) (PNLResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return PNLResponse{}, err
-	}
-	defer release()
-	pnl := data.pnl()
-	unknown := pnlUnknownFields(pnl)
-	return PNLResponse{
-		ResponseMeta:             data.meta(unknown),
-		TodayRealizedPNLTWD:      pnl.todayRealized,
-		CumulativeRealizedPNLTWD: pnl.cumulativeRealized,
-		TodayFeesTWD:             pnl.todayFees,
-		CumulativeFeesTWD:        pnl.cumulativeFees,
-		TodayNetPNLTWD:           pnl.todayNet,
-		CumulativePNLTWD:         pnl.cumulative,
-		CurrentUnrealizedPNLTWD:  pnl.currentUnrealized,
-		AsOf:                     pnl.asOf,
-		EvidenceStatus:           pnl.evidenceStatus,
-		EvidenceMessage:          pnl.evidenceMessage,
-		Source:                   pnl.source,
-	}, nil
-}
-
-func (r *Reader) Timeline(ctx context.Context, tradingDate string) (TimelineResponse, error) {
-	data, release, err := r.loadDetail(ctx, tradingDate)
-	if err != nil {
-		return TimelineResponse{}, err
-	}
-	defer release()
-	events := data.timeline()
-	seen := map[TimelineStage]bool{}
-	for _, event := range events {
-		seen[event.Stage] = true
-	}
-	missing := make([]TimelineStage, 0, len(ExpectedTimelineStages))
-	for _, stage := range ExpectedTimelineStages {
-		if !seen[stage] {
-			missing = append(missing, stage)
-		}
-	}
-	unknown := []string{}
-	if !data.operationAvailable {
-		unknown = append(unknown, "timeline.operation_log")
-	}
-	return TimelineResponse{
-		ResponseMeta:   data.meta(unknown),
-		ExpectedStages: append([]TimelineStage(nil), ExpectedTimelineStages...),
-		MissingStages:  missing,
-		Events:         events,
-	}, nil
-}
-
-func (r *Reader) SystemStatus(ctx context.Context, tradingDate string) (SystemStatusResponse, error) {
-	data, release, err := r.load(ctx, tradingDate)
-	if err != nil {
-		return SystemStatusResponse{}, err
-	}
-	defer release()
-	pnl := data.pnl()
-	unknown := append([]string{}, systemUnknownFields(data)...)
-	return SystemStatusResponse{
-		ResponseMeta:     data.meta(unknown),
-		SystemStatusView: data.systemStatus(pnl),
-	}, nil
-}
-
 type dashboardData struct {
 	mode               Mode
 	tradingDate        string
@@ -374,14 +234,12 @@ type dashboardData struct {
 	agent     agentData
 	// ledger is the acquisition's trusted Portfolio ledger fold; integrity
 	// its trust state. now, currentDay and calendars place the date against
-	// the cycle trading day; calendarUnavailable marks a date defaulted to the
-	// civil date because the calendar could not resolve the cycle day.
-	ledger              *ledgerFold
-	integrity           IntegrityView
-	now                 time.Time
-	currentDay          string
-	calendars           *calendarSet
-	calendarUnavailable bool
+	// the cycle trading day.
+	ledger     *ledgerFold
+	integrity  IntegrityView
+	now        time.Time
+	currentDay string
+	calendars  *calendarSet
 }
 
 // evidenceSnapshot is one request's fixed-mode, read-only Evidence
@@ -414,55 +272,6 @@ type evidenceSnapshot struct {
 	calendarUnavailable bool
 	calendars           *calendarSet
 	runtimeDBPath       string
-}
-
-// load holds an Evidence route slot until the caller calls release, so the
-// daily views are composed before another projection starts.
-func (r *Reader) load(ctx context.Context, tradingDate string) (dashboardData, func(), error) {
-	return r.loadDay(ctx, tradingDate, false)
-}
-
-// loadDetail is load for a view that needs the date's every row (the
-// timeline).
-func (r *Reader) loadDetail(ctx context.Context, tradingDate string) (dashboardData, func(), error) {
-	return r.loadDay(ctx, tradingDate, true)
-}
-
-func (r *Reader) loadDay(ctx context.Context, tradingDate string, detailed bool) (dashboardData, func(), error) {
-	if ctx == nil {
-		return dashboardData{}, nil, ErrInvalidConfig
-	}
-	date, calendarUnavailable, err := r.resolveTradingDay(tradingDate)
-	if err != nil {
-		return dashboardData{}, nil, err
-	}
-	snapshot, release, err := r.evidence(ctx, date)
-	if err != nil {
-		return dashboardData{}, nil, err
-	}
-	// Release on every path that does not hand the slot to the caller,
-	// including a panic while projecting (net/http recovers it, and a held
-	// slot would make every later request wait for its deadline).
-	handedOff := false
-	defer func() {
-		if !handedOff {
-			release()
-		}
-	}()
-	var data dashboardData
-	if detailed {
-		if data, err = snapshot.detailForDate(date); err != nil {
-			return dashboardData{}, nil, err
-		}
-	} else {
-		data = snapshot.forDate(date)
-	}
-	if err = ctx.Err(); err != nil {
-		return dashboardData{}, nil, err
-	}
-	data.calendarUnavailable = calendarUnavailable
-	handedOff = true
-	return data, release, nil
 }
 
 // evidence acquires the Evidence for one request and an Evidence route slot;
@@ -523,7 +332,7 @@ func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnap
 			return evidenceSnapshot{}, nil, err
 		}
 		held = append(held, operationsDone)
-		source = generationSource{reader: r, runtime: gen, operations: operations}
+		source = generationSource{runtimeSource: runtimeSource{reader: r, runtime: gen}, operations: operations}
 		operationAvailable, operationWarnings = operations != nil, warnings
 	} else {
 		read := r.dayOperations(ctx, tradingDate)
@@ -685,9 +494,6 @@ func (r *Reader) resolveTradingDay(value string) (string, bool, error) {
 }
 
 func (d dashboardData) meta(unknown []string) ResponseMeta {
-	if d.calendarUnavailable {
-		unknown = append(unknown, "trading_date.calendar_unavailable")
-	}
 	if d.agent.portfolioUntrusted {
 		unknown = append(unknown, "portfolio.ledger_integrity")
 	}
@@ -796,7 +602,7 @@ func (d dashboardData) choosePosition() positionEvidence {
 	latestByCycle := map[string]positionEvidence{}
 	for _, cycle := range d.audits.cycles {
 		if cycle.latestDate <= d.tradingDate {
-			candidate := cycle.positionEvidence()
+			candidate := d.withObservationMark(cycle.positionEvidence())
 			key := positionKey(candidate)
 			latestByCycle[key] = newerPosition(latestByCycle[key], candidate)
 		}
@@ -804,6 +610,8 @@ func (d dashboardData) choosePosition() positionEvidence {
 	for _, candidate := range d.agent.positions {
 		if candidate.portfolio {
 			candidate = d.withPortfolioMark(candidate)
+		} else {
+			candidate = d.withObservationMark(candidate)
 		}
 		key := positionKey(candidate)
 		latestByCycle[key] = newerPosition(latestByCycle[key], candidate)
@@ -837,27 +645,67 @@ func (d dashboardData) choosePosition() positionEvidence {
 }
 
 // portfolioMark is the account mark of the Portfolio book folded through the
-// requested date, at the end of that cycle day (markForDate); found is false
-// without a Portfolio book.
-func (d dashboardData) portfolioMark() (markState, bool) {
+// requested date, at the end of that cycle day (markClassifyForDate), with
+// the reason it withholds its value; found is false without a Portfolio book.
+func (d dashboardData) portfolioMark() (markState, markReason, bool) {
 	portfolio := d.agent.portfolioPNL
 	if portfolio == nil {
-		return "", false
+		return "", markReasonNone, false
 	}
-	return markForDate(d.tradingDate, d.currentDay, d.now, d.calendars, portfolio.lots, portfolio.pending, portfolio.account), true
+	state, reason := markClassifyForDate(d.tradingDate, d.currentDay, d.now, d.calendars, portfolio.lots, portfolio.pending, portfolio.account)
+	return state, reason, true
 }
 
 // withPortfolioMark withholds the Portfolio position's unrealized P&L when
-// the book's mark does not prove it, as pnl() does: the value is unknown and
-// the position is not verified.
+// the book's mark does not prove it, as pnl() does: the value is unknown, the
+// position is not verified and the mark's reason is kept.
 func (d dashboardData) withPortfolioMark(position positionEvidence) positionEvidence {
-	if mark, found := d.portfolioMark(); !found || markValueKnown(mark) {
+	mark, reason, found := d.portfolioMark()
+	if !found || markValueKnown(mark) {
 		return position
 	}
 	position.unrealized = nil
 	position.verified = false
 	position.markUnknown = true
+	position.markReason = reason
 	return position
+}
+
+// withObservationMark withholds a non-Portfolio position's unrealized P&L and
+// mark price when its own observation time is not a known mark for the
+// requested date under the Portfolio rule, or its cycle has an order without
+// a terminal state (pending_order). As in that rule the pending order comes
+// first: a flat observation while an order of its cycle may still fill is no
+// proof of a flat book, so its 0 is withheld too (pending_order, no mark time
+// named); any other flat observation is unaffected. An observation that
+// prices nothing (no mark price or unrealized P&L) is no mark: the value is
+// withheld as no_snapshot and no mark time is named.
+func (d dashboardData) withObservationMark(p positionEvidence) positionEvidence {
+	if !p.known {
+		return p
+	}
+	pending := d.agent.orderPending(p.cycleID)
+	if p.contracts == 0 {
+		if pending {
+			p.unrealized, p.currentPrice, p.verified, p.markUnknown, p.markReason = nil, nil, false, true, markReasonPending
+		}
+		return p
+	}
+	var snapshot *multidaypaper.AccountSnapshot
+	if p.asOf != nil && (p.currentPrice != nil || p.unrealized != nil) {
+		snapshot = &multidaypaper.AccountSnapshot{CapturedAt: *p.asOf}
+		p.markCapturedAt, p.markBasis = p.asOf, markBasisObservation
+	}
+	lots := p.contracts
+	if lots < 0 {
+		lots = -lots
+	}
+	state, reason := markClassifyForDate(d.tradingDate, d.currentDay, d.now, d.calendars, lots, pending, snapshot)
+	if markValueKnown(state) {
+		return p
+	}
+	p.unrealized, p.currentPrice, p.verified, p.markUnknown, p.markReason = nil, nil, false, true, reason
+	return p
 }
 
 func positionKey(value positionEvidence) string {
@@ -886,70 +734,12 @@ func (d dashboardData) positionView() PositionView {
 		UnrealizedPNLTWD: p.unrealized,
 		StopPriceTWD:     p.stopPrice,
 		AsOf:             p.asOf,
+		MarkReason:       optionalString(string(p.markReason)),
+		MarkCapturedAt:   p.markCapturedAt,
+		MarkBasis:        optionalString(p.markBasis),
 		Verified:         p.verified,
 		Source:           p.source,
 	}
-}
-
-func (d dashboardData) trades() []TradeView {
-	trades := make([]TradeView, 0)
-	auditKeys := map[string]bool{}
-	for _, cycle := range d.audits.cycles {
-		for _, event := range cycle.events {
-			if event.TradingDate() != d.tradingDate {
-				continue
-			}
-			if event.Kind() != paperbroker.TMFAuditFilled && event.Kind() != paperbroker.TMFAuditStopFilled && event.Kind() != paperbroker.TMFAuditForceFlat {
-				continue
-			}
-			if event.Kind() != paperbroker.TMFAuditFilled {
-				// A force-flat receipt with no exposure is a lifecycle record, not a trade.
-				if event.PositionAfter() == 0 && !auditHadPositionBefore(cycle.events, event.Sequence()) {
-					continue
-				}
-			}
-			effect := "entry"
-			if event.Kind() != paperbroker.TMFAuditFilled {
-				effect = "exit"
-			}
-			product := "TMF"
-			side := string(event.Side())
-			direction := sideDirection(side)
-			quantity := event.Quantity()
-			price := event.FillPriceTWD()
-			realized := event.RealizedPNLDeltaTWD()
-			fee := event.FeeDeltaTWD()
-			trade := TradeView{
-				ID:             event.CycleID() + ":" + strconv.FormatUint(event.Sequence(), 10),
-				Product:        &product,
-				Effect:         effect,
-				Side:           &side,
-				Direction:      &direction,
-				Quantity:       &quantity,
-				PriceTWD:       &price,
-				RealizedPNLTWD: &realized,
-				FeeTWD:         &fee,
-				Status:         "filled",
-				At:             event.EventAt(),
-				CycleID:        event.CycleID(),
-				Source:         "runtime_evidence",
-			}
-			trades = append(trades, trade)
-			auditKeys[event.CycleID()+"\x00"+effect] = true
-		}
-	}
-	for _, trade := range d.agent.trades {
-		if !auditKeys[trade.CycleID+"\x00"+trade.Effect] {
-			trades = append(trades, trade)
-		}
-	}
-	sort.SliceStable(trades, func(i, j int) bool {
-		if trades[i].At.Equal(trades[j].At) {
-			return trades[i].ID > trades[j].ID
-		}
-		return trades[i].At.After(trades[j].At)
-	})
-	return trades
 }
 
 func (d dashboardData) pnl() pnlData {
@@ -1052,7 +842,9 @@ func (d dashboardData) pnl() pnlData {
 		result.evidenceMessage = "已由保存的 Runtime Evidence 核對本日損益"
 	}
 	if d.position.known {
-		if d.position.contracts == 0 {
+		// A flat book proves 0 unrealized unless its mark was withheld (a
+		// flat observation while an order of its cycle may still fill).
+		if d.position.contracts == 0 && !d.position.markUnknown {
 			result.currentUnrealized = float64Ptr(0)
 		} else if d.position.unrealized != nil {
 			result.currentUnrealized = d.position.unrealized
@@ -1105,7 +897,7 @@ func (d dashboardData) pnl() pnlData {
 				result.unknown = append(result.unknown, "pnl.today_net_baseline")
 			}
 		}
-		if mark, _ := d.portfolioMark(); !markValueKnown(mark) {
+		if mark, _, _ := d.portfolioMark(); !markValueKnown(mark) {
 			result.currentUnrealized, result.todayNet, result.cumulative = nil, nil, nil
 			if portfolio.pending {
 				result.unknown = append(result.unknown, "pnl.pending_order")
@@ -1125,6 +917,14 @@ func (d dashboardData) pnl() pnlData {
 		default:
 			result.evidenceStatus = "observed"
 			result.evidenceMessage = "已由 append-only Portfolio 帳本核對本交易日損益"
+		}
+	} else if d.position.markUnknown {
+		// The position's mark withheld its unrealized P&L (today net is null
+		// with it): a verified realized day is not a verified net.
+		result.unknown = append(result.unknown, "pnl.unrealized_mark")
+		if result.evidenceStatus == "observed" {
+			result.evidenceStatus = "partial"
+			result.evidenceMessage = "本日已實現已核對，但部位的未實現損益無法確認"
 		}
 	}
 	return result
@@ -1931,8 +1731,14 @@ type positionEvidence struct {
 	verified          bool
 	conflict          bool
 	// portfolio marks the Portfolio book's position (portfolioPosition);
-	// markUnknown is set when its account mark withheld the unrealized P&L.
+	// markUnknown is set when its mark withheld the unrealized P&L, with
+	// markReason. markCapturedAt is the time of the mark that prices a held
+	// book and markBasis its kind (markBasisAccountSnapshot or
+	// markBasisObservation); both are unset when flat or unknown.
 	portfolio, markUnknown bool
+	markReason             markReason
+	markCapturedAt         *time.Time
+	markBasis              string
 }
 
 func (p positionEvidence) contractsPtr() *int {
@@ -1969,6 +1775,10 @@ type agentData struct {
 	// portfolioUntrusted is a date on or after the ledger trust cutoff: no
 	// Portfolio value of it is shown.
 	portfolioUntrusted bool
+	// orders are the date's client order ids per cycle (collectOrder): true
+	// once a state names the order filled or cancelled, false while it is
+	// open.
+	orders map[string]map[string]bool
 }
 
 type agentEvent struct {
@@ -2155,6 +1965,7 @@ func (d *agentData) collectObservation(event agentEvent) {
 	if event.source == "operation_log" && event.status != "succeeded" {
 		return
 	}
+	d.collectOrder(event)
 	if position, ok := intValueOK(event.details, "position"); ok {
 		d.positions = append(d.positions, d.positionEvidence(event, position))
 	}
@@ -2196,9 +2007,70 @@ func (d *agentData) collectObservation(event agentEvent) {
 		d.explicitCash = true
 	case "agent_end_of_day_safety_completed":
 		if boolValue(event.details, "reconciled") {
+			// The safety run recorded this only after it found the cycle's
+			// entry order no longer working (or cancelled it) and reconciled
+			// the book flat, so the orders seen so far are over: a broker-side
+			// cancel that the session saw without a journal row ends here.
+			d.closeOrders(event.cycleID)
 			d.positions = append(d.positions, d.positionEvidence(event, 0))
 		}
 	}
+}
+
+// closeOrders ends a cycle's orders seen so far; an order whose intent comes
+// later in event order is open again. The day result is not such proof: it is
+// recorded on a flat, reconciled book also when cancelling the pending entry
+// failed.
+func (d *agentData) closeOrders(cycleID string) {
+	for orderID := range d.orders[cycleID] {
+		d.orders[cycleID][orderID] = true
+	}
+}
+
+// collectOrder follows a cycle's orders of the date: an order is open from
+// its intent or submission, or any state that names it without a terminal
+// state, until a state names it filled or cancelled (the only terminal
+// Broker states). A terminal order stays terminal in any event order.
+func (d *agentData) collectOrder(event agentEvent) {
+	orderID := stringValue(event.details, "client_order_id")
+	if orderID == "" {
+		return
+	}
+	state := event.state
+	if state == "" {
+		state = event.stage
+	}
+	terminal := false
+	switch state {
+	case "order.intent", "order.exit_intent", "agent_entry_submitted", "agent_exit_submitted":
+	case "agent_pending_entry_cancelled":
+		terminal = true
+	case "entry.result", "broker.exit_reconcile", "agent_entry_reconciled", "agent_entry_fill_observed", "agent_exit_reconciled":
+		orderState := stringValue(event.details, "state")
+		terminal = orderState == "filled" || orderState == "cancelled"
+	default:
+		return
+	}
+	if d.orders == nil {
+		d.orders = map[string]map[string]bool{}
+	}
+	orders := d.orders[event.cycleID]
+	if orders == nil {
+		orders = map[string]bool{}
+		d.orders[event.cycleID] = orders
+	}
+	orders[orderID] = orders[orderID] || terminal
+}
+
+// orderPending reports whether a cycle has an order of the date that no
+// state names filled or cancelled: submitted, or of unknown result.
+func (d agentData) orderPending(cycleID string) bool {
+	for _, terminal := range d.orders[cycleID] {
+		if !terminal {
+			return true
+		}
+	}
+	return false
 }
 
 func (d agentData) positionEvidence(event agentEvent, position int) positionEvidence {

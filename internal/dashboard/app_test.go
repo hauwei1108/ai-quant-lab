@@ -42,7 +42,7 @@ func TestAppRequiresGoogleConfigurationAndKeepsHealthPublic(t *testing.T) {
 		t.Fatalf("health=%v err=%v", health, err)
 	}
 
-	response, err = http.Get(server.URL + "/api/today")
+	response, err = http.Get(server.URL + "/api/history/day")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestGoogleLoginCreatesOwnerSessionAndServesFixedModePage(t *testing.T) {
 		t.Fatalf("script status=%d", jsResponse.StatusCode)
 	}
 
-	request, err = http.NewRequest(http.MethodGet, server.URL+"/api/today?trading_date=2026-08-26", nil)
+	request, err = http.NewRequest(http.MethodGet, server.URL+"/api/history/day?trading_date=2026-08-26", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,12 +197,12 @@ func TestGoogleLoginCreatesOwnerSessionAndServesFixedModePage(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("authenticated API status=%d", response.StatusCode)
 	}
-	var today TodayResponse
-	if err = json.NewDecoder(response.Body).Decode(&today); err != nil || today.Mode != ModePaper {
-		t.Fatalf("authenticated API response=%+v err=%v", today, err)
+	var day HistoricalDayResponse
+	if err = json.NewDecoder(response.Body).Decode(&day); err != nil || day.Mode != ModePaper || day.Today.Mode != ModePaper {
+		t.Fatalf("authenticated API response=%+v err=%v", day, err)
 	}
 
-	request, err = http.NewRequest(http.MethodPost, server.URL+"/api/today", strings.NewReader("{}"))
+	request, err = http.NewRequest(http.MethodPost, server.URL+"/api/history/day", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}

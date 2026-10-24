@@ -1,8 +1,10 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { dataStatusLabel, formatClock } from "../format";
+import { ErrorBlock } from "../components";
+import { dataStatusLabel, formatClock, formatEventTime } from "../format";
 import { useSettings } from "../settings";
-import type { APIDataStatus, HistoryRange } from "../types";
+import type { APIDataStatus, APIMeta, HistoryRange } from "../types";
 import { publishPageStatus, type StatusTone } from "./page-status";
+import { runtimeDatabaseSentence, useRuntimeStatus } from "./runtime-status";
 import type { AsyncState } from "./types";
 
 // The phone breakpoint in styles.css: there a trade's detail opens as a dialog instead
@@ -45,34 +47,54 @@ function FetchNotice({ state }: { state: AsyncState<unknown> }) {
 export interface PageStatusInput {
   tone: StatusTone;
   label: string;
+  /** The label of a failed read; "讀取失敗" when omitted. */
+  errorLabel?: string;
   eventLabel?: string;
   eventText?: string | null;
   openCount?: number | null;
 }
 
+// Partial and unknown data are a warning; unavailable and empty carry no data at all.
+export const dataTone = (status: APIDataStatus): StatusTone => (status === "complete" ? "ok" : status === "partial" || status === "unknown" ? "warn" : "unknown");
+
 // A history read's own evidence status (the routes without a position).
 export function historyStatus(data: { data_status: APIDataStatus; available_to: string | null } | null): PageStatusInput | undefined {
   if (!data) return undefined;
-  const label = dataStatusLabel(data.data_status);
-  // Partial and unknown data are a warning; unavailable and empty carry no data at all.
-  const tone: StatusTone = data.data_status === "complete" ? "ok" : data.data_status === "partial" || data.data_status === "unknown" ? "warn" : "unknown";
-  return { tone, label, eventLabel: "資料至", eventText: data.available_to };
+  return { tone: dataTone(data.data_status), label: dataStatusLabel(data.data_status), eventLabel: "資料至", eventText: data.available_to };
 }
 
-function usePublishedStatus(page: string, state: AsyncState<unknown> | undefined, status: PageStatusInput | undefined) {
-  const tone = !state ? "unknown" : state.error ? "error" : status?.tone ?? "unknown";
-  const label = !state ? "本頁不讀取資料" : state.error ? "讀取失敗" : status?.label ?? "讀取中";
-  const eventLabel = state && !state.error ? status?.eventLabel : undefined;
-  const eventText = state && !state.error ? status?.eventText : undefined;
-  const openCount = state && !state.error ? status?.openCount : undefined;
-  const readAt = state?.fetchedAt ?? null;
+// An /api/* read's own evidence status (logs): the newest record it saw.
+export function apiStatus(meta: Pick<APIMeta, "data_status" | "evidence_as_of"> | null): PageStatusInput | undefined {
+  if (!meta) return undefined;
+  return { tone: dataTone(meta.data_status), label: dataStatusLabel(meta.data_status), eventLabel: "最新紀錄", eventText: meta.evidence_as_of === null ? null : formatEventTime(meta.evidence_as_of) };
+}
+
+function usePublishedStatus(page: string, state: AsyncState<unknown>, status: PageStatusInput | undefined) {
+  const tone = state.error ? "error" : status?.tone ?? "unknown";
+  const label = state.error ? status?.errorLabel ?? "讀取失敗" : status?.label ?? "讀取中";
+  const eventLabel = !state.error ? status?.eventLabel : undefined;
+  const eventText = !state.error ? status?.eventText : undefined;
+  const openCount = !state.error ? status?.openCount : undefined;
+  const readAt = state.fetchedAt;
   useEffect(() => {
     publishPageStatus({
-      page, tone, label, readAt, refreshable: Boolean(state),
+      page, tone, label, readAt,
       ...(eventLabel === undefined ? {} : { eventLabel, eventText }),
       ...(openCount === undefined ? {} : { openCount }),
     });
-  }, [page, tone, label, eventLabel, eventText, openCount, readAt, Boolean(state)]);
+  }, [page, tone, label, eventLabel, eventText, openCount, readAt]);
+}
+
+/** Why a read failed beyond its own message: the Runtime database cannot be read (null when it can, or is not known). */
+export function useRuntimeDatabaseNote(): string | null {
+  return useRuntimeStatus().data?.data_sources.runtime_db === "unavailable" ? runtimeDatabaseSentence : null;
+}
+
+// A page's required read failed. When the Runtime database cannot be read either, the
+// message says so, and that this does not mean Paper stopped or is still running.
+export function PageReadError({ message }: { message: string }) {
+  const note = useRuntimeDatabaseNote();
+  return <ErrorBlock message={note ? message + "。" + note : message} />;
 }
 
 // One routed page: only the active route's PageFrame is mounted. FreqUI has no
@@ -91,8 +113,8 @@ export function PageFrame({
   page: string;
   title: string;
   toolbar?: ReactNode;
-  /** The page's data request; omit for pages without one (Settings). */
-  state?: AsyncState<unknown>;
+  /** The page's required read (Settings: the shared /api/status read). */
+  state: AsyncState<unknown>;
   status?: PageStatusInput;
   fill?: boolean;
   children: ReactNode;
@@ -102,7 +124,7 @@ export function PageFrame({
   return (
     <section id={`page-${page}`} className={"page" + (fill ? " page-fill-layout" : "")} data-page={page} aria-labelledby={headingId}>
       <h2 id={headingId} className="sr-only" tabIndex={-1}>{title}</h2>
-      {state && <FetchNotice state={state} />}
+      <FetchNotice state={state} />
       {toolbar && <div className="page-toolbar">{toolbar}</div>}
       {children}
     </section>

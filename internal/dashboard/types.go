@@ -49,36 +49,23 @@ type Config struct {
 	contextCache *runtimeContextCache
 }
 
-// Query is the deliberately read-only interface consumed by the HTTP Handler.
-// Implementations must not mutate Runtime, Broker, Risk, or Evidence state.
-type Query interface {
-	Today(context.Context, string) (TodayResponse, error)
-	Position(context.Context, string) (PositionResponse, error)
-	Trades(context.Context, string, int) (TradesResponse, error)
-	PNL(context.Context, string) (PNLResponse, error)
-	Timeline(context.Context, string) (TimelineResponse, error)
-	SystemStatus(context.Context, string) (SystemStatusResponse, error)
-}
-
 // HistoricalQuery supplies the retained read-only projections. Implementations
 // must use the configured mode's append-only Evidence only; they must not
 // mutate Runtime, Broker, Risk, or trading state.
 type HistoricalQuery interface {
-	HistoryBounds(context.Context) (HistoryBoundsResponse, error)
 	HistoricalPerformance(context.Context, HistoryRequest) (HistoricalPerformanceResponse, error)
 	HistoricalTrades(context.Context, HistoryRequest) (HistoricalTradesResponse, error)
 	HistoricalStrategies(context.Context, HistoryRequest) (HistoricalStrategiesResponse, error)
-	HistoricalOperations(context.Context, HistoryRequest) (HistoricalOperationsResponse, error)
 	HistoricalDay(context.Context, string) (HistoricalDayResponse, error)
 }
 
-// DashboardReadModel is the whole read-only interface at the HTTP seam. The
-// Dashboard now needs both daily and historical projections, so neither is an
-// optional route capability. Implementations must use the configured mode's
-// append-only Evidence only; they must not mutate Runtime, Broker, Risk, or
-// trading state.
+// DashboardReadModel is the read-only interface every adapter at the HTTP seam
+// implements: the historical projections, including the composed day view.
+// The Portfolio, status, logs and Paper session routes are optional
+// capabilities (PortfolioQuery, StatusQuery, LogsQuery, PaperSessionQuery).
+// Implementations must use the configured mode's append-only Evidence only;
+// they must not mutate Runtime, Broker, Risk, or trading state.
 type DashboardReadModel interface {
-	Query
 	HistoricalQuery
 }
 
@@ -153,12 +140,6 @@ type HistoryMeta struct {
 	MissingDates  []string      `json:"missing_dates"`
 	UnknownFields []string      `json:"unknown_fields"`
 	Integrity     IntegrityView `json:"integrity"`
-}
-
-type HistoryBoundsResponse struct {
-	HistoryMeta
-	ObservedDates   []string `json:"observed_dates"`
-	EvidenceSources []string `json:"evidence_sources"`
 }
 
 type HistoricalPerformanceResponse struct {
@@ -311,25 +292,6 @@ type StrategyProfile struct {
 	Exit                string   `json:"exit"`
 	RoundTripCostPoints *float64 `json:"round_trip_cost_points"`
 	EvidenceNote        string   `json:"evidence_note"`
-}
-
-type HistoricalOperationsResponse struct {
-	HistoryMeta
-	Events       []HistoricalOperation `json:"events"`
-	TotalRecords *int                  `json:"total_records"`
-}
-
-type HistoricalOperation struct {
-	ID            string        `json:"id"`
-	TradingDate   string        `json:"trading_date"`
-	CycleID       string        `json:"cycle_id"`
-	Stage         TimelineStage `json:"stage"`
-	OriginalStage string        `json:"original_stage,omitempty"`
-	Status        string        `json:"status"`
-	HumanStatus   string        `json:"human_status"`
-	ErrorCode     string        `json:"error_code,omitempty"`
-	At            time.Time     `json:"at"`
-	Source        string        `json:"source"`
 }
 
 type StrategyPerformance struct {
@@ -557,6 +519,9 @@ type PositionView struct {
 	UnrealizedPNLTWD *float64   `json:"unrealized_pnl_twd"`
 	StopPriceTWD     *float64   `json:"stop_price_twd"`
 	AsOf             *time.Time `json:"as_of"`
+	MarkReason       *string    `json:"mark_reason"`      // null unless the unrealized value is withheld
+	MarkCapturedAt   *time.Time `json:"mark_captured_at"` // the time of the mark that prices a held book; null when flat or unknown
+	MarkBasis        *string    `json:"mark_basis"`       // "account_snapshot" | "observation"; null exactly when mark_captured_at is null
 	Verified         bool       `json:"verified"`
 	Source           string     `json:"source"`
 }
@@ -583,12 +548,6 @@ type TradeView struct {
 	Source         string    `json:"source"`
 	// portfolio marks a trade projected from the Portfolio ledger.
 	portfolio bool
-}
-
-type TradesResponse struct {
-	ResponseMeta
-	Trades      []TradeView `json:"trades"`
-	TotalTrades int         `json:"total_trades"`
 }
 
 type PNLResponse struct {

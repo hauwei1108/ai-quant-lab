@@ -94,7 +94,7 @@ func TestHistoryRoutesMatchPerDateReference(t *testing.T) {
 			handler := Handler(reader)
 			compared := 0
 			for _, query := range historyEquivalenceQueries() {
-				for _, route := range []string{"performance", "trades", "strategies", "operations"} {
+				for _, route := range []string{"performance", "trades", "strategies"} {
 					want := referenceHistoryBody(t, reader, reference, route, query)
 					got := serveEquivalence(t, handler, "/history/"+route+"?"+query)
 					if !bytes.Equal(want, got) {
@@ -121,9 +121,9 @@ func TestHistoryRoutesMatchPerDateReference(t *testing.T) {
 	}
 }
 
-// TestDailyProjectionMatchesPerDateReference covers the daily routes (/today,
-// /position, /trades, /pnl, /timeline, /system-status), which are pure
-// functions of one date's projection, for date-filtered and full acquisitions.
+// TestDailyProjectionMatchesPerDateReference covers the date summary
+// (forDate) that the performance days and /portfolio/positions read, a pure
+// function of one date's projection, for date-filtered and full acquisitions.
 func TestDailyProjectionMatchesPerDateReference(t *testing.T) {
 	for _, variant := range []string{"full", "no_ledger", "broken_chain", "ledger_cutoff_row", "ledger_cutoff_chain"} {
 		t.Run(variant, func(t *testing.T) {
@@ -157,7 +157,7 @@ func TestDailyProjectionMatchesPerDateReference(t *testing.T) {
 func TestEvidenceRouteSlotsBoundProjections(t *testing.T) {
 	reader := openEquivalenceReader(t, historyEquivalenceStore(t, "full"), true)
 	handler := Handler(reader)
-	serveEquivalence(t, handler, "/history/bounds")
+	serveEquivalence(t, handler, warmTarget)
 	session, err := reader.acquireEvidence(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestEvidenceRouteSlotsBoundProjections(t *testing.T) {
 	for _, release := range held[1:] {
 		release()
 	}
-	for _, target := range []string{"/history/bounds", "/history/performance?range=all", "/history/trades?range=7d", "/history/strategies?range=all", "/history/operations?range=all", "/history/day?trading_date=2026-09-17", "/today", "/position", "/trades", "/pnl", "/timeline", "/system-status", "/paper/session?trading_date=2026-09-22&session=day", "/history/day?trading_date=bad", "/history/performance?range=bad", "/today?trading_date=bad"} {
+	for _, target := range []string{"/history/performance?range=all", "/history/trades?range=7d", "/history/strategies?range=all", "/history/day?trading_date=2026-09-17", "/history/day", "/portfolio/positions", "/paper/session?trading_date=2026-09-22&session=day", "/history/day?trading_date=bad", "/history/performance?range=bad"} {
 		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, target, nil))
 		if len(reader.evidenceSlots) != 0 || len(reader.routeSlots) != 0 {
 			t.Fatalf("%s leaked a slot", target)
@@ -226,10 +226,10 @@ func TestEvidenceRouteSlotsBoundProjections(t *testing.T) {
 func TestEvidenceSlotKeepsUncontendedEndedRequestStatus(t *testing.T) {
 	reader := openEquivalenceReader(t, historyEquivalenceStore(t, "full"), true)
 	handler := Handler(reader)
-	targets := []string{"/history/bounds", "/history/performance?range=all", "/history/trades?range=all", "/history/strategies?range=all", "/history/operations?range=all", "/history/day?trading_date=2026-09-18", "/today", "/position", "/trades", "/pnl", "/timeline", "/system-status", "/paper/session?session=day", "/paper/session?trading_date=2026-09-22&session=night"}
+	targets := []string{warmTarget, "/history/performance?range=all", "/history/trades?range=all", "/history/strategies?range=all", "/history/day?trading_date=2026-09-18", "/history/day", "/portfolio/positions", "/paper/session?session=day", "/paper/session?trading_date=2026-09-22&session=night"}
 	for _, warm := range []bool{false, true} {
 		if warm {
-			serveEquivalence(t, handler, "/history/bounds")
+			serveEquivalence(t, handler, warmTarget)
 		}
 		for _, kind := range []string{"deadline", "canceled"} {
 			for _, target := range targets {
@@ -264,15 +264,10 @@ func TestEvidenceSlotReleasedWhenProjectionPanics(t *testing.T) {
 	reader.cache.hooks.project = func() { panic("injected projection failure") }
 	ctx := context.Background()
 	calls := map[string]func(){
-		"today":         func() { _, _ = reader.Today(ctx, "") },
-		"position":      func() { _, _ = reader.Position(ctx, "") },
-		"trades":        func() { _, _ = reader.Trades(ctx, "", 20) },
-		"pnl":           func() { _, _ = reader.PNL(ctx, "") },
-		"timeline":      func() { _, _ = reader.Timeline(ctx, "") },
-		"system-status": func() { _, _ = reader.SystemStatus(ctx, "") },
-		"bounds":        func() { _, _ = reader.HistoryBounds(ctx) },
-		"performance":   func() { _, _ = reader.HistoricalPerformance(ctx, HistoryRequest{Range: HistoryRangeAll}) },
-		"history-day":   func() { _, _ = reader.HistoricalDay(ctx, "2026-09-18") },
+		"positions":   func() { _, _ = reader.PortfolioPositions(ctx) },
+		"trades":      func() { _, _ = reader.HistoricalTrades(ctx, warmRequest) },
+		"performance": func() { _, _ = reader.HistoricalPerformance(ctx, HistoryRequest{Range: HistoryRangeAll}) },
+		"history-day": func() { _, _ = reader.HistoricalDay(ctx, "2026-09-18") },
 	}
 	for name, call := range calls {
 		recovered := func() (value any) {
@@ -332,8 +327,6 @@ func referenceHistoryBody(t *testing.T, reader *Reader, snapshot evidenceSnapsho
 			value, err = reader.historicalTrades(ctx, snapshot, request)
 		case "strategies":
 			value, err = reader.historicalStrategies(ctx, snapshot, request)
-		case "operations":
-			value, err = reader.historicalOperations(ctx, snapshot, request)
 		}
 		if err != nil {
 			t.Fatalf("%s?%s: %v", route, query, err)
@@ -368,18 +361,18 @@ func historyEquivalenceQueries() []string {
 // the equivalence above already pins to the old behaviour.
 func assertHistoryEvidenceInvariants(t *testing.T, handler http.Handler, variant string) {
 	t.Helper()
-	var bounds HistoryBoundsResponse
-	if err := json.Unmarshal(serveEquivalence(t, handler, "/history/bounds"), &bounds); err != nil {
+	var warm HistoricalTradesResponse
+	if err := json.Unmarshal(serveEquivalence(t, handler, warmTarget), &warm); err != nil {
 		t.Fatal(err)
 	}
-	broken := contains(bounds.UnknownFields, "history.runtime_evidence_integrity")
+	broken := contains(warm.UnknownFields, "history.runtime_evidence_integrity")
 	chainBroken := variant == "broken_chain" || variant == "ledger_cutoff_chain"
-	if broken != chainBroken || chainBroken && bounds.DataStatus != APIDataPartial {
-		t.Fatalf("%s: integrity unknown=%v status=%s", variant, broken, bounds.DataStatus)
+	if broken != chainBroken || chainBroken && warm.DataStatus != APIDataPartial {
+		t.Fatalf("%s: integrity unknown=%v status=%s", variant, broken, warm.DataStatus)
 	}
 	cutoff := strings.HasPrefix(variant, "ledger_cutoff")
-	if bounds.Integrity.Ledger == "untrusted" != (cutoff || variant == "broken_chain") {
-		t.Fatalf("%s: ledger integrity %+v", variant, bounds.Integrity)
+	if warm.Integrity.Ledger == "untrusted" != (cutoff || variant == "broken_chain") {
+		t.Fatalf("%s: ledger integrity %+v", variant, warm.Integrity)
 	}
 	if cutoff {
 		var performance HistoricalPerformanceResponse

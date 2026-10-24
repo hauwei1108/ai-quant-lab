@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { colorOf, expect, navLink, openOverviewTab, pill, resolvedColor, rgb, section, test } from "./support";
 
 // Safety semantics: missing evidence is UNKNOWN or —, never 0, flat or complete; cash is
@@ -34,7 +35,7 @@ test("without any reliable day the performance page shows no curve rather than a
   await page.goto("/?scenario=incomplete#/performance");
   await expect(page.locator('[data-section="cumulative"]')).toContainText("尚未有足夠資料繪製成果曲線");
   await expect(page.locator('[data-chart="cumulative-pnl"]')).toHaveCount(0);
-  await expect(page.locator('[data-section="pnl-trend"]')).toContainText("這段期間沒有可靠的每日損益");
+  await expect(page.locator('[data-section="pnl-trend"]')).toContainText("這段期間沒有可靠的損益，不畫長條");
   await expect(page.locator('[data-chart="pnl-trend"]')).toHaveCount(0);
   // The per-day table lists the recorded days with — for their P&L, never 0.
   const dayTags = page.locator('[data-section="periods"] tbody .pnl-tag');
@@ -46,6 +47,26 @@ test("without any reliable day the performance page shows no curve rather than a
   const tags = page.locator(".day-list .pnl-tag");
   await expect(tags.first()).toBeVisible();
   expect(new Set(await tags.allInnerTexts())).toEqual(new Set(["—"]));
+});
+
+test("a week holding an unknown day is never a 0 bar: the label counts it as 未知 and the table reads 未知", async ({ page }) => {
+  // One known day of the 08-17 week becomes unknown; the rest of its week is known.
+  await page.route("**/api/history/performance?*", async route => {
+    const response = await route.fetch();
+    const performance = await response.json();
+    performance.daily = performance.daily.map((point: Record<string, unknown>) => (point.trading_date === "2026-08-19"
+      ? { ...point, data_status: "unknown", day_evidence: "unknown", unknown_reason: "day_not_closed", realized_pnl_twd: null, fees_twd: null, net_realized_pnl_twd: null, cumulative_net_realized_pnl_twd: null }
+      : point));
+    await route.fulfill({ response, json: performance });
+  });
+  await page.goto("/?scenario=completed#/performance");
+  await section(page, "pnl-trend").getByRole("group", { name: "彙總期間" }).getByRole("button", { name: "週" }).click();
+  await expect(page.locator('[data-chart="pnl-trend"]')).toHaveAttribute("aria-label", /未知 1；/);
+  const week = section(page, "periods").locator("tbody tr", { hasText: "2026/08/17–08/21" });
+  await expect(week).toContainText("未知（交易日未結算）");
+  await expect(week.locator("td").nth(1)).toHaveText("未知");
+  await expect(week.locator("td").nth(2)).toHaveText("—");
+  await expect(week).not.toContainText("0 TWD");
 });
 
 test("completed cash stays flat and carries no invented trade", async ({ page }) => {
@@ -216,14 +237,17 @@ test("an unreconciled zero (account not reconciled or an order pending) is not s
   await expect(line.locator(".status-note")).toContainText("不能當成空手");
   await expect(pill(page).locator(".pill-label")).toHaveText("部位未核對");
   await expect(page).toHaveTitle("(—) AI Quant Lab");
-  const position = section(page, "position-detail");
-  await expect(position).toContainText("部位未核對");
-  await expect(position).toContainText("0 口 · 未核對，不能當成空手");
-  await expect(position).not.toContainText("目前沒有部位");
   // The detail does not claim "no trade and no position".
   const detail = section(page, "trade-detail");
   await expect(detail).toContainText("部位 UNKNOWN");
   await expect(detail).not.toContainText("沒有交易，也沒有持倉");
+  // A past day's position panel is the day's session row (today's is the model ledger's book).
+  await page.goto("/?scenario=holding#/day/2026-08-25");
+  await expect(page.locator('[data-page="home"]')).toContainText("回到今天");
+  const position = section(page, "position-detail");
+  await expect(position).toContainText("部位未核對");
+  await expect(position).toContainText("0 口 · 未核對，不能當成空手");
+  await expect(position).not.toContainText("目前沒有部位");
 });
 
 test("an open position that is not reconciled says so in words, not only by the light", async ({ page }) => {
@@ -239,30 +263,93 @@ test("an open position that is not reconciled says so in words, not only by the 
   await expect(page.locator('[data-metric="position"] .status-note')).not.toContainText("核對");
 });
 
-test("a held position whose account Snapshot is stale shows its unrealized P&L as UNKNOWN, never a number", async ({ page }) => {
+// Withholds the held position's unrealized P&L in every daily view of the routed day,
+// as the server does (mark_status.go): mark_reason with the mark's time and kind.
+async function withholdMark(page: Page, mark: { reason: string; captured: string | null; basis: string | null; asOf: string }) {
   await page.route("**/api/history/day?*", async route => {
     const response = await route.fetch();
     const day = await response.json();
     for (const position of [day.today.position, day.position.position, day.session.position]) {
-      Object.assign(position, { unrealized_pnl_twd: null, verified: false, as_of: day.trading_date + "T09:29:59+08:00" });
+      Object.assign(position, { unrealized_pnl_twd: null, verified: false, as_of: day.trading_date + mark.asOf, mark_reason: mark.reason,
+        mark_captured_at: mark.captured && day.trading_date + mark.captured, mark_basis: mark.basis });
     }
     for (const body of [day, day.today, day.position, day.session]) {
       body.unknown_fields = [...new Set([...body.unknown_fields, "position.unrealized_mark", "position.unrealized_pnl_twd"])];
     }
+    day.trades.trades = [];
     await route.fulfill({ response, json: day });
   });
+}
+
+// The position table's and the detail's unrealized P&L: UNKNOWN with its reason, never
+// a number, a TWD amount or a P&L colour.
+async function expectWithheld(page: Page, reason: string | RegExp, absent: Array<string | RegExp>) {
+  const cell = section(page, "position-detail").locator('td[data-label="券商回報未實現"]');
+  const fact = section(page, "trade-detail").locator(".fact").filter({ has: page.locator("dt", { hasText: "券商回報未實現" }) });
+  for (const locator of [cell, fact]) {
+    await expect(locator).toContainText("UNKNOWN");
+    await expect(locator).toContainText(reason);
+    await expect(locator).not.toContainText("TWD");
+    for (const text of absent) await expect(locator).not.toContainText(text);
+  }
+  await expect(cell).toHaveClass(/pnl-flat/);
+  await expect(fact.locator(".fact-value > span")).toHaveClass(/pnl-flat/);
+}
+
+test("a held position whose account snapshot is stale shows its unrealized P&L as UNKNOWN, never a number", async ({ page }) => {
+  await withholdMark(page, { reason: "snapshot_stale", captured: "T09:29:59+08:00", basis: "account_snapshot", asOf: "T09:29:59+08:00" });
+  await page.goto("/?scenario=holding#/day/2026-08-25");
+  await expectWithheld(page, /帳戶快照 \S* ?09:29 已過期，不是目前損益/, []);
+  // The snapshot time is a report, not a reconciliation.
+  await expect(section(page, "position-detail")).toContainText("1（未核對）");
+});
+
+// Each reason on a past day's session table and on the trade detail: the text names
+// the mark only when one exists, by its kind.
+for (const { name, mark, reason, absent } of [
+  { name: "a pending order names no snapshot time", mark: { reason: "pending_order", captured: "T09:29:59+08:00", basis: "account_snapshot", asOf: "T09:29:59+08:00" },
+    reason: "有未完成委託，部位可能正在變動", absent: ["已過期", "快照"] },
+  { name: "a snapshot after now is not current", mark: { reason: "snapshot_after_now", captured: "T09:29:59+08:00", basis: "account_snapshot", asOf: "T09:29:59+08:00" },
+    reason: /帳戶快照 \S* ?09:29 晚於目前時間，不能當成目前損益/, absent: ["已過期"] },
+  // as_of is then the ledger row's time, which prices nothing. Without a mark the position
+  // has no basis, so the text names neither a snapshot nor an observation as the missing one.
+  { name: "a position without a mark names no time and no evidence kind", mark: { reason: "no_snapshot", captured: null, basis: null, asOf: "T10:05:00+08:00" },
+    reason: "沒有可用的帳戶快照或部位觀測", absent: ["部位變動後尚無帳戶快照", "沒有可用的部位觀測時間", /帳戶快照 \S* ?\d{2}:\d{2}/, "時間未知", "10:05"] },
+  { name: "a non-Portfolio observation is named as one", mark: { reason: "snapshot_stale", captured: "T09:29:00+08:00", basis: "observation", asOf: "T09:29:00+08:00" },
+    reason: /觀測 \S* ?09:29 已過期，不是目前損益/, absent: ["帳戶快照"] },
+]) {
+  test(`a withheld unrealized P&L: ${name}`, async ({ page }) => {
+    await withholdMark(page, mark);
+    await page.goto("/?scenario=holding#/day/2026-08-25");
+    await expect(page.locator('[data-page="home"]')).toContainText("回到今天");
+    await expectWithheld(page, reason, absent);
+  });
+}
+
+test("a known unrealized P&L names the snapshot that prices it", async ({ page }) => {
+  await page.goto("/?scenario=holding#/day/2026-08-25");
+  const cell = section(page, "position-detail").locator('td[data-label="券商回報未實現"]');
+  await expect(cell).toContainText("TWD");
+  await expect(cell.locator(".fact-note")).toHaveText(/^帳戶快照 \S* ?\d{2}:\d{2}$/);
+  // Today's lot is priced by the model account's snapshot as well.
   await page.goto("/?scenario=holding");
-  const position = section(page, "position-detail");
-  const unrealized = position.locator('td[data-label="券商回報未實現"]');
-  await expect(unrealized).toContainText("UNKNOWN");
-  await expect(unrealized).toContainText(/帳戶 Snapshot \S* ?09:29 已過期，不是目前損益/);
-  await expect(unrealized).not.toContainText("TWD");
-  await expect(unrealized).toHaveClass(/pnl-flat/);
-  // The Snapshot time is a report, not a reconciliation.
-  await expect(position).toContainText("1（未核對）");
-  const detail = section(page, "trade-detail");
-  await expect(detail).toContainText("UNKNOWN");
-  await expect(detail).toContainText("已過期");
+  const lot = section(page, "position-detail").locator('td[data-label="未實現"]');
+  await expect(lot.locator(".pnl-tag")).toHaveText("+3,680 TWD");
+  await expect(lot.locator(".fact-note")).toHaveText(/^帳戶快照 \S* ?12:36$/);
+});
+
+test("a position whose evidence time is after now is held at most until now", async ({ page }) => {
+  await page.route("**/api/history/day?*", async route => {
+    const response = await route.fetch();
+    const day = await response.json();
+    const now = Date.now();
+    day.session.holding_since = new Date(now - 90.5 * 60_000).toISOString();
+    for (const position of [day.today.position, day.position.position, day.session.position]) position.as_of = new Date(now + 24 * 3_600_000).toISOString();
+    day.trades.trades = [];
+    await route.fulfill({ response, json: day });
+  });
+  await page.goto("/?scenario=holding#/day/2026-08-25");
+  await expect(section(page, "position-detail").locator('td[data-label="持有"]')).toHaveText("1 小時 30 分");
 });
 
 test("a partial trade record that lists no missing field is not called complete", async ({ page }) => {

@@ -8,7 +8,6 @@ import (
 	"iter"
 	"slices"
 	"sort"
-	"time"
 	"unsafe"
 )
 
@@ -31,14 +30,20 @@ import (
 // request fails as unavailable: rows that cannot be checked never become an
 // empty day.
 
-// generationSource is the Evidence source of a historical acquisition.
+// runtimeSource is the Runtime generation part both acquisitions share.
+type runtimeSource struct {
+	reader  *Reader
+	runtime *runtimeGeneration
+}
+
+// generationSource is the Evidence source of a historical acquisition, the
+// only detailSource.
 type generationSource struct {
-	reader     *Reader
-	runtime    *runtimeGeneration
+	runtimeSource
 	operations *operationGeneration // nil when the Operation Log is unavailable
 }
 
-func (s generationSource) runtimeRows() int64 { return s.runtime.chain.cursor.rows }
+func (s runtimeSource) runtimeRows() int64 { return s.runtime.chain.cursor.rows }
 
 func (s generationSource) addObservedDates(add func(string)) {
 	for date := range s.runtime.observed {
@@ -51,7 +56,7 @@ func (s generationSource) addObservedDates(add func(string)) {
 	}
 }
 
-func (s generationSource) runtimeDay(date string) (*runtimeDay, dayInputs) {
+func (s runtimeSource) runtimeDay(date string) (*runtimeDay, dayInputs) {
 	in := dayInputs{belongs: emptyBelongs()}
 	day := s.runtime.days[date]
 	if day == nil {
@@ -156,13 +161,13 @@ func detailTimelineItems(detail *dayDetail, date string) (int, int) {
 	return runtimeItems, operationItems
 }
 
-func (s generationSource) portfolio() *portfolioProjection { return s.runtime.portfolio }
+func (s runtimeSource) portfolio() *portfolioProjection { return s.runtime.portfolio }
 
-func (s generationSource) brokerReports() map[string]brokerProfitLossObservation {
+func (s runtimeSource) brokerReports() map[string]brokerProfitLossObservation {
 	return s.runtime.reports
 }
 
-func (s generationSource) records() []runtimeEvent { return s.runtime.records }
+func (s runtimeSource) records() []runtimeEvent { return s.runtime.records }
 
 func (s generationSource) strategyIdentities() map[string]strategyIdentity {
 	result := map[string]strategyIdentity{}
@@ -184,30 +189,14 @@ func (s generationSource) cycleOperationDate(cycleID string) string {
 	return s.operations.cycleDates[cycleID]
 }
 
-func (s generationSource) timelineStats(date string) (int, time.Time) {
-	items, latest := 0, time.Time{}
-	if day := s.runtime.days[date]; day != nil {
-		items, latest = day.timelineItems, day.timelineLatest
-	}
-	if s.operations != nil {
-		if day := s.operations.days[date]; day != nil {
-			items += day.timelineItems
-			if day.timelineLatest.After(latest) {
-				latest = day.timelineLatest
-			}
-		}
-	}
-	return items, latest
-}
+func (s runtimeSource) ledger() *ledgerFold { return s.runtime.ledger }
 
-func (s generationSource) ledger() *ledgerFold { return s.runtime.ledger }
-
-func (s generationSource) ledgerCycle(cycleID string) bool {
+func (s runtimeSource) ledgerCycle(cycleID string) bool {
 	day := s.runtime.days[portfolioCycleDate(cycleID)]
 	return day != nil && day.ledgerCycles[cycleID] > 0
 }
 
-func (s generationSource) dayResultDate(cycleID string) string { return s.runtime.dayResults[cycleID] }
+func (s runtimeSource) dayResultDate(cycleID string) string { return s.runtime.dayResults[cycleID] }
 
 func (s generationSource) sessionRows(date string) (int, bool) {
 	if s.operations == nil {
@@ -222,14 +211,14 @@ func (s generationSource) sessionRows(date string) (int, bool) {
 }
 
 // calendars is the Reader's calendar set (nil without a Reader).
-func (s generationSource) calendars() *calendarSet {
+func (s runtimeSource) calendars() *calendarSet {
 	if s.reader == nil {
 		return nil
 	}
 	return &s.reader.calendars
 }
 
-func (s generationSource) tailSequence() int64 {
+func (s runtimeSource) tailSequence() int64 {
 	if s.runtime.chain.cursor.rows == 0 {
 		return 0
 	}
@@ -237,9 +226,10 @@ func (s generationSource) tailSequence() int64 {
 }
 
 // dailySource is the Evidence source of a daily acquisition: the Runtime
-// generation and the date's Operation Log rows by the trading_date column.
+// generation and the date's Operation Log rows by the trading_date column. It
+// loads no detailed day.
 type dailySource struct {
-	generationSource
+	runtimeSource
 	date       string
 	operations []operationEvent
 	// sessions is the date's paper-day.session rows, accepted or not
@@ -252,7 +242,7 @@ type dailySource struct {
 }
 
 func newDailySource(r *Reader, gen *runtimeGeneration, date string, operations []operationEvent, sessions int, stray []straySession) dailySource {
-	source := dailySource{generationSource: generationSource{reader: r, runtime: gen}, date: date, operations: operations, sessions: sessions, stray: stray}
+	source := dailySource{runtimeSource: runtimeSource{reader: r, runtime: gen}, date: date, operations: operations, sessions: sessions, stray: stray}
 	for index := range operations {
 		event := &operations[index]
 		if operationEventDate(*event) != date {
@@ -291,30 +281,6 @@ func (s dailySource) day(date string) dayInputs {
 		in.failures.add(&in.operations[index], date)
 	}
 	return in
-}
-
-func (s dailySource) detail(ctx context.Context, date string) (dayInputs, error) {
-	in := s.day(date)
-	budget := &detailBudget{limit: s.reader.cache.dayDetailBudget}
-	timeline, err := s.reader.loadRuntimeDetail(ctx, s.runtime, date, budget)
-	if err != nil {
-		if isDetailMismatch(err) {
-			s.reader.cache.discardRuntime(s.runtime, err.Error())
-		}
-		return dayInputs{}, err
-	}
-	in.detail = &dayDetail{operations: in.operations, timeline: timeline}
-	runtimeItems, _ := detailTimelineItems(&dayDetail{timeline: timeline}, date)
-	want := 0
-	if day := s.runtime.days[date]; day != nil {
-		want = day.timelineItems
-	}
-	if runtimeItems != want {
-		err := detailMismatch(fmt.Sprintf("runtime timeline of %s has %d items, generation %d", date, runtimeItems, want))
-		s.reader.cache.discardRuntime(s.runtime, err.Error())
-		return dayInputs{}, err
-	}
-	return in, nil
 }
 
 // The daily acquisition's Operation Log holds only its date's rows; these
@@ -357,22 +323,6 @@ func (s dailySource) sessionRows(date string) (int, bool) {
 	}
 	stray, known := straySessionRows(s.stray, date, s.calendars())
 	return s.sessions + stray, known
-}
-
-func (s dailySource) timelineStats(date string) (int, time.Time) {
-	items, latest := 0, time.Time{}
-	if day := s.runtime.days[date]; day != nil {
-		items, latest = day.timelineItems, day.timelineLatest
-	}
-	for _, event := range s.dateOperations(date) {
-		if _, ok := operationTimelineStage(event.stage, event.details); ok {
-			items++
-			if event.at.After(latest) {
-				latest = event.at
-			}
-		}
-	}
-	return items, latest
 }
 
 // errDetailMismatch marks rows read on demand that differ from the

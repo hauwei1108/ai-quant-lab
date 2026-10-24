@@ -38,24 +38,6 @@ type strategyUse struct {
 	count    int
 }
 
-// HistoryBounds returns the dates for which this fixed-mode Reader observed
-// persisted Runtime or Operation Log evidence. It deliberately does not
-// infer market-open dates or manufacture zero-value days.
-func (r *Reader) HistoryBounds(ctx context.Context) (HistoryBoundsResponse, error) {
-	snapshot, release, err := r.evidence(ctx, "")
-	if err != nil {
-		return HistoryBoundsResponse{}, err
-	}
-	defer release()
-	dates := snapshot.observedDates()
-	meta := snapshot.boundsMeta(dates)
-	return HistoryBoundsResponse{
-		HistoryMeta:     meta,
-		ObservedDates:   append([]string(nil), dates...),
-		EvidenceSources: snapshot.evidenceSources(),
-	}, ctx.Err()
-}
-
 // HistoricalPerformance returns the Portfolio's realized P&L per exchange
 // trading day of the cycle and aggregate metrics. A day counts only when the
 // trusted ledger proves its net (performance_days.go); from the first unknown
@@ -196,7 +178,7 @@ func (s evidenceSnapshot) currentUnrealized() *float64 {
 	}
 	// Only a snapshot recorded after the last change of the book prices it.
 	account := fold.markSnapshot()
-	switch markStatus(s.now, s.calendars, len(latest.State.Positions), latest.Pending != nil, account) {
+	switch mark, _ := markClassify(s.now, s.calendars, len(latest.State.Positions), latest.Pending != nil, account); mark {
 	case markZeroFlat:
 		return float64Ptr(0)
 	case markKnown, markLastSessionMark:
@@ -441,116 +423,10 @@ func (r *Reader) historicalStrategies(ctx context.Context, snapshot evidenceSnap
 	return result, ctx.Err()
 }
 
-// HistoricalOperations exposes the technical drill-down only.  It is kept
-// separate from Overview-facing responses so internal error codes and source
-// details remain an Operations concern.
-func (r *Reader) HistoricalOperations(ctx context.Context, request HistoryRequest) (HistoricalOperationsResponse, error) {
-	snapshot, release, err := r.evidence(ctx, "")
-	if err != nil {
-		return HistoricalOperationsResponse{}, err
-	}
-	defer release()
-	return r.historicalOperations(ctx, snapshot, request)
-}
-
-func (r *Reader) historicalOperations(ctx context.Context, snapshot evidenceSnapshot, request HistoryRequest) (HistoricalOperationsResponse, error) {
-	window, err := r.resolveHistoryWindow(snapshot, request)
-	if err != nil {
-		return HistoricalOperationsResponse{}, err
-	}
-	dates := window.dates()
-	total := 0
-	days := make([]operationsPageDay, 0)
-	for index, date := range dates {
-		items, latest := snapshot.source.timelineStats(date)
-		if items > 0 {
-			total += items
-			days = append(days, operationsPageDay{date: date, index: index, items: items, latest: latest})
-		}
-	}
-	start, end := historyPagination(request, total)
-	visible, err := snapshot.operationsPage(days, end)
-	if err != nil {
-		return HistoricalOperationsResponse{}, err
-	}
-	visible = visible[start:end]
-	meta := snapshot.historyMeta(window, dates, false)
-	var totalPtr *int
-	if meta.DataStatus != APIDataEmpty && len(dates) > 0 {
-		totalPtr = intPtr(total)
-	}
-	return HistoricalOperationsResponse{HistoryMeta: meta, Events: visible, TotalRecords: totalPtr}, ctx.Err()
-}
-
-// operationsPageDay is a date of the window with timeline items: its position
-// in the window, its item count and its latest item time.
-type operationsPageDay struct {
-	date   string
-	index  int
-	items  int
-	latest time.Time
-}
-
-// operationsPage returns the first want operations of the window in the order
-// of the full listing: every date's timeline concatenated in date order, then
-// stably sorted by time and id, both descending. It loads dates in descending
-// order of their latest item and stops once no unloaded date can place an
-// item among the first want (an unloaded date's items are no later than its
-// latest item, and a tie may sort either way, so equal dates are loaded). The
-// order key (time, id, date position, timeline position) is the stable sort's,
-// so the first want of the loaded dates are the first want overall.
-func (s evidenceSnapshot) operationsPage(days []operationsPageDay, want int) ([]HistoricalOperation, error) {
-	order := append([]operationsPageDay(nil), days...)
-	sort.SliceStable(order, func(i, j int) bool { return order[i].latest.After(order[j].latest) })
-	type ranked struct {
-		operation HistoricalOperation
-		day, item int
-	}
-	top := make([]ranked, 0)
-	less := func(a, b ranked) bool {
-		if !a.operation.At.Equal(b.operation.At) {
-			return a.operation.At.After(b.operation.At)
-		}
-		if a.operation.ID != b.operation.ID {
-			return a.operation.ID > b.operation.ID
-		}
-		if a.day != b.day {
-			return a.day < b.day
-		}
-		return a.item < b.item
-	}
-	for _, day := range order {
-		if want == 0 || len(top) >= want && day.latest.Before(top[want-1].operation.At) {
-			break
-		}
-		if s.canceled() {
-			return nil, s.ctx.Err()
-		}
-		data, err := s.detailUncached(day.date)
-		if err != nil {
-			return nil, err
-		}
-		events := data.timeline()
-		if len(events) != day.items {
-			return nil, fmt.Errorf("%w: timeline of %s changed", ErrDatabaseUnavailable, day.date)
-		}
-		for position, event := range events {
-			top = append(top, ranked{operation: HistoricalOperation{ID: event.ID, TradingDate: day.date, CycleID: event.CycleID, Stage: event.Stage, OriginalStage: event.OriginalStage, Status: event.Status, HumanStatus: humanOperationStatus(event.Status), ErrorCode: event.ErrorCode, At: event.At, Source: event.Source}, day: day.index, item: position})
-		}
-		sort.Slice(top, func(i, j int) bool { return less(top[i], top[j]) })
-		if len(top) > want {
-			top = top[:want]
-		}
-	}
-	result := make([]HistoricalOperation, 0, len(top))
-	for _, item := range top {
-		result = append(result, item.operation)
-	}
-	return result, nil
-}
-
-// HistoricalDay composes the existing daily views with the historical trade
-// shape. It is the drill-down seam for any selected prior trading date.
+// HistoricalDay is the one route for a trading date's daily views: it composes
+// today, position, P&L, timeline, system status and session
+// (composeDailyViews) with the historical trade shape. It is the drill-down
+// seam for any selected trading date.
 func (r *Reader) HistoricalDay(ctx context.Context, tradingDate string) (HistoricalDayResponse, error) {
 	date, err := r.resolveTradingDate(tradingDate)
 	if err != nil {
@@ -681,21 +557,18 @@ func (s evidenceSnapshot) forDate(date string) dashboardData {
 	return data
 }
 
+// errNoDayDetail is a detailed day asked of an acquisition whose source loads
+// none (the daily acquisition). No route asks for one.
+var errNoDayDetail = errors.New("dashboard evidence source loads no detailed day")
+
 // detailForDate is the projection of one date with every row its timeline and
 // session views read. It replaces the date's summary for the rest of the
 // request: both project the same agent data, P&L, completion and failure.
 func (s evidenceSnapshot) detailForDate(date string) (dashboardData, error) {
-	data, err := s.detailUncached(date)
-	if err == nil && s.cache != nil {
-		s.cache.days[date] = data
+	source, ok := s.source.(detailSource)
+	if !ok {
+		return dashboardData{}, errNoDayDetail
 	}
-	return data, err
-}
-
-// detailUncached is detailForDate without keeping the result for the request:
-// the operations page loads dates one after another and keeps only their
-// ranked items.
-func (s evidenceSnapshot) detailUncached(date string) (dashboardData, error) {
 	ctx := s.ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -708,13 +581,16 @@ func (s evidenceSnapshot) detailUncached(date string) (dashboardData, error) {
 			return data, nil
 		}
 	}
-	in, err := s.source.detail(ctx, date)
+	in, err := source.detail(ctx, date)
 	if err != nil {
 		return dashboardData{}, err
 	}
 	data := s.project(date, in)
 	if err := ctx.Err(); err != nil {
 		return dashboardData{}, err
+	}
+	if s.cache != nil {
+		s.cache.days[date] = data
 	}
 	return data, nil
 }
@@ -796,47 +672,6 @@ func (s evidenceSnapshot) hasObservedDate(date string) bool {
 		}
 	}
 	return false
-}
-
-func (s evidenceSnapshot) evidenceSources() []string {
-	sources := []string{}
-	if s.source.runtimeRows() > 0 {
-		sources = append(sources, "runtime_evidence")
-	}
-	if s.operationAvailable {
-		sources = append(sources, "operation_log")
-	}
-	if len(s.cycles) > 0 {
-		sources = append(sources, "runtime_cycles")
-	}
-	sort.Strings(sources)
-	return sources
-}
-
-func (s evidenceSnapshot) boundsMeta(dates []string) HistoryMeta {
-	var from, to *string
-	if len(dates) > 0 {
-		from = stringPtr(dates[0])
-		to = stringPtr(dates[len(dates)-1])
-	}
-	status := APIDataEmpty
-	message := "這段期間沒有可用資料"
-	if len(dates) > 0 {
-		status = APIDataComplete
-		message = "已找到保存的歷史資料"
-		if !s.runtimeChainValid || !s.operationAvailable {
-			status = APIDataPartial
-			message = "部分資料來源不完整；請到 Operations 查看細節"
-		}
-	}
-	unknown := []string{}
-	if !s.runtimeChainValid {
-		unknown = append(unknown, "history.runtime_evidence_integrity")
-	}
-	if !s.operationAvailable {
-		unknown = append(unknown, "history.operation_log")
-	}
-	return HistoryMeta{SchemaVersion: SchemaVersion, Mode: s.mode, Range: HistoryRangeAll, RequestedFrom: valueOrEmpty(from), RequestedTo: valueOrEmpty(to), AvailableFrom: from, AvailableTo: to, DataStatus: status, DataMessage: message, MissingDates: []string{}, UnknownFields: uniqueStrings(unknown), Integrity: s.integrity}
 }
 
 func (s evidenceSnapshot) historyMeta(window historyWindow, dates []string, partialRecords bool, extra ...string) HistoryMeta {
@@ -1549,21 +1384,6 @@ func tradeResult(value float64) string {
 		return "loss"
 	default:
 		return "flat"
-	}
-}
-
-func humanOperationStatus(status string) string {
-	switch strings.ToLower(status) {
-	case "succeeded", "success", "completed":
-		return "已完成"
-	case "failed", "error":
-		return "執行失敗"
-	case "skipped":
-		return "已略過"
-	case "started", "running":
-		return "進行中"
-	default:
-		return "狀態未知"
 	}
 }
 

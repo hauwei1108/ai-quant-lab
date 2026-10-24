@@ -10,17 +10,20 @@ import { PerformancePage } from "./workspace/pages/performance-page";
 import { SettingsPage } from "./workspace/pages/settings-page";
 import { StrategiesPage } from "./workspace/pages/strategies-page";
 import { TradesPage } from "./workspace/pages/trades-page";
+import { publishRuntimeStatus } from "./workspace/runtime-status";
 import { Shell } from "./workspace/shell";
+import type { StatusResponse } from "./types";
 import type { AsyncState } from "./workspace/types";
 import "./styles.css";
 
 // "Today" is the server's current cycle trading day (/api/status clock): it turns to
 // the next trading day at 15:00 and skips holidays, so it is never the browser's civil
 // date. Until the server confirms it (or when the read fails or the calendar is
-// missing) the home page says so and reads no day data.
+// missing) the home page says so and reads no day data. Each settled read is also
+// published for the Runtime status consumers (workspace/runtime-status.ts).
 interface TradingClock {
   today: string | null;
-  read: AsyncState<unknown>;
+  read: AsyncState<StatusResponse>;
 }
 
 const pendingClock: TradingClock = { today: null, read: { data: null, loading: true, error: null, fetchedAt: null } };
@@ -32,10 +35,16 @@ function useTradingClock(nonce: number): TradingClock {
     setClock((current) => ({ ...current, read: { ...current.read, loading: true } }));
     loadStatus(controller.signal)
       .then((status) => {
-        if (!controller.signal.aborted) setClock({ today: status.clock.current_trading_date, read: { data: status, loading: false, error: null, fetchedAt: Date.now() } });
+        if (controller.signal.aborted) return;
+        const read = { data: status, loading: false, error: null, fetchedAt: Date.now() };
+        setClock({ today: status.clock.current_trading_date, read });
+        publishRuntimeStatus(read);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setClock({ today: null, read: { data: null, loading: false, error: "status_unavailable", fetchedAt: null } });
+        if (controller.signal.aborted) return;
+        const read = { data: null, loading: false, error: "status_unavailable", fetchedAt: null };
+        setClock({ today: null, read });
+        publishRuntimeStatus(read);
       });
     return () => controller.abort();
   }, [nonce]);
@@ -107,7 +116,7 @@ function App() {
       ) : route.name === "strategies" ? (
         <StrategiesPage refreshNonce={refreshNonce} />
       ) : route.name === "logs" ? (
-        <LogsPage refreshNonce={refreshNonce} onRefresh={refresh} />
+        <LogsPage date={route.date} refreshNonce={refreshNonce} onRefresh={refresh} />
       ) : (
         <SettingsPage />
       )}
