@@ -105,7 +105,7 @@ Paper 先 `safe-close` 並確認零部位與對帳，主控台關掉 instance �
 
 - 不讀、不改、不停對方的目錄、容器、映像、cron、IAM、Security Group 與自動關機設定。
 - 兩邊共用同一個 Docker daemon，`docker` 群組等同 root：帳號與目錄分開只防誤操作，不是安全隔離，所以研究機永遠不放交易秘密。
-- 研究機是 amd64、Paper 主機是 arm64；研究映像以同一 commit 在研究機另建（`scripts/build-runtime-image.sh --platform linux/amd64 --tag aiql-research-runtime:<sha>`）。跨架構比對以 SHA 與數值容差核對，不假設逐位元相同。
+- 研究機是 amd64、Paper 主機是 arm64；研究映像以同一 commit 在研究機另建（`bash scripts/build-runtime-image.sh --platform linux/amd64 --tag aiql-research-runtime:<sha>`）。跨架構比對以 SHA 與數值容差核對，不假設逐位元相同。
 - 目前只建立帳號與目錄。ai-quant-lab 實際在研究機跑研究要先另提方案：設計資料搬入與研究試驗紀錄寫回 Paper 主機 Development SQLite（`plan-change` 的 `references/artifact-lifecycle.md`），並確認研究機的自動關機怎麼判斷閒置。在那之前研究照舊在 Paper 主機的 Development container 盤後執行。
 
 建立帳號與目錄（Owner 在研究機以 Session Manager 執行）：
@@ -122,7 +122,7 @@ id aiql-research && stat -c '%U %a' /opt/ai-quant-lab-research
 
 Owner 依序執行。每一步的輸出都先看 `status` 與 `error_code`，失敗就停在該步。
 
-1. **建置 Runtime 映像**：在乾淨的 checkout（工作樹等於 HEAD）執行 `scripts/build-runtime-image.sh`。最後一行 JSON 的 `image_id` 就是之後所有命令用的 `<image>`。
+1. **建置 Runtime 映像**：在乾淨的 checkout（工作樹等於 HEAD）執行 `bash scripts/build-runtime-image.sh`。最後一行 JSON 的 `image_id` 就是之後所有命令用的 `<image>`。
 2. **建置 Host 控制包**：`python -B scripts/build-host-control.py --output host-control.tar.gz`（預設本機架構，`--arch amd64|arm64` 可指定）。輸出的 `sha256` 是包的身分；把包解到一個空目錄。
 3. **設定檔草稿**：在解包目錄內寫 `host-control.conf`（第 4、5 步都在這個目錄執行），只有三行、單引號：
 
@@ -137,7 +137,7 @@ Owner 依序執行。每一步的輸出都先看 `status` 與 `error_code`，失
 6. **秘密進 tmpfs**：`sudo aiql-agent-paper refresh-secrets`。
 7. **第一個 Paper**：`sudo aiql-agent-paper bootstrap <image> <第一份 daily Context 的絕對路徑>`（兩個參數都必填）。它從映像抽出並啟動 Host Broker、以模擬帳戶驗證 Shioaji、安裝 Context、啟動 Paper container、建立 Live skeleton、寫指標。已有 Paper 的主機會被拒絕，所以沒有 Context 的安裝無法補救，命令直接回 `bootstrap_context_required`；之後的映像走下方的發布。
 
-   第一份 Context 是 Paper 的範圍與效期，之後每個 Release 的 Context 都由 `prepare-daily` 從活動 Context 推導（範圍與效期沿用，策略名單由 Runtime 依 Repo 的策略狀態重算）。它的內容是 Owner 的決定：Agent 可以起草，Owner 核准後 commit 進 Repo（例如 `workspace/context/`），再把同一份檔案傳給 `bootstrap`。欄位必須剛好是：`daily_context_schema_version` 1、`context_id` `paper-daily-selection`、`task_id`（識別字，通常也是 `paper-daily-selection`）、`mode` `paper`、`status` `active`、`product` `TMF`、`execution_session` `day`、`maximum_total_contracts` 1、`maximum_planned_loss_twd` 4000、`not_before` 與 `expires_at`（RFC 3339，效期要涵蓋要跑的交易日）、`operational_release_id`、`exact_image_digest`（第 1 步的 `image_id`）、`decision_sha256`（`workspace/decisions/2026-09-23-portfolio-runtime-paper-activation.md` 的 SHA-256）、`roster_reference`（`{"path":"workspace/automation/runtime-control/rosters/<名稱>.json","sha256":...}`）、`plan_reference`（`workspace/automation/definitions/paper-day-plan-3.0.0.yaml` 與它的 SHA-256）、`simulation` true、`live_effect` `none`。Roster（`paper_roster_schema_version` 1 與 1 到 16 個策略）的內容同樣由 Owner 核准、核准來源在 Repo 版本化；Runtime 只從主機讀它，所以 Owner 以 root 把同一份檔放在 `/srv/aiql/paper/workspace/automation/runtime-control/rosters/<名稱>.json`（owner `aiql-runtime`；這個目錄是主機工作副本，不進 Git）。`bootstrap` 與 `status` 只核對結構，decision、plan 與 roster 的綁定第一次在 `prepare-daily`／`migrate-daily` 驗證。
+   第一份 Context 是 Paper 的範圍與效期，之後每個 Release 的 Context 都由 `prepare-daily` 從活動 Context 推導（範圍與效期沿用，策略名單由 Runtime 依 Repo 的策略狀態重算）。它的內容是 Owner 的決定：Agent 可以起草，Owner 核准後 commit 進 Repo（例如 `workspace/context/`），再把同一份檔案傳給 `bootstrap`。欄位必須剛好是：`daily_context_schema_version` 1、`context_id` `paper-daily-selection`、`task_id`（識別字，通常也是 `paper-daily-selection`）、`mode` `paper`、`status` `active`、`product` `TMF`、`execution_session` `day`、`maximum_total_contracts` 1、`maximum_planned_loss_twd` 4000、`not_before` 與 `expires_at`（RFC 3339，效期要涵蓋要跑的交易日）、`operational_release_id`、`exact_image_digest`（第 1 步的 `image_id`）、`decision_sha256`（`workspace/decisions/2026-09-23-portfolio-runtime-paper-activation.md` 的 SHA-256）、`roster_reference`（`{"path":"workspace/automation/runtime-control/rosters/<名稱>.json","sha256":...}`）、`plan_reference`（`workspace/automation/definitions/paper-day-plan-3.0.0.yaml` 與它的 SHA-256）、`simulation` true、`live_effect` `none`。Roster（`paper_roster_schema_version` 1 與 1 到 16 個策略）的內容同樣由 Owner 核准、核准來源在 Repo 版本化；Runtime 只從主機讀它，所以 Owner 以 root 把同一份檔放在 `/srv/aiql/paper/workspace/automation/runtime-control/rosters/<名稱>.json`（owner uid 10001，例如 `install -o 10001 -g 10001 -m 0644`：`aiql-runtime` 只是群組，沒有同名使用者；這個目錄是主機工作副本，不進 Git）。`bootstrap` 與 `status` 只核對結構，decision、plan 與 roster 的綁定第一次在 `prepare-daily`／`migrate-daily` 驗證。
 8. **核對**：`sudo aiql-agent-paper status`。第一次 `migrate-daily` 之前還沒有 Portfolio Program，所以頂層是 `status=unknown` 加 `reason`（剛 bootstrap 時是 `context_file_unavailable`；沒有活動 Context 時是 `portfolio_context_unavailable`），這是預期的，不是失敗。頂層不是 `observed` 時整體一律是 UNKNOWN，Runtime 不可恢復；改核對同一份輸出的 `gate_present` 為 false、`timers` 的每個交易 timer 都是 disabled／inactive，以及 `host` 區塊：Paper running healthy、Live created 或 exited（`live_skeleton_stopped=true`）、Host Broker active。
 9. **第一次啟用**：依下方「發布 Portfolio Paper」準備候選並 `migrate-daily`。建議第一次用 `<release-id>/paused-validation-YYYY-MM-DD`，確認後再一般切換。
 
@@ -147,7 +147,7 @@ Dashboard 另行建置與安裝：`docker buildx build --file deploy/container/D
 
 取代原本的 `paper-release.yml`。只發布已合併到 `main` 且 CI 全綠（Repo Guard、Paper Day Check、Dashboard Check）的精確 commit。
 
-1. 在該 commit 的乾淨 checkout 執行 `scripts/build-runtime-image.sh`，記下最後一行 JSON 的 `image_id`、`platform` 與 `source_sha`。可用 `python -B scripts/release-scope.py --base <上一版 commit>` 列出受影響的範圍；它只供盤點，不授權發布。
+1. 在該 commit 的乾淨 checkout 執行 `bash scripts/build-runtime-image.sh`，記下最後一行 JSON 的 `image_id`、`platform` 與 `source_sha`。可用 `python -B scripts/release-scope.py --base <上一版 commit>` 列出受影響的範圍；它只供盤點，不授權發布。
 2. `sudo aiql-agent-paper status`：記錄 `paper_was_active`、完整交易 timer set、目前 image 與 Context。
 3. Host 控制包有變更時，先依「更新 Host 控制包」安裝。
 4. 準備候選（不暫停 Paper）：
