@@ -21,6 +21,7 @@ paths:
 ## Workflow
 
 - GitHub Actions 只做驗證：`repo-guard`、`paper-switch-check`（Paper Day Check）、`dashboard-check`、`paper-validation` 與 `threads-research`。`repo-guard` 的 `image-build` job 在映像建置輸入改變時以 `docker buildx build --platform linux/amd64 --target runtime` 建置 Runtime 映像，不 push、不登入任何 registry。不得新增可部署、可取得雲端憑證或可遠端控制 Paper 主機的 workflow。`.claude/hooks/guard.py` 的 `WORKFLOWS` 表分類每個 workflow 檔，新增檔要先在那裡分類。
+- 為節省 Actions 分鐘數：`repo-guard`、`paper-switch-check`、`dashboard-check` 的 `push` 只在 `main` 觸發，分支改由 `pull_request` 檢查；同一 PR 的新 push 取消舊的執行，`main` 每個 commit 保留自己的執行。`paper-switch-check` 在 push／pull_request 時不重跑 `go-check` 已涵蓋的 Go test 與 vet。
 - Workflow 不得取得或傳遞交易秘密或專用 OpenAI key；這些秘密只在主機依 `rules/security.md` 注入。
 - 改到 Host 控制面（`internal/papercontrol`、`cmd/quant-paper-control`、`deploy/host`）或其他 Paper 控制路徑時，回報完成前執行 `safety-reviewer`；其他 workflow 修改靠測試與 `repo-guard`。
 - 腳本與 workflow 不得使用 `claude -p --bare`，因為它會跳過 hook 與 `CLAUDE.md`。
