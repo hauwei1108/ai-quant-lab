@@ -187,6 +187,10 @@ if str(ROOT) not in sys.path:
 from tools.common.cli_contract import make_envelope as common_make_envelope
 from tools.common.evidence import resolve_relocated_artifact_path
 from tools.backtest.lib import trial_history
+from tools.backtest.lib.exit_reason_summary import (
+    ExitReasonSummaryError,
+    summarize as summarize_exit_reasons,
+)
 from tools.backtest.lib.policy_comparison import compare as compare_frozen_policies
 from tools.backtest.lib.regime_selection_policy import (
     RegimeSelectionPolicyError,
@@ -25640,6 +25644,27 @@ def command_result(args: argparse.Namespace):
     ), 0
 
 
+def command_exit_reasons(args: argparse.Namespace):
+    if not re.fullmatch(r"bt-[a-f0-9]{20}", args.run):
+        raise CliError(2, "artifact_id_invalid", "Backtest Run ID 格式無效")
+    value, path = load_run(args.run)
+    if value.get("execution_status") != "completed" or not isinstance(value.get("result"), dict):
+        raise CliError(2, "run_not_completed", "只能統計已完成的 Backtest Run")
+    try:
+        summary = summarize_exit_reasons(value["result"])
+    except ExitReasonSummaryError as exc:
+        raise CliError(4, exc.code, exc.message) from exc
+    warnings = ["只分組既有往返交易的淨損益，不重算價格、不篩選交易，也不授予 Strategy、Paper 或 Live 資格"]
+    if not summary["exit_reason_complete"]:
+        warnings.append("部分往返交易沒有記錄出場原因，歸入 UNKNOWN")
+    return output(
+        "exit-reasons",
+        data={"run_id": value.get("run_id"), "engine_id": value.get("engine_id"), **summary},
+        evidence=[{"type": "backtest_run", "path": str(path), "sha256": file_hash(path)}],
+        warnings=warnings,
+    ), 0
+
+
 def command_export(args: argparse.Namespace):
     if not re.fullmatch(r"bt-[a-f0-9]{20}", args.run):
         raise CliError(2, "artifact_id_invalid", "Backtest Run ID 格式無效")
@@ -28069,6 +28094,9 @@ def build_parser():
     result = commands.add_parser("result")
     result.add_argument("--run", required=True)
     result.set_defaults(handler=command_result, label="result")
+    exit_reasons = commands.add_parser("exit-reasons")
+    exit_reasons.add_argument("--run", required=True)
+    exit_reasons.set_defaults(handler=command_exit_reasons, label="exit-reasons")
     export = commands.add_parser("export")
     export.add_argument("--run", required=True)
     export.add_argument("--chunk", required=True, type=int)
