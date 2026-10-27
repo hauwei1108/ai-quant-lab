@@ -37,6 +37,13 @@ store; a cold build holds the single Evidence slot until it ends, and a history
 request that arrives first waits for it (up to its deadline) instead of
 starting another.
 
+The Runtime's own record of a definitive chain failure (`<db>.chain-invalid.json`
+beside the database, kept until the Owner repairs the data and removes it)
+overrules this verification. While it stands, or cannot be checked, every route
+and /status report the chain untrusted and add runtime_event_chain_invalid, even
+when the rows verify on their own: a truncated chain, rebuilt from its first
+row, does (internal/dashboard/chain_record.go).
+
 A generation keeps derived structures, not rows: per Runtime row its sequence
 and digest prefix; the rows other than Portfolio ledger events; the Portfolio
 ledger fold (below); per date the aggregates the views read; and per Operation Log

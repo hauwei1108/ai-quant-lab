@@ -56,6 +56,7 @@ func TestTrialCommitCleanupNeverRollsBackOrRestartsOwnerPause(t *testing.T) {
 			}
 			p.d.processStopped = func(recoveryObject) (bool, error) { return true, nil }
 			p.f.calls = nil
+			releases, applies := p.releases, p.applies
 			result, err := p.d.RecoverRelease(context.Background(), recoveryTestImage)
 			if scenario == "held_position" {
 				if err == nil || result["committed"] != true || !recoveryExists(p.d.pendingPath) {
@@ -64,8 +65,11 @@ func TestTrialCommitCleanupNeverRollsBackOrRestartsOwnerPause(t *testing.T) {
 			} else if err != nil || result["cleanup_required"] != false || recoveryExists(p.d.pendingPath) {
 				t.Fatal(result, err)
 			}
+			if p.releases != releases || p.applies != applies {
+				t.Fatal("cleanup released or applied the Paper image")
+			}
 			for _, c := range p.f.calls {
-				if c.Name == p.d.cfg.HostControl || c.Name == "systemctl" && recoveryHas([]string{"enable", "disable", "stop", "start", "daemon-reload"}, c.Args[0]) {
+				if c.Name == "systemctl" && recoveryHas([]string{"enable", "disable", "stop", "start", "daemon-reload"}, c.Args[0]) {
 					t.Fatal("cleanup mutated protection", c.Args)
 				}
 			}

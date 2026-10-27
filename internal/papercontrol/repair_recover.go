@@ -30,8 +30,12 @@ func (r *Recovery) repairImage(ctx context.Context, image string) error {
 	if err = r.saveRepairOperation(); err != nil {
 		return fail("repair_release_terminal_unknown")
 	}
-	if _, err = r.command(ctx, []string{r.cfg.HostControl, "apply-paper-image", image}, "repair_release_terminal_unknown", 600*time.Second); err != nil {
-		return err
+	applyCtx, cancel := context.WithTimeout(ctx, 600*time.Second)
+	err = applyPaper(d, applyCtx, image, false)
+	cancel()
+	if err != nil {
+		// Any failure keeps the saved intent for the Owner's recovery path.
+		return fail("repair_release_terminal_unknown")
 	}
 	r.repairOperation["image_mutation_pending"] = false
 	if err = r.saveRepairOperation(); err != nil {
@@ -104,7 +108,7 @@ func (r *Recovery) recoverRepair(ctx context.Context, encoded string) (RecoveryR
 	if err != nil || !bytes.Equal(current, source) && !bytes.Equal(current, selected.contextRaw) {
 		return nil, fail("repair_active_context_changed")
 	}
-	image, err := r.command(ctx, []string{"docker", "inspect", "--format", "{{.Config.Image}}", r.cfg.Paper}, "repair_image_changed", 3*time.Second)
+	image, err := r.command(ctx, []string{"docker", "inspect", "--format", "{{.Image}}", r.cfg.Paper}, "repair_image_changed", 3*time.Second)
 	if err != nil || string(image) != body["image_digest"] && string(image) != body["target_image_digest"] {
 		return nil, fail("repair_image_changed")
 	}

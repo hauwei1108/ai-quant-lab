@@ -2,27 +2,14 @@ name: Paper Validation Batch
 
 on:
   workflow_dispatch:
-    inputs:
-      run_aws:
-        description: Also run the bounded read-only checks on the paused Paper Runtime
-        required: false
-        default: false
-        type: boolean
-      expected_image_digest:
-        description: Required for AWS; exact sha256 digest of the deployed Paper image
-        required: false
-        type: string
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   offline:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    outputs:
-      object_key: ${{ steps.binding.outputs.object_key }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
@@ -38,18 +25,6 @@ jobs:
           rm "$RUNNER_TEMP/aiql-host-joined.test" "$RUNNER_TEMP/aiql-private-host.test"
       - name: Run every independent offline group
         run: python -B scripts/check-paper.py --json
-      - name: Validate the exact AWS target
-        id: binding
-        if: inputs.run_aws
-        env:
-          EXPECTED: ${{ inputs.expected_image_digest }}
-        run: |
-          [[ "$EXPECTED" =~ ^sha256:([a-f0-9]{64})$ ]]
-          printf 'object_key=portfolio-validation-%s\n' "${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
-  same-runtime:
-    needs: offline
-    if: inputs.run_aws
-    uses: ./.github/workflows/cloud-operations.yml
-    with:
-      action: agent-paper-rehearse
-      object_key: ${{ needs.offline.outputs.object_key }}
+      # The same-Runtime rehearsal on the paused Paper host is the Owner's
+      # `aiql-agent-paper rehearse portfolio-validation-<image hex>` on that host
+      # (docs/operations/local-paper-host.md); no workflow reaches the host.

@@ -4,7 +4,8 @@ created_at: 2026-08-14T11:01:51+08:00
 reported_by: Validation Agent
 workflow: foreign-positioning-paper-readiness
 step: independent historical Validation for both surviving strategies
-status: open
+status: resolved
+resolved_at: 2026-10-21
 ---
 
 # Backtest CLI does not accept the active Validation Policy
@@ -31,3 +32,7 @@ Do not declare the old policy active, hand-edit a Validation artifact, reuse ano
 4. Run formal AWS Development Backtests and Validation, then record each decision through Strategy CLI.
 
 This task does not authorize a platform change, Paper activation, orders, Automation or Live effects.
+
+## Resolution
+
+2026-10-21: `backtest validate` accepts `strategy-validation-policy` 2.1.0 (`workspace/decisions/2026-10-21-architecture-review-remediation.md`, B6). The CLI checks that the policy file's `historical_validation` effects are the ones its evaluator applies and binds the file's SHA-256 into the Validation record; the Experimental Paper forward-count semantics are outside `backtest validate`. The frozen Plans and AWS Development reruns listed above remain research work.

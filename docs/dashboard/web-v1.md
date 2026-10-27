@@ -271,10 +271,11 @@ Dashboard binary. The fixed mode, Google owner-only authentication and GET-only
 same-origin API remain enforced in Go. The five pages share one explicit
 TypeScript/Go fixture contract; no browser-side financial ledger is maintained.
 
-The Docker runner mounts Paper runtime/operation databases read-only. Operation
-Log writers retain SQLite WAL/SHM files using PERSIST_WAL so a read-only mount
-can query after the last writer closes. Checkpointing and append-only evidence
-remain unchanged; the reader does not mark a changing database immutable.
+The Docker runner mounts Paper runtime/operation databases read-only. The
+Runtime and Operation Log writers run SQLite in WAL mode; a read-only mount can
+query while the WAL shared-memory sidecar exists, which the probe below ensures.
+Checkpointing and append-only evidence remain unchanged; the reader does not
+mark a changing database immutable.
 Before the Dashboard starts, the runner performs one mode=ro schema probe inside
 the writable Paper container so SQLite can establish the live Runtime WAL shared
 memory sidecar. The Dashboard itself still receives only the read-only mount;
@@ -285,9 +286,9 @@ with dashboard_unavailable and reports `data_source=unavailable` on /healthz
 until the store opens (issue #102). If the Program/strategy configuration mounts
 are unavailable, /healthz reports `configuration=unavailable`.
 
-The release pulls the exact image as root. The unit keeps ProtectHome, so the
-runner never pulls: a missing image stops it with a path_missing journal reason
-until the next dashboard release. A never-started `aiql-dashboard-image-pin`
+The release uses the exact image the Owner built and loaded on the host; nothing
+is pulled (every create and run uses --pull never). A missing image stops the
+runner with a path_missing journal reason until the next dashboard release. A never-started `aiql-dashboard-image-pin`
 container keeps the image referenced so a Host image prune during a Paper release
 cannot remove it while the Dashboard is down. There is no start limit
 (StartLimitIntervalSec=0 in [Unit]); RestartSec=30s paces retries, so a hit limit
@@ -307,15 +308,20 @@ current state file, not the original candidate's initial phase.
 
 ## Verification
 
-Use the three repository-root commands documented in frontend/README.md:
-node scripts/dashboard.mjs preview, check, and release. Push/PR CI runs the same
+Use the repository-root commands documented in frontend/README.md:
+node scripts/dashboard.mjs preview, check, build and probe. Push/PR CI runs the same
 check against four synthetic browser scenarios and the scoped Go Dashboard API.
 Checks stop on failure and do not use AWS or trading state. Production artifact
 checks exclude preview data and code.
 
-Dashboard release builds the selected source, transfers its exact digest to the
-existing Dashboard-only deployer, and checks its terminal result and unchanged
-Paper fingerprint. It does not pause Paper or establish a completed trading day.
+Dashboard release is the Owner's on the Paper host: build the image from a clean
+checkout of a committed revision (docker buildx build --file
+deploy/container/Dockerfile --target dashboard --load -t aiql-dashboard:local .,
+then docker image inspect --format '{{.Id}}' aiql-dashboard:local), then run
+sudo aiql-agent-paper release-dashboard <image ID>. It replaces only the
+Dashboard's unit, runner and pointer, proves the Paper fingerprint unchanged and
+restores the previous Dashboard on failure. It does not pause Paper or establish
+a completed trading day.
 
 After a release, node scripts/dashboard.mjs probe checks the public site the way
 an anonymous visitor sees it, with GET requests and no cookie or credential. It

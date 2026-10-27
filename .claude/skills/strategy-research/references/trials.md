@@ -8,7 +8,7 @@
 
 ## 正式紀錄在哪
 
-- AWS Development 的 `backtest run` 把成功與完整性失敗 Run 的最小摘要，追加到 AWS 上的 append-only SQLite（`/var/lib/aiql/research-trials.sqlite3`），與可丟棄的回測明細分開。它不寫 Paper／Live 資料庫、不改策略狀態；保存失敗會明確回報，不覆寫既有 Run。
+- Development 環境的 `backtest run` 把成功與完整性失敗 Run 的最小摘要，追加到 Paper 主機 Development 容器內的 append-only SQLite（`/var/lib/aiql/research-trials.sqlite3`），與可丟棄的回測明細分開。它不寫 Paper／Live 資料庫、不改策略狀態；保存失敗會明確回報，不覆寫既有 Run。
 - 清除回測明細不會遺失正式紀錄。
 - 本機探索不建立永久 SQLite。`--trial-ledger <path>` 只用於有界 QA，工作結束後由產生它的工作移除。
 

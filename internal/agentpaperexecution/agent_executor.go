@@ -13,6 +13,7 @@ import (
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	traderuntime "github.com/hauwei1108/ai-quant-lab/internal/runtime"
 )
 
@@ -31,6 +32,10 @@ type AgentExecutorConfig struct {
 	RoundTripCostsTWD     float64
 	EligibleStrategyStage string
 	OpeningGapFilter      string
+	// EntryGuard runs at the start of Open, before the opening observation and
+	// any Broker order call; an error refuses the entry. Risk reduction (close,
+	// recovery, adoption of a verified position) never consults it.
+	EntryGuard func(context.Context) error
 }
 
 // AgentExecutor adapts the strategy-neutral Session controller to the existing
@@ -92,6 +97,12 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 	month, monthErr := time.Parse("200601", execution.Contract)
 	if execution.ExecutionDate != decision.TradingDate || monthErr != nil || month.Format("200601") != execution.Contract || decision.Signal.HasOpeningGapGuard() != (e.config.OpeningGapFilter == "required") || e.config.OpeningGapFilter == "none" && decision.Signal.Execution == nil {
 		return 0, ErrInvalidRequest
+	}
+	if e.config.EntryGuard != nil {
+		if err := e.config.EntryGuard(ctx); err != nil {
+			e.record("risk.entry_guard", "failed", opsruntime.EvidenceRefusalCode(err), nil)
+			return 0, fmt.Errorf("entry refused: %w", err)
+		}
 	}
 	e.record("market.opening_observation", "started", "", nil)
 	observation, err := e.config.Broker.OpeningObservation(ctx, "TMFR1", decision.TradingDate)

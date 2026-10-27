@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 
@@ -96,7 +97,7 @@ func TestRecordAgentEODSafetyEvidenceTerminalsFailedBrokerAttempt(t *testing.T) 
 	now := time.Date(2026, 8, 21, 8, 35, 0, 0, agentTaipei())
 	config, dbPath := newFailedSafetyConfig(t, now)
 	safetyErr := errors.New("broker state unknown")
-	if err := recordAgentEODSafetyEvidence(ctx, config, loadAgentPaperPlan(t), "agent-paper-20260821", "tmf-agent-paper-canary-operational-release", now, &AgentEODSafetyResult{TradingDate: "2026-08-21", Simulation: true, LiveEffect: "none"}, &deferredAgentJournal{}, safetyErr); err != nil {
+	if err := recordAgentEODSafetyEvidence(ctx, config, loadAgentPaperPlan(t), "agent-paper-20260821", "daily-selection", now, &AgentEODSafetyResult{TradingDate: "2026-08-21", Simulation: true, LiveEffect: "none"}, &deferredAgentJournal{}, safetyErr); err != nil {
 		t.Fatal(err)
 	}
 
@@ -131,7 +132,7 @@ func TestRepeatedSafetyArchivesNewEvidenceWithoutRewritingPriorTerminal(t *testi
 		if attempt == 0 {
 			safetyErr = errors.New("first safety attempt failed")
 		}
-		if err := recordAgentEODSafetyEvidence(ctx, config, loadAgentPaperPlan(t), "agent-paper-20260821", "tmf-agent-paper-canary-operational-release", at, &result, journal, safetyErr); err != nil {
+		if err := recordAgentEODSafetyEvidence(ctx, config, loadAgentPaperPlan(t), "agent-paper-20260821", "daily-selection", at, &result, journal, safetyErr); err != nil {
 			t.Fatal(err)
 		}
 		if result.ExecutionCleanupReady != (attempt == 1) {
@@ -172,7 +173,7 @@ func TestRunAgentEODSafetyPreservesEachSafetyStageFailureAndTerminalsEvidence(t 
 				if stage == "broker_create" {
 					return nil, sentinel
 				}
-				return &failingAgentSafetyBroker{stage: stage, sentinel: sentinel, now: now}, nil
+				return &ownedSafetyBroker{agentSafetyBroker: &failingAgentSafetyBroker{stage: stage, sentinel: sentinel, now: now}, owner: dailyExecutionOwner(t, config, now)}, nil
 			}
 			if _, err := RunAgentEODSafety(context.Background(), config); !errors.Is(err, sentinel) {
 				t.Fatalf("error=%v, want preserved %v", err, sentinel)
@@ -230,6 +231,52 @@ func TestPerformAgentEODSafetyAcceptsSnapshotCapturedAfterInvocationStart(t *tes
 	}
 }
 
+// The no-Context failure safety builds its Broker from this identity; an empty
+// or malformed value would silently disable the only flatten path that works
+// after recovery removed the Context.
+func TestContextUnavailableIdentityIsABrokerExecutionOwner(t *testing.T) {
+	// tools/broker/bin/broker.py (execution-submit) accepts an execution owner
+	// matching this rule; the Risk side only requires a non-empty identity and
+	// is exercised by TestFailureSafetyClosesVerifiedStalePositionWithoutActiveContext.
+	if owner := regexp.MustCompile(`^[A-Za-z0-9._:-]{1,127}$`); !owner.MatchString(contextUnavailableTaskID) {
+		t.Fatalf("task id %q is not a Broker execution owner", contextUnavailableTaskID)
+	}
+	if contextUnavailableStrategyID == "" || contextUnavailableStrategyVersion == "" || contextUnavailableStrategyStage != "paper" {
+		t.Fatalf("strategy identity %q@%q stage %q", contextUnavailableStrategyID, contextUnavailableStrategyVersion, contextUnavailableStrategyStage)
+	}
+	root := t.TempDir()
+	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), CycleID: "agent-paper-20260824", TaskID: contextUnavailableTaskID, HostTool: &fakeHostTool{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if broker.ExecutionTaskID() != contextUnavailableTaskID {
+		t.Fatalf("task id=%q", broker.ExecutionTaskID())
+	}
+}
+
+func TestSessionEntryGuardRefusesOnlyWhileTheEvidenceIsInvalid(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "runtime.sqlite3")
+	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: dbPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	guard := sessionEntryGuard(dbPath)
+	if err := guard(ctx); err != nil {
+		t.Fatalf("a verified chain must admit the entry: %v", err)
+	}
+	if err := opsruntime.InvalidateChainMark(dbPath, "test: recorded invalid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := guard(ctx); !errors.Is(err, opsruntime.ErrEventChainInvalid) {
+		t.Fatalf("a recorded invalid chain must refuse the entry as invalid evidence: %v", err)
+	}
+	if err := sessionEntryGuard(filepath.Join(t.TempDir(), "missing.sqlite3"))(ctx); err == nil || errors.Is(err, opsruntime.ErrEventChainInvalid) {
+		t.Fatalf("an unreadable database must refuse the entry without claiming the evidence is invalid: %v", err)
+	}
+}
+
 func TestFailureSafetyClosesVerifiedStalePositionWithoutActiveContext(t *testing.T) {
 	now := time.Date(2026, 9, 7, 10, 31, 0, 0, agentTaipei())
 	repositoryRoot, err := filepath.Abs(filepath.Join("..", ".."))
@@ -249,7 +296,7 @@ func TestFailureSafetyClosesVerifiedStalePositionWithoutActiveContext(t *testing
 		WorkspaceRoot:      filepath.Join(repositoryRoot, "workspace"),
 		DBPath:             filepath.Join(t.TempDir(), "runtime.sqlite3"),
 		TaskContextPath:    filepath.Join(t.TempDir(), "missing-runtime-context.json"),
-		RunningImageDigest: "test.invalid/aiql@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		RunningImageDigest: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		FailureTriggered:   true,
 		OperationLog:       trace,
 		OperationMode:      "paper",
@@ -289,7 +336,13 @@ func TestFailureSafetyStillReducesRiskAfterDailyDeadline(t *testing.T) {
 				config.TaskContextPath = filepath.Join(t.TempDir(), "missing.json")
 			}
 			broker := &recordingBroker{snapshots: []AccountSnapshot{snapshotFixture(now, -1, 0), snapshotFixture(now, -1, 0), snapshotFixture(now, -1, 0), snapshotFixture(now, 0, 0), snapshotFixture(now, 0, 0)}}
-			config.newSafetyBroker = func(ShioajiBrokerConfig) (agentSafetyBroker, error) { return broker, nil }
+			var safetyBroker agentSafetyBroker = broker
+			if !missingContext {
+				// A valid daily Context attributes the verified position to the
+				// execution owner the Broker recorded for it.
+				safetyBroker = &ownedSafetyBroker{agentSafetyBroker: broker, owner: dailyExecutionOwner(t, config, now)}
+			}
+			config.newSafetyBroker = func(ShioajiBrokerConfig) (agentSafetyBroker, error) { return safetyBroker, nil }
 			result, err := RunAgentEODSafety(context.Background(), config)
 			if !result.Flattened || !result.Reconciled || len(broker.orders) != 1 || broker.orders[0].PositionEffect != Close {
 				t.Fatalf("result=%+v orders=%+v err=%v", result, broker.orders, err)
@@ -444,8 +497,28 @@ func seedAgentPaperRelease(t *testing.T, dbPath, releaseID string, now time.Time
 	}
 }
 
+// newFailedSafetyConfig is a valid daily-selection Context (the shared fixture,
+// with its validity window moved around now; nothing binds the Context file by
+// digest) plus a canonical database that knows the Context's release, for the
+// failure-safety tests that need formal Evidence after a safety attempt.
 func newFailedSafetyConfig(t *testing.T, now time.Time) (AgentSessionConfig, string) {
 	t.Helper()
+	root, contextPath, image, _ := dailyRuntimeFixture(t)
+	raw, err := os.ReadFile(contextPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contextValue agentpaper.DailyRuntimeContext
+	if err = json.Unmarshal(raw, &contextValue); err != nil {
+		t.Fatal(err)
+	}
+	contextValue.NotBefore, contextValue.ExpiresAt = now.Add(-time.Hour), now.Add(48*time.Hour)
+	if raw, err = json.Marshal(contextValue); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(contextPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	dbPath := filepath.Join(t.TempDir(), "runtime.sqlite3")
 	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: dbPath})
 	if err != nil {
@@ -454,33 +527,8 @@ func newFailedSafetyConfig(t *testing.T, now time.Time) (AgentSessionConfig, str
 	if err = store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	const releaseID = "agent-paper-failed-safety-test"
-	seedAgentPaperRelease(t, dbPath, releaseID, now)
-	repositoryRoot, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	const imageSHA = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	imageDigest := "test.invalid/aiql@sha256:" + imageSHA
-	contextValue := agentpaper.RuntimeContext{
-		SchemaVersion: 3, ContextID: "tmf-agent-paper-canary", Version: "1.3.0", TaskID: "tmf-agent-paper-canary-operational-release",
-		Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000,
-		EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0,
-		NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(24 * time.Hour), OperationalReleaseID: releaseID, ExactImageDigest: imageDigest,
-		DecisionSHA256:            digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "decisions", "2026-08-24-aws-codex-agent-paper-schedule.md")),
-		PremarketDefinitionSHA256: digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-premarket.yaml")),
-		IntradayDefinitionSHA256:  digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-intraday.yaml")),
-		DayPlanSHA256:             digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "tmf-agent-paper-day-plan-2.0.0.yaml")),
-	}
-	raw, err := json.Marshal(contextValue)
-	if err != nil {
-		t.Fatal(err)
-	}
-	contextPath := filepath.Join(t.TempDir(), "agent-paper-runtime-context.json")
-	if err = os.WriteFile(contextPath, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return AgentSessionConfig{RepositoryRoot: repositoryRoot, WorkspaceRoot: filepath.Join(repositoryRoot, "workspace"), DBPath: dbPath, TaskContextPath: contextPath, RunningImageDigest: imageDigest, FailureTriggered: true}, dbPath
+	seedAgentPaperRelease(t, dbPath, contextValue.OperationalReleaseID, now)
+	return AgentSessionConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), DBPath: dbPath, TaskContextPath: contextPath, RunningImageDigest: image, FailureTriggered: true}, dbPath
 }
 
 func digestTestFile(t *testing.T, path string) string {
@@ -499,9 +547,35 @@ func loadAgentPaperPlan(t *testing.T) paperday.Plan {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, _, err := paperday.Load(repositoryRoot)
+	plan, _, err := paperday.LoadDaily(repositoryRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return plan
+}
+
+// ownedSafetyBroker reports the execution owner a real Broker would have bound
+// from its execution evidence, so a valid daily Context can attribute the
+// verified position to its strategy.
+type ownedSafetyBroker struct {
+	agentSafetyBroker
+	owner string
+}
+
+func (b *ownedSafetyBroker) BindExecutionOwner(context.Context) error { return nil }
+func (b *ownedSafetyBroker) ExecutionTaskID() string                  { return b.owner }
+
+// dailyExecutionOwner is the execution task identity of the first roster
+// strategy of the daily Context that config points at.
+func dailyExecutionOwner(t *testing.T, config AgentSessionConfig, now time.Time) string {
+	t.Helper()
+	execution, _, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := execution.ForDecision(agentpaper.Decision{Action: agentpaper.ActionEnter, Strategy: execution.DailyStrategies()[0].Strategy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return selected.TaskID()
 }

@@ -2107,7 +2107,12 @@ def command_admit_provisional(args: argparse.Namespace):
     assessment=artifact.get("assessment")
     if expected!=assessment or expected.get("status")!="pending" or expected.get("strategy_id")!=args.id or expected.get("version")!=args.version or expected.get("frozen_contract_sha256")!=expected.get("data_contract_reference",{}).get("sha256"):
         raise CliError(5,"provisional_assessment_mismatch","Admission 不符合來源的既有規則")
-    evidence=bound(expected.get("aws_development_evidence_reference"),"AWS evidence")
+    # The frozen rerun's environment names its reference: development since
+    # 2026-10-22, aws_development for the evidence recorded before.
+    environment=expected.get("evidence_environment")
+    if environment not in {"development","aws_development"}:
+        raise CliError(5,"provisional_assessment_mismatch","凍結重跑不是 Development 環境")
+    evidence=bound(expected.get(environment+"_evidence_reference"),"Development evidence")
     contract=bound(expected.get("data_contract_reference"),"Frozen safety contract")
     signal=bound(expected.get("paper_signal_config_reference"),"Frozen signal config")
     subject=evidence.get("frozen_subject",{})
@@ -2148,20 +2153,20 @@ def command_admit_provisional(args: argparse.Namespace):
     for metrics in (baseline,stress):
         count=metrics.get("round_trips")
         if not isinstance(count,int) or isinstance(count,bool) or count<0:
-            raise CliError(5,"provisional_frozen_evidence_mismatch","AWS 交易次數須為非負整數")
+            raise CliError(5,"provisional_frozen_evidence_mismatch","Development 交易次數須為非負整數")
     def result_twd(metrics,key,allow_empty=False):
         if key not in metrics:
-            raise CliError(5,"provisional_frozen_evidence_mismatch","AWS 結果缺少指標，不得視為零")
+            raise CliError(5,"provisional_frozen_evidence_mismatch","Development 結果缺少指標，不得視為零")
         value=metrics[key]
         if value is None and allow_empty: return None
         if not isinstance(value,(int,float)) or isinstance(value,bool) or not math.isfinite(value):
-            raise CliError(5,"provisional_frozen_evidence_mismatch","AWS 結果指標無效")
+            raise CliError(5,"provisional_frozen_evidence_mismatch","Development 結果指標無效")
         return value*10
     baseline_net=result_twd(baseline,"net_pnl_points")
     stress_net=result_twd(stress,"net_pnl_points")
     without_winner=result_twd(stress,"net_without_largest_winner_points",expected["complete_round_trips"]==0)
     risk=contract.get("risk",{})
-    if (evidence.get("environment")!="aws_development" or evidence.get("integrity",{}).get("data_integrity_passed") is not True
+    if (evidence.get("environment")!=environment or evidence.get("integrity",{}).get("data_integrity_passed") is not True
         or evidence.get("frozen_subject",{}).get("hypothesis_sha256")!=candidate.get("research_lineage",{}).get("hypothesis_fingerprint")
         or baseline.get("round_trips")!=expected["complete_round_trips"] or stress.get("round_trips")!=expected["complete_round_trips"]
         or baseline_net!=expected["normal_cost_net_twd"] or stress_net!=expected["stress_cost_net_twd"]
@@ -2171,7 +2176,7 @@ def command_admit_provisional(args: argparse.Namespace):
         or risk.get("protective_stop_points")!=stop
         or risk.get("stress_cost_buffer_twd",0)<80 or risk.get("protective_stop_points",0)*10+risk.get("stress_cost_buffer_twd",0)!=expected["frozen_planned_loss_twd"]
         or risk.get("maximum_planned_loss_twd")!=expected["frozen_planned_loss_twd"] or risk.get("absolute_paper_cap_twd")!=4000 or risk.get("simulation") is not True or risk.get("live_effect")!="none"):
-        raise CliError(5,"provisional_frozen_evidence_mismatch","AWS 結果、策略版本或凍結風險不一致")
+        raise CliError(5,"provisional_frozen_evidence_mismatch","Development 結果、策略版本或凍結風險不一致")
     replayed=state.get("stage")=="provisional_paper" and state.get("provisional_paper_admission")==reference
     if not replayed and (state.get("stage") not in {"idea","backtested"} or state.get("portfolio_eligible") is True or state.get("live_eligible") is True):
         raise CliError(5,"provisional_stage_transition_rejected","只能登記尚未啟用的研究版本")
@@ -2686,7 +2691,7 @@ def command_record_validation(args: argparse.Namespace):
     ), 0
 
 
-def parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:
     root = Parser(prog="strategy")
     commands = root.add_subparsers(dest="command", required=True)
     disposition = commands.add_parser("research-disposition")
@@ -2789,7 +2794,7 @@ def main() -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     try:
-        args = parser().parse_args()
+        args = build_parser().parse_args()
         payload, code = args.handler(args)
     except CliError as exc:
         payload = wrap(

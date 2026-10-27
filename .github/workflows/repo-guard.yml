@@ -23,3 +23,76 @@ jobs:
         run: python -B -m unittest discover -s tools/risk/tests
       - name: Portfolio tool tests
         run: python -B -m unittest discover -s tools/portfolio/tests
+      - name: Shared tool library tests
+        run: python -B -m unittest tools.common.tests.test_automation_control_plane tools.common.tests.test_candidate_graph tools.common.tests.test_cli_contract_baseline tools.common.tests.test_cli_execution
+      - name: Memory tool tests
+        run: python -B -m unittest tools.memory.tests.test_memory_cli
+      - name: Strategy tool tests
+        run: python -B -m unittest tools.strategy.tests.test_strategy_cli
+      - name: Report tool tests
+        run: python -B -m unittest tools.report.tests.test_report_cli
+  go-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.5'
+          cache: true
+      # The Paper lifecycle tests cross the real Python Tool adapter.
+      - run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
+      - name: Build every binary
+        run: go build ./...
+      - name: Vet every package
+        run: go vet ./...
+      - name: Test every package
+        run: go test ./... -count=1
+      - name: Formatting
+        run: test -z "$(gofmt -l ./cmd ./internal ./tests)"
+  # The Paper host builds its Runtime image locally and names it by image ID
+  # (docs/operations/local-paper-host.md). This job proves the image still
+  # builds for linux/amd64 from public sources alone, without a registry and
+  # without pushing, whenever an input of the image build changes.
+  image-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Decide whether an image build input changed
+        id: inputs
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          inputs=(deploy/container deploy/host-broker .dockerignore go.mod go.sum tools/research-requirements.txt tools/market frontend/package.json frontend/package-lock.json scripts/build-runtime-image.sh .github/workflows/repo-guard.yml)
+          if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]] || [[ "$BASE" =~ ^0{40}$ ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BASE" "$GITHUB_SHA" -- "${inputs[@]}"; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build the Runtime image for linux/amd64 without pushing
+        if: steps.inputs.outputs.build == 'true'
+        run: docker buildx build --platform linux/amd64 --target runtime --file deploy/container/Dockerfile .
+      # The research store and the public fee projection run on DuckDB, which
+      # only the image's own Python dependencies carry; they run there, in the
+      # Paper container's memory limit for the projection.
+      - name: Build the research dependency image
+        if: steps.inputs.outputs.build == 'true'
+        run: docker buildx build --platform linux/amd64 --target python-deps --load --tag aiql-research-dependency-check:local --file deploy/container/Dockerfile .
+      - name: Verify the research store in the image's dependencies
+        if: steps.inputs.outputs.build == 'true'
+        run: |
+          docker run --rm --pull never --network none --mount "type=bind,source=$PWD,target=/src,readonly" \
+            --workdir /src --entrypoint /opt/venv/bin/python aiql-research-dependency-check:local \
+            -B -m unittest tools.market.tests.test_historical_store tools.market.tests.test_fee_projection tools.market.tests.test_fee_projection_compare
+      - name: Verify the public fee projection within Paper's memory limit
+        if: steps.inputs.outputs.build == 'true'
+        run: |
+          docker run --rm --pull never --network none --memory 512m --memory-swap 512m --cpus 1.5 \
+            --mount "type=bind,source=$PWD,target=/src,readonly" \
+            --workdir /src --entrypoint /opt/venv/bin/python aiql-research-dependency-check:local \
+            -B -m unittest tools.market.tests.test_fee_projection_resources

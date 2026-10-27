@@ -1,4 +1,4 @@
-"""Shared validation of scoped, native AWS Trial QA evidence; no authority or I/O effects."""
+"""Shared validation of scoped, native Trial QA evidence; no authority or I/O effects."""
 from __future__ import annotations
 
 import hashlib
@@ -31,10 +31,11 @@ GO_TESTS = {
     "agentpaperexecution": ["TestAgentExecutorUsesRiskBrokerStatusAndReconciliationForOpenAndClose","TestProvisionalExecutorPreservesFrozenStopAndStressCosts","TestAgentExecutorOpeningGapFailureStaysCashWithoutRiskOrOrder","TestAgentExecutorRejectsRiskReductionSideOppositeToVerifiedPosition","TestNativeFrozenTrialSession"],
     "paperday": ["TestTimersAreRenderedFromPlan","TestTrialPlanResolvesSessionAndIndependentSafety","TestDefaultExecutionProfileKeepsFixedPlanAndPrompt","TestFallbackDecisionKeepsContextFrozenLossInsteadOfTrialCap"],
 }
-PYTHON_TESTS = ["tools.backtest.tests.test_sector_relative_performance","tests.cloud.test_trial_input_adapter.AgentPaperInputAdapterTest"]
+# The Host input adapter's candidate isolation is proven by the Go control
+# plane's own tests (internal/papercontrol); the Runtime image does not carry it.
+PYTHON_TESTS = ["tools.backtest.tests.test_sector_relative_performance"]
 PYTHON_REQUIRED_TESTS={
     PYTHON_TESTS[0]:{"test_health_and_binding","test_provisional_signal_uses_only_completed_sector_and_prior_tx_regime","test_early_exit_excludes_later_prices_and_keeps_causal_stops"},
-    PYTHON_TESTS[1]:{"test_context_roots_drive_sync_without_arbitrary_mounts","test_auxiliary_sync_preserves_completed_day_and_incremental_calendar_coverage"},
 }
 
 class TrialQAError(ValueError):
@@ -116,15 +117,17 @@ def unchanged_paper(before: dict, after: dict):
 
 
 def validate_native_receipt(document: dict, plan: dict, root: Path, plan_sha256: str):
-    """Validate every native facet, including the later provider terminal response.
+    """Validate every native facet, including the host's verification record.
 
     Hashes preserve exact observed bytes; independent QA still verifies the actual
-    formal run. This is procedural provenance, not a cryptographic issuer signature.
+    formal run. The host control plane (aiql-agent-paper verify-trial-candidate)
+    writes the verification record beside the observation it hashes. This is
+    procedural provenance, not a cryptographic issuer signature.
     """
     _require(document.get("trial_native_qa_receipt_schema_version")==2,"Wrong Trial receipt schema")
     _require(document.get("execution_scope") == "candidate_isolated", "QA did not run in a candidate namespace")
     original,_=reference(root,document.get("source_observation"))
-    allowed_changes={"trial_native_qa_receipt_schema_version","created_at","provider_terminal","source_observation","status","decision","target","offline_verified","finalize_snapshot"}
+    allowed_changes={"trial_native_qa_receipt_schema_version","created_at","local_verification","source_observation","status","decision","target","offline_verified","finalize_snapshot"}
     _require(all(document.get(k)==v for k,v in original.items() if k not in allowed_changes) and set(document)-set(original)<=allowed_changes,"Attestation altered the original observation")
     _require(plan.get("control_plane",{}).get("kind")=="qualified_single_day_paper_trial","Wrong control plane")
     _require(document.get("release_id")==plan.get("release_id") and document.get("plan",{}).get("sha256")==plan_sha256,"Receipt belongs to another release/plan")
@@ -143,7 +146,9 @@ def validate_native_receipt(document: dict, plan: dict, root: Path, plan_sha256:
     _require(image.get("bound_digest")==active.get("exact_image_digest")==scope.get("exact_image_digest"),"Image digest differs from Context")
     ids=[image.get(key) for key in ("bound_image_id","qa_image_id")]
     _require(all(isinstance(v,str) and re.fullmatch(r"sha256:[a-f0-9]{64}",v) for v in ids) and len(set(ids))==1,"Actual image content IDs differ")
-    _require(image["bound_digest"] in image.get("repo_digests",[]),"Bound digest was not resolved locally")
+    # The bound image identity is the local image ID itself (no registry digest
+    # exists for a local build), so the QA host must have resolved exactly it.
+    _require(image.get("bound_image_id")==image["bound_digest"],"Bound digest is not the local image ID")
     isolation=document.get("qa_isolation",{})
     _require(isolation.get("network_mode")=="none" and isolation.get("readonly_rootfs") is True and isolation.get("privileged") is False,"QA container isolation is invalid")
     mounts=isolation.get("mounts",[])
@@ -239,10 +244,14 @@ def validate_native_receipt(document: dict, plan: dict, root: Path, plan_sha256:
             _require(case.get("result",{}).get("end_of_day_flat") is True and case.get("result",{}).get("reconciled") is True and case.get("order_count")== (0 if case["case"]=="cash" else 2),"Accelerated session terminal is unsafe")
             if case["case"] in {"long_eod","short_eod"}:
                 _require(case.get("logical_close_at")==active["trial_date"]+"T13:43:00+08:00","Primary exit clock differs from the approved rule")
-    terminal,_=reference(root,document.get("provider_terminal"))
-    lineage=document.get("ssm_lineage",{})
-    _require(terminal.get("CommandId")==lineage.get("command_id") and terminal.get("InstanceId")==lineage.get("instance_id") and re.fullmatch(r"[a-f0-9-]{36}",str(lineage.get("command_id",""))),"SSM terminal is from another invocation")
-    _require(terminal.get("Status")=="Success" and terminal.get("ResponseCode")==0,"SSM invocation did not finish successfully")
-    _require(document["source_observation"]["sha256"] in terminal.get("StandardOutputContent",""),"Provider terminal does not identify this observation")
-    _require(_time(terminal["ExecutionEndDateTime"])>=_time(document["completed_at"]),"SSM terminal predates the collector")
+    verification,_=reference(root,document.get("local_verification"))
+    _require(verification.get("trial_candidate_verification_schema_version")==1 and verification.get("status")=="candidate_verified" and verification.get("timers_activated") is False and verification.get("broker_access") is False and verification.get("live_effect")=="none","Host verification is invalid")
+    _require(verification.get("observation_sha256")==document["source_observation"]["sha256"],"Host verification does not identify this observation")
+    _require(verification.get("candidate")==plan["release_id"]+"/"+run_root.rsplit("/",1)[-1] and verification.get("release_id")==plan["release_id"],"Host verification belongs to another candidate")
+    _require(verification.get("image",{}).get("bound_image_id")==image["bound_image_id"] and verification.get("image",{}).get("qa_image_id")==image["qa_image_id"],"Host verification binds another image")
+    _require(verification.get("protected_paper_state_sha256")==document["before"]["protected_paper_state_sha256"],"Host verification binds another Paper state")
+    control=verification.get("host_control",{})
+    _require(all(isinstance(control.get(key),str) and re.fullmatch(r"[a-f0-9]{64}",control[key]) for key in ("bundle_sha256","binary_sha256")),"Host verification lacks the control identity")
+    _require(verification.get("qa_exit_code")==0,"Host verification records a failed QA run")
+    _require(_time(verification["verified_at"])>=_time(document["completed_at"]),"Host verification predates the collector")
     return True

@@ -42,7 +42,9 @@ func ReadHostConfiguration(path string) (map[string]string, error) {
 	if scanner.Err() != nil {
 		return nil, fail("host_configuration_invalid")
 	}
-	for _, key := range []string{"REGION", "ARTIFACT_BUCKET", "ALERT_TOPIC", "LOG_GROUP", "OPENAI_SECRET"} {
+	// The host runs without any cloud service: it needs its project name and
+	// the root-only directory the Owner keeps the secret files in.
+	for _, key := range []string{"PROJECT_NAME", "SECRETS_DIR"} {
 		if values[key] == "" {
 			return nil, fail("host_configuration_missing")
 		}

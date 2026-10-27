@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
-	"strings"
 	"time"
 )
 
@@ -43,8 +42,7 @@ func workerKey(release, day, phase string) (string, error) {
 
 func validWorker(r PaperWorkerReceipt) bool {
 	_, err := workerKey(r.ReleaseID, r.TradingDate, r.Phase)
-	image := strings.Split(r.ImageDigest, "@sha256:")
-	return err == nil && sha256Pattern.MatchString(r.ContextSHA256) && sha256Pattern.MatchString(r.ProgramSHA256) && len(image) == 2 && image[0] != "" && sha256Pattern.MatchString(image[1]) && regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(r.InvocationID) && !r.ScheduledAt.IsZero() && !r.StartedAt.IsZero() && !r.StartedAt.Before(r.ScheduledAt) && r.StartedAt.Before(r.DeadlineAt) && r.DeadlineAt.Sub(r.ScheduledAt) <= 25*time.Minute && r.ScheduledAt.In(time.FixedZone("Asia/Taipei", 8*3600)).Format(time.DateOnly) == r.TradingDate
+	return err == nil && sha256Pattern.MatchString(r.ContextSHA256) && sha256Pattern.MatchString(r.ProgramSHA256) && imageIDPattern.MatchString(r.ImageDigest) && regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(r.InvocationID) && !r.ScheduledAt.IsZero() && !r.StartedAt.IsZero() && !r.StartedAt.Before(r.ScheduledAt) && r.StartedAt.Before(r.DeadlineAt) && r.DeadlineAt.Sub(r.ScheduledAt) <= 25*time.Minute && r.ScheduledAt.In(time.FixedZone("Asia/Taipei", 8*3600)).Format(time.DateOnly) == r.TradingDate
 }
 
 func sameWorker(a, b PaperWorkerReceipt) bool {

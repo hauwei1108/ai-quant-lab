@@ -58,7 +58,7 @@ class PaperTrialQueueTests(unittest.TestCase):
         self.assertEqual(result["qualification_decision"], "eligible_for_provisional_paper_observation")
         context = prepare_trial_context(
             result, trial_date=date(2026, 9, 2), release_id="trial-release-1",
-            image_digest="example.invalid/runtime@sha256:" + "b" * 64,
+            image_digest="sha256:" + "b" * 64,
             decision_sha256="c" * 64, queue_contract_sha256="d" * 64,
             now=datetime(2026, 9, 1, tzinfo=timezone.utc),
         )
@@ -77,7 +77,7 @@ class PaperTrialQueueTests(unittest.TestCase):
         reservation = next_trial([admission("first", "2026-08-29T10:00:00+08:00", 3800, qualification_reference={"path": "workspace/validation/example.yaml", "sha256": "a" * 64})])
         context = prepare_trial_context(
             reservation, trial_date=date(2026, 9, 1), release_id="trial-release-1",
-            image_digest="example.invalid/runtime@sha256:" + "b" * 64,
+            image_digest="sha256:" + "b" * 64,
             decision_sha256="c" * 64, queue_contract_sha256="d" * 64,
             now=datetime(2026, 8, 29, tzinfo=timezone.utc),
         )
@@ -94,7 +94,7 @@ class PaperTrialQueueTests(unittest.TestCase):
         with self.assertRaises(PaperTrialQueueError):
             prepare_trial_context(
                 reservation, trial_date=date(2026, 9, 1), release_id="trial-release-1",
-                image_digest="example.invalid/runtime@sha256:" + "b" * 64,
+                image_digest="sha256:" + "b" * 64,
                 decision_sha256="c" * 64, queue_contract_sha256="d" * 64,
                 now=datetime(2026, 8, 29, tzinfo=timezone.utc),
             )
@@ -103,7 +103,7 @@ class PaperTrialQueueTests(unittest.TestCase):
         reservation = next_trial([admission("first", "2026-08-29T10:00:00+08:00", 3800, qualification_reference={"path": "workspace/validation/example.yaml", "sha256": "a" * 64})])
         context = prepare_trial_rehearsal_context(
             reservation, trial_date=date(2026, 9, 1), release_id="trial-release-1",
-            image_digest="example.invalid/runtime@sha256:" + "b" * 64,
+            image_digest="sha256:" + "b" * 64,
             decision_sha256="c" * 64, queue_contract_sha256="d" * 64,
             now=datetime(2026, 8, 29, tzinfo=timezone.utc),
         )

@@ -84,6 +84,84 @@ func TestScheduledResearchExecutionIsBoundWithoutBorrowingTheBGapFilter(t *testi
 	if err := ValidateProvisionalDailyAdmission(root, profile); err != nil {
 		t.Fatal("zero historical events were treated as an entry prerequisite", err)
 	}
+	// Since 2026-10-22 the frozen rerun runs in the Paper host's Development
+	// environment: the development kind names its own reference and carries the
+	// host Tool's status and exit code. Neither kind may borrow the other's
+	// reference or run fields.
+	evidenceRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(evidenceRef.Path)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := func() map[string]any {
+		var evidence map[string]any
+		if err := json.Unmarshal(evidenceRaw, &evidence); err != nil {
+			t.Fatal(err)
+		}
+		return evidence
+	}
+	local := func(mutate func(run map[string]any)) map[string]any {
+		evidence := original()
+		evidence["environment"] = "development"
+		for _, name := range []string{"baseline", "stress"} {
+			run := evidence[name].(map[string]any)
+			delete(run, "ssm_status")
+			delete(run, "ssm_response_code")
+			run["run_status"] = "completed"
+			run["exit_code"] = 0
+			if mutate != nil {
+				mutate(run)
+			}
+		}
+		return evidence
+	}
+	admit := func(environment string, evidence map[string]any, references ...string) error {
+		changed := map[string]any{}
+		for key, value := range assessment {
+			changed[key] = value
+		}
+		delete(changed, "aws_development_evidence_reference")
+		changed["evidence_environment"] = environment
+		reference := write("workspace/research/evidence-rerun.yaml", evidence)
+		for _, name := range references {
+			changed[name] = reference
+		}
+		admission["assessment"] = changed
+		state["provisional_paper_admission"] = write(admissionPath, admission)
+		rebound := binding
+		rebound.StateSHA256 = write(statePath, state).SHA256
+		resolved, err := ResolveDailyStrategy(root, rebound, PaperObservation{})
+		if err != nil {
+			return err
+		}
+		return ValidateProvisionalDailyAdmission(root, resolved)
+	}
+	if err := admit("development", local(nil), "development_evidence_reference"); err != nil {
+		t.Fatal("frozen Development rerun on the Paper host was not admitted", err)
+	}
+	for name, err := range map[string]error{
+		"both references":           admit("development", local(nil), "development_evidence_reference", "aws_development_evidence_reference"),
+		"historical reference":      admit("development", local(nil), "aws_development_evidence_reference"),
+		"historical evidence":       admit("development", original(), "development_evidence_reference"),
+		"kind mismatch":             admit("aws_development", local(nil), "aws_development_evidence_reference"),
+		"failed run":                admit("development", local(func(run map[string]any) { run["run_status"] = "failed" }), "development_evidence_reference"),
+		"nonzero exit":              admit("development", local(func(run map[string]any) { run["exit_code"] = 1 }), "development_evidence_reference"),
+		"missing exit":              admit("development", local(func(run map[string]any) { delete(run, "exit_code") }), "development_evidence_reference"),
+		"SSM fields on a local run": admit("development", local(func(run map[string]any) { run["ssm_status"] = "Success"; run["ssm_response_code"] = 0 }), "development_evidence_reference"),
+		"local fields on an AWS run": admit("aws_development", func() map[string]any {
+			e := original()
+			e["baseline"].(map[string]any)["run_status"] = "completed"
+			return e
+		}(), "aws_development_evidence_reference"),
+		"unknown environment": admit("local", local(nil), "development_evidence_reference"),
+	} {
+		if err == nil {
+			t.Fatalf("%s was admitted", name)
+		}
+	}
+	if err := admit("aws_development", original(), "aws_development_evidence_reference"); err != nil {
+		t.Fatal("frozen AWS Development evidence recorded before 2026-10-22 stopped passing", err)
+	}
+	admission["assessment"] = assessment
 	delete(assessment, "complete_round_trips")
 	state["provisional_paper_admission"] = write(admissionPath, admission)
 	binding.StateSHA256 = write(statePath, state).SHA256

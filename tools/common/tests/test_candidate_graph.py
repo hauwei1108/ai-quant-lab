@@ -49,8 +49,6 @@ class CandidateGraphTests(unittest.TestCase):
         prompt_root.mkdir(parents=True)
         qa_prompt = prompt_root / "qa.md"
         qa_prompt.write_text(f"Validate {self.release_id}; no trading.\n", encoding="utf-8")
-        paper_prompt = prompt_root / "premarket.md"
-        paper_prompt.write_text("Submit one bounded Paper decision.\n", encoding="utf-8")
 
         definition_root = root / "workspace/automation/definitions"
         definition_root.mkdir(parents=True)
@@ -114,57 +112,6 @@ class CandidateGraphTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-        paper_definition = definition_root / "premarket.yaml"
-        paper_definition.write_text(
-            yaml.safe_dump(
-                {
-                    "schema_version": 2,
-                    "automation_key": "agent-paper-premarket",
-                    "contract": contract.relative_to(root).as_posix(),
-                    "control_plane_id": "paper-premarket",
-                    "status": "PAUSED_PENDING_OPERATIONAL_RELEASE",
-                    "project": str(root),
-                    "cwd": str(root),
-                    "timezone": "Asia/Taipei",
-                    "schedule": {
-                        "kind": "aws_systemd_timer",
-                        "weekdays_at": ["08:15"],
-                        "persistent_catch_up_before_deadline": True,
-                        "retry_contract": "one_immediate_automatic_retry_before_08_35_then_cash",
-                    },
-                    "model": "gpt-test",
-                    "reasoning_effort": "high",
-                    "notification_policy": "failed_runs_only",
-                    "prompt_file": paper_prompt.relative_to(root).as_posix(),
-                    "prompt_sha256": digest(paper_prompt),
-                    "authority": {
-                        "investment_decision": "tmf_foreign_options_agreement_only_or_cash",
-                        "risk_approval": False,
-                        "broker": False,
-                        "simulation": False,
-                        "live": False,
-                        "maximum_contracts": 1,
-                        "maximum_planned_loss_twd": 4000,
-                        "eligible_strategy_id": "tmf-foreign-options-agreement-only",
-                        "eligible_strategy_version": "0.1.0",
-                        "maximum_switches_per_day": 0,
-                    },
-                    "transport": {
-                        "cli": "ops paper-decision submit",
-                        "service": "aiql-agent-paper-decision-premarket.service",
-                        "input": "immutable_sanitized_local_snapshot",
-                        "decision": "isolated_codex_container_then_operational_validator",
-                        "codex_aws_permission": "none",
-                        "codex_broker_permission": "none",
-                        "openai_secret": "official_responses_proxy_stdin_from_aws_secrets_manager",
-                        "long_lived_aws_key": False,
-                    },
-                },
-                sort_keys=False,
-            ),
-            encoding="utf-8",
-        )
-
         bundle = root / "workspace/automation/definitions/candidates.yaml"
         payload = {
             "automation_candidate_definition_bundle_schema_version": 2,
@@ -183,18 +130,6 @@ class CandidateGraphTests(unittest.TestCase):
                     "definition": {
                         "path": qa_definition.relative_to(root).as_posix(),
                         "sha256": digest(qa_definition),
-                    },
-                },
-                {
-                    "automation_id": "paper-premarket",
-                    "binding_aliases": ["paper-premarket"],
-                    "candidate_kind": "bounded_paper_decision",
-                    "authority_profile": "paper_decision_artifact_only@1",
-                    "role": "business_candidate_premarket",
-                    "source_type": "versioned_definition",
-                    "definition": {
-                        "path": paper_definition.relative_to(root).as_posix(),
-                        "sha256": digest(paper_definition),
                     },
                 },
             ],
@@ -221,36 +156,15 @@ class CandidateGraphTests(unittest.TestCase):
                 repository_root=root,
             )
             self.assertEqual(graph.control_plane_state, "not_created")
-            self.assertEqual(graph.resolve("qa-runtime").kind, "zero_transaction_qa")
-            paper = graph.resolve("paper-premarket")
-            self.assertEqual(paper.kind, "bounded_paper_decision")
-            self.assertEqual(paper.allowed_actions, ("cash", "enter"))
-            self.assertEqual(paper.candidate_sha256, canonical_hash(dict(paper.identity)))
-
-    def test_accepts_formally_created_paper_candidate_that_remains_paused_for_qa(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            bundle, payload = self.write_graph(root)
-            definition_path = root / payload["entries"][1]["definition"]["path"]
-            definition = yaml.safe_load(definition_path.read_text(encoding="utf-8"))
-            definition["status"] = "PAUSED_PENDING_CANARY_ENTRY_QA"
-            definition_path.write_text(yaml.safe_dump(definition, sort_keys=False), encoding="utf-8")
-            payload["entries"][1]["definition"]["sha256"] = digest(definition_path)
-            bundle.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
-
-            graph = load_candidate_graph(
-                ArtifactReference(bundle.relative_to(root).as_posix(), digest(bundle)),
-                expected_release_id=self.release_id,
-                repository_root=root,
-            )
-
-            self.assertEqual(graph.resolve("paper-premarket").kind, "bounded_paper_decision")
+            qa = graph.resolve("qa-runtime")
+            self.assertEqual(qa.kind, "zero_transaction_qa")
+            self.assertEqual(qa.candidate_sha256, canonical_hash(dict(qa.identity)))
 
     def test_rejects_missing_alias_before_any_partial_graph_is_returned(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             bundle, payload = self.write_graph(root)
-            payload["entries"][1]["binding_aliases"] = []
+            payload["entries"][0]["binding_aliases"] = []
             bundle.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
             with self.assertRaises(CandidateGraphError) as raised:
                 load_candidate_graph(
@@ -260,15 +174,15 @@ class CandidateGraphTests(unittest.TestCase):
                 )
             self.assertEqual(raised.exception.kind, "candidate_definition_alias_invalid")
 
-    def test_rejects_paper_authority_expansion(self):
+    def test_rejects_qa_authority_expansion(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             bundle, payload = self.write_graph(root)
-            definition_path = root / payload["entries"][1]["definition"]["path"]
+            definition_path = root / payload["entries"][0]["definition"]["path"]
             definition = yaml.safe_load(definition_path.read_text(encoding="utf-8"))
-            definition["authority"]["broker"] = True
+            definition["authority"]["broker_access"] = True
             definition_path.write_text(yaml.safe_dump(definition, sort_keys=False), encoding="utf-8")
-            payload["entries"][1]["definition"]["sha256"] = digest(definition_path)
+            payload["entries"][0]["definition"]["sha256"] = digest(definition_path)
             bundle.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
             with self.assertRaises(CandidateGraphError) as raised:
                 load_candidate_graph(
@@ -277,6 +191,21 @@ class CandidateGraphTests(unittest.TestCase):
                     repository_root=root,
                 )
             self.assertEqual(raised.exception.kind, "candidate_definition_authority_invalid")
+
+    def test_rejects_retired_bounded_paper_decision_candidates(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle, payload = self.write_graph(root)
+            payload["entries"][0]["candidate_kind"] = "bounded_paper_decision"
+            payload["entries"][0]["authority_profile"] = "paper_decision_artifact_only@1"
+            bundle.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
+            with self.assertRaises(CandidateGraphError) as raised:
+                load_candidate_graph(
+                    ArtifactReference(bundle.relative_to(root).as_posix(), digest(bundle)),
+                    expected_release_id=self.release_id,
+                    repository_root=root,
+                )
+            self.assertEqual(raised.exception.kind, "candidate_definition_kind_invalid")
 
 
 if __name__ == "__main__":

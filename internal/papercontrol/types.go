@@ -59,8 +59,6 @@ type Config struct {
 	Root          string
 	StateDir      string
 	Paper         string
-	Tools         string
-	HostControl   string
 	Runner        Runner
 	Locks         Locker
 	Now           func() time.Time
@@ -87,13 +85,42 @@ func (f *Failure) PublicDetails() map[string]any {
 	if groups := rehearsalGroups(recoveryMap(f.Details["validation_groups"])); len(groups) > 0 {
 		result["validation_groups"] = groups
 	}
-	for _, key := range []string{"original_restored", "recovery_required"} {
+	for _, key := range []string{"original_restored", "recovery_required", "control_object_retained"} {
 		if value, ok := f.Details[key].(bool); ok {
 			result[key] = value
 		}
 	}
+	// A failed secrets refresh says which file is missing or invalid: names
+	// and the three states only, never a value.
+	if presence, ok := f.Details["secrets"].(map[string]any); ok {
+		public := map[string]any{}
+		for _, secret := range runtimeSecrets {
+			if state, ok := presence[secret.name].(string); ok && recoveryHas([]string{"present", "missing", "invalid"}, state) {
+				public[secret.name] = state
+			}
+		}
+		if len(public) > 0 {
+			result["secrets"] = public
+		}
+	}
+	// A failed Shioaji validation names the probe stage, the Tool's fixed error
+	// code and the bare exception class; never the Tool's output.
+	if stage, ok := f.Details["validation_stage"].(string); ok && recoveryHas([]string{"broker", "market", "simulation"}, stage) {
+		result["validation_stage"] = stage
+		if code, ok := f.Details["validation_code"].(string); ok && publicCodePattern.MatchString(code) {
+			result["validation_code"] = code
+		}
+		if value, ok := f.Details["exception_type"].(string); ok && validationToken.MatchString(value) {
+			result["exception_type"] = value
+		}
+	}
 	if value, ok := f.Details["snapshot_error_code"].(string); ok && publicCodePattern.MatchString(value) {
 		result["snapshot_error_code"] = value
+	}
+	// A failed host Tool run keeps its exit code: the class of the failure,
+	// never the Tool's text.
+	if value, ok := recoveryInt(f.Details["exit_code"]); ok && value >= 0 && value <= 255 {
+		result["exit_code"] = value
 	}
 	for _, key := range snapshotCountKeys {
 		if value, ok := recoveryInt(f.Details[key]); ok && value >= 0 && value <= 10000 {

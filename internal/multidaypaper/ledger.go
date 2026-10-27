@@ -29,6 +29,12 @@ type Ledger struct {
 	AccountHighWaterTWD    int64                `json:"account_high_water_twd"`
 	LastCountedTradingDate string               `json:"last_counted_trading_date"`
 	StoppedAtByStrategy    map[string]time.Time `json:"stopped_at_by_strategy"`
+	// LastVerifiedAccount and LastVerifiedAt are the most recent verified account
+	// observation that was appended to the chain. They let a risk poll decide
+	// whether an unchanged account needs another snapshot event. Ledgers written
+	// before these fields existed decode as "never recorded".
+	LastVerifiedAccount *AccountSnapshot `json:"last_verified_account,omitempty"`
+	LastVerifiedAt      time.Time        `json:"last_verified_at,omitzero"`
 }
 
 // CloseConfirmation binds a broker-confirmed close to the original strategy
@@ -164,7 +170,54 @@ func (l Ledger) ObserveVerifiedAccount(snapshot AccountSnapshot, observedAt time
 	}
 	updated := l.clone()
 	updated.observeEquity(snapshot)
+	recorded := cloneAccountSnapshot(snapshot)
+	updated.LastVerifiedAccount = &recorded
+	updated.LastVerifiedAt = observedAt
 	return updated, updated.Validate()
+}
+
+// VerifiedSnapshotDue reports whether observing snapshot at observedAt must be
+// appended to the chain. A first observation, a changed account fact, a raised
+// equity high-water, or an elapsed heartbeat is due; an unchanged repeat within
+// the heartbeat is not. Callers that observed an order or an explicit
+// reconciliation record regardless of this answer.
+func (l Ledger) VerifiedSnapshotDue(snapshot AccountSnapshot, observedAt time.Time, heartbeat time.Duration) bool {
+	if l.LastVerifiedAccount == nil || l.LastVerifiedAt.IsZero() || heartbeat <= 0 {
+		return true
+	}
+	if observedAt.Before(l.LastVerifiedAt) || observedAt.Sub(l.LastVerifiedAt) >= heartbeat {
+		return true
+	}
+	if snapshot.EquityVerified && snapshot.VerifiedEquityTWD > l.AccountHighWaterTWD {
+		return true
+	}
+	return !sameAccountFacts(*l.LastVerifiedAccount, snapshot)
+}
+
+// sameAccountFacts ignores the snapshot identity and capture time, which change
+// on every Broker read, and compares the facts the ledger and Risk consume.
+func sameAccountFacts(left, right AccountSnapshot) bool {
+	if left.VerifiedEquityTWD != right.VerifiedEquityTWD || left.EquityVerified != right.EquityVerified || left.Reconciled != right.Reconciled || !equalNet(left.NetByContract, right.NetByContract) || len(left.ActiveStopConditions) != len(right.ActiveStopConditions) {
+		return false
+	}
+	for index := range left.ActiveStopConditions {
+		if left.ActiveStopConditions[index] != right.ActiveStopConditions[index] {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneAccountSnapshot(snapshot AccountSnapshot) AccountSnapshot {
+	copied := snapshot
+	if snapshot.NetByContract != nil {
+		copied.NetByContract = make(map[string]int, len(snapshot.NetByContract))
+		for contractID, contracts := range snapshot.NetByContract {
+			copied.NetByContract[contractID] = contracts
+		}
+	}
+	copied.ActiveStopConditions = append([]string(nil), snapshot.ActiveStopConditions...)
+	return copied
 }
 
 func (l *Ledger) observeEquity(snapshot AccountSnapshot) {
@@ -267,6 +320,10 @@ func (l Ledger) clone() Ledger {
 	updated.StoppedAtByStrategy = map[string]time.Time{}
 	for key, value := range l.StoppedAtByStrategy {
 		updated.StoppedAtByStrategy[key] = value
+	}
+	if l.LastVerifiedAccount != nil {
+		recorded := cloneAccountSnapshot(*l.LastVerifiedAccount)
+		updated.LastVerifiedAccount = &recorded
 	}
 	return updated
 }

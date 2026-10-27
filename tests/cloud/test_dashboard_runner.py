@@ -1,4 +1,4 @@
-"""Behaviour of the Paper Dashboard runner (issue #102), with docker, aws and aiql-host faked."""
+"""Behaviour of the Paper Dashboard runner (issue #102), with docker and the Go control plane faked."""
 import json
 import os
 from pathlib import Path
@@ -8,8 +8,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-IMAGE = "111111111111.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:" + "b" * 64
-OLD_IMAGE = "111111111111.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:" + "a" * 64
+IMAGE = "sha256:" + "b" * 64
+OLD_IMAGE = "sha256:" + "a" * 64
 
 
 class DashboardRunnerBehaviour(unittest.TestCase):
@@ -22,6 +22,10 @@ class DashboardRunnerBehaviour(unittest.TestCase):
                 (root / relative).mkdir(parents=True, exist_ok=True)
             (root / "srv/aiql/deployments/dashboard.current").write_text(IMAGE + "\n")
             (root / "srv/aiql/paper/runtime/runtime.sqlite3").write_text("fixture")
+            secrets_dir = root / "etc/aiql/secrets"
+            secrets_dir.mkdir(parents=True)
+            if not overrides.pop("secret_missing", False):
+                (secrets_dir / "DASHBOARD_GOOGLE_OAUTH").write_text('{"google_client_id":"id","google_client_secret":"fixture-secret","allowed_email":"owner@example.test"}', encoding="utf-8")
             state = {"calls": [], "images": [IMAGE], "containers": {}, "paper_running": True, "run_exit": 0}
             state.update(overrides)
             state_path = root / "state.json"
@@ -36,12 +40,12 @@ class DashboardRunnerBehaviour(unittest.TestCase):
             script = root / "runner.sh"
             script.write_text(runner, encoding="utf-8", newline="\n")
             fake = (ROOT / "tests/cloud/dashboard_runner_fake.py").as_posix()
-            for name, directory in (("docker", "bin"), ("aws", "bin"), ("aiql-host", "usr/local/bin")):
+            for name, directory in (("docker", "bin"), ("aiql-agent-paper", "usr/local/bin")):
                 wrapper = root / directory / name
                 wrapper.write_text('#!/bin/sh\nexec python "' + fake + '" ' + name + ' "$@"\n', encoding="utf-8", newline="\n")
                 wrapper.chmod(0o755)
             env = {**os.environ, "PATH": str(root / "bin") + os.pathsep + os.environ["PATH"], "MSYS2_ARG_CONV_EXCL": "*",
-                   "AIQL_RUNNER_FAKE_STATE": str(state_path)}
+                   "AIQL_RUNNER_FAKE_STATE": str(state_path), "SECRETS_DIR": secrets_dir.as_posix()}
             result = subprocess.run([bash, str(script)], env=env, cwd=root, text=True, capture_output=True, timeout=60)
             observed = json.loads(state_path.read_text())
         return result, observed
@@ -62,10 +66,9 @@ class DashboardRunnerBehaviour(unittest.TestCase):
     def test_missing_image_stops_with_a_classified_reason_and_never_pulls(self):
         result, observed = self.run_runner(images=[])
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("No such file or directory", result.stderr)  # aiql-host report_dashboard_journal -> path_missing
+        self.assertIn("No such file or directory", result.stderr)  # the Go status classifies path_missing
         self.assertEqual(self.calls(observed, "docker", "pull"), [])
         self.assertEqual(self.calls(observed, "docker", "run"), [])
-        self.assertEqual(self.calls(observed, "aws"), [])
 
     def test_pins_the_image_and_replaces_a_stale_pin(self):
         _, observed = self.run_runner()
@@ -97,6 +100,20 @@ class DashboardRunnerBehaviour(unittest.TestCase):
         self.assertIn("AIQL_DASHBOARD_CONFIGURATION=available", run["args"])
         self.assertNotIn("broker", " ".join(run["args"]))
 
+    def test_dashboard_runs_on_a_bridge_network_publishing_only_loopback(self):
+        result, observed = self.run_runner()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        (run,) = self.calls(observed, "docker", "run")
+        args = run["args"]
+        # host networking would bypass the instance metadata hop limit and expose
+        # the instance role to an internet-facing process.
+        self.assertEqual(args[args.index("--network") + 1], "bridge")
+        self.assertNotIn("host", [args[i + 1] for i, arg in enumerate(args) if arg == "--network"])
+        self.assertEqual([args[i + 1] for i, arg in enumerate(args) if arg in ("--publish", "-p")], ["127.0.0.1:8088:8088"])
+        self.assertIn("AIQL_DASHBOARD_LISTEN=0.0.0.0:8088", args)
+        source = (ROOT / "deploy/host/aiql-dashboard-paper-run").read_text(encoding="utf-8")
+        self.assertNotIn("--network host", source)
+
     def test_go_memory_limit_stays_below_the_container_memory_limit(self):
         result, observed = self.run_runner()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -114,10 +131,23 @@ class DashboardRunnerBehaviour(unittest.TestCase):
         self.assertIn("AIQL_DASHBOARD_CONFIGURATION=unavailable", run["args"])
         self.assertFalse(any("/opt/aiql/strategies" in arg for arg in run["args"]))
 
-    def test_secret_failure_keeps_the_aws_reason_and_never_starts_the_dashboard(self):
-        result, observed = self.run_runner(aws_fails=True)
+    def test_mount_strings_that_could_carry_options_are_reported_unavailable(self):
+        for mounts in ([{"source": "/srv/aiql/paper/configuration/strategies,type=volume", "target": "/opt/aiql/strategies"}],
+                       [{"source": "/srv/aiql/paper/configuration/strategies", "target": "relative/strategies"}],
+                       [{"source": "/srv/aiql/paper/configuration/strategies", "target": "/opt/aiql/strategies|/etc"}]):
+            with self.subTest(mounts=mounts):
+                result, observed = self.run_runner(configuration_mounts=mounts)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                (run,) = self.calls(observed, "docker", "run")
+                self.assertIn("AIQL_DASHBOARD_CONFIGURATION=unavailable", run["args"])
+                self.assertFalse(any("strategies" in arg for arg in run["args"]))
+
+    def test_missing_secret_file_keeps_a_classified_reason_and_never_starts_the_dashboard(self):
+        result, observed = self.run_runner(secret_missing=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("AccessDeniedException", result.stderr)  # aiql-host classifies secret_access_denied
+        self.assertIn("No such file or directory", result.stderr)  # the Go status classifies path_missing
+        self.assertIn("DASHBOARD_GOOGLE_OAUTH", result.stderr)
+        self.assertNotIn("fixture-secret", result.stdout + result.stderr)
         # Starting with empty input would log "authentication configuration is invalid" last and mask it.
         self.assertEqual(self.calls(observed, "docker", "run"), [])
 

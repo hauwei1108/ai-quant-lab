@@ -1,5 +1,4 @@
 import pathlib
-import hashlib
 import importlib
 import unittest
 
@@ -9,50 +8,31 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-class CloudFormationLoader(yaml.SafeLoader):
-    pass
-
-
-def _construct_intrinsic(loader, _suffix, node):
-    if isinstance(node, yaml.ScalarNode):
-        return loader.construct_scalar(node)
-    if isinstance(node, yaml.SequenceNode):
-        return loader.construct_sequence(node)
-    return loader.construct_mapping(node)
-
-
-CloudFormationLoader.add_multi_constructor("!", _construct_intrinsic)
-
-
 class AgentPaperHandoffContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.template_path = ROOT / "deploy/aws/template.yaml"
         cls.runner_path = ROOT / "internal/paperday/worker.go"
         cls.ops_path = ROOT / "tools/ops/bin/ops.py"
 
-    def test_aws_secret_is_scoped_to_the_isolated_decision_container(self):
-        template = yaml.load(self.template_path.read_text(encoding="utf-8"), Loader=CloudFormationLoader)
-        resources = template["Resources"]
-        self.assertIn("OpenAIPaperDecisionSecret", resources)
-        self.assertNotIn("GitHubPaperDecisionRole", resources)
-        self.assertNotIn("GitHubPaperQARole", resources)
-        installer = resources["AgentPaperHostAssociation"]["Properties"]["Parameters"]["commands"][0]
-        script = installer + "\n" + (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
-        self.assertIn("aws secretsmanager get-secret-value", script)
-        self.assertIn("codex-responses-api-proxy --port 8080", script)
-        self.assertIn('--network "container:$proxy_name"', script)
-        self.assertNotIn('--env "OPENAI_API_KEY=', script)
-        self.assertIn("--cap-drop ALL", script)
-        self.assertIn("--security-opt no-new-privileges:true", script)
-        self.assertNotIn("/run/aiql-broker", script[script.index("run_decision_container() {"):script.index("\ncapability=")])
+    def test_openai_key_is_scoped_to_the_isolated_decision_container(self):
+        worker = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
+        # The dedicated key is the Owner's root-only file; it travels to the proxy
+        # on stdin only and no cloud service is asked for it.
+        self.assertIn('path := filepath.Join(dir, "OPENAI_API_KEY")', worker)
+        self.assertIn("!info.Mode().IsRegular() || info.Size() == 0", worker)
+        # A blank or whitespace-bearing key is refused before it reaches the proxy.
+        self.assertIn('len(value) == 0 || bytes.IndexFunc(value, unicode.IsSpace) >= 0', worker)
+        self.assertIn("Input: key", worker)
+        self.assertNotIn("get-secret-value", worker)
+        self.assertNotIn("OPENAI_API_KEY=", worker)
+        self.assertIn('"codex-responses-api-proxy", "--port", modelProxyPort', worker)
+        self.assertIn('"--network", "container:"+proxy', worker)
+        self.assertIn('"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true"', worker)
+        self.assertNotIn("/run/aiql-broker", worker)
+        self.assertFalse((ROOT / "deploy/host/aiql-paper-tools").exists())
 
-    def test_aws_schedule_runs_pinned_official_codex_with_one_retry_and_fallback(self):
-        template = (
-            self.template_path.read_text(encoding="utf-8")
-            + "\n"
-            + (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
-        )
+    def test_scheduled_decision_runs_pinned_official_codex_with_one_retry_and_fallback(self):
+        template = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
         runner = self.runner_path.read_text(encoding="utf-8")
         dockerfile = (ROOT / "deploy/container/Dockerfile").read_text(encoding="utf-8")
         self.assertFalse((ROOT / ".github/workflows/agent-paper-decisions.yml").exists())
@@ -78,19 +58,11 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertIn("OPENAI_API_KEY", runner)
         self.assertIn("validateCodexLastMessage", runner)
         self.assertIn("decision.Phase != phase", runner)
-        self.assertIn("quant-cloud-runtime paper-day propose", template)
+        self.assertIn('"quant-cloud-runtime", "paper-day", "propose"', template)
         # Retry/deadline/service behavior is exercised through the Go public
         # decision/Trial and private-systemd suites; this test owns only the
         # pinned model adapter and frozen prompt boundary.
-        self.assertIn('--phase "$phase"', template)
-        self.assertNotIn('systemctl enable --now', (ROOT / 'deploy/host/aiql-paper-tools').read_text(encoding='utf-8'))
-
-        premarket_prompt = (ROOT / "workspace/automation/prompts/agent-paper-premarket-1.3.0.md").read_text(encoding="utf-8")
-        intraday_prompt = (ROOT / "workspace/automation/prompts/agent-paper-intraday-1.3.0.md").read_text(encoding="utf-8")
-        self.assertIn("--action enter", premarket_prompt)
-        self.assertIn("--action cash", premarket_prompt)
-        self.assertIn("--action flatten", intraday_prompt)
-        self.assertIn("--action hold", intraday_prompt)
+        self.assertIn('"--phase", phase, "--proposal-mode", mode', template)
 
     def test_registered_ops_only_writes_local_runner_output(self):
         source = self.ops_path.read_text(encoding="utf-8")
@@ -110,32 +82,12 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertFalse((ROOT / "workspace/automation/definitions/one-time-aws-diagnostic-paper.yaml").exists())
         self.assertFalse((ROOT / "workspace/decisions/2026-08-13-unattended-one-time-aws-diagnostic-paper-cycle.md").exists())
         for path in (
-            ROOT / "deploy/aws/template.yaml",
             ROOT / "cmd/quant-cloud-runtime/main.go",
             ROOT / "tools/REGISTRY.yaml",
         ):
             source = path.read_text(encoding="utf-8")
             self.assertNotIn("one-time-aws-diagnostic-paper", source)
             self.assertNotIn("aiql-diagnostic-paper", source)
-
-    def test_agent_paper_registry_hashes_match_single_strategy_definitions(self):
-        registry = yaml.safe_load((ROOT / "tools/REGISTRY.yaml").read_text(encoding="utf-8"))
-        for key in ("agent-paper-premarket", "agent-paper-intraday", "agent-paper-day-plan"):
-            entry = registry["automations"][key]
-            definition = ROOT / entry["definition"]
-            self.assertEqual(
-                hashlib.sha256(definition.read_bytes()).hexdigest(),
-                entry["definition_sha256"],
-            )
-            self.assertEqual(
-                entry["contract"],
-                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
-            )
-            self.assertEqual(
-                entry["eligible_strategy"],
-                "tmf-foreign-options-agreement-only@0.1.0",
-            )
-            self.assertEqual(entry["maximum_switches_per_day"], 0)
 
     def test_automation_validation_declares_only_importable_current_e2e_targets(self):
         registry = yaml.safe_load((ROOT / "tools/REGISTRY.yaml").read_text(encoding="utf-8"))

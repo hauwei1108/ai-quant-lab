@@ -73,7 +73,7 @@ func (l *LazyReader) current(ctx context.Context) (*Reader, error) {
 	if err != nil {
 		l.nextAttempt = l.now().Add(l.retry)
 		if l.log != nil {
-			// The Host status classifies this exact sentence (aiql-host report_dashboard_journal).
+			// The Host status classifies this exact sentence (papercontrol dashboardJournalReason).
 			fmt.Fprintln(l.log, "dashboard data source is unavailable")
 		}
 		return nil, ErrDatabaseUnavailable
@@ -199,7 +199,7 @@ func (l *LazyReader) Status(ctx context.Context) (StatusResponse, error) {
 	if absolute, err := filepath.Abs(path); err == nil {
 		path = absolute
 	}
-	in := statusInputs{now: l.now(), mode: l.config.Mode, calendars: &l.calendars, context: l.config.contextCache.read(path), runtimeDB: "unavailable", operationLog: "not_configured", cache: l.config.evidenceCache}
+	in := statusInputs{now: l.now(), mode: l.config.Mode, calendars: &l.calendars, context: l.config.contextCache.read(path), runtimeDB: "unavailable", operationLog: "not_configured", cache: l.config.evidenceCache, chainRecordedInvalid: runtimeRecordedInvalid(path)}
 	in.runtime = in.cache.runtime.current.Load()
 	if strings.TrimSpace(l.config.OperationLogDBPath) != "" {
 		in.operationLog = "unavailable"

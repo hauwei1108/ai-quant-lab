@@ -83,7 +83,7 @@ class QualifiedTrialReleaseSemanticTests(unittest.TestCase):
             "runtime": {
                 "simulation": True,
                 "live_effect": "none",
-                "exact_image_digest": "example.invalid/aiql@sha256:" + "a" * 64,
+                "exact_image_digest": "sha256:" + "a" * 64,
             },
             "bindings": [
                 {"name": name, "path": path, "sha256": OPS.digest(self.root / path)}

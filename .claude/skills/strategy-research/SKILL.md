@@ -1,6 +1,6 @@
 ---
 name: strategy-research
-description: 台指期策略研究、回測與驗證：新構想轉成可否證假設、本機探索回測與淘汰、AWS Development 凍結重跑、研究漏斗上限、Shadow 前瞻觀察、試驗紀錄，以及交給 strategy-validator 的獨立驗證。研究、回測、驗證策略或評估新 Idea 時使用。
+description: 台指期策略研究、回測與驗證：新構想轉成可否證假設、本機探索回測與淘汰、Development 凍結重跑、研究漏斗上限、Shadow 前瞻觀察、試驗紀錄，以及交給 strategy-validator 的獨立驗證。研究、回測、驗證策略或評估新 Idea 時使用。
 effort: high
 ---
 
@@ -20,8 +20,8 @@ effort: high
 本段是這條規則的唯一位置，其他檔案只放指標。
 
 - 本機可以用不含秘密、不需帳戶能力的歷史資料快速回測，只供探索與淘汰。本機結果不得授予 Strategy 升級、Qualification、Signal、Paper、Risk、Broker 或 Live 權限。
-- 準備進入正式 Strategy Library 或 Experimental Paper 的候選，必須以完全相同的凍結資料契約、參數、成本與樣本切分在 AWS Development 重跑。只有 AWS 結果可以作為正式 Qualification Evidence。
-- 重跑經正式控制面執行；被 guard 拒絕或要求確認的 dispatch，照其訊息交給 Owner。AWS Artifact 以 `backtest export` 取回，並核對原始檔 SHA-256。
+- 準備進入正式 Strategy Library 或 Experimental Paper 的候選，必須以完全相同的凍結資料契約、參數、成本與樣本切分在 Paper 主機的 Development 環境重跑。只有 Development 結果可以作為正式 Qualification Evidence。
+- 重跑由 Owner 在主機以 `aiql-agent-paper run-tool <請求>` 執行；Agent 寫出精確請求。Artifact 以同一途徑執行 `backtest export` 取回，並核對原始檔 SHA-256。
 - 本機探索的 Run 明細與研究中間稿不是正式紀錄，不逐檔提交。試驗紀錄見 [references/trials.md](references/trials.md)。
 
 ## 流程
@@ -38,7 +38,7 @@ effort: high
 3. **樣本分工**：看結果前依 `rules/research-sample-recency.md` 固定舊資料壓力用途、近期時間序 OOS 窗口與最後未看樣本。
 4. **Coverage 與登錄**：對事前選定方向建立 Schema v5 Candidate 草稿（格式 `workspace/templates/candidate.md`）與固定 Config，用 `backtest coverage` 檢查；它只計數，沒有績效也沒有訊號。達標才把雜湊綁定 Evidence 寫入 `research_coverage`，再以 `strategy register` 登錄為 `idea`；未達標不登錄。純日盤歸零策略用完整日盤 Coverage；夜盤或跨 Session 策略才需要同一契約、交易日映射與執行價格交集。週期上限與分支見 [references/funnel.md](references/funnel.md)。
 5. **回測**：正式 Backtest 或一次探索損益，兩者事前分流，見 [references/backtest.md](references/backtest.md)。
-6. **結果分流**：淘汰並保存理由；探索結果只做分類；值得升級者走 AWS Development 重跑；正式 Backtest 證據交給驗證。
+6. **結果分流**：淘汰並保存理由；探索結果只做分類；值得升級者走 Development 重跑；正式 Backtest 證據交給驗證。
 7. **獨立驗證**：正式 Validation、Strategy Qualification 或判斷證據是否足夠時，啟動 `strategy-validator` 子 Agent，只交給它 Candidate、凍結 Plan、Run 證據與驗收問題。判定規則見 [references/validation.md](references/validation.md)。
 8. **紀錄**：研究週期的全部 Idea、未選原因、Coverage、Run、Validation、Tool Gap 與資料重用揭露寫入 `workspace/research/cycles/` 下的該週期目錄；試驗身分見 [references/trials.md](references/trials.md)。
 
@@ -52,7 +52,7 @@ effort: high
 idea → backtested → experimental_paper → validated_candidate → live_eligible → live → suspended／retired
 ```
 
-該檔尚未列出 `provisional_paper`。這條旁路依 `tools/strategy/CLI.md` 與 `tools/REGISTRY.yaml`：未啟用的 `idea` 或 `backtested` 經 `ops provisional-paper assess` 與 `strategy admit-provisional` 進入，上限一口、預定損失 4,000 元。它不是正式 Qualification，也不啟用 Paper timers、Risk、Broker 或 Live。實際進入 Paper 由 `paper-ops` skill 處理。
+該檔尚未列出 `provisional_paper`。這條旁路依 `tools/strategy/CLI.md` 與 `tools/REGISTRY.yaml`：未啟用的 `idea` 或 `backtested` 經 `ops provisional-paper assess` 與 `strategy admit-provisional` 進入，上限一口、預定損失 4,000 元。凍結重跑的證據檔寫 `environment: development`，准入以 `development_evidence_reference` 指向它；`baseline` 與 `stress` 各記 `run_id`、`artifact_sha256`，以及 Owner 在主機執行 `aiql-agent-paper run-tool` 的結果 `run_status: completed` 與 `exit_code: 0`（Runtime 的准入檢查只接受這組欄位；2026-10-22 前的 `aws_development` 證據保留自己的 `ssm_status`／`ssm_response_code`）。它不是正式 Qualification，也不啟用 Paper timers、Risk、Broker 或 Live。實際進入 Paper 由 `paper-ops` skill 處理。
 
 ## 停止與長批次
 

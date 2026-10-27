@@ -66,13 +66,13 @@ Agent 不是常駐交易迴圈的同義詞。Skill 與決策 prompt 描述 Agent
 
 Go Operational Runtime 承接需要長時間、低歧義、狀態化、可恢復與可稽核的營運工作。
 
-AWS Runtime 在同一台 Linux 主機上分成三個明確環境：
+Runtime 在 Owner 本機的同一台 Linux 主機上分成三個明確環境（AWS 已於 2026-10-22 撤除）：
 
 - `development`：按需工具與候選驗證，不掛 Broker socket。
 - `paper`：日常 Experimental Paper，獨立 SQLite、Context、排程與 Simulation Broker socket。
 - `live`：獨立 SQLite 與工作目錄；目前只有預設停止、零權限、無 Secret／Broker socket 的骨架。
 
-Paper release 可以建置新的 immutable Image；Live promotion 不能重建，只能在 Owner 人工批准後接收目前 Paper 使用的同一 exact digest。Live 啟用、獨立 Broker、風險設定及日常排程仍需未來另案批准。
+Paper release 可以建置新的 Image；Live skeleton 不能重建映像，只能由 Owner 以 `aiql-agent-paper stage-live` 接收目前 Paper 使用的同一 exact image ID，而且永不啟動。Live 啟用、獨立 Broker、風險設定及日常排程仍需未來另案批准。
 
 目前架構演進包含：
 
@@ -82,7 +82,7 @@ Paper release 可以建置新的 immutable Image；Live promotion 不能重建�
 - Runtime Manifest 編排。
 - Paper Runtime Candidate 事件鏈。
 - Reconciliation 與 flat／cash outcome 等營運狀態處理。
-- AWS Linux ARM64 Container 與 Host Broker Gateway 是唯一正式 Runtime 目標。
+- 本機 Linux（amd64 或 arm64）Container 與 Host Broker Gateway 是唯一正式 Runtime 目標。
 - 原生告警能力。
 
 這些能力的存在不等於已取得正式 Paper 新風險或 Live 權限。每一個正式 Runtime 路徑仍受 Context、Policy、Release Binding、Operational QA、Risk 與 Broker Gate 約束。
@@ -149,12 +149,12 @@ Development 或離線測試通過，不代表 `operational_ready`。
 | Risk | 不可覆寫 | 呼叫並遵守 | Risk Tool 最終 Gate |
 | Broker | 不直接繞過 | 呼叫既定路徑 | Broker Tool 唯一出口 |
 | Reconciliation | 判讀／升級 | 編排／持續處理 | Broker／Report 等能力 |
-| Alert | 判讀／決策 | 觸發／持續監測 | Report／通知能力 |
+| Alert | 判讀／決策 | 觸發／持續監測 | Host 控制面的本機告警紀錄、journal 與 Runtime SQLite 紀錄 |
 | Release / QA | 治理與獨立 QA | 被驗證對象 | Evidence／Ops 支援 |
 
 ## 7. Agent 工作程序與 Runtime 的關係
 
-互動式開發 Agent 的研究、治理與投資工作程序寫在 `CLAUDE.md` 與 `.claude/`（skills、子 Agent、path-scoped rules）；AWS 決策容器的投資判斷依 Release 綁定的版本化 prompt（`workspace/automation/prompts/`）。
+互動式開發 Agent 的研究、治理與投資工作程序寫在 `CLAUDE.md` 與 `.claude/`（skills、子 Agent、path-scoped rules）；Paper 主機決策容器的日常盤前選擇依 Release 綁定的 selector 定義（`workspace/automation/selector/paper-selector-2.0.0.json`，prompt 內嵌其中），模型不可用時走程式內明示的 deterministic fallback；`workspace/automation/prompts/` 只剩單日 Trial 線的 prompt。
 
 當工作進入需要持續營運的階段時，不應把程序文件中的每一個步驟解讀為「LLM Agent 必須永遠常駐並逐步執行」。已批准的 Go Runtime 可以承接確定性的持續執行，但不能擴張 Release、Context 或 Policy 所授予的權限。
 
@@ -176,9 +176,9 @@ QA / Release Gate 保證「正式營運前有獨立證據」
 
 - 整體責任邊界：本文件。
 - 互動式開發 Agent 的行為與工作程序：`CLAUDE.md`、`.claude/skills/`、`.claude/agents/`、`.claude/rules/`。
-- Runtime 決策 Agent 的行為：Release 綁定的 `workspace/automation/prompts/`。
+- Runtime 決策 Agent 的行為：Release 綁定的 selector 定義（`workspace/automation/selector/`）與 `internal/paperday` 的 fallback；Trial 線另見 `workspace/automation/prompts/`。
 - Tool 能力與驗證狀態：`tools/REGISTRY.yaml` 與 `tools/*/CLI.md`。
-- Go Runtime 實作：當前 Go source、`go.mod`、`cmd/` 與實際 package 結構；雲端操作方式見 `docs/operations/aws-cloud-runtime.md`。
+- Go Runtime 實作：當前 Go source、`go.mod`、`cmd/` 與實際 package 結構；主機操作方式見 `docs/operations/local-paper-host.md`。
 - 本次允許範圍：活動 Context／Policy／Decision。
 - 正式營運資格：Release Binding、Operational QA 與不可變 Evidence。
 - Paper、Risk、Broker、Reconciliation、Review 與 Runtime Event：Go Runtime SQLite；Repository 不保存逐事件鏡像。

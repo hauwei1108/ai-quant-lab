@@ -14,7 +14,7 @@ func TestCanonicalPlanOwnsTheOperatingDay(t *testing.T) {
 		t.Fatal("caller unavailable")
 	}
 	root := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
-	plan, digest, err := Load(root)
+	plan, digest, err := LoadDaily(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,6 +67,10 @@ func TestPlanCannotGrantLiveSwitchingOrMoreRisk(t *testing.T) {
 		"switch":               func(value *Plan) { value.Limits.MaximumSwitchesPerDay = 1 },
 		"late_primary_flatten": func(value *Plan) { value.Phases.Close.PrimaryFlattenAt = ClockTime{Hour: 13, Minute: 45} },
 		"late_safety_flatten":  func(value *Plan) { value.Phases.Close.IndependentSafetyAt = ClockTime{Hour: 13, Minute: 46} },
+		"retired_fixed_plan": func(value *Plan) {
+			value.SchemaVersion, value.ID, value.Version = 1, "tmf-agent-paper-day-plan", "2.0.0"
+			value.Strategy.SelectionMode, value.Strategy.ID, value.Strategy.Version, value.Strategy.RequiredStage = "fixed", "tmf-foreign-options-agreement-only", "0.1.0", "experimental_paper"
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			candidate := plan
@@ -102,7 +106,7 @@ func validTestPlan(t *testing.T) Plan {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)
 	root := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
-	plan, _, err := Load(root)
+	plan, _, err := LoadDaily(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,8 +116,12 @@ func validTestPlan(t *testing.T) Plan {
 func TestCanonicalPlanExistsAtTheOnlyRuntimePath(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	root := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
-	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(PlanPath))); err != nil {
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(DailyPlanPath))); err != nil {
 		t.Fatal(err)
+	}
+	// The fixed daily Paper plan is retired; nothing in the Runtime reads it.
+	if _, err := os.Stat(filepath.Join(root, "workspace", "automation", "definitions", "tmf-agent-paper-day-plan-2.0.0.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("the retired fixed day plan must not come back: %v", err)
 	}
 }
 

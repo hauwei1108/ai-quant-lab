@@ -1,11 +1,19 @@
 #!/bin/bash
 set -euo pipefail
-test "$#" -ge 1 && test "$#" -le 3 && test -f "$1" && test ! -L "$1"
+# Explicit checks: under set -e a failing test that is not the last in an &&
+# list does not stop the script.
+usage() { echo "usage: install-control <host-control.conf> [<request.json> [recover]]" >&2; exit 2; }
+if ! { test "$#" -ge 1 && test "$#" -le 3 && test -f "$1" && test ! -L "$1"; }; then usage; fi
 bundle_root=$(cd -- "$(dirname -- "$0")" && pwd -P)
 binary="$bundle_root/aiql-agent-paper"
-# Binary bytes are never text-normalized or sourced. Reject the wrong CPU
-# before execution; installation policy lives in the Go module.
-python3 -B - "$binary" <<'ELF_CHECK'
+# Binary bytes are never text-normalized or sourced. Reject a binary for
+# another CPU before execution; installation policy lives in the Go module.
+case "$(uname -m)" in
+  x86_64) expected_arch=amd64; expected_machine=62 ;;
+  aarch64|arm64) expected_arch=arm64; expected_machine=183 ;;
+  *) echo "unsupported host architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+python3 -B - "$binary" "$expected_machine" <<'ELF_CHECK'
 import pathlib, struct, sys
 path = pathlib.Path(sys.argv[1])
 if path.is_symlink() or not path.is_file():
@@ -14,14 +22,14 @@ with path.open("rb") as stream:
     raw = stream.read(64)
 if (len(raw) != 64 or raw[:7] != b"\x7fELF\x02\x01\x01"
         or struct.unpack_from("<H", raw, 16)[0] not in (2, 3)
-        or struct.unpack_from("<H", raw, 18)[0] != 183):
-    raise SystemExit("Host control executable must target Linux ARM64")
+        or struct.unpack_from("<H", raw, 18)[0] != int(sys.argv[2])):
+    raise SystemExit("Host control executable must target this Linux host (amd64 or arm64)")
 ELF_CHECK
-"$binary" self-check | python3 -B -c 'import json,sys; v=json.load(sys.stdin); assert v.get("status")=="ok" and v.get("os")=="linux" and v.get("arch")=="arm64" and v.get("transaction_authority") is False and v.get("live_effect")=="none"'
+"$binary" self-check | python3 -B -c 'import json,sys; v=json.load(sys.stdin); assert v.get("status")=="ok" and v.get("os")=="linux" and v.get("arch")==sys.argv[1] and v.get("transaction_authority") is False and v.get("live_effect")=="none"' "$expected_arch"
 if test "$#" -ge 2; then
-  test -f "$2" && test ! -L "$2"
+  if ! { test -f "$2" && test ! -L "$2"; }; then usage; fi
   if test "$#" -eq 3; then
-    test "$3" = recover
+    test "$3" = recover || usage
     exec "$binary" upgrade-paper --recover --bundle-root "$bundle_root" --config-source "$1" --request-file "$2"
   fi
   exec "$binary" upgrade-paper --bundle-root "$bundle_root" --config-source "$1" --request-file "$2"

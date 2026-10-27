@@ -171,9 +171,6 @@ func (d *Deployment) call(ctx context.Context, args []string, input []byte, code
 		timeout = 15 * time.Minute
 	}
 	command := Command{Name: args[0], Args: args[1:], Input: input, Timeout: timeout}
-	if args[0] == d.cfg.Tools {
-		command.Env = adapterEnvironment(d.cfg)
-	}
 	if files, ok := d.cfg.Locks.(interface{ Files() []*os.File }); ok {
 		command.ExtraFiles = files.Files()
 	}
@@ -462,6 +459,87 @@ func (d *Deployment) liveStopped(ctx context.Context) error {
 	}
 	return nil
 }
+
+// applyPaper is the Go owner of the retired bash apply-paper-image and
+// apply-paper-configuration. Fixtures replace it to inject terminal outcomes.
+var applyPaper = (*Deployment).applyPaperHost
+
+// applyPaperHost proves a new image with the simulation account (the Broker is
+// left serving it for the container created next), recreates the Paper
+// container from the exact image or, for a configuration apply, from the same
+// image with the saved FinMind state, and waits for it to be healthy. A
+// deadline or cancellation, or any failure once the pointer has moved and the
+// container is being replaced, leaves the generation unknown: hold, never roll
+// back. A known failure before that point leaves the prior container in
+// service, so the Broker goes back to the prior release (the probe left it on
+// the candidate); when it cannot, the operation holds as well.
+func (d *Deployment) applyPaperHost(ctx context.Context, image string, configurationOnly bool) error {
+	prior, err := deploymentPointer(d.cfg, "paper")
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	validated := false
+	if !configurationOnly {
+		_, err = validateShioaji(ctx, d.cfg, image, false)
+		validated = err == nil
+	}
+	if err == nil {
+		err = d.createContainer(ctx, "paper", image, configurationOnly)
+	}
+	if err == nil {
+		err = d.waitHealthy(ctx, "paper")
+	}
+	if err == nil {
+		return nil
+	}
+	// The prior container is still in service only while the pointer still
+	// names the prior image; the probe left the Broker on the candidate.
+	priorInService := func() bool {
+		if !validated || prior == "" || prior == image {
+			return false
+		}
+		current, pointerErr := deploymentPointer(d.cfg, "paper")
+		return pointerErr == nil && current == prior
+	}
+	if ctx.Err() != nil {
+		// The hold stands whatever happens here, but the prior container should
+		// not keep running against the candidate gateway until the recovery.
+		if priorInService() {
+			restoreCtx, cancelRestore := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+			defer cancelRestore()
+			_, _ = hostBrokerInstall(restoreCtx, d.cfg, prior)
+		}
+		return unsafeDeployment("paper_release_terminal_unknown")
+	}
+	if deploymentUnsafeError(err) {
+		return err
+	}
+	// A probe whose own Broker restore failed leaves the gateway in an unknown
+	// state next to the running prior container: hold, never restore onto it.
+	var failure *Failure
+	if errors.As(err, &failure) && failure.Code == "shioaji_validation_restore_failed" {
+		return unsafeDeployment("paper_release_terminal_unknown")
+	}
+	// A failed probe restores the Broker itself; a failure after it is ours.
+	if validated && prior != "" && prior != image {
+		if !priorInService() {
+			return unsafeDeployment("paper_release_terminal_unknown")
+		}
+		restoreCtx, cancelRestore := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+		defer cancelRestore()
+		if _, restoreErr := hostBrokerInstall(restoreCtx, d.cfg, prior); restoreErr != nil {
+			return unsafeDeployment("paper_release_terminal_unknown")
+		}
+		// The candidate's seeded automation and QA definitions go back to the
+		// prior image's, which the prior container keeps reading.
+		if seedErr := d.seedWorkspace(restoreCtx, "paper", prior); seedErr != nil {
+			return unsafeDeployment("paper_release_terminal_unknown")
+		}
+	}
+	return err
+}
 func (d *Deployment) release(ctx context.Context, image string) error {
 	if !recoveryImage.MatchString(image) {
 		return fail("paper_image_invalid")
@@ -469,7 +547,7 @@ func (d *Deployment) release(ctx context.Context, image string) error {
 	if err := d.recordImageMutation(ctx, true); err != nil {
 		return err
 	}
-	_, err := d.call(ctx, []string{d.cfg.HostControl, "apply-paper-image", image}, nil, "paper_release_failed", true)
+	err := applyPaper(d, ctx, image, false)
 	if err == nil {
 		err = d.recordImageMutation(ctx, false)
 	}
@@ -484,7 +562,11 @@ func (d *Deployment) applyConfiguration(ctx context.Context) error {
 	if err := d.recordImageMutation(ctx, true); err != nil {
 		return err
 	}
-	_, err := d.call(ctx, []string{d.cfg.HostControl, "apply-paper-configuration"}, nil, "paper_configuration_apply_failed", true)
+	image, err := deploymentPointer(d.cfg, "paper")
+	if err != nil {
+		return err
+	}
+	err = applyPaper(d, ctx, image, true)
 	if err == nil {
 		err = d.recordImageMutation(ctx, false)
 	}
@@ -527,7 +609,7 @@ func (d *Deployment) snapshot(ctx context.Context, daily bool) (recoveryObject, 
 		return nil, err
 	}
 	image := strings.TrimSpace(string(imageRaw))
-	if !recoveryImage.MatchString(image) || recoveryMap(paper["Config"])["Image"] != image {
+	if !recoveryImage.MatchString(image) || paper["Image"] != image {
 		return nil, unsafeDeployment("paper_image_mismatch")
 	}
 	broker, err := d.unit(ctx, "aiql-host-broker.service")

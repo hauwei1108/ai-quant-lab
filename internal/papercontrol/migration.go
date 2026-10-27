@@ -438,18 +438,8 @@ func (d *Deployment) verifyPausedTerminal(ctx context.Context, metadata recovery
 	return d.idle(ctx)
 }
 
-// Prepare invokes only the fixed candidate materializer. It cannot install a
-// Context, mutate timers, admit a release, or grant trading authority.
+// Prepare materializes the daily candidate (candidate_daily.go). It cannot
+// install a Context, mutate timers, admit a release, or grant trading authority.
 func (d *Deployment) Prepare(ctx context.Context, encoded string) (DeploymentResult, error) {
-	if len(encoded) < 1 || len(encoded) > 44000 || !recoveryEncoded.MatchString(encoded) {
-		return nil, fail("paper_prepare_request_invalid")
-	}
-	if d.cfg.Tools == "" {
-		return nil, fail("paper_capability_unavailable")
-	}
-	value, err := d.object(ctx, []string{d.cfg.Tools, "prepare-candidate", encoded}, nil, "paper_prepare_failed", false)
-	if err != nil {
-		return nil, err
-	}
-	return DeploymentResult(value), nil
+	return d.prepareDailyCandidate(ctx, encoded)
 }

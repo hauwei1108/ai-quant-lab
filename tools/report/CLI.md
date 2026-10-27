@@ -8,15 +8,10 @@ report audit --cycle <date> [--release-id <id> --scope-manifest <release-scoped-
 report decisions --status pending
 report tool-gaps --status unresolved|resolved|all
 report agent-performance --from <date> --to <date>
-report ai-cost --observation <observation.yaml>
-report ai-cost-supersede --rejected-report <rejected.json> --corrected-report <corrected.json>
-report ai-cost-remediate --breach-report <rejected.json> --remediation <remediation.yaml>
 report validation --validation <validation_id> --cycle <YYYY-MM-DD>
 report readiness --readiness <readiness_id> --cycle <YYYY-MM-DD>
 report live-readiness --assessment <assessment.yaml> --context <paper-context.yaml> [--dry-run]
 report risk-stress --stress <stress_id> --cycle <YYYY-MM-DD>
-report alert --incident <incident.yaml> --context <task-context.yaml> [--db <runtime.sqlite3>]
-report alert-receipt --alert-id <alert-id> [--db <runtime.sqlite3>]
 report automation-run --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --scheduled-at <ISO-8601含時區> --phase start
 report automation-gate --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --start-record <ledger.json> --control-plane-status verified_active|verified_paused|activation_pending|unknown|not_applicable [--control-plane-record <json>] [--dependency-record <terminal-ledger.json>] [--new-risk]
 report automation-run --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --phase terminal --start-record <ledger.json> --outcome <outcome> --run-artifact <run.yaml> [--gate-record <ledger.json>] [--transaction-state safe_cash|flat_reconciled|risk_rejected_zero_order_reconciled|protected_exposure_monitored|unsafe_or_unknown] [--governance-state not_required|async_pending|async_completed|async_failed] [--control-plane-record <json>] [--new-risk-attempted --control-plane-status verified_active]
@@ -35,11 +30,11 @@ report operational-preflight --manifest <operational-preflight.yaml> --target of
 report operational-preflight-supersede --superseded-result <old-result.json> --corrected-result <new-result.json>
 ```
 
-一日 AWS Trial 使用 `control_plane.kind: qualified_single_day_paper_trial` 的日盤 Frozen Plan。初次 Canary 的六個固定情境只能引用同一份 `trial_native_evidence`：核對 exact Context／image、實際測試輸出、13:43 主退出與13:44備援、SQLite 控制演練、正式 SSM 最終結果，以及暫停狀態。此 adapter 只接受 `canary_entry`，不把模擬時鐘或現金日當作真實完整交易週期。
+一日 Trial 使用 `control_plane.kind: qualified_single_day_paper_trial` 的日盤 Frozen Plan。初次 Canary 的六個固定情境只能引用同一份 `trial_native_evidence`：核對 exact Context／image、實際測試輸出、13:43 主退出與13:44備援、SQLite 控制演練、主機的 Trial 驗證紀錄（`verification.json`），以及暫停狀態。此 adapter 只接受 `canary_entry`，不把模擬時鐘或現金日當作真實完整交易週期。
 
 輸出必須區分事實、Agent 判斷、Tool 結果、未知事項與待批准決策。
 
-Report不可變輸出一律先在同目錄完成UTF-8 bytes寫入，再以不覆蓋既存路徑的原子排他發布；既存bytes完全相同才視為冪等，不同內容固定`report_conflict`。寫入失敗不發布部分檔案，並發建立不得以最後寫入者覆蓋先建立者；`validation`與Alert可變來源快照同樣使用此機制。
+Report不可變輸出一律先在同目錄完成UTF-8 bytes寫入，再以不覆蓋既存路徑的原子排他發布；既存bytes完全相同才視為冪等，不同內容固定`report_conflict`。寫入失敗不發布部分檔案，並發建立不得以最後寫入者覆蓋先建立者；`validation`同樣使用此機制。
 
 RC10 補充：綁定 `--release-id` 與 `--scope-manifest` 的 Audit 使用
 `release_scoped_audit_manifest_schema_version: 2`。Scope 必須綁定同一 Release、cycle、Change Set 與
@@ -61,9 +56,6 @@ Paper 狀態轉移、Canary 或 Live 權限，也不輸出 Prompt 或 target Thr
 - `decisions`：依 Decision Frontmatter 的實際 status 篩選，並驗證 `approved`、`rejected` 或 `superseded` Decision 的一筆或多筆 `supersedes.path`、SHA-256、`impact_scan_status: completed`及`unresolved_items: 0`；通過驗證的歷史 Decision不再列為活動事項，仍以`superseded_history`保留完整稽核鏈。Tool不依文字或實作結果推測批准。
 - `tool-gaps`：以不可變 Tool Gap 原文的 SHA-256 驗證 `workspace/tool-gaps/resolutions/` 中的 Resolution。原文不會被改寫；只有一筆格式、路徑與雜湊都相符的 `status: resolved` Resolution 才會使有效狀態成為`resolved`；多筆同時相符時為`resolution_ambiguous`，保留在`unresolved`中。舊檔案若已明確標記`resolved_*`，會保留其原狀並不再列入`unresolved`，但不會被冒充成新版雜湊綁定 Resolution。`unresolved`會列出尚未有效結案的缺口，`all`保留完整生命週期；此報表不授予投資、Risk、Execution或Live權限。
 - `agent-performance`：統計指定期間 Handoff Artifact 的來源 Agent 與狀態；這是活動統計，不是投資績效評分。
-- `ai-cost`：只在有可信Provider Usage、明確成本異常或週期性預算檢討時，驗證活動Policy、模型路由、Usage證據與代理用量並建立不可變JSON Cost Report；沒有Usage時不建立全為`null`的例行Artifact。數量或預算超標輸出`cost_warning`並通知，不阻止研究、Paper、Release或安全工作；模型路由錯誤、捏造Usage或Evidence不符仍拒絕。此命令不取得投資、Risk、Execution或Live權限。
-- `ai-cost-supersede`：只允許將同一營運內容被錯誤分類為`no_exposure`的成本拒絕，經雜湊綁定修正版證實為`failed_gate`後封存為不可變Supersession。原始Report與Observation不會被改寫或刪除；路由、Policy、Proxy Usage、Provider Usage、權限聲明或其他成本違規不同時一律拒絕。Audit只接受唯一、完整且零權限的Supersession鏈。
-- `ai-cost-remediate`：只處理真實且必須永久保留的歷史成本違規。Remediation Manifest必須精確綁定原Cost Report、Incident、已批准且影響掃描完成的Decision、根因、修復控制及測試／Audit Evidence SHA-256；所有根因都必須是`fixed`，建立當下所有證據都必須以目前內容重驗。命令建立不可變`remediated`Artifact，使原違規仍在Audit中顯示但不再永久阻斷不相關的未來Release。後續合法修改已封存的實作、CLI契約或測試時，歷史Audit改驗證Remediation內保存的建立時雜湊與Artifact內部一致性，不把新版程式誤判為舊修復遭竄改；Incident、Decision、離線驗證與影響掃描等不可變治理證據仍必須以目前檔案重驗。它不是Supersession，不會刪除違規、不會降低Cost Policy門檻，也不授予投資、Risk、Broker、Paper或Live權限。缺少、竄改或多重Remediation一律失敗關閉。
 - `validation`：讀取並驗證既有 Validation 與 Backtest Artifact 的雜湊，產生不可覆寫的繁體中文報告，不新增投資理由。
 - `readiness`：驗證 Readiness 與其 Plan、Enriched Run、Validation 及家族試驗證據雜湊，整理帳戶權益、保證金、PSR／DSR、Portfolio 邊際結果、未通過閘門及下一步；不修改門檻或策略生命週期。
 - `live-readiness`：驗證版本化Paper Context、Protocol、Strategy State、六個Evidence Domain及全部SHA-256，確定性輸出`insufficient_evidence`、`continue_paper`或`recommend_first_live`。支援`strategy`與`portfolio`兩種目標：
@@ -75,8 +67,6 @@ Paper 狀態轉移、Canary 或 Live 權限，也不輸出 Prompt 或 target Thr
 `live-readiness` 的 `--context` 必須與 Assessment `paper_context.path/sha256` 完全相符。若它同時是完整有效的全域 Selector Context，輸出 `context_selection_source: active_task_selector`；否則，只要它是 `workspace/context/` 內具 `context_id/version` 的明確版本化 Context，輸出 `context_selection_source: explicit_versioned_context`，且不得切換或覆寫並行工作的 `active-task.yaml`／`current-task.yaml`。Selector 只在來源為 `active_task_selector` 時納入本次 Evidence；明確版本化 Context 的隔離仍由 Assessment 精確綁定、Context 身分、Protocol、成員唯一性、Strategy State 與全部 Evidence SHA-256 強制。
 
 - `risk-stress`：驗證既有 Risk Stress Artifact 與 Backtest、Execution Profile、投資授權及市場資料證據雜湊，產生不可覆寫的繁體中文帳戶風險壓力報告；不重算、不調參、不批准交易。
-- `alert`：由 Go Report 路由驗證 Incident、活動 Context 通知政策及來源證據雜湊，將去識別 Alert 以冪等方式寫入 `workspace/runtime/ai-quant-lab.sqlite3`；允許明確 `--db` 覆寫。Repository 不建立逐封 JSON Outbox、Receipt 或來源快照；正常告警不外寄。正式嚴重度為`warning`、`critical`與`major_anomaly`；相容輸入`major`會正規化為`major_anomaly`。SQLite 的 Alert 與 Delivery Event 是唯一正式資料源。
-- `alert-receipt`：由 Go Report 路由以 `--alert-id` 只讀查詢 Runtime SQLite 中由 Go Runtime 自動寫入的投遞狀態；不能輸入 Provider ID、手動建立或偽造回執。輸出只含去識別狀態、Attempt、失敗分類、Provider ID 雜湊與時間，不含收件地址、Provider 原始 ID、Token 或 Secret。`unknown` 結果固定不可自動重送；只有明確 `failed` 才可依 Runtime 政策重試。
 - `automation-run`：依版本化 Automation 驗證契約封存排程的實際啟動或交易安全終態。`start`必須提供`--scheduled-at`，固定時間排程會驗證其與契約完全一致；`terminal`則只接受已驗證的`--start-record`，預定時間唯一由該Ledger取得，不得重複輸入。新版契約另要求`transaction-state`與`governance-state`；前者必須符合Outcome的交易安全狀態，後者可為非同步治理狀態。命令會核對 Tools Registry 中的 Automation ID 與時間規則仍未漂移，再以時限判定是否準時；即使遲到也會留下不可變證據並回傳非零結果。完成交易安全Ledger不代表策略有效、治理已完成、Paper成交品質或Live資格。
 - `automation-gate`：在任何建立新風險之前，驗證同週期啟動時效、必要前置終態與控制面。新版契約要求`verified_active`另綁定`automation-control-plane-confirm`產生的同一Automation、目前仍有效且僅限Paper的控制面Evidence，不能只靠字串聲明。`activation_pending`只可在契約明確允許時使用，終態前仍須轉為`verified_active`；其他不明狀態一律輸出`new_risk_permitted: false`並以非零結果停止新風險。它不會代替 Risk Tool 或改變任何排程。
 - `automation-watchdog`：固定時間排程的確定性入口。主要視窗可回傳`run_primary`；缺少Start Ledger且仍在原截止內時只建立一次不可變`retry_authorized` Claim；已有Start／Terminal時短路，超時時`fail_closed`。它不會呼叫Agent、Broker或自動重送委託，呼叫端只能依Action執行或停止。
@@ -97,5 +87,3 @@ Paper 狀態轉移、Canary 或 Live 權限，也不輸出 Prompt 或 target Thr
 `validation` 遇到 `short_circuit_reason=integrity_failure` 時，改以雜湊相符的 failed baseline Run 產生報告，列出完整性錯誤與未執行證據群組；不得顯示、補寫或推測不存在的報酬、Sharpe、Drawdown、交易數、參數或成本結果。
 
 Audit 從 2026-07-24T17:41:00+08:00 起強制阻斷新 Evidence 缺口。啟用前已存在且無法還原的歷史 Evidence 會明確列為 `legacy_pre_audit_integrity`，不會被標成已通過或靜默刪除；當前事件鏈或 Evidence 失敗仍以非零 Exit Code 停止 Workflow。
-
-Audit另驗證`reports/cost/`內AI Cost Report的Policy Evidence、路由一致性、硬上限、unknown Provider Usage空值及零投資權限標記；受限的AI Cost Supersession必須保留原始與修正版完整雜湊鏈，否則仍失敗關閉。

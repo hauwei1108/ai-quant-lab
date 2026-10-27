@@ -72,7 +72,7 @@ def parse_request(value: str) -> list[str]:
 
 
 def bound_release(image: str) -> Path:
-    require(re.fullmatch(r"[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}", image) is not None,"image_invalid")
+    require(re.fullmatch(r"sha256:[a-f0-9]{64}", image) is not None,"image_invalid")
     # The root dispatcher obtains this digest from paper.current before dropping
     # privileges. Its 0700 deployment directory remains inaccessible here.
     release = RELEASES / image.rsplit(":", 1)[1]

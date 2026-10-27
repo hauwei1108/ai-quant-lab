@@ -167,7 +167,7 @@ func TestPaperControlWorkerCLIIsBoundedAndCanFinishAfterExpiry(t *testing.T) {
 func TestPaperControlRejectsBindingDriftUnknownFieldsAndLateStart(t *testing.T) {
 	p := newPaperControlTestFixture(t)
 	input := p.receipt(t)
-	for name, mutate := range map[string]func(*opsruntime.PaperWorkerReceipt){"release": func(v *opsruntime.PaperWorkerReceipt) { v.ReleaseID = "foreign" }, "context": func(v *opsruntime.PaperWorkerReceipt) { v.ContextSHA256 = strings.Repeat("c", 64) }, "program": func(v *opsruntime.PaperWorkerReceipt) { v.ProgramSHA256 = strings.Repeat("c", 64) }, "image": func(v *opsruntime.PaperWorkerReceipt) { v.ImageDigest = "other@sha256:" + strings.Repeat("c", 64) }, "deadline": func(v *opsruntime.PaperWorkerReceipt) { v.DeadlineAt = v.DeadlineAt.Add(time.Minute) }, "old_start": func(v *opsruntime.PaperWorkerReceipt) { v.StartedAt = v.StartedAt.Add(-time.Minute) }} {
+	for name, mutate := range map[string]func(*opsruntime.PaperWorkerReceipt){"release": func(v *opsruntime.PaperWorkerReceipt) { v.ReleaseID = "foreign" }, "context": func(v *opsruntime.PaperWorkerReceipt) { v.ContextSHA256 = strings.Repeat("c", 64) }, "program": func(v *opsruntime.PaperWorkerReceipt) { v.ProgramSHA256 = strings.Repeat("c", 64) }, "image": func(v *opsruntime.PaperWorkerReceipt) { v.ImageDigest = "sha256:" + strings.Repeat("c", 64) }, "deadline": func(v *opsruntime.PaperWorkerReceipt) { v.DeadlineAt = v.DeadlineAt.Add(time.Minute) }, "old_start": func(v *opsruntime.PaperWorkerReceipt) { v.StartedAt = v.StartedAt.Add(-time.Minute) }} {
 		t.Run(name, func(t *testing.T) {
 			bad := input
 			mutate(&bad)
@@ -205,7 +205,7 @@ func TestPaperControlForeignImageCanOnlyRecordExactInterruptedWorker(t *testing.
 	input.CompletedAt = p.f.at
 	input.Status = "succeeded"
 	input.Reason = "decision_accepted"
-	t.Setenv("AIQL_IMAGE_DIGEST", "example.invalid/next@sha256:"+strings.Repeat("f", 64))
+	t.Setenv("AIQL_IMAGE_DIGEST", "sha256:"+strings.Repeat("f", 64))
 	if code, _ = p.call(t, "finish-worker", input); code == 0 {
 		t.Fatal("new image claimed old worker succeeded")
 	}

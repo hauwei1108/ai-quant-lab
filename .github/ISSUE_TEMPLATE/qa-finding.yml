@@ -12,7 +12,7 @@ body:
     id: release_id
     attributes:
       label: Release ID
-      placeholder: tmf-paper-rc-YYYYMMDD-N
+      placeholder: paper-<label>-YYYYMMDD-<source sha8>
     validations:
       required: true
   - type: input

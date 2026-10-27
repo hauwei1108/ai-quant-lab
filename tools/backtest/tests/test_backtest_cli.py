@@ -566,7 +566,7 @@ class QualificationArtifactExportTests(unittest.TestCase):
                 self.assertEqual(error.exception.error_code, code)
 
     def test_export_is_a_registered_public_cli_command(self):
-        args = BACKTEST.parser().parse_args(
+        args = BACKTEST.build_parser().parse_args(
             ["export", "--run", "bt-0123456789abcdefabcd", "--chunk", "0"]
         )
         self.assertIs(args.handler, BACKTEST.command_export)
@@ -906,7 +906,7 @@ class EngineFingerprintTests(unittest.TestCase):
         )
 
     def test_parser_routes_fingerprint_command(self):
-        args = BACKTEST.parser().parse_args(
+        args = BACKTEST.build_parser().parse_args(
             ["fingerprint", "--engine", "tx-directional-carry"]
         )
 
@@ -1083,7 +1083,7 @@ class TxUsLinkageDriftCoverageTests(unittest.TestCase):
         self.assertFalse(result["filtered_counterfactual_calculated"])
 
     def test_parser_routes_drift_diagnostic_command(self):
-        args = BACKTEST.parser().parse_args(
+        args = BACKTEST.build_parser().parse_args(
             [
                 "drift-diagnostic",
                 "--plan",
@@ -5725,7 +5725,7 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         )
 
     def test_parser_routes_coverage_command(self):
-        args = BACKTEST.parser().parse_args(
+        args = BACKTEST.build_parser().parse_args(
             [
                 "coverage",
                 "--candidate",
@@ -12088,7 +12088,7 @@ class MinuteStructureResearchCliTests(unittest.TestCase):
         self.assertEqual(gap_trade["exit_price"], 100.0)
 
     def test_run_parser_accepts_research_hypothesis_without_strategy_version(self):
-        args = BACKTEST.parser().parse_args(
+        args = BACKTEST.build_parser().parse_args(
             [
                 "run",
                 "--hypothesis-file",
@@ -13349,6 +13349,184 @@ class OfficialUsRiskLoaderTests(unittest.TestCase):
 
         self.assertEqual(loaded, rows)
         self.assertEqual(len(evidence), 1)
+
+
+class ValidationPolicy210Tests(unittest.TestCase):
+    """2.1.0 is accepted with the historical gates of 2.0.0 and a bound policy file."""
+
+    def plan(self, version):
+        plan = policy_v2_plan()
+        plan["validation_policy"]["version"] = version
+        return plan
+
+    def evidence(self, walk_returns):
+        return {
+            "walk_forward": [
+                validation_run(f"wf-{index}", value)
+                for index, value in enumerate(walk_returns)
+            ],
+            "parameter_stability": [
+                validation_run("param-1", 0.10),
+                validation_run("param-2", 0.05),
+                validation_run("param-3", -0.01),
+            ],
+            "cost_stress": [
+                validation_run("cost-2", 0.10, cost=2),
+                validation_run("cost-4", 0.05, cost=4),
+                validation_run("cost-8", -0.02, cost=8),
+            ],
+        }
+
+    def test_supported_versions_are_the_previous_and_the_active_policy(self):
+        self.assertEqual(BACKTEST.SUPPORTED_VALIDATION_POLICY_VERSIONS, ("2.0.0", "2.1.0"))
+        active = yaml.safe_load(
+            (BACKTEST.ROOT / "rules/active-validation-policy.yaml").read_text(encoding="utf-8")
+        )
+        self.assertIn(active["version"], BACKTEST.SUPPORTED_VALIDATION_POLICY_VERSIONS)
+        result = BACKTEST.command_health(Namespace())
+        payload = result[0] if isinstance(result, tuple) else result
+        self.assertEqual(
+            payload["data"]["validation_policy_versions"], ["legacy-v1", "2.0.0", "2.1.0"]
+        )
+
+    def test_policy_2_1_0_record_binds_the_active_policy_file(self):
+        record = BACKTEST.resolve_validation_policy(self.plan("2.1.0")["validation_policy"])
+        active = yaml.safe_load(
+            (BACKTEST.ROOT / "rules/active-validation-policy.yaml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(record["id"], "strategy-validation-policy")
+        self.assertEqual(record["version"], "2.1.0")
+        self.assertEqual(record["strategy_role"], "regime_specialist")
+        self.assertEqual(record["path"], "rules/validation-policy-2.1.0.yaml")
+        self.assertEqual(record["sha256"], active["sha256"])
+        self.assertEqual(record["sha256"], BACKTEST.file_hash(BACKTEST.ROOT / record["path"]))
+        # 2.0.0 never had a file in rules/: its record stays the Plan's own block.
+        legacy = BACKTEST.resolve_validation_policy(self.plan("2.0.0")["validation_policy"])
+        self.assertEqual(legacy, self.plan("2.0.0")["validation_policy"])
+        self.assertNotIn("sha256", legacy)
+
+    def test_policy_2_1_0_keeps_the_historical_gates_of_2_0_0(self):
+        scenarios = (
+            (validation_run("baseline", 0.15), [0.05, -0.02, 0.04, 0.03], "validated_candidate"),
+            (validation_run("baseline", -0.01), [0.05, -0.02, 0.04, 0.03], "rejected"),
+            (validation_run("baseline", 0.15), [0.05, -0.02, -0.03, -0.01], "needs_revision"),
+        )
+        for baseline, walk, expected in scenarios:
+            with self.subTest(expected=expected):
+                old_checks, old_decision = BACKTEST.evaluate_validation_v2(
+                    baseline, self.evidence(walk), self.plan("2.0.0")
+                )
+                new_checks, new_decision = BACKTEST.evaluate_validation_v2(
+                    baseline, self.evidence(walk), self.plan("2.1.0")
+                )
+                self.assertEqual(new_decision, expected)
+                self.assertEqual(new_decision, old_decision)
+                self.assertEqual(new_checks, old_checks)
+        # The policy file states the effects the evaluator applies, and nothing else
+        # decides a 2.x historical Validation.
+        document = yaml.safe_load(
+            (BACKTEST.ROOT / "rules/validation-policy-2.1.0.yaml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            {key: document["historical_validation"][key] for key in BACKTEST.VALIDATION_V2_HISTORICAL_EFFECTS},
+            BACKTEST.VALIDATION_V2_HISTORICAL_EFFECTS,
+        )
+        self.assertTrue(
+            {item["failure_effect"] for item in old_checks} <= {"rejected", "needs_revision", "informational"}
+        )
+
+    def test_other_versions_and_drifted_policy_files_are_refused(self):
+        for policy in (
+            {"id": "strategy-validation-policy", "version": "2.2.0", "strategy_role": "return_seeking"},
+            {"id": "other-policy", "version": "2.1.0", "strategy_role": "return_seeking"},
+            "2.1.0",
+            None,
+        ):
+            with self.subTest(policy=policy), self.assertRaises(BACKTEST.CliError) as raised:
+                BACKTEST.resolve_validation_policy(policy)
+            self.assertEqual(raised.exception.error_code, "validation_policy_unsupported")
+        original_root = BACKTEST.VALIDATION_POLICY_ROOT
+        source = (BACKTEST.ROOT / "rules/validation-policy-2.1.0.yaml").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            BACKTEST.VALIDATION_POLICY_ROOT = root
+            try:
+                with self.assertRaises(BACKTEST.CliError) as missing:
+                    BACKTEST.resolve_validation_policy(self.plan("2.1.0")["validation_policy"])
+                self.assertEqual(missing.exception.error_code, "validation_policy_unsupported")
+                drifted_file = root / "validation-policy-2.1.0.yaml"
+                drifted_file.write_text(
+                    source.replace("instability_effect: needs_revision", "instability_effect: rejected"),
+                    encoding="utf-8",
+                )
+                with self.assertRaises(BACKTEST.CliError) as drifted:
+                    BACKTEST.resolve_validation_policy(self.plan("2.1.0")["validation_policy"])
+                self.assertEqual(drifted.exception.error_code, "validation_policy_unsupported")
+                drifted_file.write_text(source, encoding="utf-8")
+                record = BACKTEST.resolve_validation_policy(self.plan("2.1.0")["validation_policy"])
+                self.assertEqual(record["path"], str(drifted_file))
+                self.assertEqual(record["sha256"], BACKTEST.file_hash(drifted_file))
+            finally:
+                BACKTEST.VALIDATION_POLICY_ROOT = original_root
+
+    def test_command_validate_records_the_2_1_0_policy_binding(self):
+        original_run_root = BACKTEST.RUN_ROOT
+        original_validation_root = BACKTEST.VALIDATION_ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            BACKTEST.RUN_ROOT = root / "runs"
+            BACKTEST.VALIDATION_ROOT = root / "validation"
+            BACKTEST.RUN_ROOT.mkdir()
+            failed = {
+                "run_id": "bt-failed",
+                "execution_status": "failed",
+                "strategy_id": "tx-term-structure-carry",
+                "strategy_version": "0.1.0",
+                "regime_spec_id": "test",
+                "regime_spec_version": "1",
+                "integrity_failure": {
+                    "code": "held_leg_price_missing",
+                    "message": "missing",
+                    "details": {"valuation_date": "2020-02-19"},
+                },
+            }
+            (BACKTEST.RUN_ROOT / "bt-failed.json").write_text(json.dumps(failed), encoding="utf-8")
+            plan = root / "plan.yaml"
+            plan.write_text(
+                "\n".join(
+                    (
+                        "strategy_id: tx-term-structure-carry",
+                        "strategy_version: 0.1.0",
+                        "regime_spec_id: test",
+                        "regime_spec_version: '1'",
+                        "validation_policy:",
+                        "  id: strategy-validation-policy",
+                        "  version: 2.1.0",
+                        "  strategy_role: return_seeking",
+                        "evidence_configs:",
+                        "  walk_forward: [missing.yaml]",
+                    )
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            try:
+                payload, exit_code = BACKTEST.command_validate(Namespace(run="bt-failed", plan=str(plan)))
+                artifacts = [
+                    json.loads(path.read_text(encoding="utf-8"))
+                    for path in sorted((root / "validation").glob("*.json"))
+                ]
+            finally:
+                BACKTEST.RUN_ROOT = original_run_root
+                BACKTEST.VALIDATION_ROOT = original_validation_root
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["status"], "rejected")
+        self.assertEqual(len(artifacts), 1)
+        record = artifacts[0]["validation_policy"]
+        self.assertEqual(record["version"], "2.1.0")
+        self.assertEqual(record["strategy_role"], "return_seeking")
+        self.assertEqual(record["path"], "rules/validation-policy-2.1.0.yaml")
+        self.assertEqual(len(record["sha256"]), 64)
 
 
 if __name__ == "__main__":

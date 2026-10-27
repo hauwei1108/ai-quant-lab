@@ -51,6 +51,11 @@ type planResponse struct {
 type Controller struct {
 	cfg      Config
 	recovery *Recovery
+	// commandLost records that a container command of the current capability
+	// ended without a result (killed, timed out, runner failure): its work may
+	// still be running inside the container, so the capability's outcome is
+	// unknown rather than a known failure.
+	commandLost bool
 }
 
 func NewController(cfg Config) (*Controller, error) {
@@ -60,14 +65,10 @@ func NewController(cfg Config) (*Controller, error) {
 	if cfg.Paper == "" {
 		cfg.Paper = "aiql-operational"
 	}
-	if cfg.HostControl == "" {
-		cfg.HostControl = "/usr/local/bin/aiql-host"
-	}
 	r, err := NewRecovery(cfg)
 	if err != nil {
 		return nil, err
 	}
-	cfg.Tools = r.cfg.Tools
 	return &Controller{cfg: cfg, recovery: r}, nil
 }
 
@@ -279,36 +280,52 @@ func workIdentity(work paperday.PortfolioWork) string {
 	return work.Kind + "/" + work.Session + "/" + work.TradingDate + "/" + work.CloseReason + "/" + work.ScheduledAt.Format(time.RFC3339Nano)
 }
 
+// capability runs one Go-owned Host capability by its fixed name; the model
+// worker has its own owner. Nothing else is registered.
 func (c *Controller) capability(ctx context.Context, name string, timeout time.Duration, args ...string) (CommandResult, error) {
 	if name == "run-model" {
 		return c.runModelCapability(ctx, timeout, args...)
 	}
-	allowed := map[string]bool{"prepare-input": true, "run-model": true, "night-signal": true, "prepare-candidate": true, "rehearse-selector": true, "rehearse-offsession": true, "rehearse-night": true, "rehearse-batch": true, "rehearse-portfolio": true, "upload-logs": true}
-	if !allowed[name] {
+	if !hostCapabilities[name] {
 		return CommandResult{}, fail("capability_not_registered")
 	}
-	result, err := c.cfg.Runner.Run(ctx, Command{Name: c.cfg.Tools, Args: append([]string{name}, args...), Timeout: timeout, Env: c.adapterEnvironment()})
-	if err != nil {
-		return result, fail("capability_unavailable")
-	}
-	if result.ExitCode != 0 {
-		return result, fail("capability_failed")
-	}
-	return result, nil
+	return c.goCapability(ctx, name, timeout, args)
 }
 
-func (c *Controller) adapterEnvironment() []string { return adapterEnvironment(c.cfg) }
-
-// adapterEnvironment is the one Host configuration mapping every
-// aiql-paper-tools invocation receives, whichever control path calls it.
-func adapterEnvironment(cfg Config) []string {
-	result := []string{"AIQL_PAPER_CONTAINER=" + cfg.Paper}
-	for _, name := range []string{"REGION", "ARTIFACT_BUCKET", "ALERT_TOPIC", "LOG_GROUP", "OPENAI_SECRET"} {
-		if value := cfg.Configuration[name]; value != "" {
-			result = append(result, name+"="+value)
-		}
+// goCapability runs one Go-owned capability under the caller's time bound. A
+// capability's own public failure is returned as is; a bound that ran out is
+// the one failure the caller cannot attribute to the capability.
+func (c *Controller) goCapability(ctx context.Context, name string, timeout time.Duration, args []string) (CommandResult, error) {
+	if timeout <= 0 {
+		return CommandResult{ExitCode: 1}, fail("capability_failed")
 	}
-	return result
+	bounded, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	c.commandLost = false
+	result, err := hostCapability(c, bounded, name, args)
+	if err != nil {
+		if result.ExitCode == 0 {
+			result.ExitCode = 1
+		}
+		if bounded.Err() != nil || c.commandLost {
+			c.commandLost = true
+			return result, fail("capability_unavailable")
+		}
+		var failure *Failure
+		if errors.As(err, &failure) && publicCodePattern.MatchString(failure.Code) {
+			return result, err
+		}
+		return result, fail("capability_failed")
+	}
+	if c.commandLost {
+		// The capability finished, but one of its container commands never
+		// reported: its work may still be running, so the result is not trusted.
+		if result.ExitCode == 0 {
+			result.ExitCode = 1
+		}
+		return result, fail("capability_unavailable")
+	}
+	return result, nil
 }
 
 func (c *Controller) runtime(ctx context.Context, group, action string, input []byte, args ...string) (CommandResult, error) {

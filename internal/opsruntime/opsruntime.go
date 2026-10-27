@@ -32,6 +32,9 @@ var (
 var (
 	identifierPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 	sha256Pattern     = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	// imageIDPattern is the Runtime image identity: the Docker image ID of a
+	// local build, never a registry reference.
+	imageIDPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 
 type migrationSpec struct {
@@ -52,6 +55,7 @@ type OpenConfig struct {
 type Store struct {
 	db        *sql.DB
 	path      string
+	readOnly  bool
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -131,7 +135,12 @@ func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(absolute), RawQuery: "mode=ro", OmitHost: true}
+	// A writer's brief exclusive lock (the WAL checkpoint a closing process
+	// runs, or WAL recovery) is waited out for up to 5 s, as the writer waits
+	// out others, so the entry guard, the flat proof, status and the Paper
+	// session API do not fail on it with SQLITE_BUSY. It is in the DSN so
+	// every connection the pool opens has it.
+	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(absolute), RawQuery: "mode=ro&_pragma=busy_timeout(5000)", OmitHost: true}
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, err
@@ -146,7 +155,7 @@ func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db, path: absolute}, nil
+	return &Store{db: db, path: absolute, readOnly: true}, nil
 }
 
 func open(ctx context.Context, config OpenConfig, migrationsDir string) (*Store, error) {
@@ -159,7 +168,17 @@ func open(ctx context.Context, config OpenConfig, migrationsDir string) (*Store,
 	if err := os.MkdirAll(filepath.Dir(config.Path), 0o755); err != nil {
 		return nil, fmt.Errorf("create database directory: %w", err)
 	}
-	db, err := sql.Open("sqlite", config.Path)
+	absolute, err := filepath.Abs(config.Path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve database path: %w", err)
+	}
+	// Every mutation reads the current state inside its transaction before it
+	// writes. BEGIN IMMEDIATE takes the write lock up front and waits on the busy
+	// timeout, so a concurrent writer (the Host tick next to a long session
+	// process) delays this transaction instead of failing it with
+	// SQLITE_BUSY_SNAPSHOT after the read.
+	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(absolute), RawQuery: "_txlock=immediate", OmitHost: true}
+	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
@@ -417,11 +436,25 @@ func (s *Store) Terminal(ctx context.Context, input TerminalInput) (bool, error)
 	return false, nil
 }
 
+// Recover verifies the event chain from the last recorded verification mark
+// and counts pending outbox artifacts. The mark is a cache: the marked row must
+// still carry the hash that was verified, otherwise the chain is reported
+// invalid. RecoverFull ignores the mark and re-hashes every row.
 func (s *Store) Recover(ctx context.Context) (Recovery, error) {
+	return s.recover(ctx, false)
+}
+
+// RecoverFull re-verifies every event from the first row. The container host
+// runs it at start and once a day; routine readers use Recover.
+func (s *Store) RecoverFull(ctx context.Context) (Recovery, error) {
+	return s.recover(ctx, true)
+}
+
+func (s *Store) recover(ctx context.Context, full bool) (Recovery, error) {
 	if err := ctx.Err(); err != nil {
 		return Recovery{}, err
 	}
-	chain, err := s.verifyEventChain(ctx)
+	chain, err := s.verifyEventChain(ctx, full)
 	if err != nil {
 		return Recovery{}, err
 	}
@@ -659,27 +692,279 @@ func (s *Store) recordEvent(ctx context.Context, tx *sql.Tx, eventType, releaseI
 	_, err = tx.ExecContext(ctx, `INSERT INTO artifact_outbox(outbox_id,idempotency_key,event_id,artifact_kind,payload_json,status,created_at) VALUES(?,?,?,?,?,'pending',?)`, `ops-outbox-`+eventHash[:20], `runtime_event:`+eventID, eventID, "runtime_event", string(encoded), created)
 	return err
 }
-func (s *Store) verifyEventChain(ctx context.Context) (eventChain, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT event_id,event_type,release_id,cycle_id,schedule_id,payload_json,previous_event_hash,event_hash,created_at FROM runtime_events ORDER BY event_sequence")
+
+// ChainMark records the runtime_events prefix whose hash chain was last
+// verified. It lives in a sidecar file next to the database, never in the
+// schema: an older Runtime image ignores the file, so no migration is applied
+// and a rollback to the previous image still opens the store. The mark is a
+// rewritable cache. A definitive failure (a verified row that is missing or
+// rewritten, a row whose hash does not match, or an integrity_check result the
+// host reports) is recorded in a second sidecar that mark writers never touch;
+// every reader honours that record, whatever the mark says, until an operator
+// repairs the evidence and removes the file.
+type ChainMark struct {
+	SchemaVersion int    `json:"schema_version"`
+	Sequence      int64  `json:"event_sequence,omitempty"`
+	Hash          string `json:"event_hash,omitempty"`
+	Count         int    `json:"event_count,omitempty"`
+	VerifiedAt    string `json:"verified_at,omitempty"`
+	Invalid       bool   `json:"invalid,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+	RecordedAt    string `json:"recorded_at,omitempty"`
+}
+
+const chainMarkSchemaVersion = 1
+
+// ChainMarkPath is the sidecar that holds the verification mark of the database
+// at dbPath.
+func ChainMarkPath(dbPath string) string { return dbPath + ".chain-mark.json" }
+
+// ChainInvalidPath is the sidecar that records a definitive verification
+// failure of the database at dbPath. Its existence alone is the record: a
+// malformed or unreadable file still reads as invalid.
+func ChainInvalidPath(dbPath string) string { return dbPath + ".chain-invalid.json" }
+
+// ReadChainMark returns the recorded state for the database at dbPath. An
+// invalid record wins over any mark. Without one, a missing or malformed mark
+// file is no mark at all and the caller verifies fully.
+func ReadChainMark(dbPath string) (ChainMark, bool, error) {
+	if content, err := os.ReadFile(ChainInvalidPath(dbPath)); err == nil {
+		mark := ChainMark{SchemaVersion: chainMarkSchemaVersion, Invalid: true}
+		var recorded ChainMark
+		if json.Unmarshal(content, &recorded) == nil && recorded.Invalid {
+			mark.Reason, mark.RecordedAt = recorded.Reason, recorded.RecordedAt
+		}
+		return mark, true, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return ChainMark{}, false, fmt.Errorf("read event chain invalid record: %w", err)
+	}
+	content, err := os.ReadFile(ChainMarkPath(dbPath))
+	if errors.Is(err, os.ErrNotExist) {
+		return ChainMark{}, false, nil
+	}
+	if err != nil {
+		return ChainMark{}, false, fmt.Errorf("read event chain mark: %w", err)
+	}
+	var mark ChainMark
+	if json.Unmarshal(content, &mark) != nil || mark.SchemaVersion != chainMarkSchemaVersion || mark.Invalid {
+		return ChainMark{}, false, nil
+	}
+	if mark.Sequence <= 0 || mark.Count <= 0 || !sha256Pattern.MatchString(mark.Hash) {
+		return ChainMark{}, false, nil
+	}
+	return mark, true, nil
+}
+
+// InvalidateChainMark records that a verification found the database at dbPath
+// invalid. The first record is kept as written (its reason names the original
+// finding); every later verification, incremental or full, reports the chain
+// invalid until the file is removed.
+func InvalidateChainMark(dbPath, reason string) error {
+	if _, err := os.Stat(ChainInvalidPath(dbPath)); err == nil {
+		return nil
+	}
+	return writeSidecar(ChainInvalidPath(dbPath), ChainMark{SchemaVersion: chainMarkSchemaVersion, Invalid: true, Reason: reason, RecordedAt: stamp(time.Now())})
+}
+
+// createSidecarTemp opens the temporary file a sidecar is written through; tests
+// replace it to exercise a record that cannot be written.
+var createSidecarTemp = func(directory string) (*os.File, error) {
+	return os.CreateTemp(directory, ".chain-record-*.json")
+}
+
+func writeSidecar(path string, mark ChainMark) error {
+	content, err := json.Marshal(mark)
+	if err != nil {
+		return fmt.Errorf("encode event chain record: %w", err)
+	}
+	temporary, err := createSidecarTemp(filepath.Dir(path))
+	if err != nil {
+		return fmt.Errorf("create event chain record: %w", err)
+	}
+	temporaryPath := temporary.Name()
+	defer os.Remove(temporaryPath)
+	if err = temporary.Chmod(0o644); err == nil {
+		_, err = temporary.Write(append(content, '\n'))
+	}
+	if err == nil {
+		err = temporary.Sync()
+	}
+	if closeErr := temporary.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(temporaryPath, path)
+	}
+	if err != nil {
+		return fmt.Errorf("write event chain record: %w", err)
+	}
+	return nil
+}
+
+// InvalidateChainMark records an invalid record for a writable store.
+func (s *Store) InvalidateChainMark(reason string) error {
+	if s.readOnly {
+		return nil
+	}
+	return InvalidateChainMark(s.path, reason)
+}
+
+// writeChainMark advances the verified mark. It never touches the invalid
+// record, so a concurrent verification that read an older mark cannot undo a
+// recorded failure.
+func (s *Store) writeChainMark(mark ChainMark) error {
+	if s.readOnly || mark.Sequence <= 0 || mark.Count <= 0 {
+		return nil
+	}
+	mark.SchemaVersion, mark.VerifiedAt = chainMarkSchemaVersion, stamp(time.Now())
+	return writeSidecar(ChainMarkPath(s.path), mark)
+}
+
+// verifyEventChain hashes the events appended after the verified mark, or every
+// event when full is set or no mark exists. The marked row must still carry the
+// recorded hash: a missing or rewritten marked row means the verified prefix
+// was truncated or changed. Every definitive failure is recorded by a writable
+// store before it is reported, so a rebuilt container, the health check and the
+// Dashboard all keep failing closed until an operator removes the record. A
+// successful pass on a writable store advances the mark.
+func (s *Store) verifyEventChain(ctx context.Context, full bool) (eventChain, error) {
+	mark, found, err := ReadChainMark(s.path)
 	if err != nil {
 		return eventChain{}, err
 	}
-	defer rows.Close()
-	previous := ""
-	count := 0
+	if found && mark.Invalid {
+		return eventChain{Valid: false, Count: mark.Count}, nil
+	}
+	if found {
+		var hash string
+		err = s.db.QueryRowContext(ctx, "SELECT event_hash FROM runtime_events WHERE event_sequence=?", mark.Sequence).Scan(&hash)
+		switch {
+		case errors.Is(err, sql.ErrNoRows), err == nil && hash != mark.Hash:
+			return s.invalidChain(fmt.Sprintf("event chain: verified row %d is missing or rewritten", mark.Sequence), mark.Count, false)
+		case err != nil:
+			return eventChain{}, err
+		}
+	}
+	previous, afterSequence, count := "", int64(0), 0
+	if found && !full {
+		previous, afterSequence, count = mark.Hash, mark.Sequence, mark.Count
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT event_sequence,event_id,event_type,release_id,cycle_id,schedule_id,payload_json,previous_event_hash,event_hash,created_at FROM runtime_events WHERE event_sequence>? ORDER BY event_sequence", afterSequence)
+	if err != nil {
+		return eventChain{}, err
+	}
+	tail := ChainMark{Sequence: afterSequence, Hash: previous, Count: count}
 	for rows.Next() {
+		var sequence int64
 		var id, typ, payload, hash, created string
 		var release, cycle, schedule, storedPrevious sql.NullString
-		if err = rows.Scan(&id, &typ, &release, &cycle, &schedule, &payload, &storedPrevious, &hash, &created); err != nil {
+		if err = rows.Scan(&sequence, &id, &typ, &release, &cycle, &schedule, &payload, &storedPrevious, &hash, &created); err != nil {
+			rows.Close()
 			return eventChain{}, err
 		}
 		if storedPrevious.String != previous || hash != eventDigest(id, typ, release.String, cycle.String, schedule.String, payload, storedPrevious.String, created) {
-			return eventChain{Valid: false, Count: count + 1}, nil
+			rows.Close()
+			return s.invalidChain(fmt.Sprintf("event chain: row %d does not match its hash or its predecessor", sequence), count+1, true)
 		}
 		previous = hash
 		count++
+		tail = ChainMark{Sequence: sequence, Hash: hash, Count: count}
 	}
-	return eventChain{Valid: true, Count: count}, rows.Err()
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return eventChain{}, err
+	}
+	// The single connection must be free before the mark is written.
+	if err = rows.Close(); err != nil {
+		return eventChain{}, err
+	}
+	if beforeMarkWrite != nil {
+		beforeMarkWrite()
+	}
+	// A mark that existed when this incremental pass started and is gone now
+	// was removed by a pass that found a hash mismatch it could not record.
+	// Trusting the prefix it covered, or re-creating it, would hide that
+	// finding from every incremental reader; the next pass verifies the whole
+	// chain instead. A full pass has just verified every row itself, so it
+	// keeps its own result and may write the mark.
+	if found && !full {
+		if _, statErr := os.Stat(ChainMarkPath(s.path)); errors.Is(statErr, os.ErrNotExist) {
+			return eventChain{Valid: false, Count: count}, fmt.Errorf("%w: the verified mark was removed during this pass", ErrEventChainInvalid)
+		}
+	}
+	if tail.Sequence > afterSequence || full && tail.Sequence > 0 {
+		if err = s.writeChainMark(tail); err != nil {
+			return eventChain{}, fmt.Errorf("record event chain mark: %w", err)
+		}
+	}
+	return eventChain{Valid: true, Count: count}, nil
+}
+
+// ErrEventChainInvalid marks a definitive event chain failure whose invalid
+// record could not be written. Callers that treat a recorded failure as
+// definitive must treat this error the same way: the finding is just as real,
+// only the record that would keep later checks failing closed is missing.
+var ErrEventChainInvalid = errors.New("runtime event chain is invalid")
+
+// EvidenceRefusalCode names why an entry guard refused new risk:
+// runtime_evidence_invalid when the chain is recorded or verified invalid,
+// runtime_evidence_unverified when the verification itself could not run
+// (the database is unreadable). Both refuse; the Portfolio terminal and the
+// Trial Operation Log use the same code for the same cause.
+func EvidenceRefusalCode(err error) string {
+	if errors.Is(err, ErrEventChainInvalid) {
+		return "runtime_evidence_invalid"
+	}
+	return "runtime_evidence_unverified"
+}
+
+// RequireVerifiedEvidence is the check every path that adds risk runs before
+// its first Broker call: the event chain of the database at dbPath must verify
+// now. A recorded definitive failure, a chain that fails its incremental
+// verification, or a store that cannot be read all refuse. The store is opened
+// read-only, so the check writes no mark and cannot mask a later finding.
+// Cancel, close, reconcile, snapshot and recovery paths never call it.
+func RequireVerifiedEvidence(ctx context.Context, dbPath string) error {
+	store, err := OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	recovery, err := store.Recover(ctx)
+	if err != nil {
+		return err
+	}
+	if !recovery.IntegrityVerified {
+		return ErrEventChainInvalid
+	}
+	return nil
+}
+
+// beforeMarkWrite runs after a verification pass and before it advances the
+// mark; tests use it to remove the mark under a running pass.
+var beforeMarkWrite func()
+
+// invalidChain records a definitive failure (writable stores only) and reports
+// the chain invalid. A record that cannot be written is still a definitive
+// failure of this pass: the error wraps ErrEventChainInvalid and says why the
+// record is missing, so the caller never mistakes it for a transient error.
+//
+// Without the record every incremental reader would keep trusting the mark.
+// For a hash mismatch (dropMark) the mark is removed as well: an unlink needs
+// no new inode or block, and every later pass then verifies the whole chain,
+// which finds the mismatched row again. For a marked row that is missing or
+// rewritten the mark is the only witness (a truncated chain verifies clean on
+// its own), so it stays and every later pass keeps failing on it.
+func (s *Store) invalidChain(reason string, count int, dropMark bool) (eventChain, error) {
+	if err := s.InvalidateChainMark(reason); err != nil {
+		if dropMark {
+			if removeErr := os.Remove(ChainMarkPath(s.path)); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				err = errors.Join(err, removeErr)
+			}
+		}
+		return eventChain{Valid: false, Count: count}, fmt.Errorf("%w (%s); the invalid record was not written: %w", ErrEventChainInvalid, reason, err)
+	}
+	return eventChain{Valid: false, Count: count}, nil
 }
 
 func validCycleInput(input CycleInput) error {

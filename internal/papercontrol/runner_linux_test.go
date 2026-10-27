@@ -90,41 +90,6 @@ func TestFileLockerLinuxInheritedDescriptors(t *testing.T) {
 	t.Log("fd6/7/8/9 exact inode inherited; child release and Close preserved parent; foreign process refused; parent release unlocked")
 }
 
-func TestDiagnosticSinkLinuxDoesNotInheritTradingDescriptors(t *testing.T) {
-	dir := t.TempDir()
-	locker := NewFileLocker()
-	release := runnerControlTestTake(t, locker, dir)
-	defer func() {
-		for _, unlock := range release {
-			_ = unlock()
-		}
-		_ = locker.Close()
-	}()
-	var child CommandResult
-	var childErr error
-	calls := 0
-	sink := DiagnosticSink(Config{StateDir: dir, Runner: recoveryTestRunner(func(ctx context.Context, c Command) (CommandResult, error) {
-		calls++
-		if c.Name != "/usr/bin/python3" || c.ExtraFiles == nil || len(c.ExtraFiles) != 0 {
-			t.Fatal("diagnostic command did not explicitly reject inherited descriptors")
-		}
-		// The real child tries to acquire each lock independently. It must see
-		// contention, not borrow the parent's fd6/7/8/9 and succeed.
-		probe := runnerControlTestCommand(dir, "probe-busy", c.Timeout)
-		c.Name, c.Args, c.Input = probe.Name, probe.Args, nil
-		c.Env = append(c.Env, probe.Env...)
-		child, childErr = (ExecRunner{Files: locker.Files}).Run(ctx, c)
-		return child, childErr
-	})})
-	sink(Event{Stage: "host.control", Status: "failed", ErrorCode: "broker_timeout", At: time.Now()})
-	if calls != 1 || childErr != nil || child.ExitCode != 0 {
-		t.Fatalf("diagnostic child inherited or could not check trading locks: calls=%d exit=%d err=%v", calls, child.ExitCode, childErr)
-	}
-	runnerControlTestProbe(t, dir, true)
-	runnerControlTestRelease(t, locker, release)
-	runnerControlTestProbe(t, dir, false)
-}
-
 func TestFileLockerLinuxReentry(t *testing.T) {
 	dir := t.TempDir()
 	l := NewFileLocker()

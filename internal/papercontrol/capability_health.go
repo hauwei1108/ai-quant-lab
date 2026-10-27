@@ -23,7 +23,7 @@ func (c *Controller) assertRuntimeHealthy(ctx context.Context) (string, error) {
 		args []string
 		want string
 	}{
-		{[]string{"docker", "inspect", "--format", "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.Config.Image}}", c.cfg.Paper}, "running|healthy|" + image},
+		{[]string{"docker", "inspect", "--format", "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.Image}}", c.cfg.Paper}, "running|healthy|" + image},
 		{[]string{"systemctl", "is-active", "aiql-host-broker.service"}, "active"},
 	} {
 		out, e := c.recovery.command(ctx, probe.args, "paper_health_unknown", 5*time.Second)
@@ -95,11 +95,12 @@ func (c *Controller) ensureSafetyBroker(ctx context.Context) error {
 	if !recoveryImage.MatchString(image) {
 		return fail("paper_image_invalid")
 	}
-	state, activeErr := c.recovery.command(ctx, []string{"systemctl", "is-active", "aiql-host-broker.service"}, "broker_unavailable", 2*time.Second)
-	socket, socketErr := os.Stat("/run/aiql-broker/broker.sock")
-	if activeErr != nil || string(state) != "active" || socketErr != nil || socket.Mode()&os.ModeSocket == 0 {
-		if _, err = c.recovery.command(ctx, []string{"/usr/local/bin/aiql-install-host-broker", image}, "broker_setup_failed", 20*time.Second); err != nil {
-			return err
+	state, activeErr := c.recovery.command(ctx, []string{"systemctl", "is-active", hostBrokerUnit}, "broker_unavailable", 2*time.Second)
+	if activeErr != nil || string(state) != "active" || !hostBrokerListening(newHostBroker(c.cfg).socket) {
+		// The Go installer reuses the extracted release of the current image and
+		// restarts the unit until its socket listens: a bounded setup, never a pull.
+		if _, err = hostBrokerInstall(ctx, c.cfg, image); err != nil {
+			return fail("broker_setup_failed")
 		}
 	}
 	probe := func() error {
@@ -112,6 +113,9 @@ func (c *Controller) ensureSafetyBroker(ctx context.Context) error {
 	if _, err = c.recovery.command(ctx, []string{"docker", "restart", c.cfg.Paper}, "paper_restart_unknown", 10*time.Second); err != nil {
 		return err
 	}
+	// The safety path started Paper again, so the Owner's earlier stop no
+	// longer describes it; heal and the watchdog watch it from here on.
+	_ = os.Remove(ownerStoppedPath(c.cfg))
 	for i := 0; i < 12; i++ {
 		if _, err = c.assertRuntimeHealthy(ctx); err == nil {
 			return nil

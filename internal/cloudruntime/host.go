@@ -27,7 +27,12 @@ const (
 )
 
 var (
-	ErrIntegrity             = errors.New("cloud runtime SQLite integrity is invalid")
+	ErrIntegrity       = errors.New("cloud runtime SQLite integrity is invalid")
+	errIntegrityResult = errors.New("sqlite reported an integrity failure")
+	// errChainInvalid is the store's own sentinel, so a chain failure whose
+	// record the store could not write (it wraps the sentinel) is definitive
+	// here as well and Run stops the host instead of running on unrecorded.
+	errChainInvalid          = opsruntime.ErrEventChainInvalid
 	ErrMissingDatabase       = errors.New("cloud runtime SQLite database is missing")
 	ErrUninitializedDatabase = errors.New("cloud runtime SQLite database is uninitialized")
 )
@@ -38,7 +43,19 @@ type Config struct {
 	HealthPath          string
 	InitializeIfMissing bool
 	Now                 func() time.Time
+	// fullVerifyEvery overrides the daily 05:30 Taipei full verification cadence
+	// in tests. Zero keeps the daily schedule.
+	fullVerifyEvery time.Duration
 }
+
+// fullVerificationHour and fullVerificationMinute place the daily full
+// verification after the night close (05:00) and before premarket work (08:15).
+const (
+	fullVerificationHour   = 5
+	fullVerificationMinute = 30
+)
+
+var taipei = time.FixedZone("Asia/Taipei", 8*60*60)
 
 type Health struct {
 	SchemaVersion        int    `json:"schema_version"`
@@ -68,9 +85,18 @@ func New(config Config) (*Host, error) {
 	return &Host{config: config}, nil
 }
 
-// Check verifies the canonical SQLite store without granting any transaction
-// authority. A missing database is created only during an explicit first boot.
+// Check is the container HEALTHCHECK. It verifies the canonical SQLite store
+// without granting any transaction authority: one quick page check, the
+// canonical schema, and the event chain from its last verified mark, so the
+// cost stays proportional to the events appended since the previous check.
+// A definitive failure found by any verification is recorded beside the
+// database (see Run and opsruntime.InvalidateChainMark), which keeps this check
+// failing. A missing database is created only during an explicit first boot.
 func (h *Host) Check(ctx context.Context) (Health, error) {
+	return h.check(ctx, false)
+}
+
+func (h *Host) check(ctx context.Context, full bool) (Health, error) {
 	if err := ctx.Err(); err != nil {
 		return Health{}, err
 	}
@@ -86,7 +112,11 @@ func (h *Host) Check(ctx context.Context) (Health, error) {
 		if info.Size() == 0 {
 			return Health{}, ErrUninitializedDatabase
 		}
-		if err := verifySQLiteIntegrity(ctx, h.config.DBPath); err != nil {
+		if full {
+			if err := verifySQLiteIntegrity(ctx, h.config.DBPath); err != nil {
+				return Health{}, err
+			}
+		} else if err := verifySQLiteQuickCheck(ctx, h.config.DBPath); err != nil {
 			return Health{}, err
 		}
 		if err := verifyCanonicalSchema(ctx, h.config.DBPath); err != nil {
@@ -98,28 +128,66 @@ func (h *Host) Check(ctx context.Context) (Health, error) {
 		return Health{}, fmt.Errorf("open cloud runtime store: %w", err)
 	}
 	defer store.Close()
-	if err = verifySQLiteIntegrity(ctx, h.config.DBPath); err != nil {
-		return Health{}, err
+	if missing {
+		if err = verifyCanonicalSchema(ctx, h.config.DBPath); err != nil {
+			return Health{}, err
+		}
 	}
-	if err = verifyCanonicalSchema(ctx, h.config.DBPath); err != nil {
-		return Health{}, err
+	var recovery opsruntime.Recovery
+	if full {
+		recovery, err = store.RecoverFull(ctx)
+	} else {
+		recovery, err = store.Recover(ctx)
 	}
-	recovery, err := store.Recover(ctx)
 	if err != nil {
 		return Health{}, fmt.Errorf("recover cloud runtime store: %w", err)
 	}
 	if !recovery.IntegrityVerified {
-		return Health{}, ErrIntegrity
+		return Health{}, fmt.Errorf("%w: %w", ErrIntegrity, errChainInvalid)
 	}
+	return h.health("ready", "verified"), nil
+}
+
+// definitiveFailure reports whether a full-verification error is a finding
+// about the evidence itself (an integrity_check result, or a chain the store
+// found invalid, whether or not it managed to record that) rather than a
+// transient error (a busy database, a cancelled context) that a restart
+// re-verifies.
+func definitiveFailure(err error) bool {
+	return errors.Is(err, errIntegrityResult) || errors.Is(err, errChainInvalid)
+}
+
+// recordDefinitiveFailure persists a definitive full-verification failure as
+// the invalid record beside the database (the store records chain failures
+// itself; an integrity_check result only the host sees). Every later check,
+// from this container or a rebuilt one, and the Dashboard fail closed on it
+// until an operator repairs the evidence and removes the record. Returning the
+// write error lets Run stop the host, whose restart re-verifies, rather than
+// run on with a failure nobody can see.
+func (h *Host) recordDefinitiveFailure(err error) error {
+	if !definitiveFailure(err) {
+		return nil
+	}
+	dbPath, absErr := filepath.Abs(h.config.DBPath)
+	if absErr != nil {
+		dbPath = h.config.DBPath
+	}
+	if recordErr := opsruntime.InvalidateChainMark(dbPath, err.Error()); recordErr != nil {
+		return fmt.Errorf("record integrity failure: %w", recordErr)
+	}
+	return nil
+}
+
+func (h *Host) health(state, integrity string) Health {
 	return Health{
 		SchemaVersion:        healthSchemaVersion,
 		Environment:          h.config.Environment,
-		State:                "ready",
+		State:                state,
 		CheckedAt:            h.config.Now().UTC().Format(time.RFC3339),
-		SQLiteIntegrity:      "verified",
+		SQLiteIntegrity:      integrity,
 		TransactionAuthority: false,
 		LiveEffect:           "none",
-	}, nil
+	}
 }
 
 func verifyCanonicalSchema(ctx context.Context, path string) error {
@@ -139,13 +207,24 @@ func verifyCanonicalSchema(ctx context.Context, path string) error {
 	return nil
 }
 
+// verifySQLiteIntegrity runs the full page and index check used at start and
+// once a day; verifySQLiteQuickCheck runs the cheaper quick_check that the
+// 30-second HEALTHCHECK can afford while the store grows.
 func verifySQLiteIntegrity(ctx context.Context, path string) error {
+	return verifySQLitePragma(ctx, path, "PRAGMA integrity_check")
+}
+
+func verifySQLiteQuickCheck(ctx context.Context, path string) error {
+	return verifySQLitePragma(ctx, path, "PRAGMA quick_check")
+}
+
+func verifySQLitePragma(ctx context.Context, path, pragma string) error {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return fmt.Errorf("open SQLite integrity check: %w", err)
 	}
 	defer db.Close()
-	rows, err := db.QueryContext(ctx, "PRAGMA integrity_check")
+	rows, err := db.QueryContext(ctx, pragma)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrIntegrity, err)
 	}
@@ -158,7 +237,7 @@ func verifySQLiteIntegrity(ctx context.Context, path string) error {
 		}
 		resultCount++
 		if result != "ok" {
-			return fmt.Errorf("%w: %s", ErrIntegrity, result)
+			return fmt.Errorf("%w: %w: %s", ErrIntegrity, errIntegrityResult, result)
 		}
 	}
 	if err = rows.Err(); err != nil {
@@ -170,22 +249,68 @@ func verifySQLiteIntegrity(ctx context.Context, path string) error {
 	return nil
 }
 
-// Run writes only an ephemeral health snapshot and then remains alive until
-// the container is stopped. A release-specific scheduler is a separate,
-// explicitly authorized mode and is never inferred from this host being up.
+// Run performs the full verification (integrity_check and every event hash) at
+// start, writes the ephemeral health snapshot, then repeats the full
+// verification once a day at 05:30 Taipei. A definitive failure is recorded
+// beside the database (recordDefinitiveFailure), which makes every HEALTHCHECK
+// fail closed, and is written to the health snapshot; the host then stays up,
+// at start as well as during the day, because cancel, flatten, Snapshot and
+// Reconcile reach this container through docker exec and a restart loop would
+// deny them (evidence failure may block new risk, never risk reduction). Any
+// other startup error stops the host so the restart re-verifies. A
+// release-specific scheduler is a separate, explicitly authorized mode and is
+// never inferred from this host being up.
 func (h *Host) Run(ctx context.Context) error {
-	health, err := h.Check(ctx)
+	health, err := h.check(ctx, true)
 	if err != nil {
-		return err
+		if !definitiveFailure(err) {
+			return err
+		}
+		if recordErr := h.recordDefinitiveFailure(err); recordErr != nil {
+			return recordErr
+		}
+		health = h.health("integrity_failed", "invalid")
 	}
 	if err = writeHealth(h.config.HealthPath, health); err != nil {
 		return err
 	}
-	<-ctx.Done()
-	if errors.Is(ctx.Err(), context.Canceled) {
-		return nil
+	for {
+		timer := time.NewTimer(h.untilNextFullVerification())
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil
+			}
+			return ctx.Err()
+		case <-timer.C:
+		}
+		health, err = h.check(ctx, true)
+		if err != nil {
+			if ctx.Err() != nil {
+				continue
+			}
+			if recordErr := h.recordDefinitiveFailure(err); recordErr != nil {
+				return recordErr
+			}
+			health = h.health("integrity_failed", "invalid")
+		}
+		if err = writeHealth(h.config.HealthPath, health); err != nil {
+			return err
+		}
 	}
-	return ctx.Err()
+}
+
+func (h *Host) untilNextFullVerification() time.Duration {
+	if h.config.fullVerifyEvery > 0 {
+		return h.config.fullVerifyEvery
+	}
+	now := h.config.Now().In(taipei)
+	next := time.Date(now.Year(), now.Month(), now.Day(), fullVerificationHour, fullVerificationMinute, 0, 0, taipei)
+	if !next.After(now) {
+		next = next.AddDate(0, 0, 1)
+	}
+	return next.Sub(now)
 }
 
 func writeHealth(path string, health Health) error {

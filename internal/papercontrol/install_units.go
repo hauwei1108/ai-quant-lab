@@ -10,7 +10,7 @@ import (
 const InstalledDailyPlan = "/usr/local/lib/aiql/paper-control/paper-day-plan-3.0.0.yaml"
 const InstalledTrialPlan = "/usr/local/lib/aiql/paper-control/qualified-single-day-paper-trial-day-plan-1.0.0.yaml"
 
-var retiredRecoveryUnits = []string{"aiql-agent-paper-recovery-activate.timer", "aiql-agent-paper-recovery-premarket.timer", "aiql-agent-paper-recovery-session.timer", "aiql-agent-paper-normal-schedule-restore.timer", "aiql-agent-paper-recovery-activate.service", "aiql-agent-paper-recovery-premarket.service", "aiql-agent-paper-recovery-session.service", "aiql-agent-paper-normal-schedule-restore.service"}
+var retiredRecoveryUnits = []string{"aiql-agent-paper-log-uploader.path", "aiql-agent-paper-log-uploader.service", "aiql-agent-paper-recovery-activate.timer", "aiql-agent-paper-recovery-premarket.timer", "aiql-agent-paper-recovery-session.timer", "aiql-agent-paper-normal-schedule-restore.timer", "aiql-agent-paper-recovery-activate.service", "aiql-agent-paper-recovery-premarket.service", "aiql-agent-paper-recovery-session.service", "aiql-agent-paper-normal-schedule-restore.service"}
 
 // RenderUnits derives every clock from the same versioned Plan bytes consumed
 // by the Runtime. No normal decision timer survives this renderer.
@@ -97,9 +97,5 @@ func RenderUnits(dailyRaw, trialRaw []byte) (map[string]UnitReplacement, error) 
 	for _, name := range retiredRecoveryUnits {
 		result[name] = UnitReplacement{Remove: true}
 	}
-	// These generated infrastructure units are read-only workers. They do not
-	// join the trading timer set and never hold the safety mutex.
-	result["aiql-agent-paper-log-uploader.service"] = UnitReplacement{Mode: 0644, Content: []byte("[Unit]\nDescription=Upload sanitized AI Quant Lab Paper logs\nAfter=network-online.target\nWants=network-online.target\nStartLimitIntervalSec=0\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/aiql-agent-paper upload-logs\nRestart=on-failure\nRestartSec=60s\nTimeoutStartSec=30s\nNoNewPrivileges=true\nPrivateTmp=true\nProtectHome=true\nUMask=0077\n")}
-	result["aiql-agent-paper-log-uploader.path"] = UnitReplacement{Mode: 0644, Content: []byte("[Unit]\nDescription=Watch sanitized AI Quant Lab Paper log spool\n[Path]\nPathChanged=/var/lib/aiql-host/agent-paper-log-spool\nPathExistsGlob=/var/lib/aiql-host/agent-paper-log-spool/*.json\nPathExistsGlob=/var/lib/aiql-host/agent-paper-diagnostic-spool/*.json\nPathExistsGlob=/var/lib/aiql-host/agent-paper-diagnostic-spool/*.pending\nUnit=aiql-agent-paper-log-uploader.service\n[Install]\nWantedBy=multi-user.target\n")}
 	return result, nil
 }

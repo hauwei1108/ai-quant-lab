@@ -20,7 +20,7 @@ import (
 func TestAcceptedDailyTransportRepairsPartialPublicationFromSQLite(t *testing.T) {
 	root := t.TempDir()
 	now := time.Date(2026, 9, 10, 8, 25, 0, 0, paperday.Taipei())
-	image := "example/runtime@sha256:" + string(bytes.Repeat([]byte("a"), 64))
+	image := "sha256:" + string(bytes.Repeat([]byte("a"), 64))
 	write := func(path string, value any) agentpaper.EvidenceReference {
 		raw, err := json.Marshal(value)
 		if err != nil {

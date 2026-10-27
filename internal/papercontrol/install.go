@@ -67,13 +67,14 @@ type installBuild struct {
 	Files          map[string]string `json:"files"`
 }
 
-var installBundleSources = map[string]string{"aiql-host": "/usr/local/bin/aiql-host", "aiql-agent-paper": "/usr/local/bin/aiql-agent-paper", "aiql-paper-tools": "/usr/local/bin/aiql-paper-tools", "market_input_diagnostics.py": "/usr/local/bin/market_input_diagnostics.py", "paper_configuration.py": "/usr/local/bin/paper_configuration.py", "paper_candidate.py": "/usr/local/bin/paper_candidate.py", "historical_market.py": "/usr/local/bin/historical_market.py", "paper_signal_evidence.py": "/usr/local/bin/paper_signal_evidence.py", "aiql-watchdog": "/usr/local/bin/aiql-watchdog", "aiql-watchdog.service": "/etc/systemd/system/aiql-watchdog.service", "aiql-watchdog.timer": "/etc/systemd/system/aiql-watchdog.timer", "aiql-daily-review.service": "/etc/systemd/system/aiql-daily-review.service", "aiql-daily-review.timer": "/etc/systemd/system/aiql-daily-review.timer", "paper-day-plan-3.0.0.yaml": InstalledDailyPlan, "qualified-single-day-paper-trial-day-plan-1.0.0.yaml": InstalledTrialPlan, "host-control-build.json": "/usr/local/lib/aiql/paper-control/host-control-build.json"}
-var installRetired = []string{"/usr/local/bin/portfolio_recovery.py", "/usr/local/bin/portfolio_repair.py", "/usr/local/bin/paper_switch.py", "/usr/local/bin/daily_release.py", "/usr/local/bin/aiql-agent-paper-service", "/etc/aiql/agent-paper.env"}
-var installRetiredPortfolio = []string{"day-open", "day-risk", "day-close", "day-finalize", "night-open", "night-risk", "night-close", "night-finalize"}
+// bootSecretsUnit refreshes the tmpfs secrets before docker and the Host Broker
+// start after a reboot. It is enabled (never started) by the bundle install so
+// it only ever runs at boot, and disabled again when a rollback removes it.
+const bootSecretsUnit = "aiql-boot-secrets.service"
 
-func init() {
-	installBundleSources["agent_paper_log_uploader.py"] = "/usr/local/bin/aiql-agent-paper-log-uploader"
-}
+var installBundleSources = map[string]string{"aiql-agent-paper": "/usr/local/bin/aiql-agent-paper", "market_input_diagnostics.py": "/usr/local/bin/market_input_diagnostics.py", "paper_configuration.py": "/usr/local/bin/paper_configuration.py", "paper_candidate.py": "/usr/local/bin/paper_candidate.py", "historical_market.py": "/usr/local/bin/historical_market.py", "paper_signal_evidence.py": "/usr/local/bin/paper_signal_evidence.py", "aiql-watchdog": "/usr/local/bin/aiql-watchdog", "aiql-watchdog.service": "/etc/systemd/system/aiql-watchdog.service", "aiql-watchdog.timer": "/etc/systemd/system/aiql-watchdog.timer", "aiql-daily-review.service": "/etc/systemd/system/aiql-daily-review.service", "aiql-daily-review.timer": "/etc/systemd/system/aiql-daily-review.timer", bootSecretsUnit: "/etc/systemd/system/" + bootSecretsUnit, hostBrokerUnit: "/etc/systemd/system/" + hostBrokerUnit, "paper-day-plan-3.0.0.yaml": InstalledDailyPlan, "qualified-single-day-paper-trial-day-plan-1.0.0.yaml": InstalledTrialPlan, "host-control-build.json": "/usr/local/lib/aiql/paper-control/host-control-build.json"}
+var installRetired = []string{"/usr/local/bin/aiql-host", "/usr/local/bin/aiql-paper-tools", "/usr/local/bin/portfolio_recovery.py", "/usr/local/bin/portfolio_repair.py", "/usr/local/bin/paper_switch.py", "/usr/local/bin/daily_release.py", "/usr/local/bin/aiql-agent-paper-service", "/etc/aiql/agent-paper.env", "/usr/local/bin/aiql-agent-paper-log-uploader", "/var/lib/aiql-host/agent-paper-log-version"}
+var installRetiredPortfolio = []string{"day-open", "day-risk", "day-close", "day-finalize", "night-open", "night-risk", "night-close", "night-finalize"}
 
 func NewInstaller(cfg Config) (*Installer, error) {
 	if cfg.Root == "" {
@@ -121,8 +122,30 @@ func (i *Installer) target(path string) (string, error) {
 	}
 	return resolved, nil
 }
+
+// controlELFArch is the Go architecture of a 64-bit little-endian Linux ELF
+// executable a Paper host may run: amd64 (machine 62) or arm64 (machine 183).
+func controlELFArch(raw []byte) (string, error) {
+	if len(raw) < 64 || !bytes.Equal(raw[:4], []byte{0x7f, 'E', 'L', 'F'}) || raw[4] != 2 || raw[5] != 1 || raw[6] != 1 || !recoveryHas([]string{"2", "3"}, fmt.Sprint(binary.LittleEndian.Uint16(raw[16:18]))) {
+		return "", fail("install_binary_platform_invalid")
+	}
+	switch binary.LittleEndian.Uint16(raw[18:20]) {
+	case 62:
+		return "amd64", nil
+	case 183:
+		return "arm64", nil
+	}
+	return "", fail("install_binary_platform_invalid")
+}
+
+// ValidateControlELF accepts only an executable for this host's own
+// architecture: the installer is the bundle's binary running on the host.
 func ValidateControlELF(raw []byte) error {
-	if len(raw) < 64 || !bytes.Equal(raw[:4], []byte{0x7f, 'E', 'L', 'F'}) || raw[4] != 2 || raw[5] != 1 || raw[6] != 1 || binary.LittleEndian.Uint16(raw[18:20]) != 183 || !recoveryHas([]string{"2", "3"}, fmt.Sprint(binary.LittleEndian.Uint16(raw[16:18]))) {
+	arch, err := controlELFArch(raw)
+	if err != nil {
+		return err
+	}
+	if arch != runtime.GOARCH {
 		return fail("install_binary_platform_invalid")
 	}
 	return nil
@@ -158,7 +181,6 @@ func (i *Installer) bundleReplacementFiles(ctx context.Context, bundleRoot, conf
 			files["/etc/systemd/system/aiql-portfolio-paper-"+phase+suffix] = UnitReplacement{Remove: true}
 		}
 	}
-	files["/var/lib/aiql-host/agent-paper-log-version"] = UnitReplacement{Content: []byte("sqlite-v2\n"), Mode: 0644}
 	return files, units, build, nil
 }
 func (i *Installer) filesMatch(files map[string]UnitReplacement) bool {
@@ -189,7 +211,6 @@ func (i *Installer) InstallUnits(ctx context.Context, dailyRaw, trialRaw []byte)
 			files["/etc/systemd/system/aiql-portfolio-paper-"+phase+suffix] = UnitReplacement{Remove: true}
 		}
 	}
-	files["/var/lib/aiql-host/agent-paper-log-version"] = UnitReplacement{Content: []byte("sqlite-v2\n"), Mode: 0644}
 	return i.install(ctx, "units", files, units)
 }
 func (i *Installer) bundleFiles(ctx context.Context, root, configSource string) (map[string]UnitReplacement, installBuild, error) {
@@ -198,7 +219,7 @@ func (i *Installer) bundleFiles(ctx context.Context, root, configSource string) 
 	if err != nil {
 		return nil, build, err
 	}
-	if json.Unmarshal(raw, &build) != nil || build.Version != 1 || build.Target != "linux/arm64" || !recoverySHA.MatchString(build.SourceRevision) || !recoverySHA.MatchString(build.BinarySHA) {
+	if json.Unmarshal(raw, &build) != nil || build.Version != 1 || build.Target != "linux/"+runtime.GOARCH || !recoverySHA.MatchString(build.SourceRevision) || !recoverySHA.MatchString(build.BinarySHA) {
 		return nil, build, fail("install_build_metadata_invalid")
 	}
 	binaryPath := filepath.Join(root, "aiql-agent-paper")
@@ -217,7 +238,7 @@ func (i *Installer) bundleFiles(ctx context.Context, root, configSource string) 
 		return nil, build, fail("install_binary_self_check_failed")
 	}
 	value, err := recoveryJSON(bytes.TrimSpace(result.Stdout))
-	if err != nil || value["status"] != "ok" || value["os"] != "linux" || value["arch"] != "arm64" || value["source_revision"] != build.SourceRevision || value["transaction_authority"] != false || value["live_effect"] != "none" {
+	if err != nil || value["status"] != "ok" || value["os"] != "linux" || value["arch"] != runtime.GOARCH || value["source_revision"] != build.SourceRevision || value["transaction_authority"] != false || value["live_effect"] != "none" {
 		return nil, build, fail("install_binary_self_check_failed")
 	}
 	files := map[string]UnitReplacement{}
@@ -241,13 +262,10 @@ func (i *Installer) bundleFiles(ctx context.Context, root, configSource string) 
 	if len(build.Files) != expected {
 		return nil, build, fail("install_bundle_source_scope_invalid")
 	}
-	for _, name := range []string{"aiql-host", "aiql-paper-tools", "aiql-watchdog"} {
-		out, err := i.cfg.Runner.Run(ctx, Command{Name: "bash", Args: []string{"-n", filepath.Join(root, name)}, Timeout: 5 * time.Second})
-		if err != nil || out.ExitCode != 0 {
-			return nil, build, fail("install_shell_invalid")
-		}
+	if out, err := i.cfg.Runner.Run(ctx, Command{Name: "bash", Args: []string{"-n", filepath.Join(root, "aiql-watchdog")}, Timeout: 5 * time.Second}); err != nil || out.ExitCode != 0 {
+		return nil, build, fail("install_shell_invalid")
 	}
-	for _, name := range []string{"market_input_diagnostics.py", "paper_configuration.py", "paper_candidate.py", "historical_market.py", "paper_signal_evidence.py", "agent_paper_log_uploader.py"} {
+	for _, name := range []string{"market_input_diagnostics.py", "paper_configuration.py", "paper_candidate.py", "historical_market.py", "paper_signal_evidence.py"} {
 		out, err := i.cfg.Runner.Run(ctx, Command{Name: "python3", Args: []string{"-B", "-c", "import ast,pathlib,sys; ast.parse(pathlib.Path(sys.argv[1]).read_text())", filepath.Join(root, name)}, Timeout: 5 * time.Second})
 		if err != nil || out.ExitCode != 0 {
 			return nil, build, fail("install_python_capability_invalid")
@@ -261,7 +279,7 @@ func (i *Installer) bundleFiles(ctx context.Context, root, configSource string) 
 	return files, build, nil
 }
 func validInstallConfiguration(raw []byte) bool {
-	required := map[string]bool{"REGION": false, "PROJECT_NAME": false, "ARTIFACT_BUCKET": false, "ALERT_TOPIC": false, "CONTROL_BUNDLE_SHA256": false, "LOG_GROUP": false, "OPENAI_SECRET": false}
+	required := map[string]bool{"PROJECT_NAME": false, "CONTROL_BUNDLE_SHA256": false, "SECRETS_DIR": false}
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		line = strings.TrimSuffix(line, "\r")
 		key, value, ok := strings.Cut(line, "=")
@@ -420,7 +438,7 @@ func (i *Installer) requirePaused(ctx context.Context) error {
 	return nil
 }
 func (i *Installer) infrastructureTimers(ctx context.Context) (map[string]map[string]string, error) {
-	states, err := i.units(ctx, []string{"aiql-watchdog.timer", repairReview, "aiql-agent-paper-log-uploader.path"})
+	states, err := i.units(ctx, []string{"aiql-watchdog.timer", repairReview})
 	if err != nil {
 		return nil, err
 	}
@@ -611,14 +629,14 @@ func (i *Installer) apply(ctx context.Context, intent installIntent) error {
 			continue
 		}
 		args := []string{"systemctl", "stop", name}
-		if strings.HasSuffix(name, ".timer") {
+		if strings.HasSuffix(name, ".timer") || strings.HasSuffix(name, ".path") {
 			args = []string{"systemctl", "disable", "--now", name}
 		}
 		if _, err = i.deployment.call(ctx, args, nil, "install_retired_schedule_stop_failed", false); err != nil {
 			return err
 		}
 	}
-	for _, name := range []string{"aiql-watchdog.timer", repairReview, "aiql-agent-paper-log-uploader.path"} {
+	for _, name := range []string{"aiql-watchdog.timer", repairReview} {
 		if intent.Timers[name]["ActiveState"] != "active" {
 			continue
 		}
@@ -626,7 +644,7 @@ func (i *Installer) apply(ctx context.Context, intent installIntent) error {
 			return err
 		}
 	}
-	for _, name := range []string{"aiql-watchdog.service", "aiql-daily-review.service", "aiql-agent-paper-log-uploader.service"} {
+	for _, name := range []string{"aiql-watchdog.service", "aiql-daily-review.service"} {
 		states, err := i.units(ctx, []string{name})
 		unit := states[name]
 		if err != nil || !recoveryHas([]string{"inactive", "failed"}, unit["ActiveState"]) || (unit["Job"] != "" && unit["Job"] != "0") {
@@ -670,6 +688,13 @@ func (i *Installer) apply(ctx context.Context, intent installIntent) error {
 			return fail("install_file_terminal_mismatch")
 		}
 	}
+	if desired, ok := intent.Desired["/etc/systemd/system/"+bootSecretsUnit]; ok && desired.Present {
+		// Enabled for the next boot only; starting it now would re-fetch secrets
+		// under an install that may still be rolled back.
+		if _, err := i.deployment.call(ctx, []string{"systemctl", "enable", bootSecretsUnit}, nil, "install_boot_unit_enable_failed", false); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 func (i *Installer) stored(intent installIntent, item installFile) ([]byte, error) {
@@ -683,14 +708,34 @@ func (i *Installer) stored(intent installIntent, item installFile) ([]byte, erro
 	return raw, nil
 }
 func (i *Installer) finishTimers(ctx context.Context, intent installIntent, success bool) error {
-	for _, name := range []string{"aiql-watchdog.timer", repairReview, "aiql-agent-paper-log-uploader.path"} {
+	for _, name := range []string{"aiql-watchdog.timer", repairReview} {
 		state := intent.Timers[name]
 		if len(state) != 2 {
 			return fail("install_saved_timer_invalid")
 		}
 		enabled, active := state["UnitFileState"] == "enabled", state["ActiveState"] == "active"
-		if success && (intent.Scope == "bundle" && name == "aiql-watchdog.timer" || name == "aiql-agent-paper-log-uploader.path") {
+		if success && intent.Scope == "bundle" && name == "aiql-watchdog.timer" {
 			enabled, active = true, true
+		}
+		if !success {
+			// A unit that did not exist before this install has just been removed by
+			// the rollback, which disabled and stopped it while the file still
+			// existed. systemd refuses to enable, disable or start a unit whose file
+			// is gone, so the restore is verified instead of repeated: a unit still
+			// running from the deleted file is a failed rollback that keeps the
+			// pending install for an operator, never a restored host.
+			if before, tracked := intent.Before["/etc/systemd/system/"+name]; tracked && !before.Present {
+				if target, _ := i.target("/etc/systemd/system/" + name); !recoveryExists(target) {
+					states, err := i.units(ctx, []string{name})
+					if err != nil {
+						return err
+					}
+					if active := states[name]["ActiveState"]; active != "inactive" && active != "failed" {
+						return fail("install_timer_restore_failed")
+					}
+					continue
+				}
+			}
 		}
 		enable, start := "disable", "stop"
 		if enabled {
@@ -739,6 +784,26 @@ func (i *Installer) rollback(ctx context.Context, intent installIntent) error {
 		}
 		if !installSame(current, intent.Before[path]) && !installSame(current, intent.Desired[path]) {
 			return fail("install_foreign_file_change")
+		}
+	}
+	// Units that did not exist before this install are removed by the loop
+	// below. systemd refuses to enable, disable or start a unit whose file is
+	// gone, so any enablement or activity they gained (apply starts the
+	// infrastructure units on success, and a later known failure still rolls
+	// back) is undone while the staged files still exist. The Host Broker unit
+	// is the exception: the bundle ships its definition, but only
+	// install-host-broker and the watchdog's heal start or stop the Broker,
+	// and Status, Reconcile and a safety close need it up through a rollback.
+	for _, path := range installSorted(intent.Before) {
+		if before := intent.Before[path]; before.Present || !strings.HasPrefix(path, "/etc/systemd/system/") || filepath.Base(path) == hostBrokerUnit {
+			continue
+		}
+		if target, _ := i.target(path); recoveryExists(target) {
+			for _, verb := range []string{"disable", "stop"} {
+				if _, err := i.deployment.call(ctx, []string{"systemctl", verb, filepath.Base(path)}, nil, "install_rollback_unit_disable_failed", false); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	for _, path := range installSorted(intent.Before) {
@@ -830,7 +895,7 @@ func (i *Installer) recover(ctx context.Context) error {
 	return i.rollback(ctx, intent)
 }
 func (i *Installer) allowedTargets() map[string]bool {
-	out := map[string]bool{"/etc/aiql/host-control.conf": true, "/var/lib/aiql-host/agent-paper-log-version": true}
+	out := map[string]bool{"/etc/aiql/host-control.conf": true}
 	for _, path := range installBundleSources {
 		out[path] = true
 	}

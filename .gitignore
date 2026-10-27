@@ -32,6 +32,8 @@ frontend/dist/
 *.sqlite3-shm
 
 # 工作資料與執行狀態
+# 主機側 Release 工作副本；Git 只保存 workspace/releases/paper-current.yaml 指標
+workspace/automation/runtime-control/
 workspace/data/**
 workspace/state/**
 workspace/logs/**

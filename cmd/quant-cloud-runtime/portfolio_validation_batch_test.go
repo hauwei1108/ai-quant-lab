@@ -188,9 +188,9 @@ func newLifecycleFixture(t *testing.T, side agentpaperexecution.Side, syntheticI
 		SchemaVersion: 1, ContextID: "tmf-portfolio-runtime", Version: "1.0.0", TaskID: "fixture-paper", Mode: "paper", Status: "active", Product: "TMF", StrategyID: "fixture", StrategyVersion: "1.0.0", StrategyStage: "experimental_paper", Lane: multidaypaper.DayLane, ExecutionSession: multidaypaper.DaySession,
 		MaximumContracts: 1, PlannedLossTWD: 3960, RoundTripCostsTWD: 160, StopDistancePoints: 380, MaximumHoldingDays: 1, RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, HeldRegimes: []string{"Sideway"}, RegimeThreshold: .7, OperationalReleaseID: release, StrategyStateReference: state, RepositoryEvidence: []agentpaperexecution.PortfolioEvidenceRef{evidence}, Simulation: true, BrokerOrders: true, AutomationInitialState: "ACTIVE", LiveEffect: "none",
 	})
-	image := "example.invalid/runtime@sha256:" + strings.Repeat("d", 64)
+	image := "sha256:" + strings.Repeat("d", 64)
 	if len(syntheticImage) > 0 {
-		if len(syntheticImage) != 1 || syntheticImage[0] != "000000000000.dkr.ecr.ap-east-2.amazonaws.com/qa@sha256:"+strings.Repeat("d", 64) {
+		if len(syntheticImage) != 1 || syntheticImage[0] != "sha256:"+strings.Repeat("d", 64) {
 			t.Fatal("invalid synthetic Host image")
 		}
 		image = syntheticImage[0]

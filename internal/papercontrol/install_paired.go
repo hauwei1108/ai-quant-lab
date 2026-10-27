@@ -53,7 +53,7 @@ func (i *Installer) ensurePairedAdapter(requestSHA string) error {
 			return fail("install_foreign_file_change")
 		}
 	}
-	for _, path := range []string{"/usr/local/bin/aiql-agent-paper", "/usr/local/bin/aiql-host", "/etc/aiql/host-control.conf"} {
+	for _, path := range []string{"/usr/local/bin/aiql-agent-paper", "/etc/aiql/host-control.conf"} {
 		item, ok := intent.Desired[path]
 		if !ok || !item.Present {
 			return fail("install_paired_adapter_missing")

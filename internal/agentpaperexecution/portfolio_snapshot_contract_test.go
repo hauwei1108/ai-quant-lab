@@ -91,6 +91,11 @@ func TestPortfolioRiskPollRecoversOnlyClassifiedPythonSnapshotRead(t *testing.T)
 	}{
 		{"ShioajiTimeoutError", 1, 2, false},
 		{"ShioajiTimeoutError", 3, 2, true},
+		// Shioaji 1.7.7's connection error is retried once like a timeout; its
+		// permission error (an unwritable local cache) is not.
+		{"ShioajiConnectionError", 1, 2, false},
+		{"ShioajiConnectionError", 3, 2, true},
+		{"ShioajiPermissionError", 1, 1, true},
 		{"TokenError", 1, 1, true}, {"ServerError", 1, 1, true},
 		{"UnknownProviderError", 1, 1, true},
 	} {

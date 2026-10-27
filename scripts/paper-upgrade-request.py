@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Write the fixed seven-field paired Paper upgrade request; never deploys.
 
-The file is the exact object bound by PairedPaperUpgradeRequestKey/SHA256. This
-script only writes a new local file and prints its SHA-256. It never uploads,
-creates or executes a change set, and grants no Paper, Risk, Broker or Live
-authority. Go Upgrade re-verifies every field, derives the target Context and
+The file is the request the Owner hands to `install-control <conf> <request>`
+on the Paper host (and to `... <request> recover` after an unknown terminal).
+This script only writes a new local file and prints its SHA-256. It never
+installs anything and grants no Paper, Risk, Broker or Live authority. Go Upgrade re-verifies every field, derives the target Context and
 Program from the SHA-verified prepared candidate, and fails closed on expiry.
 """
 
@@ -33,7 +33,7 @@ MAX_REQUEST_BYTES = 8192
 BEFORE_RELEASE = re.compile(r"[A-Za-z0-9._-]{1,128}\Z")
 TARGET_RELEASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 SHA256 = re.compile(r"[a-f0-9]{64}\Z")
-IMAGE = re.compile(r"[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}\Z")
+IMAGE = re.compile(r"sha256:[a-f0-9]{64}\Z")
 
 
 class RequestError(ValueError):

@@ -14,6 +14,21 @@ check=importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check)
 
 
+class CalendarCoverageTests(unittest.TestCase):
+    def test_warns_inside_sixty_days_and_reports_a_missing_year(self):
+        from datetime import date
+        far=check.calendar_coverage(date(2026,10,21))
+        self.assertEqual(far["known_through"],"2026-12-31")
+        self.assertEqual(far["days_remaining"],71)
+        self.assertNotIn("warning",far)
+        near=check.calendar_coverage(date(2026,11,15))
+        self.assertEqual(near["days_remaining"],46)
+        self.assertEqual(near["warning"],"calendar_known_through_within_60_days")
+        missing=check.calendar_coverage(date(2027,1,4))
+        self.assertEqual(missing["status"],"missing")
+        self.assertEqual(missing["warning"],"calendar_for_current_year_unavailable")
+
+
 class PaperBatchCollectorTests(unittest.TestCase):
     def test_native_named_safety_tests_must_actually_run_and_pass(self):
         for json_mode in (False,True):
@@ -69,8 +84,8 @@ class PaperBatchCollectorTests(unittest.TestCase):
     def test_invalid_first_group_does_not_prevent_later_groups(self):
         outputs=[subprocess.CompletedProcess([],0,'PAPER_VALIDATION_PLAN [{}]\n',''),
                  subprocess.CompletedProcess([],0,'','Ran 3 tests\nOK\n'),
-                 subprocess.CompletedProcess([],0,'','Ran 2 tests\nOK\n'),
-                 subprocess.CompletedProcess([],0,'\n'.join(json.dumps({'Action':'pass','Test':name}) for name in check.HOST_TESTS),'')]
+                 subprocess.CompletedProcess([],0,'\n'.join(json.dumps({'Action':'pass','Test':name}) for name in check.HOST_TESTS),''),
+                 subprocess.CompletedProcess([],0,'','Ran 5 tests\nOK\n')]
         stream=io.StringIO()
         with patch.object(sys,"argv",["check-paper.py","--json"]),patch.object(check.subprocess,"run",side_effect=outputs) as run,contextlib.redirect_stdout(stream):
             code=check.main()
@@ -78,6 +93,7 @@ class PaperBatchCollectorTests(unittest.TestCase):
         self.assertEqual(run.call_count,4)
         result=json.loads(stream.getvalue())
         self.assertEqual([group["status"] for group in result["groups"]],["failed","passed","passed","passed"])
+        self.assertEqual(result["groups"][3]["group"],"host_layer")
         self.assertEqual(result["real_dependencies"],"not_observed")
 
     def test_skipped_required_linux_checks_are_not_passed(self):

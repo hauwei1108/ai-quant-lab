@@ -2,23 +2,19 @@ package papercontrol
 
 import (
 	"context"
-	"encoding/json"
-	"os"
 	"time"
 )
 
-// NotifyDeploymentResult retains the existing release-failure SNS effect.
-// A fixed independent systemd job does the network work after transaction
-// completion; CLI/SSM operations need no fabricated service InvocationID.
+// NotifyDeploymentResult records a release failure, or a committed release
+// whose cleanup is still pending, as a local alert: a de-identified JSON file
+// under the host state directory and a journal line. It runs after the
+// transaction has completed and never changes its result.
 func NotifyDeploymentResult(cfg Config, action string, value any, resultErr error) {
-	if !recoveryHas([]string{"release", "recover-release", "migrate-daily", "switch-paper", "upgrade-paper"}, action) || cfg.Runner == nil {
+	if !recoveryHas([]string{"release", "recover-release", "migrate-daily", "switch-paper", "upgrade-paper"}, action) {
 		return
 	}
 	failure := PublicError(resultErr, value)
 	if resultErr == nil && failure.Details["cleanup_required"] != true {
-		return
-	}
-	if cfg.Configuration["REGION"] == "" || cfg.Configuration["ALERT_TOPIC"] == "" {
 		return
 	}
 	status := "failed"
@@ -30,15 +26,8 @@ func NotifyDeploymentResult(cfg Config, action string, value any, resultErr erro
 	if cfg.Now != nil {
 		now = cfg.Now()
 	}
-	raw, err := json.Marshal(map[string]any{"service": "AI Quant Lab Paper", "component": "release", "action": action, "status": status, "error_code": failure.Code, "outcome": failure.Details, "observed_at": now.Format(time.RFC3339Nano), "transaction_authority": false, "live_effect": "none"})
-	if err != nil || len(raw) > 8192 {
-		return
-	}
-	nonce := recoveryNonce()
-	if nonce == "" {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	message := map[string]any{"service": "AI Quant Lab Paper", "component": "release", "action": action, "status": status, "error_code": failure.Code, "outcome": failure.Details, "observed_at": now.Format(time.RFC3339Nano), "transaction_authority": false, "live_effect": "none"}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_, _ = cfg.Runner.Run(ctx, Command{Name: "systemd-run", Args: []string{"--no-block", "--quiet", "--collect", "--unit", "aiql-paper-release-notice-" + nonce, "--property", "Type=oneshot", "--property", "TimeoutStartSec=30s", "/usr/bin/aws", "sns", "publish", "--region", cfg.Configuration["REGION"], "--topic-arn", cfg.Configuration["ALERT_TOPIC"], "--message", string(raw)}, ExtraFiles: []*os.File{}, Timeout: 200 * time.Millisecond})
+	_, _, _ = recordAlert(ctx, cfg, message)
 }

@@ -34,20 +34,16 @@ func newDeploymentFixture(t *testing.T) *deploymentFixture {
 	f.now = time.Date(2026, 10, 1, 14, 5, 0, 0, f.now.Location())
 	p := &deploymentFixture{f: f, timers: map[string]bool{}, mounts: []deploymentMount{}, finmind: true, healthy: true}
 	cfg := f.r.cfg
-	cfg.Tools = "/usr/local/bin/aiql-paper-tools"
 	cfg.Configuration = map[string]string{"runtime_state_dir": filepath.Join(cfg.Root, "mirror"), "systemd_dir": filepath.Join(cfg.Root, "systemd")}
-	cfg.Runner = recoveryTestRunner(func(ctx context.Context, c Command) (CommandResult, error) {
-		if p.releaseTimeout && c.Name == cfg.HostControl && len(c.Args) > 0 && c.Args[0] == "apply-paper-image" {
-			p.releaseTimeout = false
-			return CommandResult{}, context.DeadlineExceeded
-		}
-		return f.run(ctx, c)
-	})
+	cfg.Runner = recoveryTestRunner(f.run)
 	var err error
 	p.d, err = NewDeployment(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
+	previousApply := applyPaper
+	applyPaper = p.applyPaper
+	t.Cleanup(func() { applyPaper = previousApply })
 	for _, name := range deploymentTimerNames() {
 		p.timers[name] = recoveryHas([]string{"aiql-agent-paper-decision-premarket", "aiql-agent-paper-decision-intraday", "aiql-portfolio-paper-tick"}, name)
 	}
@@ -122,12 +118,21 @@ func (p *deploymentFixture) prepareTrial() {
 	if err := repairWrite(filepath.Join(directory, "runtime-control/contexts/paper-test.json"), contextRaw); err != nil {
 		p.f.t.Fatal(err)
 	}
-	receipt := recoveryObject{"configuration_sha256": recoveryHash(raw), "active_context": recoveryObject{"path": "workspace/automation/runtime-control/contexts/paper-test.json", "sha256": recoveryHash(contextRaw)}, "image": recoveryObject{"bound_digest": recoveryTestImage}}
-	receiptRaw := recoveryCanonical(receipt)
-	if err := repairWrite(filepath.Join(directory, "qa/evidence/native-trial/paper-test", strings.Repeat("1", 32), "receipt.json"), receiptRaw); err != nil {
+	// The host's verification record, the receipt that names it and the
+	// attestation that binds the frozen decision, as finalize-trial-candidate
+	// writes them.
+	result := filepath.Join(directory, "qa/evidence/native-trial/paper-test", strings.Repeat("1", 32))
+	verificationRaw := recoveryCanonical(recoveryObject{"candidate": "paper-test/" + strings.Repeat("1", 32), "request_sha256": recoveryHash(raw), "status": "candidate_verified"})
+	if err := repairWrite(filepath.Join(result, "verification.json"), verificationRaw); err != nil {
 		p.f.t.Fatal(err)
 	}
-	accepted := recoveryObject{"state": "candidate_verified", "release_id": "paper-test", "timers_activated": false, "receipt_sha256": recoveryHash(receiptRaw), "qa_decision": "workspace/qa/decisions/test.json"}
+	receipt := recoveryObject{"configuration_sha256": recoveryHash(raw), "active_context": recoveryObject{"path": "workspace/automation/runtime-control/contexts/paper-test.json", "sha256": recoveryHash(contextRaw)}, "image": recoveryObject{"bound_digest": recoveryTestImage}, "local_verification": recoveryObject{"path": "workspace/qa/evidence/native-trial/paper-test/" + strings.Repeat("1", 32) + "/verification.json", "sha256": recoveryHash(verificationRaw)}}
+	receiptRaw := recoveryCanonical(receipt)
+	if err := repairWrite(filepath.Join(result, "receipt.json"), receiptRaw); err != nil {
+		p.f.t.Fatal(err)
+	}
+	decisionRaw := recoveryCanonical(recoveryObject{})
+	accepted := recoveryObject{"state": "candidate_verified", "release_id": "paper-test", "timers_activated": false, "receipt_sha256": recoveryHash(receiptRaw), "qa_decision": "workspace/qa/decisions/test.json", "qa_decision_sha256": recoveryHash(decisionRaw)}
 	for relative, value := range map[string]any{"attestation/finalized.json": accepted, "finalize-results/test.json": recoveryObject{}, "finalize-decisions/test.json": recoveryObject{}} {
 		if err := repairWrite(filepath.Join(directory, relative), recoveryCanonical(value)); err != nil {
 			p.f.t.Fatal(err)
@@ -146,11 +151,76 @@ func (p *deploymentFixture) hit(phase string) (CommandResult, bool) {
 	}
 	return CommandResult{}, false
 }
+
+// applyPaper stands in for the Go-native apply: it records the release, stages
+// the unit replacement the fixture's Paper release makes, writes the pointer
+// and injects the configured failure, timeout or crash.
+func (p *deploymentFixture) applyPaper(d *Deployment, _ context.Context, image string, configurationOnly bool) error {
+	f := p.f
+	if p.releaseTimeout && !configurationOnly {
+		p.releaseTimeout = false
+		return unsafeDeployment("paper_release_terminal_unknown")
+	}
+	if configurationOnly {
+		p.applies++
+		if _, ok := p.hit("apply"); ok {
+			p.healthy = false
+			return fail("paper_configuration_apply_failed")
+		}
+		p.healthy = true
+		p.mounts = []deploymentMount{}
+		if recoveryExists(p.d.pointer) {
+			pointer, _ := repairObject(p.d.pointer)
+			mounts, err := p.d.configurationMounts(filepath.Join(p.d.candidates, filepath.FromSlash(recoveryString(pointer, "candidate"))))
+			if err != nil {
+				f.t.Fatal(err)
+			}
+			p.mounts = mounts
+		}
+		return nil
+	}
+	p.releases++
+	// The production installer stages this bounded mutation before touching
+	// files, so a kill immediately after release remains attributable.
+	changes := map[string]UnitReplacement{}
+	if image != recoveryTestImage {
+		changes["aiql-agent-paper-decision-premarket.timer"] = UnitReplacement{Remove: true}
+		changes["aiql-agent-paper-decision-intraday.timer"] = UnitReplacement{Remove: true}
+		mode, _ := recoveryInt(recoveryMap(p.oldUnits["aiql-portfolio-paper-tick.service"])["mode"])
+		changes["aiql-portfolio-paper-tick.service"] = UnitReplacement{Content: []byte("[Service]\nExecStart=new-go-control\n"), Mode: os.FileMode(mode)}
+	} else {
+		for name, value := range p.oldUnits {
+			raw, _ := base64.StdEncoding.DecodeString(recoveryString(recoveryMap(value), "content_base64"))
+			mode, _ := recoveryInt(recoveryMap(value)["mode"])
+			changes[name] = UnitReplacement{Content: raw, Mode: os.FileMode(mode)}
+		}
+	}
+	if err := d.StageUnitReplacement(changes); err != nil {
+		f.t.Fatal(err)
+	}
+	f.image = image
+	f.write("deployments/paper.current", []byte(f.image))
+	if f.image != recoveryTestImage {
+		for _, name := range []string{"aiql-agent-paper-decision-premarket.timer", "aiql-agent-paper-decision-intraday.timer"} {
+			_ = os.Remove(filepath.Join(p.d.systemd, name))
+		}
+		_ = repairWrite(filepath.Join(p.d.systemd, "aiql-portfolio-paper-tick.service"), []byte("[Service]\nExecStart=new-go-control\n"))
+	} else {
+		for name, value := range p.oldUnits {
+			raw, _ := base64.StdEncoding.DecodeString(recoveryString(recoveryMap(value), "content_base64"))
+			_ = repairWrite(filepath.Join(p.d.systemd, name), raw)
+		}
+	}
+	if _, ok := p.hit("release"); ok {
+		return fail("paper_release_failed")
+	}
+	return nil
+}
 func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 	f := p.f
 	text := strings.Join(append([]string{c.Name}, c.Args...), " ")
 	str := func(raw string) (CommandResult, bool) { return CommandResult{Stdout: []byte(raw)}, true }
-	if c.Name == "docker" && len(c.Args) > 2 && c.Args[0] == "inspect" && c.Args[2] == "{{.Config.Image}}" {
+	if c.Name == "docker" && len(c.Args) > 2 && c.Args[0] == "inspect" && c.Args[2] == "{{.Image}}" {
 		return str(p.f.image)
 	}
 	if c.Name == "docker" && len(c.Args) > 2 && c.Args[0] == "inspect" && c.Args[2] == "{{.Id}}|{{.State.Running}}" {
@@ -215,68 +285,12 @@ func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 		if p.finmind {
 			mounts = append(mounts, recoveryObject{"Source": "/run/aiql-secrets/FINMIND_TOKEN", "Destination": "/run/secrets/FINMIND_TOKEN", "RW": false})
 		}
-		container := recoveryObject{"State": recoveryObject{"Status": "running", "Health": recoveryObject{"Status": "healthy"}}, "Config": recoveryObject{"Image": f.image}, "Mounts": mounts}
+		container := recoveryObject{"State": recoveryObject{"Status": "running", "Health": recoveryObject{"Status": "healthy"}}, "Image": f.image, "Config": recoveryObject{"Image": f.image}, "Mounts": mounts}
 		list := []any{container}
 		if recoveryHas(c.Args, "aiql-live") {
 			list = append(list, recoveryObject{"State": recoveryObject{"Status": "exited"}})
 		}
 		return recoveryTestObject(list), true
-	}
-	if c.Name == p.d.cfg.HostControl && c.Args[0] == "apply-paper-image" {
-		p.releases++
-		// The production installer stages this bounded mutation before touching
-		// files, so a kill immediately after release remains attributable.
-		changes := map[string]UnitReplacement{}
-		if c.Args[1] != recoveryTestImage {
-			changes["aiql-agent-paper-decision-premarket.timer"] = UnitReplacement{Remove: true}
-			changes["aiql-agent-paper-decision-intraday.timer"] = UnitReplacement{Remove: true}
-			mode, _ := recoveryInt(recoveryMap(p.oldUnits["aiql-portfolio-paper-tick.service"])["mode"])
-			changes["aiql-portfolio-paper-tick.service"] = UnitReplacement{Content: []byte("[Service]\nExecStart=new-go-control\n"), Mode: os.FileMode(mode)}
-		} else {
-			for name, value := range p.oldUnits {
-				raw, _ := base64.StdEncoding.DecodeString(recoveryString(recoveryMap(value), "content_base64"))
-				mode, _ := recoveryInt(recoveryMap(value)["mode"])
-				changes[name] = UnitReplacement{Content: raw, Mode: os.FileMode(mode)}
-			}
-		}
-		if err := p.d.StageUnitReplacement(changes); err != nil {
-			f.t.Fatal(err)
-		}
-		f.image = c.Args[1]
-		f.write("deployments/paper.current", []byte(f.image))
-		if f.image != recoveryTestImage {
-			for _, name := range []string{"aiql-agent-paper-decision-premarket.timer", "aiql-agent-paper-decision-intraday.timer"} {
-				_ = os.Remove(filepath.Join(p.d.systemd, name))
-			}
-			_ = repairWrite(filepath.Join(p.d.systemd, "aiql-portfolio-paper-tick.service"), []byte("[Service]\nExecStart=new-go-control\n"))
-		} else {
-			for name, value := range p.oldUnits {
-				raw, _ := base64.StdEncoding.DecodeString(recoveryString(recoveryMap(value), "content_base64"))
-				_ = repairWrite(filepath.Join(p.d.systemd, name), raw)
-			}
-		}
-		if out, ok := p.hit("release"); ok {
-			return out, true
-		}
-		return str("")
-	}
-	if c.Name == p.d.cfg.HostControl && c.Args[0] == "apply-paper-configuration" {
-		p.applies++
-		if out, ok := p.hit("apply"); ok {
-			p.healthy = false
-			return out, true
-		}
-		p.healthy = true
-		p.mounts = []deploymentMount{}
-		if recoveryExists(p.d.pointer) {
-			pointer, _ := repairObject(p.d.pointer)
-			mounts, err := p.d.configurationMounts(filepath.Join(p.d.candidates, filepath.FromSlash(recoveryString(pointer, "candidate"))))
-			if err != nil {
-				f.t.Fatal(err)
-			}
-			p.mounts = mounts
-		}
-		return str("")
 	}
 	if strings.Contains(text, "/opt/aiql/tools/ops/bin/ops.py") {
 		data := recoveryObject{"state": "canary", "event_id": "fixture"}
@@ -342,7 +356,7 @@ func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 	if strings.Contains(text, "sha256sum /opt/aiql/workspace/automation/selector/") {
 		return str(recoveryHash(p.selector) + "  /opt/aiql/workspace/automation/selector/paper-selector-2.0.0.json")
 	}
-	if c.Name == p.d.cfg.Tools {
+	if c.Name == adapterTool {
 		if out, ok := p.hit(c.Args[0]); ok {
 			return out, true
 		}
@@ -354,19 +368,23 @@ func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 			}
 			return str(deploymentValidSelectorEvidence())
 		case "rehearse-offsession":
-			v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": c.Args[3], "replay_anchor": f.now.Format(time.DateOnly), "replay_age_days": 1, "selector_version": "2.0.0", "regime_binding_version": "2.1.0", "decision_action": "cash", "strategy_eligibility_verified": true, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
-			return str("Off-session selector replay evidence " + strings.TrimSpace(string(recoveryCanonical(v))))
+			v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": deploymentDayBefore(c.Args[3]), "replay_anchor": c.Args[3], "replay_age_days": 1, "selector_version": "2.0.0", "regime_binding_version": "2.1.0", "decision_action": "cash", "strategy_eligibility_verified": true, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
+			return recoveryTestObject(v), true
 		case "rehearse-night":
 			return recoveryTestObject(recoveryObject{"status": "night_input_rehearsal_passed", "image_digest": f.image, "signal_date": c.Args[1], "trading_date": "2026-10-01", "strategy_id": "tmf-day-price-shock-night-reversal", "strategy_version": "0.2.0", "signal": "flat", "evidence_mode": "historical-rehearsal", "regime_direction": "Bull", "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}), true
 		}
 	}
 	return CommandResult{}, false
 }
+func deploymentDayBefore(day string) string {
+	t, _ := time.Parse(time.DateOnly, day)
+	return t.AddDate(0, 0, -1).Format(time.DateOnly)
+}
 func deploymentValidSelectorEvidence() string {
 	active := recoveryObject{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "selector_version": "2.0.0", "regime_spec_version": "2.1.0", "proposal_action": "cash", "decision_action": "cash", "active_regime_verified": false, "strategy_eligibility_verified": false, "cash_path_verified": true, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
 	observation := recoveryObject{"regime_shadow_observation_schema_version": 1, "status": "not_observed", "reason": "shadow_indicators_unavailable", "trading_date": "2026-10-01", "source_product": "TX", "active_regime_observed": false, "spec_id": "", "spec_version": "", "spec_sha256": "", "selector_effect": "none", "paper_effect": "none", "live_effect": "none"}
 	regime := recoveryObject{"status": "not_observed", "observation": observation, "transaction_authority": false, "live_effect": "none"}
-	return "Active selector rehearsal evidence " + strings.TrimSpace(string(recoveryCanonical(active))) + "\nRegime shadow rehearsal evidence " + strings.TrimSpace(string(recoveryCanonical(regime))) + "\n"
+	return string(recoveryCanonical(recoveryObject{"active_selector_rehearsal": active, "regime_shadow_rehearsal": regime}))
 }
 func (p *deploymentFixture) paused() {
 	for name := range p.timers {
@@ -379,29 +397,6 @@ func (p *deploymentFixture) assertNoRisk(t *testing.T) {
 		if active {
 			t.Fatal("risk timer remained active")
 		}
-	}
-}
-
-func TestDeploymentToolsCallsReceiveTheAdapterEnvironment(t *testing.T) {
-	p := newDeploymentFixture(t)
-	p.d.cfg.Configuration["REGION"] = "ap-northeast-1"
-	p.d.cfg.Configuration["LOG_GROUP"] = "/aiql/paper"
-	p.d.cfg.Configuration["OPENAI_SECRET"] = "secret-name"
-	var seen []string
-	previous := p.f.override
-	p.f.override = func(c Command) (CommandResult, bool) {
-		if c.Name == p.d.cfg.Tools && len(c.Args) > 0 && c.Args[0] == "rehearse-night" {
-			seen = c.Env
-			return CommandResult{Stdout: []byte(`{"status":"ok"}`)}, true
-		}
-		return previous(c)
-	}
-	if _, err := p.d.call(context.Background(), []string{p.d.cfg.Tools, "rehearse-night", "2026-10-01"}, nil, "paper_night_rehearsal_failed", true); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"AIQL_PAPER_CONTAINER=aiql-operational", "REGION=ap-northeast-1", "LOG_GROUP=/aiql/paper", "OPENAI_SECRET=secret-name"}
-	if strings.Join(seen, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("env=%q", seen)
 	}
 }
 
@@ -508,16 +503,6 @@ func TestDeploymentPauseWaitsBoundedForARunningTick(t *testing.T) {
 				t.Fatalf("stuck tick must stay refused after the bound: %v", err)
 			}
 		})
-	}
-}
-
-func TestDeploymentDefaultsTheToolsAdapter(t *testing.T) {
-	f := newRecoveryFixture(t)
-	cfg := f.r.cfg
-	cfg.Tools = ""
-	d, err := NewDeployment(cfg)
-	if err != nil || d.cfg.Tools != "/usr/local/bin/aiql-paper-tools" {
-		t.Fatalf("tools=%q err=%v", d.cfg.Tools, err)
 	}
 }
 

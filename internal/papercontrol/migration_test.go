@@ -269,7 +269,7 @@ func TestDeploymentActivationPassesToolsThePaperAlias(t *testing.T) {
 				seen := 0
 				previous := p.f.override
 				p.f.override = func(c Command) (CommandResult, bool) {
-					if c.Name == p.d.cfg.Tools && len(c.Args) > index && strings.HasPrefix(c.Args[0], "rehearse-") && c.Args[0] != "rehearse-night" {
+					if c.Name == adapterTool && len(c.Args) > index && strings.HasPrefix(c.Args[0], "rehearse-") && c.Args[0] != "rehearse-night" {
 						raw, readErr := os.ReadFile(c.Args[index])
 						if c.Args[0] != action || c.Args[index] != want || readErr != nil || string(raw) != string(contextRaw) {
 							t.Fatalf("%s received %q (read error %v)", c.Args[0], c.Args[index], readErr)
@@ -323,7 +323,7 @@ func TestDeploymentActivationRefusesAControlContextAliasMismatch(t *testing.T) {
 				t.Fatal(result, err)
 			}
 			for _, c := range p.f.calls {
-				if c.Name == p.d.cfg.Tools || strings.Contains(strings.Join(c.Args, " "), "release create") {
+				if c.Name == adapterTool || strings.Contains(strings.Join(c.Args, " "), "release create") {
 					t.Fatal("activation continued past the alias mismatch", c.Args)
 				}
 			}

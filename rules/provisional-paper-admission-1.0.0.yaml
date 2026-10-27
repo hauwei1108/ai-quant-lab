@@ -13,8 +13,13 @@ historical_entry:
   net_without_largest_winner_effect: disclose_nonpositive_research_limitation_only
   frozen_before_evaluation: [hypothesis, direction, regime, signal, entry, exit, holding, cost, risk]
   data_integrity_required: true
-  formal_evidence_environment: aws_development
-  required_immutable_references: [aws_development_evidence, frozen_data_contract, frozen_paper_signal_config]
+  # The frozen rerun runs in the Paper host's Development environment since the
+  # AWS Development environment was retired (workspace/decisions/2026-10-22-aws-decommission-and-local-paper.md);
+  # evidence frozen there before keeps its environment name and stays valid.
+  formal_evidence_environment: development
+  historical_evidence_environment: aws_development
+  required_immutable_references: [development_evidence, frozen_data_contract, frozen_paper_signal_config]
+  historical_immutable_reference: aws_development_evidence
   allowed_evidence_gaps: [complete_round_trips_8_to_11, recent_window_duration_insufficient, fewer_than_8_complete_round_trips, no_qualifying_historical_trades]
   forbidden_gap_classes: [data_quality, safety, runtime, broker, reconciliation, infrastructure_mismatch]
 paper_observation:

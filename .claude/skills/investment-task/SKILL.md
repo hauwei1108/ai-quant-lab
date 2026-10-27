@@ -6,12 +6,12 @@ effort: high
 
 # 投資作業
 
-Paper 的每日選擇、委託、停損與歸零由 AWS Runtime 中已批准的程式執行（`docs/operations/aws-cloud-runtime.md`）。本 skill 處理互動式的投資判斷與檢討；這裡的結論不會成為 Paper 的決策輸入，要改變 Paper 必須經 `paper-ops` 與新的 Release。
+Paper 的每日選擇、委託、停損與歸零由 Paper 主機上已批准的 Runtime 程式執行（`docs/operations/local-paper-host.md`）。本 skill 處理互動式的投資判斷與檢討；這裡的結論不會成為 Paper 的決策輸入，要改變 Paper 必須經 `paper-ops` 與新的 Release。
 
 ## 分流
 
 - 策略想法、回測、驗證、Qualification：`strategy-research`；獨立驗證交給 `strategy-validator` 子 Agent。
-- Paper 切換、暫停、恢復與 Release：`paper-ops`。AWS 與 Paper 現況：`paper-status`。告警與事件先後：`triage-alert`。
+- Paper 切換、暫停、恢復與 Release：`paper-ops`。Paper 主機現況：`paper-status`。告警與事件先後：`triage-alert`。
 - 修改平台、Tool、Runtime、治理或排程：`plan-change`。
 - Live 準備度只由 Owner 以 `/live-readiness` 執行。
 
@@ -50,7 +50,7 @@ Agent 撰寫的 artifact 使用繁體中文，包含唯一識別碼、建立時�
 
 ## 交易日檢討
 
-1. 證據以 AWS append-only SQLite 為準，經 `paper-status` 取得；有平日 07:45 的 `aiql-daily-review` 覆盤時先讀它。以被檢討交易日實際綁定的 Release 與 Context 為準；本機 `workspace/` 的執行產物不是 Paper 證據。
+1. 證據以 Paper 主機的 append-only SQLite 為準，經 `paper-status` 請 Owner 取得；有平日 07:45 的 `aiql-daily-review` 覆盤時先讀它。以被檢討交易日實際綁定的 Release 與 Context 為準；本機 `workspace/` 的執行產物不是 Paper 證據。
 2. 分開評估投資結果、策略品質、執行品質與流程遵循；Tool Gap、資料問題與違規分開列出。
 3. 單日盈虧不能判定策略或 Agent 有效；它只是 Observation，不得直接成為規則。
 4. 實際 Exposure 涉及夜盤時，分開檢查日盤訊號、夜盤成交、跨午夜的交易日映射、Context 規定的歸零時點與零部位、短方子樣本及共用帳戶損益；不得與日盤週期混成一筆證據。

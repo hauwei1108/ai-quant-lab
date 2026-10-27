@@ -1,4 +1,7 @@
-"""A bounded historical reader must not wait for the full Paper session."""
+"""The bounded historical Market reader never waits for the full Paper session.
+
+The Go control plane dispatches the route (internal/papercontrol host_actions.go,
+tested there); this worker owns the bounded read."""
 import base64
 import json
 import importlib.util
@@ -14,13 +17,10 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = (ROOT / "deploy/host/aiql-host").read_text(encoding="utf-8")
-HELPERS = SOURCE[SOURCE.index("acquire_control_lock() {"):SOURCE.index("install -d -o root -g aiql-broker")]
 WORKER_PATH = ROOT / "deploy/host/historical_market.py"
 SPEC = importlib.util.spec_from_file_location("historical_market", WORKER_PATH)
 WORKER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(WORKER)
-HELPERS = HELPERS.replace("/usr/local/bin/historical_market.py", str(WORKER_PATH))
 
 
 def request(tool="market", args=None):
@@ -31,7 +31,7 @@ def request(tool="market", args=None):
 class HistoricalMarketReadTests(unittest.TestCase):
     def test_worker_uses_only_the_bound_market_cli_and_a_clean_environment(self):
         digest = "a" * 64
-        image = "681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:" + digest
+        image = "sha256:" + digest
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             release = root / "releases" / digest
@@ -79,32 +79,6 @@ class HistoricalMarketReadTests(unittest.TestCase):
         with self.assertRaises(WORKER.HistoricalMarketError):
             WORKER.market_envelope(json.dumps(envelope)+"\n"+json.dumps(envelope),"",0)
 
-    def test_history_dispatch_precedes_secret_refresh_and_broker_install(self):
-        branch = SOURCE[SOURCE.index('  run-host-tool)\n    test "$#" -eq 1 || { echo "usage:'):]
-        self.assertLess(branch.index('run_read_only_historical_market_tool "$1"'),branch.index('fetch_secret SHIOAJI_API_KEY'))
-        self.assertLess(branch.index('exit "$?"'),branch.index('/usr/local/bin/aiql-install-host-broker'))
-        worker = SOURCE[SOURCE.index('run_read_only_historical_market_tool() {'):SOURCE.index('install -d -o root -g aiql-broker')]
-        self.assertNotIn('quant-host-tool',worker)
-        self.assertNotIn('aiql-install-host-broker',worker)
-        self.assertIn('RestrictAddressFamilies=AF_INET AF_INET6',worker)
-        self.assertIn('MemoryMax=512M',worker)
-
-    def test_saved_route_does_not_fall_back_when_the_historical_worker_rejects(self):
-        # Exercise the actual dispatch under Bash; all external effects are stubs.
-        bash = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else "bash"
-        begin = SOURCE.index('  run-host-tool)\n    test "$#" -eq 1 || { echo "usage:')
-        body = SOURCE[begin:SOURCE.index('\n  sync-data)',begin)]
-        script = '''set -euo pipefail
-HOST_TOOL_ROUTE=historical
-run_read_only_historical_market_tool() { echo historical-rejected; return 2; }
-fetch_secret() { echo unexpected-secret-access; return 90; }
-case run-host-tool in
-''' + body + '\nesac\n'
-        result = subprocess.run([bash,"-c",script,"test",request()],capture_output=True,text=True,timeout=3)
-        self.assertEqual(result.returncode,2,result.stderr)
-        self.assertEqual(result.stdout.strip(),"historical-rejected")
-        self.assertNotIn('is_read_only_historical_market_request',body)
-
     def test_invalid_historical_request_never_becomes_a_legacy_request(self):
         base=json.loads(base64.urlsafe_b64decode(request()+"="*(-len(request())%4)))["arguments"]
         with self.assertRaises(ValueError): WORKER.route_request(request(args=base+["--source","finmind"]))
@@ -118,21 +92,9 @@ case run-host-tool in
         for value in [allowed, *rejected]:
             result = subprocess.run([sys.executable, "-B", str(WORKER_PATH), "--route", value], env={**os.environ, "PYTHONOPTIMIZE": "1"}, capture_output=True, text=True)
             self.assertEqual(result.returncode == 0, value == allowed, result.stderr)
+            if value == allowed:
+                self.assertEqual(result.stdout.strip(), "historical")
 
-    @unittest.skipIf(os.name == "nt", "actual POSIX flock is verified in Linux CI")
-    def test_market_runs_while_paper_is_locked_and_broker_fails_promptly(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            script = 'set -euo pipefail\nCONTROL_LOCK="$1/paper.lock"\n' + HELPERS + '\nexec 8>"$CONTROL_LOCK"\nflock -x 8\nroute=$(python3 -B "' + str(WORKER_PATH) + '" --route "$2")\nacquire_host_tool_lock "$route"\n'
-            for value, code in [(request(), 0), (request("broker", ["snapshot"]), 75)]:
-                result = subprocess.run(["bash", "-c", script, "test", temporary, value], capture_output=True, text=True, timeout=3)
-                self.assertEqual(result.returncode, code, result.stderr)
-
-    @unittest.skipIf(os.name == "nt", "actual POSIX flock is verified in Linux CI")
-    def test_second_market_reader_fails_promptly_instead_of_killing_the_first(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            script = 'set -euo pipefail\nCONTROL_LOCK="$1/paper.lock"\n' + HELPERS + '\nexec 8>"$1/market-read-control.lock"\nflock -x 8\nroute=$(python3 -B "' + str(WORKER_PATH) + '" --route "$2")\nacquire_host_tool_lock "$route"\n'
-            result = subprocess.run(["bash", "-c", script, "test", temporary, request()], capture_output=True, text=True, timeout=3)
-            self.assertEqual(result.returncode, 75, result.stderr)
 
 
 if __name__ == "__main__":

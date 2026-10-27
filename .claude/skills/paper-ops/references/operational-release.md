@@ -2,7 +2,7 @@
 
 是否走完整 Operational Release，依下方「何時適用」判定；判定為是之後，才使用本文件其餘程序。首次單日、固定單一策略日常 Experimental Paper 與有界 Paper 策略名單是刻意保留的例外，依 `rules/experimental-paper-entry.md` 進場，不要求本文件的完整 QA，也不得宣稱 `operational_ready`。
 
-現行 AWS 入口（`paper-release.yml`、`paper-daily-prepare`、`paper-daily-migrate`、`paper-candidate-verify` 等）見 `docs/operations/aws-cloud-runtime.md`。`ops` 與 `report` CLI 仍是 Release、Cycle 與 QA Decision 狀態的唯一 SQLite 介面，不直接下 SQL；`tools/ops/CLI.md` 中 Windows Service 與舊排程控制面的命令範例是歷史相容契約，不是目前的部署或啟用步驟。
+現行主機入口（`aiql-agent-paper prepare-daily`、`migrate-daily`、`verify-trial-candidate` 等）見 `docs/operations/local-paper-host.md`。`ops` 與 `report` CLI 仍是 Release、Cycle 與 QA Decision 狀態的唯一 SQLite 介面，不直接下 SQL；`tools/ops/CLI.md` 中 Windows Service 與舊排程控制面的命令範例是歷史相容契約，不是目前的部署或啟用步驟。
 
 ## 何時適用
 
@@ -61,7 +61,7 @@
 - QA 不得寫策略、選策略、配置資金，不得使用 Risk、Broker、Simulation 或 Live；故障注入固定零新增風險。
 - QA 不得直接讀寫 SQLite、呼叫第三方 API、補造 Cycle、回填 Ledger 或修改既有不可變 Evidence。
 - QA 通過只允許進入下一個 Release 階段，不授予策略、Risk、Broker、Paper 擴張或 Live 權限。QA 文字不得覆寫 `ops`、`report`、Risk Tool 或 Broker Tool 的結果；`ops`、`report` 任一驗證失敗不得以人工文字覆寫。
-- Trial 候選由程式拒絕 builder 與 `qa_owner` 相同（`tools/ops/lib/paper_trial_candidate.py`），六情境驗證由 `paper-candidate-verify` 執行（`tools/ops/lib/trial_qa.py`）。
+- Trial 候選由程式拒絕 builder 與 `qa_owner` 相同（`tools/ops/lib/paper_trial_candidate.py`），六情境驗證由 Paper 主機的 `aiql-agent-paper verify-trial-candidate` 執行（`internal/papercontrol/trial_candidate.go`；結果與主機 verification.json 由 `tools/ops/lib/trial_qa.py` 核對）。
 
 ### QA Finding Issue
 
@@ -75,7 +75,7 @@
 
 計畫在任何必需情境執行前建立並凍結；計畫建立前產生的結果不得回填為事前 Evidence。
 
-**目前沒有可用格式，一律 fail closed。** 現有範本 `workspace/templates/operational-qa-test-plan.yaml` 與驗證器 `report operational-qa-plan`／`report operational-qa` 只接受兩種已不使用的控制面：schema 1 綁定 Codex 桌面 Automation（`execution_constraints`、`formal_automation_runtime_smoke` 層、App Server thread 收據與已退役的 `Operational QA Agent` owner），schema 2 綁定 Windows Service。這些 `tools/report` 指令屬於 harness 決定中「範圍外、留待另案」的項目。替代的 AWS Runtime QA 計畫格式落地前：
+**目前沒有可用格式，一律 fail closed。** 現有範本 `workspace/templates/operational-qa-test-plan.yaml` 與驗證器 `report operational-qa-plan`／`report operational-qa` 只接受兩種已不使用的控制面：schema 1 綁定 Codex 桌面 Automation（`execution_constraints`、`formal_automation_runtime_smoke` 層、App Server thread 收據與已退役的 `Operational QA Agent` owner），schema 2 綁定 Windows Service。這些 `tools/report` 指令屬於 harness 決定中「範圍外、留待另案」的項目。替代的本機 Paper 主機 QA 計畫格式落地前：
 
 - 需要 `report operational-qa-plan` 的完整 Operational Release 停在這一步，依 `workspace/templates/tool-gap.md` 在 `workspace/tool-gaps/` 記錄 Tool Gap 並回報 Owner。
 - 不得填寫、模擬或改寫 Automation 或 Windows Service 收據來通過驗證器，也不得以其他文件代替 Frozen QA Plan。
@@ -181,7 +181,7 @@ Readiness 必須拒絕：缺少實際 Exposure 所需的 Session、固定排程�
 - 合格 Evidence 必須由 `ops`、`report` 或正式控制面原生建立，UTF-8 編碼；不得以 PowerShell `Tee-Object`、shell 重導向、剪貼簿、聊天內容或人工轉錄建立合格收據。每份合格 Evidence 有不可變路徑、SHA-256、含時區時間、Release、Scenario、Actor、執行關聯、結果與權限效果。CLI stdout 只供即時控制，沒有原生 Artifact 路徑與 SHA-256 時不算 Release Evidence。不得以共用的概括性 `passed` 取代逐情境 Evidence。
 - Capability material 只存在程序記憶體、持久紀錄只存單向 SHA-256，以 `.claude/rules/paper-runtime.md` 為準。發現可能含原始 capability material 的 Artifact 時，立即標記 `non_qualifying`、停止提交與放行，不得為美化結果而刪除、改寫或揭露其內容。
 - 執行前完成 Registry、設定快照、Definition SHA-256 與正式執行關聯。控制面未提供實際模型或推理設定欄位時禁止補造，平台觀測限制列為 observation；任一關聯漂移、缺失或不明，結論為 `unknown`／`failed_closed`。
-- SQLite 唯讀、Report／Audit 不可用、Artifact sink 不可用等故障探針，只能在全新隔離的演練 Runtime 注入，並以原生 UTF-8 不可變 Artifact 證明：交易安全 Terminal 在故障前已成立且雜湊不變；治理狀態為 `async_failed` 或等同的 fail-closed 狀態；不開 Cycle、不補造 Terminal、不呼叫 Risk／Broker、不新增風險；SQLite 與 Report 同時不可用時，改用活動 Release 核准且與主要 Runtime 分離的 AWS CloudWatch／SNS 告警，不得以 Connector 冒充獨立投遞證據。
+- SQLite 唯讀、Report／Audit 不可用、Artifact sink 不可用等故障探針，只能在全新隔離的演練 Runtime 注入，並以原生 UTF-8 不可變 Artifact 證明：交易安全 Terminal 在故障前已成立且雜湊不變；治理狀態為 `async_failed` 或等同的 fail-closed 狀態；不開 Cycle、不補造 Terminal、不呼叫 Risk／Broker、不新增風險；SQLite 與 Report 同時不可用時，改用與主要 Runtime 分離的主機告警紀錄（`/var/lib/aiql-host/alerts/` 與 journald 的 `aiql-alert`，見 `.claude/rules/tools-cli.md`），不得以 Connector 冒充獨立投遞證據。
 - 測試時鐘、隔離 Cycle 與故障探針不計入真實 Canary。
 - 日盤、夜盤、跨午夜各需實際交集的 Evidence，不得互相代替。任一必需情境 `failed` 或 `unknown`，整體結論即為 `failed_closed`，不得拼裝部分通過結果。
 - QA 或 Qualification 需要匯出 SQLite 紀錄時，依 `.claude/rules/paper-runtime.md` 的匯出規則，目的完成後由產生它的工作移除。

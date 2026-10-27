@@ -122,7 +122,7 @@ class ImageSeparationTest(unittest.TestCase):
 
     def test_tests_run_inside_the_image_build_never_read_harness_paths(self) -> None:
         files = python_modules_run_in_build()
-        self.assertIn(ROOT / "tests" / "cloud" / "test_trial_input_adapter.py", files)
+        self.assertIn(ROOT / "tests" / "cloud" / "test_snapshot_worker.py", files)
         for path in files:
             text = path.read_text(encoding="utf-8")
             match = HARNESS_PATH_IN_SOURCE.search(text)

@@ -74,7 +74,7 @@ func (s *Store) RecordAgentPaperNotificationDelivered(ctx context.Context, key s
 	if count > 0 {
 		return true, tx.Commit()
 	}
-	if err = s.recordEvent(ctx, tx, agentPaperNotificationEventType, "", "", key, map[string]any{"agent_paper_notification_schema_version": 1, "delivery": "sns_accepted"}, at); err != nil {
+	if err = s.recordEvent(ctx, tx, agentPaperNotificationEventType, "", "", key, map[string]any{"agent_paper_notification_schema_version": 1, "delivery": "local_recorded"}, at); err != nil {
 		return false, err
 	}
 	return false, tx.Commit()

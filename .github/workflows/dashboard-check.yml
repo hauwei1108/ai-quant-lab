@@ -17,8 +17,6 @@ on:
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/dashboard-*.yml'
-      - '.github/workflows/cloud-runtime.yml'
-      - '.github/workflows/cloud-deploy.yml'
       - 'deploy/container/Dockerfile'
   pull_request:
     paths:
@@ -35,8 +33,6 @@ on:
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/dashboard-*.yml'
-      - '.github/workflows/cloud-runtime.yml'
-      - '.github/workflows/cloud-deploy.yml'
       - 'deploy/container/Dockerfile'
 permissions:
   contents: read

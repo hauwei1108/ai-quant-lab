@@ -74,7 +74,7 @@ func TestHostSafetyServiceAlertAndNextDayJoined(t *testing.T) {
 	t.Setenv("AIQL_VALIDATION_REPOSITORY_ROOT", source)
 	for _, scenario := range []string{"active", "owner_paused", "unknown"} {
 		t.Run(scenario, func(t *testing.T) {
-			image := "000000000000.dkr.ecr.ap-east-2.amazonaws.com/qa@sha256:" + strings.Repeat("d", 64)
+			image := "sha256:" + strings.Repeat("d", 64)
 			f := newLifecycleFixture(t, agentpaperexecution.Buy, image)
 			for _, path := range []string{f.source, f.python} {
 				if protectHomeHidden(path) {
@@ -271,19 +271,32 @@ func TestHostSafetyServiceAlertAndNextDayJoined(t *testing.T) {
 					}
 				}
 			}
-			captureNeedle := `"agent-paper-log-` + invocation + `","portfolio-safety","` + wantStatus + `"`
-			captureDeadline := time.Now().Add(15 * time.Second)
-			var captured []byte
-			for time.Now().Before(captureDeadline) {
-				captured, _ = os.ReadFile(filepath.Join(f.root, "service-receipts"))
-				if strings.Contains(string(captured), captureNeedle) {
-					break
+			// The collector's observation of that invocation is its own output,
+			// which systemd keeps in the journal of the transient result unit.
+			collector := prefix + "-aiql-paper-result-" + invocation + ".service"
+			observed := func() bool {
+				raw, _ := exec.Command("journalctl", "--no-pager", "-o", "cat", "-u", collector).Output()
+				for _, line := range strings.Split(string(raw), "\n") {
+					var event map[string]any
+					if json.Unmarshal([]byte(line), &event) != nil {
+						continue
+					}
+					if event["status"] == "observed" && event["invocation_id"] == invocation && event["unit"] == "aiql-portfolio-paper-failure-safety.service" && fmt.Sprint(event["exit_code"]) == wantStatus && event["service_success"] == (wantStatus == "0") && event["live_effect"] == "none" {
+						return true
+					}
 				}
-				time.Sleep(100 * time.Millisecond)
+				return false
 			}
-			if invocation == "" || !strings.Contains(string(captured), captureNeedle) {
+			captureDeadline := time.Now().Add(15 * time.Second)
+			found := false
+			for !found && time.Now().Before(captureDeadline) {
+				if found = invocation != "" && observed(); !found {
+					time.Sleep(100 * time.Millisecond)
+				}
+			}
+			if !found {
 				logs, _ := exec.Command("journalctl", "--no-pager", "-n", "60", "-u", prefix+"*").CombinedOutput()
-				t.Fatalf("real terminal capture missing %s receipts=%s journal=%s", captureNeedle, captured, logs)
+				t.Fatalf("collector observation of %s (exit %s) missing from %s: journal=%s", invocation, wantStatus, collector, logs)
 			}
 			active := mustCtl("show", timer, "--property=ActiveState", "--value")
 			enabled, _ := ctl("is-enabled", timer)

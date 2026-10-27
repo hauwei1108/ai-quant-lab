@@ -23,8 +23,10 @@ import (
 // runtimeContextName is the active Paper runtime context file.
 const runtimeContextName = "agent-paper-runtime-context.json"
 
-// imageReferencePattern is an exact image reference, repository@sha256:hex.
-var imageReferencePattern = regexp.MustCompile(`^[^@\s]+@(sha256:[0-9a-f]{64})$`)
+// imageIDPattern is the Runtime image identity: the local Docker image ID,
+// sha256:<hex>, never a registry reference (the Paper host builds its image;
+// workspace/decisions/2026-10-22-aws-decommission-and-local-paper.md).
+var imageIDPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // runtimeContextState is what the context file says. reason names why it is
 // not bound: missing, unreadable (not a regular file, too large or a read
@@ -33,8 +35,8 @@ type runtimeContextState struct {
 	bound     bool
 	reason    string
 	releaseID string
-	// image is the full exact image reference (the Program check needs it);
-	// digest is its sha256:<hex> part, empty when the reference is invalid.
+	// image is the exact image the context names (the Program check needs it);
+	// digest is the same image ID, empty when it is not one.
 	image  string
 	digest string
 }
@@ -123,12 +125,11 @@ func decodeRuntimeContext(path string) runtimeContextState {
 	return state
 }
 
-// imageDigest is the sha256:<hex> part of an exact image reference, or ""
-// when the reference is not one.
+// imageDigest is the image ID when reference is one, or "" when it is not
+// (a registry reference included).
 func imageDigest(reference string) string {
-	match := imageReferencePattern.FindStringSubmatch(reference)
-	if match == nil {
+	if !imageIDPattern.MatchString(reference) {
 		return ""
 	}
-	return match[1]
+	return reference
 }

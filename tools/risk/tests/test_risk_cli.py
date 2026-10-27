@@ -176,13 +176,13 @@ def fixtures(root: Path, *, mode: str = "paper", quantity: int = 1) -> tuple[Pat
 
 def mandate_12_fixtures(root: Path) -> tuple[Path, Path, Path]:
     context_path, proposal_path, snapshot_path = fixtures(root, mode="paper")
-    policy_path = Path(__file__).resolve().parents[3] / "rules" / "risk-policy-1.2.0.yaml"
+    policy_path = Path(__file__).resolve().parent / "fixtures" / "risk-policy-1.2.0.yaml"
     context = yaml.safe_load(context_path.read_text(encoding="utf-8"))
     context["products"] = ["TMF"]
     context["risk_policy"] = {
         "id": "taiwan-futures-mandate-risk",
         "version": "1.2.0",
-        "path": "rules/risk-policy-1.2.0.yaml",
+        "path": "tools/risk/tests/fixtures/risk-policy-1.2.0.yaml",
         "sha256": hashlib.sha256(policy_path.read_bytes()).hexdigest(),
     }
     context["risk"] = {
@@ -1199,16 +1199,14 @@ class RiskCliTest(unittest.TestCase):
             root = Path(temp_dir)
             context, proposal, snapshot_path = fixtures(root, mode="paper")
             policy_path = (
-                Path(__file__).resolve().parents[3]
-                / "rules"
-                / "risk-policy-1.1.0.yaml"
+                Path(__file__).resolve().parent / "fixtures" / "risk-policy-1.1.0.yaml"
             )
             context_value = yaml.safe_load(context.read_text(encoding="utf-8"))
             context_value["products"] = ["TMF"]
             context_value["risk_policy"] = {
                 "id": "taiwan-futures-mandate-risk",
                 "version": "1.1.0",
-                "path": "rules/risk-policy-1.1.0.yaml",
+                "path": "tools/risk/tests/fixtures/risk-policy-1.1.0.yaml",
                 "sha256": hashlib.sha256(policy_path.read_bytes()).hexdigest(),
             }
             context_value["risk"] = {

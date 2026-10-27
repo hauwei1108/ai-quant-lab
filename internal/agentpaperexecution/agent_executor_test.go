@@ -3,11 +3,13 @@ package agentpaperexecution
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 )
 
 func TestAgentExecutorUsesRiskBrokerStatusAndReconciliationForOpenAndClose(t *testing.T) {
@@ -589,4 +591,40 @@ func equalStatePrefix(actual, want []string) bool {
 		}
 	}
 	return true
+}
+
+// The entry guard is the session's hook for the Runtime evidence check: an
+// error refuses the entry before the opening observation and any Broker call,
+// and leaves no journal state behind.
+func TestAgentExecutorEntryGuardRefusesTheEntryBeforeAnyBrokerCall(t *testing.T) {
+	at := time.Date(2026, 8, 14, 8, 47, 0, 0, taipei())
+	decision := agentpaper.Decision{SchemaVersion: 2, TradingDate: "2026-08-14", Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Strategy: agentpaper.StrategyBinding{ID: "qualified", Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: agentTestSHA, StateSHA256: agentTestSHA}, Signal: agentpaper.SignalBinding{SignalID: "sig-test", ArtifactSHA256: agentTestSHA, RawSignal: "long", EffectiveSignal: "long", OpeningGapGuard: agentpaper.OpeningGapGuard{ExecutionDate: "2026-08-14", Contract: "202608", PriorClose: 44_900, MaximumDirectionalGapReturn: 0.02}, StrategyStopDistancePoints: 228.5, ProtectiveStopDistancePoints: 228.5}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
+	for name, tc := range map[string]struct {
+		guardErr error
+		code     string
+	}{
+		"recorded invalid": {guardErr: fmt.Errorf("session entry: %w", opsruntime.ErrEventChainInvalid), code: "runtime_evidence_invalid"},
+		"unverifiable":     {guardErr: errors.New("open runtime.sqlite3: permission denied"), code: "runtime_evidence_unverified"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			broker := &recordingBroker{opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202608", ObservedAt: at.Add(-time.Minute), EvaluatedAt: at, Open: 46_000, Close: 46_010, Completed: true}}
+			journal := &recordingJournal{}
+			trace := &recordingOperationLog{}
+			calls := 0
+			executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "qualified-day", Broker: broker, Journal: journal, OpeningObservationAt: at.Add(-time.Minute), TradingDate: "2026-08-14", OperationLog: trace, Now: func() time.Time { return at }, EntryGuard: func(context.Context) error { calls++; return tc.guardErr }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fills, openErr := executor.Open(context.Background(), decision)
+			if !errors.Is(openErr, tc.guardErr) || fills != 0 || calls != 1 {
+				t.Fatalf("fills=%d err=%v calls=%d", fills, openErr, calls)
+			}
+			if len(broker.orders) != 0 || len(journal.states) != 0 {
+				t.Fatalf("a refused entry must not reach the Broker or the journal: orders=%+v states=%v", broker.orders, journal.states)
+			}
+			if len(trace.events) != 1 || trace.events[0].Stage != "risk.entry_guard" || trace.events[0].Status != "failed" || trace.events[0].ErrorCode != tc.code {
+				t.Fatalf("the refusal must be the only Operation Log event and carry its cause: %+v", trace.events)
+			}
+		})
+	}
 }

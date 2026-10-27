@@ -32,6 +32,14 @@ func newManualSafetyFixture(t *testing.T) *manualSafetyFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	previousInstall := hostBrokerInstall
+	hostBrokerInstall = func(context.Context, Config, string) (map[string]any, error) {
+		if !recoveryExists(p.c.recovery.gate) {
+			p.f.t.Fatal("Broker setup preceded Gate")
+		}
+		return map[string]any{}, nil
+	}
+	t.Cleanup(func() { hostBrokerInstall = previousInstall })
 	raw, err := os.ReadFile(f.r.contextPath)
 	if err != nil {
 		t.Fatal(err)
@@ -51,12 +59,6 @@ func (p *manualSafetyFixture) brokerContext() {
 func (p *manualSafetyFixture) run(command Command) (CommandResult, bool) {
 	if p.f.locks.held[filepath.Join(p.c.cfg.StateDir, "agent-paper-safety.lock")] > 0 {
 		p.f.t.Fatal("manual safety held safety mutex during external operation", command.Name)
-	}
-	if command.Name == "/usr/local/bin/aiql-install-host-broker" {
-		if !recoveryExists(p.c.recovery.gate) {
-			p.f.t.Fatal("Broker setup preceded Gate")
-		}
-		return CommandResult{}, true
 	}
 	if command.Name == "systemctl" {
 		if command.Args[0] == "disable" {

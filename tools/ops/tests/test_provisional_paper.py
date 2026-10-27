@@ -135,13 +135,38 @@ class ProvisionalPaperTests(unittest.TestCase):
         self.assertIn("frozen_contract_incomplete", result["reasons"])
 
     def test_rejects_local_only_or_untraceable_formal_evidence(self):
-        result = admitted(
-            evidence_environment="local_exploration",
-            aws_development_evidence_reference=None,
-        )
+        source = candidate()
+        source.pop("aws_development_evidence_reference")
+        source["evidence_environment"] = "local_exploration"
+        result = assess_provisional_admission(source)
         self.assertEqual(result["status"], "ineligible")
-        self.assertIn("formal_evidence_not_from_aws_development", result["reasons"])
-        self.assertIn("aws_development_evidence_reference_invalid", result["reasons"])
+        self.assertIn("formal_evidence_not_from_development", result["reasons"])
+        self.assertIn("development_evidence_reference_invalid", result["reasons"])
+
+    def test_admits_the_paper_host_development_rerun_and_keeps_aws_evidence(self):
+        # Since 2026-10-22 the frozen rerun runs in the Paper host's
+        # Development environment; evidence frozen in the retired AWS
+        # Development environment keeps its own reference and still passes.
+        source = candidate()
+        source["development_evidence_reference"] = source.pop("aws_development_evidence_reference")
+        source["evidence_environment"] = "development"
+        result = assess_provisional_admission(source)
+        self.assertEqual(result["status"], "pending", result)
+        self.assertEqual(result["development_evidence_reference"], source["development_evidence_reference"])
+        self.assertEqual(assess_provisional_admission(candidate())["status"], "pending")
+        # Neither environment may carry the other's reference or none at all.
+        for environment, references in (
+            ("development", {"development_evidence_reference", "aws_development_evidence_reference"}),
+            ("development", {"aws_development_evidence_reference"}),
+            ("aws_development", {"development_evidence_reference"}),
+            ("aws_development", {"development_evidence_reference", "aws_development_evidence_reference"}),
+        ):
+            mixed = candidate()
+            reference = mixed.pop("aws_development_evidence_reference")
+            mixed["evidence_environment"] = environment
+            for name in references:
+                mixed[name] = reference
+            self.assertEqual(assess_provisional_admission(mixed)["status"], "ineligible", (environment, references))
 
     def test_fifo_uses_admitted_time_and_never_activates_current_paper(self):
         later = admitted("later", admitted_at="2026-08-30T10:00:00+08:00")

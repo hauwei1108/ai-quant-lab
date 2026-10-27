@@ -10,7 +10,7 @@ import (
 
 // ExecutionProfile concentrates the Paper-day choices that vary by an already
 // validated Context. Runtime callers use its Plan and Prompt instead of
-// learning whether the Context was fixed daily Paper or a one-day Trial.
+// learning whether the Context is the daily selection or a one-day Trial.
 type ExecutionProfile struct {
 	plan       Plan
 	planSHA    string
@@ -31,12 +31,15 @@ type PromptSpec struct {
 	Version string
 }
 
+// LoadDefaultExecutionProfile is the daily plan without a Context: the only
+// callers are observation without a valid Context and the emergency safety
+// path, neither of which can open exposure.
 func LoadDefaultExecutionProfile(repositoryRoot string) (ExecutionProfile, error) {
-	plan, sha, err := Load(repositoryRoot)
+	plan, sha, err := LoadDaily(repositoryRoot)
 	if err != nil {
 		return ExecutionProfile{}, err
 	}
-	return ExecutionProfile{plan: plan, planSHA: sha, promptRoot: "agent-paper", session: "day"}, nil
+	return ExecutionProfile{plan: plan, planSHA: sha, promptRoot: "agent-paper-daily", session: "day"}, nil
 }
 
 func LoadExecutionProfile(repositoryRoot string, context agentpaper.ExecutionContext) (ExecutionProfile, error) {
@@ -108,9 +111,6 @@ func (p ExecutionProfile) Prompt(phase agentpaper.Phase) (PromptSpec, error) {
 	}
 	if p.promptRoot == "agent-paper-trial" {
 		return PromptSpec{Name: p.promptRoot + "-" + string(phase) + "-1.1.0.md", Version: "1.1.0"}, nil
-	}
-	if p.promptRoot == "agent-paper" {
-		return PromptSpec{Name: p.promptRoot + "-" + string(phase) + "-1.3.0.md", Version: "1.3.0"}, nil
 	}
 	if p.promptRoot == "agent-paper-daily" {
 		return PromptSpec{Name: p.promptRoot + "-" + string(phase) + "-1.0.0.md", Version: "1.0.0"}, nil

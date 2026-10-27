@@ -17,18 +17,17 @@ RUNTIME = (
     "cmd/quant-cloud-runtime/", "cmd/quant-cloud-tool/", "cmd/quant-host-tool/",
     "internal/agentpaper/", "internal/agentpaperexecution/", "internal/paperday/",
     "internal/paperrisk/", "internal/paperbroker/", "internal/opsruntime/",
-    "internal/runtime/", "internal/runtimehost/", "internal/runtimecycle/",
+    "internal/runtime/", "internal/runtimecycle/",
     "internal/runtimeintegration/", "internal/multidaypaper/", "internal/paperselection/",
     "internal/tradingcalendar/", "tools/market/", "tools/strategy/", "tools/ops/",
     "strategies/", "deploy/host-broker/",
 )
 HOST = (
-    "deploy/host/aiql-host", "cmd/quant-paper-control/", "internal/papercontrol/",
-    "deploy/host/aiql-paper-tools", "deploy/host/agent_paper_log_uploader.py",
+    "cmd/quant-paper-control/", "internal/papercontrol/",
     "deploy/host/paper_candidate.py",
     "deploy/host/aiql-watchdog", "deploy/host/install-control",
     "deploy/host/historical_market.py", "tools/ops/lib/paper_configuration.py",
-    "deploy/aws/prepare-host-control.py", "deploy/host/aiql-daily-review.",
+    "scripts/build-host-control.py", "deploy/host/aiql-daily-review.",
 )
 DASHBOARD = ("frontend/", "cmd/aiql-dashboard/", "internal/dashboard/",
              "deploy/host/aiql-dashboard")
@@ -47,8 +46,6 @@ def classify(path: str) -> set[str]:
         return {"host_control_bundle", "runtime_image", "dashboard_image", "shared_dependency_review"}
     if path.startswith(HOST):
         return {"host_control_bundle"}
-    if path == "deploy/aws/template.yaml" or path.startswith("deploy/aws/"):
-        return {"infrastructure_review"}
     if path in {"go.mod", "go.sum", "deploy/container/Dockerfile"}:
         return {"runtime_image", "dashboard_image", "shared_dependency_review"}
     if path in {"deploy/container/entrypoint.sh", "tools/research-requirements.txt"}:
@@ -87,7 +84,7 @@ def summarize(paths: list[str]) -> dict[str, object]:
         "routing_hints": dict(sorted(grouped.items())),
         "needs_scope_review": bool(set(grouped) & {
             "manual_scope_review", "binding_review", "shared_dependency_review",
-            "infrastructure_review", "control_plane_review"}),
+            "control_plane_review"}),
         "authorizes_build_or_deployment": False,
     }
 

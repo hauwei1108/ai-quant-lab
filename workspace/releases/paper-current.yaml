@@ -1,0 +1,20 @@
+# 本機 Paper Release 指標（Owner 2026-10-22 決定「B8 本機版」選擇 10）。每次本機
+# release／migrate 成功後由 Agent 更新並 commit；主機側 workspace/automation/
+# runtime-control/ 是工作副本，不進 Git。本檔不授予任何權限，也不證明 Paper 正在
+# 執行：實際狀態以主機上 `aiql-agent-paper status` 的結果為準
+# （verification: owner_status_required）。
+#
+# 映像身分是本機建置的 Docker image ID（docker image inspect --format '{{.Id}}'），
+# 不再是 registry digest。installed 為 false 時其餘欄位為 null：AWS 上最後一個
+# Release（paper-go-takeover-20261020-07175ab0，2026-10-20）隨 2026-10-22 的撤除
+# 成為歷史，見 workspace/decisions/2026-10-22-aws-decommission-and-local-paper.md。
+paper_current_schema_version: 2
+installed: false
+release_id: null
+source_sha: null
+runtime_image:
+  image_id: null
+  platform: null
+host_bundle_sha256: null
+installed_at: null
+verification: owner_status_required

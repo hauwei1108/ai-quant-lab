@@ -113,9 +113,12 @@ ACTIVE_ORDER_STATUSES = {
 PAPER_POLICY_PATH = REPOSITORY_ROOT / "rules" / "paper-broker-policy.yaml"
 PAPER_POLICY_PATHS = {
     "TX": PAPER_POLICY_PATH,
+    # The default a Context without a policy reference gets: the same version
+    # the active Paper Release binds, so a missing reference never selects an
+    # older fill or session model than the Release itself.
     "TMF": REPOSITORY_ROOT
     / "rules"
-    / "paper-broker-policy-tmf-1.1.0.yaml",
+    / "paper-broker-policy-tmf-1.2.0.yaml",
 }
 
 
@@ -1902,24 +1905,26 @@ def command_execution_submit(args: argparse.Namespace) -> tuple[dict[str, Any], 
                     "simulation_contract_unavailable",
                     "模擬環境找不到授權指定的期貨合約",
                 )
+            # Shioaji 1.7.x exports these at the package top level; the
+            # sj.constant and sj.order modules are deprecation shims.
             action = {
-                "Buy": sj.constant.Action.Buy,
-                "Sell": sj.constant.Action.Sell,
+                "Buy": sj.Action.Buy,
+                "Sell": sj.Action.Sell,
             }[order_spec["action"]]
             price_type = {
-                "LMT": sj.constant.FuturesPriceType.LMT,
-                "MKT": sj.constant.FuturesPriceType.MKT,
+                "LMT": sj.FuturesPriceType.LMT,
+                "MKT": sj.FuturesPriceType.MKT,
             }[order_spec["price_type"]]
             order_type = {
-                "ROD": sj.constant.OrderType.ROD,
-                "IOC": sj.constant.OrderType.IOC,
-                "FOK": sj.constant.OrderType.FOK,
+                "ROD": sj.OrderType.ROD,
+                "IOC": sj.OrderType.IOC,
+                "FOK": sj.OrderType.FOK,
             }[order_spec["time_in_force"]]
             # 永豐 API 簽署／模擬測試環境的官方期貨範例要求 Auto。
             # Risk 核准的 position_effect 仍保留於 Authorization 與 Request；
             # 未來正式環境 Adapter 才能映射 New/Cover。
-            octype = sj.constant.FuturesOCType.Auto
-            order = sj.order.FuturesOrder(
+            octype = sj.FuturesOCType.Auto
+            order = sj.FuturesOrder(
                 action=action,
                 price=order_spec.get("price") or 0,
                 quantity=order_spec["quantity"],
@@ -4370,13 +4375,13 @@ def command_simulation_test_futures_order(
             custom_field = hashlib.sha256(
                 args.client_order_id.encode("utf-8")
             ).hexdigest()[:6].upper()
-            order = sj.order.FuturesOrder(
-                action=sj.constant.Action.Buy,
+            order = sj.FuturesOrder(
+                action=sj.Action.Buy,
                 price=reference,
                 quantity=1,
-                price_type=sj.constant.FuturesPriceType.LMT,
-                order_type=sj.constant.OrderType.ROD,
-                octype=sj.constant.FuturesOCType.Auto,
+                price_type=sj.FuturesPriceType.LMT,
+                order_type=sj.OrderType.ROD,
+                octype=sj.FuturesOCType.Auto,
                 account=account,
                 custom_field=custom_field,
             )

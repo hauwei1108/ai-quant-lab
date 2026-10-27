@@ -21,7 +21,13 @@ import (
 
 var recoverySHA = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var recoveryID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-var recoveryImage = regexp.MustCompile(`^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$`)
+
+// recoveryImage is the Runtime image identity: the Docker image ID, a content
+// hash the local build assigns (docker image inspect --format '{{.Id}}'). No
+// registry is involved; a container's identity is compared through the same
+// field ({{.Image}} on docker inspect), never through the name it was created
+// with.
+var recoveryImage = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 var recoveryEncoded = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 var recoveryDate = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 var brokerFailurePattern = regexp.MustCompile(`broker simulation-snapshot failed: ([a-z0-9_]+)`)
@@ -64,12 +70,6 @@ func NewRecovery(cfg Config) (*Recovery, error) {
 	}
 	if cfg.Paper == "" {
 		cfg.Paper = "aiql-operational"
-	}
-	if cfg.HostControl == "" {
-		cfg.HostControl = "/usr/local/bin/aiql-host"
-	}
-	if cfg.Tools == "" {
-		cfg.Tools = "/usr/local/bin/aiql-paper-tools"
 	}
 	paper := filepath.Join(cfg.Root, "paper")
 	return &Recovery{cfg: cfg, paper: paper, host: cfg.StateDir, contextPath: filepath.Join(paper, "runtime/agent-paper-runtime-context.json"), brokerContext: filepath.Join(paper, "workspace/automation/agent-paper-broker-context.json"), gate: filepath.Join(cfg.StateDir, "RECOVERY_REQUIRES_RECONCILIATION")}, nil
@@ -198,7 +198,7 @@ func (r *Recovery) emit(stage, code string, exit int, details map[string]any) {
 	r.cfg.Emit(Event{Stage: stage, Status: "failed", ErrorCode: code, At: r.now(), Details: d})
 }
 func recoveryFailureDetails(o recoveryObject) map[string]any {
-	allowed := map[string]string{"failure_stage": "context session_login account orders_refresh orders_read orders_normalize margin positions_read positions_normalize snapshot_build artifact_write", "failure_kind": "timeout connection authentication permission maintenance provider invalid_data local_io unknown", "exception_type": "CliError TimeoutError ConnectTimeout ReadTimeout ConnectionError PermissionError FileNotFoundError OSError ValueError TypeError KeyError IndexError AttributeError RuntimeError APIError OtherError ShioajiTimeoutError AuthError TokenError CaError CaExpiredError CaPasswordError AccountNotSignError AccountNotProvideError SystemMaintenance ServerError ValidationError BadRequestError ShioajiValueError ShioajiTypeError"}
+	allowed := map[string]string{"failure_stage": "context session_login account orders_refresh orders_read orders_normalize margin positions_read positions_normalize snapshot_build artifact_write", "failure_kind": "timeout connection authentication permission maintenance provider invalid_data local_io unknown", "exception_type": "CliError TimeoutError ConnectTimeout ReadTimeout ConnectionError PermissionError FileNotFoundError OSError ValueError TypeError KeyError IndexError AttributeError RuntimeError APIError OtherError ShioajiTimeoutError AuthError TokenError CaError CaExpiredError CaPasswordError AccountNotSignError AccountNotProvideError SystemMaintenance ServerError ValidationError BadRequestError ShioajiValueError ShioajiTypeError ShioajiConnectionError ShioajiPermissionError"}
 	out := map[string]any{}
 	for k, v := range allowed {
 		if s, ok := o[k].(string); ok && recoveryHas(strings.Fields(v), s) {

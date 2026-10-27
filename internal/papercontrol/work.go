@@ -189,6 +189,9 @@ func (c *Controller) openGuard(ctx context.Context, work paperday.PortfolioWork,
 	if recoveryExists(c.recovery.gate) {
 		return fail("recovery_gate_present")
 	}
+	if recoveryExists(c.recovery.evidenceInvalidPath()) {
+		return fail("runtime_evidence_invalid")
+	}
 	plan, err := c.plan(ctx)
 	if err != nil {
 		return err

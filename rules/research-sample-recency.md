@@ -72,17 +72,17 @@ Coverage 是正式 Candidate 登錄、Validation、Experimental Paper 與 Live �
 - `exploratory_promising_unqualified`：成本後與集中度初步合理，值得優先取得新資料或正式 Coverage。
 
 三種結果都不改變舊 Reject，不得登錄 Strategy、呼叫 Validation、取得 Qualification、進入 Paper
-或 Live。只有完全相同的凍結規則另外通過正式 Coverage，並依資料污染狀態取得合格的 AWS
+或 Live。只有完全相同的凍結規則另外通過正式 Coverage，並依資料污染狀態取得合格的
 Development 與 OOS／前瞻證據，才可重新進入正式生命週期。
 
 ### Promising Reassessment 的一次性最終樣本
 
 `exploratory_promising_unqualified` 不會自動取得 final holdout。只有 Owner 明確批准、原規則完全
 不變、開啟前已固定事件數、成本、集中度、方向與完整性標準時，才可把原本封存且已完整結束的
-final holdout 開啟一次。結果只能決定是否值得用相同契約進 AWS Development；不能直接補足舊
+final holdout 開啟一次。結果只能決定是否值得用相同契約進 Development；不能直接補足舊
 Coverage、冒充獨立 Qualification、登錄 Strategy 或進 Paper。任一事前標準失敗後不得調參重開。
 
 ## 升級邊界
 
 本機歷史資料只供探索與淘汰。任何準備進入正式 Strategy Library 或 Experimental Paper 的候選，
-仍須依 Repository 規則，以完全相同的凍結資料契約、參數、成本與樣本切分在 AWS Development 重跑。
+仍須依 Repository 規則，以完全相同的凍結資料契約、參數、成本與樣本切分在 Development 重跑。

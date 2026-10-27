@@ -314,14 +314,13 @@ class FakeFuturesOrder:
         return self.values.get(name)
 
 
+# Shioaji 1.7.x exports the order types and constants at the package top level.
 FAKE_SIMULATION_SJ = SimpleNamespace(
-    order=SimpleNamespace(FuturesOrder=FakeFuturesOrder),
-    constant=SimpleNamespace(
-        Action=SimpleNamespace(Buy="Buy", Sell="Sell"),
-        FuturesPriceType=SimpleNamespace(LMT="LMT", MKT="MKT"),
-        OrderType=SimpleNamespace(ROD="ROD", IOC="IOC", FOK="FOK"),
-        FuturesOCType=SimpleNamespace(Auto="Auto", New="New", Cover="Cover"),
-    ),
+    FuturesOrder=FakeFuturesOrder,
+    Action=SimpleNamespace(Buy="Buy", Sell="Sell"),
+    FuturesPriceType=SimpleNamespace(LMT="LMT", MKT="MKT"),
+    OrderType=SimpleNamespace(ROD="ROD", IOC="IOC", FOK="FOK"),
+    FuturesOCType=SimpleNamespace(Auto="Auto", New="New", Cover="Cover"),
 )
 
 
@@ -2826,6 +2825,21 @@ class BrokerCliTest(unittest.TestCase):
         self.assertTrue(result["data"]["cancel_sent"])
         self.assertFalse(result["data"]["active"])
         self.assertFalse(result["data"]["production_accessed"])
+
+
+class PaperPolicyDefaultTests(unittest.TestCase):
+    def test_tmf_default_policy_is_the_release_bound_version(self):
+        # A Context without a policy reference must get the same TMF policy the
+        # active Paper Release binds, never an older fill or session model.
+        path = broker_cli.PAPER_POLICY_PATHS["TMF"]
+        self.assertEqual(path.name, "paper-broker-policy-tmf-1.2.0.yaml")
+        policy, loaded_path, digest = broker_cli.load_paper_policy("TMF", None)
+        self.assertEqual(loaded_path, path)
+        self.assertEqual(str(policy["version"]), "1.2.0")
+        self.assertEqual(policy["status"], "active_for_experimental_paper")
+        self.assertEqual(policy["supersedes"]["path"], "rules/paper-broker-policy-tmf-1.1.0.yaml")
+        self.assertEqual(digest, hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(policy["supported"]["sessions"], ["day", "night"])
 
 
 if __name__ == "__main__":

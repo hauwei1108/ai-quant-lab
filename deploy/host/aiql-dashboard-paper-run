@@ -1,23 +1,27 @@
 #!/bin/bash
 set -euo pipefail
 
-readonly REGION=ap-east-2
-readonly SECRET_NAME=/ai-quant-lab/dashboard/paper/google-oauth
+# The Owner's secret directory is the one the Host control plane is installed
+# with. The service has no environment of its own, so when the caller did not
+# set it, read it from the same literal configuration file (in a subshell).
+if test -z "${SECRETS_DIR:-}" && test -r /etc/aiql/host-control.conf; then
+  SECRETS_DIR=$(. /etc/aiql/host-control.conf 2>/dev/null && printf '%s' "${SECRETS_DIR:-}")
+fi
+readonly SECRET_FILE="${SECRETS_DIR:-/etc/aiql/secrets}/DASHBOARD_GOOGLE_OAUTH"
 readonly RUNTIME_DIR=/srv/aiql/paper/runtime
 readonly RUNTIME_DB_CONTAINER=/var/lib/aiql/runtime.sqlite3
 readonly DASHBOARD_IMAGE_FILE=/srv/aiql/deployments/dashboard.current
 readonly PIN_CONTAINER=aiql-dashboard-image-pin
-export AWS_PAGER=""
 
 test -s "$DASHBOARD_IMAGE_FILE" || exit 1
 image=$(cat "$DASHBOARD_IMAGE_FILE")
-[[ "$image" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]] || exit 1
+[[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
 test -d "$RUNTIME_DIR" || exit 1
 test -r "$RUNTIME_DIR/runtime.sqlite3" || exit 1
 
-# The release pulls the exact digest as root. This unit keeps ProtectHome, which
-# hides the ECR credential helper, so a pull from here could only fail; stop with
-# a reason the Host status already classifies (path_missing) instead.
+# The release loads the exact image as root; an image ID cannot be pulled, so
+# stop with a reason the Host status already classifies (path_missing) when the
+# build is not present.
 if ! docker image inspect "$image" >/dev/null 2>&1; then
   echo "aiql-dashboard-runner: the dashboard image is not present locally (No such file or directory); re-run the dashboard release" >&2
   exit 1
@@ -25,10 +29,10 @@ fi
 
 # A never-started container keeps the image referenced, so a Host image prune
 # during a Paper release cannot delete it while the Dashboard is down.
-pinned=$(docker inspect --format '{{.Config.Image}}' "$PIN_CONTAINER" 2>/dev/null || true)
+pinned=$(docker inspect --format '{{.Image}}' "$PIN_CONTAINER" 2>/dev/null || true)
 if test "$pinned" != "$image"; then
   docker rm -f "$PIN_CONTAINER" >/dev/null 2>&1 || true
-  if ! docker create --name "$PIN_CONTAINER" --network none --entrypoint /bin/true "$image" >/dev/null; then
+  if ! docker create --pull never --name "$PIN_CONTAINER" --network none --entrypoint /bin/true "$image" >/dev/null; then
     echo "aiql-dashboard-runner: the image pin could not be created; a Host image prune may remove the dashboard image" >&2
   fi
 fi
@@ -39,8 +43,8 @@ fi
 # directory read-only.  This query cannot migrate or change trading evidence.
 # Without a running Paper container the Dashboard still starts and retries the
 # store itself, reporting data_source=unavailable until it opens.
-paper_container=$(/usr/local/bin/aiql-host container-name paper 2>/dev/null || true)
-if ! [[ "$paper_container" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || ! docker exec "$paper_container" /opt/venv/bin/python -c \
+readonly PAPER_CONTAINER=aiql-operational
+if ! docker exec "$PAPER_CONTAINER" /opt/venv/bin/python -c \
   'import sqlite3,sys; db=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True); db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone(); db.close()' \
   "$RUNTIME_DB_CONTAINER"; then
   echo "aiql-dashboard-runner: the Paper container is not reachable; the Dashboard starts and retries its read-only store" >&2
@@ -55,11 +59,20 @@ if test -r /srv/aiql/development/runtime/research-trials.sqlite3; then
 fi
 
 # Consume the same immutable Program/strategy configuration as Paper, read-only.
+# The Go control plane lists the mounts the Paper container was created with
+# (its last output line is the result object; the lines before it are events).
 # The Dashboard receives neither the Broker socket nor a Host control binary.
 # Without it the Dashboard still serves Evidence and reports configuration=unavailable.
 configuration_args=()
 configuration_status=available
-if configuration_lines=$(/usr/local/bin/aiql-host configuration-mounts); then
+if configuration_json=$(/usr/local/bin/aiql-agent-paper configuration-mounts | tail -n 1) &&
+   configuration_lines=$(printf '%s' "$configuration_json" | python3 -B -c 'import json,sys
+value=json.loads(sys.stdin.read())
+if value.get("status")!="ok" or not isinstance(value.get("mounts"),list): raise SystemExit(1)
+for mount in value["mounts"]:
+    source,target=mount["source"],mount["target"]
+    if not (isinstance(source,str) and isinstance(target,str) and source.startswith("/") and target.startswith("/")) or any(ch in source+target for ch in ",|\n\r\t "): raise SystemExit(1)
+    print(source+"|"+target)'); then
   while IFS='|' read -r source target; do
     test -n "$source" || continue
     configuration_args+=(--mount "type=bind,src=$source,dst=$target,readonly")
@@ -70,23 +83,24 @@ else
   echo "aiql-dashboard-runner: the Paper configuration mounts are unavailable; strategy configuration is reported as unavailable" >&2
 fi
 
-# The secret is read first, so a failed read stops here with the aws reason in
-# the journal (aws stderr never contains the SecretString) instead of starting
-# the Dashboard with empty input. It is held only in this shell and reaches the
-# container through stdin via the printf builtin, never through argv.
-if ! secret=$(aws secretsmanager get-secret-value \
-  --region "$REGION" \
-  --secret-id "$SECRET_NAME" \
-  --query SecretString \
-  --output text); then
-  echo "aiql-dashboard-runner: reading the OAuth secret failed" >&2
+# The OAuth client JSON is a root-only file the Owner keeps in SECRETS_DIR. It
+# is read first, so a missing file stops here (the file name, never its content,
+# goes to the journal) instead of starting the Dashboard with empty input. It is
+# held only in this shell and reaches the container through stdin via the
+# printf builtin, never through argv.
+if test -L "$SECRET_FILE" || ! test -f "$SECRET_FILE" || ! test -s "$SECRET_FILE" || ! secret=$(cat "$SECRET_FILE" 2>/dev/null); then
+  echo "aiql-dashboard-runner: the OAuth secret file $SECRET_FILE is missing or empty (No such file or directory)" >&2
   exit 1
 fi
+# A bridge network with only loopback 8088 published keeps this process off the
+# host network: nothing on the machine other than a local reverse proxy reaches
+# it, and it reaches nothing on the host.
 printf '%s' "$secret" |
-  docker run --rm --interactive \
+  docker run --rm --interactive --pull never \
     --entrypoint /opt/aiql/bin/aiql-dashboard \
     --name aiql-dashboard-paper \
-    --network host \
+    --network bridge \
+    --publish 127.0.0.1:8088:8088 \
     --user 10001:10001 \
     --read-only \
     --cap-drop ALL \
@@ -97,7 +111,7 @@ printf '%s' "$secret" |
     --env GOMEMLIMIT=192MiB \
     --env AIQL_DASHBOARD_GOOGLE_OAUTH_FROM_STDIN=true \
     --env AIQL_DASHBOARD_MODE=paper \
-    --env AIQL_DASHBOARD_LISTEN=127.0.0.1:8088 \
+    --env AIQL_DASHBOARD_LISTEN=0.0.0.0:8088 \
     --env AIQL_DASHBOARD_PUBLIC_URL=https://paper.aiquantstack.com \
     --env AIQL_DASHBOARD_RUNTIME_DB=/var/lib/aiql/runtime.sqlite3 \
     --env AIQL_DASHBOARD_OPERATION_LOG_DB=/var/lib/aiql/operation-log.sqlite3 \

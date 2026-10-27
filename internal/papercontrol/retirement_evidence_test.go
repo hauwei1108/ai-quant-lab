@@ -15,7 +15,7 @@ func TestDeploymentRetirementActiveEvidenceCountsAndCashAreStrict(t *testing.T) 
 	v := retirementActiveEvidence()
 	v["available_candidate_count"], v["data_unavailable_candidate_count"], v["failed_market_root_count"] = 3, 1, 1
 	v["private"] = "PRIVATE_ACCOUNT"
-	out, err := deploymentActiveEvidence([]byte("Active selector rehearsal evidence " + string(recoveryCanonical(v))))
+	out, err := deploymentActiveEvidence(recoveryCanonical(recoveryObject{"active_selector_rehearsal": v}))
 	if err != nil || out["available_candidate_count"] != int64(3) || out["data_unavailable_candidate_count"] != int64(1) || strings.Contains(string(recoveryCanonical(out)), "PRIVATE") {
 		t.Fatal(out, err)
 	}
@@ -24,17 +24,17 @@ func TestDeploymentRetirementActiveEvidenceCountsAndCashAreStrict(t *testing.T) 
 		for k, value := range change {
 			v[k] = value
 		}
-		if _, err = deploymentActiveEvidence([]byte("Active selector rehearsal evidence " + string(recoveryCanonical(v)))); err == nil {
+		if _, err = deploymentActiveEvidence(recoveryCanonical(recoveryObject{"active_selector_rehearsal": v})); err == nil {
 			t.Fatal("invalid active evidence accepted", change)
 		}
 	}
 	v = retirementActiveEvidence()
 	v["proposal_action"], v["decision_action"], v["cash_path_verified"], v["active_regime_verified"], v["strategy_eligibility_verified"] = "select", "enter", false, true, true
-	if _, err = deploymentActiveEvidence([]byte("Active selector rehearsal evidence " + string(recoveryCanonical(v)))); err != nil {
+	if _, err = deploymentActiveEvidence(recoveryCanonical(recoveryObject{"active_selector_rehearsal": v})); err != nil {
 		t.Fatal(err)
 	}
 	v["strategy_eligibility_verified"] = false
-	if _, err = deploymentActiveEvidence([]byte("Active selector rehearsal evidence " + string(recoveryCanonical(v)))); err == nil {
+	if _, err = deploymentActiveEvidence(recoveryCanonical(recoveryObject{"active_selector_rehearsal": v})); err == nil {
 		t.Fatal("ineligible selection accepted")
 	}
 }
@@ -42,7 +42,7 @@ func TestDeploymentRetirementActiveEvidenceCountsAndCashAreStrict(t *testing.T) 
 func TestDeploymentRetirementOffsessionAndNightEvidenceStayReadOnly(t *testing.T) {
 	v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": "2026-09-23", "replay_anchor": "2026-09-24", "replay_age_days": 1, "selector_version": "2.0.0", "regime_binding_version": "2.1.0", "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "strategy_eligibility_verified": true, "decision_action": "cash", "proposal_sha256": strings.Repeat("c", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none", "private": "PRIVATE_ACCOUNT"}
 	read := func() (recoveryObject, error) {
-		return deploymentOffsessionEvidence([]byte("Off-session selector replay evidence " + string(recoveryCanonical(v))))
+		return deploymentOffsessionEvidence(recoveryCanonical(v))
 	}
 	out, err := read()
 	if err != nil || out["status"] != "offsession_selector_replay_recorded" || out["replay_date"] != "2026-09-23" || strings.Contains(string(recoveryCanonical(out)), "PRIVATE") {
@@ -79,7 +79,7 @@ func TestDeploymentRetirementObservedRegimeMustMatchItsEvidence(t *testing.T) {
 	v := recoveryObject{"regime_shadow_observation_schema_version": 1, "status": "observed", "trading_date": "2026-09-23", "source_product": "TX", "source_as_of": "2026-09-22", "spec_id": "tmf-daily-tx-source-two-dimensional", "spec_version": "2.1.0", "spec_sha256": "4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa", "direction": "Bull", "volatility": "Normal", "evidence_sha256": strings.Repeat("a", 64), "active_regime_observed": true, "active_direction": "Bull", "active_volatility": "High", "direction_match": true, "volatility_match": false, "selector_effect": "none", "paper_effect": "none", "live_effect": "none", "private": "PRIVATE_ACCOUNT"}
 	envelope := recoveryObject{"status": "observed", "transaction_authority": false, "live_effect": "none", "observation": v}
 	read := func() (recoveryObject, error) {
-		return deploymentRegimeEvidence([]byte("Regime shadow rehearsal evidence " + string(recoveryCanonical(envelope))))
+		return deploymentRegimeEvidence(recoveryCanonical(recoveryObject{"regime_shadow_rehearsal": envelope}))
 	}
 	out, err := read()
 	if err != nil || strings.Contains(string(recoveryCanonical(out)), "PRIVATE") {
@@ -91,6 +91,9 @@ func TestDeploymentRetirementObservedRegimeMustMatchItsEvidence(t *testing.T) {
 	}
 	if _, err = deploymentRegimeEvidence([]byte("worker succeeded without evidence")); err == nil {
 		t.Fatal("exit-zero text was accepted as regime evidence")
+	}
+	if _, err = deploymentRegimeEvidence(recoveryCanonical(recoveryObject{"active_selector_rehearsal": recoveryObject{"status": "passed"}})); err == nil {
+		t.Fatal("a result without the regime observation was accepted")
 	}
 }
 

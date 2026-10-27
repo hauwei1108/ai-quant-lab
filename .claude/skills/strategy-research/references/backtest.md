@@ -37,7 +37,7 @@
 - 失敗的確定性 Gate 短路下游工作；沒有計畫的重試最多一次。
 - 回測不得修改驗證門檻，也不得批准策略。
 
-## AWS Development
+## Development
 
-- AWS Development 的 `backtest run` 會把 Run 的最小摘要寫入 append-only 試驗紀錄，見 [trials.md](trials.md)。
+- Paper 主機 Development 環境的 `backtest run`（Owner 以 `aiql-agent-paper run-tool` 執行）會把 Run 的最小摘要寫入 append-only 試驗紀錄，見 [trials.md](trials.md)。
 - 用 `backtest export --run <run_id> --chunk <n>` 分段取回 Artifact，重組後核對原始檔 SHA-256，再綁進研究週期紀錄。

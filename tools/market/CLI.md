@@ -366,8 +366,8 @@ FinMind 的上市加權與櫃買含息指數配對資料保存於：
 `taiex-tpex-total-return-relative` 只接受 `TaiwanStockTotalReturnIndex` 的 `TAIEX` 與 `TPEx`。
 兩個系列必須在每個日期成對、值為正且不可重複，否則整批拒絕；只保存兩個含息指數，不保存或產生
 投資訊號。資料固定只能從下一交易日使用，歷史值可能包含 Provider 後來修訂，因此 Snapshot 只供
-本機 Research 與淘汰，`qualification_eligible=false`。任何準備升級的候選仍須在 AWS Development
-依相同凍結資料契約重跑；此能力沒有 Paper、Risk、Broker、Automation、部署或 Live 效果。
+本機 Research 與淘汰，`qualification_eligible=false`。任何準備升級的候選仍須在 Paper 主機的 Development
+環境依相同凍結資料契約重跑；此能力沒有 Paper、Risk、Broker、Automation、部署或 Live 效果。
 
 FinMind 八大公股行庫全市場買賣合計保存於：
 

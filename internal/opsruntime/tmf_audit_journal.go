@@ -192,7 +192,7 @@ func (s *Store) TMFProjection(ctx context.Context, cycleID string) (TMFProjectio
 	if !validIdentifier(cycleID) {
 		return TMFProjection{}, fmt.Errorf("TMF projection input 無效")
 	}
-	chain, err := s.verifyEventChain(ctx)
+	chain, err := s.verifyEventChain(ctx, false)
 	if err != nil || !chain.Valid {
 		return TMFProjection{}, fmt.Errorf("%w：Runtime Event chain 無效", ErrConflict)
 	}

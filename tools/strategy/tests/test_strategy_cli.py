@@ -146,6 +146,29 @@ class ProvisionalLifecycleTests(unittest.TestCase):
         self.write(self.library_path,self.library)
         with self.assertRaises(STRATEGY.CliError) as caught: STRATEGY.command_admit_provisional(self.args)
         self.assertEqual(caught.exception.error_code,"provisional_signal_contract_mismatch")
+    def test_paper_host_development_rerun_is_admitted_and_bound_to_its_environment(self):
+        # Since 2026-10-22 the frozen rerun runs in the Paper host's Development
+        # environment; its evidence names that environment and its own reference.
+        from tools.ops.lib.provisional_paper import assess_provisional_admission
+        self.args.dry_run=True
+        evidence=json.loads((self.root/self.evidence["path"]).read_bytes())
+        source=json.loads((self.root/"workspace/research/candidate.yaml").read_bytes())
+        source.pop("aws_development_evidence_reference")
+        source["evidence_environment"]="development"
+        def publish(environment):
+            evidence["environment"]=environment
+            source["development_evidence_reference"]=self.write(self.evidence["path"],evidence)
+            source_ref=self.write("workspace/research/candidate.yaml",source)
+            artifact=json.loads((self.root/self.admission["path"]).read_bytes())
+            artifact.update(candidate_source=source_ref,assessment=assess_provisional_admission(source))
+            self.library["candidate"]["provisional_paper_admission"]=self.write(self.admission["path"],artifact)
+            self.write(self.library_path,self.library)
+        publish("development")
+        result,code=STRATEGY.command_admit_provisional(self.args)
+        self.assertEqual(code,0);self.assertEqual(result["data"]["stage"],"provisional_paper")
+        publish("aws_development")
+        with self.assertRaises(STRATEGY.CliError) as caught: STRATEGY.command_admit_provisional(self.args)
+        self.assertEqual(caught.exception.error_code,"provisional_frozen_evidence_mismatch")
     def test_zero_event_aws_evidence_is_distinct_from_a_missing_metric(self):
         from tools.ops.lib.provisional_paper import assess_provisional_admission
         self.args.dry_run=True

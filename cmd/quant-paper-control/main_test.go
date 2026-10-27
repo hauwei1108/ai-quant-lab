@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -44,5 +45,18 @@ func TestSelfCheckNeedsNoHostConfigurationAndBindsSource(t *testing.T) {
 		if run(context.Background(), []string{"self-check"}, &output) == 0 {
 			t.Fatal("unbound build accepted", invalid)
 		}
+	}
+}
+
+func TestBootstrapHostNamesTheOwnersConfigurationExplicitly(t *testing.T) {
+	for _, args := range [][]string{{"bootstrap-host"}, {"bootstrap-host", "--config"}, {"bootstrap-host", "--config", "x", "extra"}} {
+		var output bytes.Buffer
+		if code := run(context.Background(), args, &output); code != 1 || !strings.Contains(output.String(), `"error_code":"install_arguments_invalid"`) {
+			t.Fatalf("%v: code=%d %s", args, code, output.String())
+		}
+	}
+	var output bytes.Buffer
+	if code := run(context.Background(), []string{"bootstrap-host", "--config", filepath.Join(t.TempDir(), "missing.conf")}, &output); code != 1 || !strings.Contains(output.String(), `"error_code":"host_configuration_unavailable"`) {
+		t.Fatalf("code=%d %s", code, output.String())
 	}
 }

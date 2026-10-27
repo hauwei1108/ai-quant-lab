@@ -509,12 +509,13 @@ class SettingsContractTests(unittest.TestCase):
                 self.assertEqual(self.guard.CLOUD_OPERATIONS_ACTIONS.get(action), "G0", spec)
 
     def test_paper_status_skill_dispatch_forms_are_covered(self):
-        # Every `gh workflow run` form the skill pre-approves is either an exact settings allow rule or, for a
-        # parameterized form, a G0 dispatch the guard allows for the skill's documented read-only values.
+        # The paper-status skill no longer dispatches anything: the Owner runs the read-only host commands it
+        # names (the AWS control workflow was retired on 2026-10-22). Any `gh workflow run` form it pre-approves
+        # again must be an exact settings allow rule or a G0 dispatch the guard allows for read-only values.
         text = (CLAUDE_DIR / "skills" / "paper-status" / "SKILL.md").read_text(encoding="utf-8")
         frontmatter = text.split("---", 2)[1]
         forms = re.findall(r"^\s*-\s*Bash\((gh workflow run [^)]*)\)\s*$", frontmatter, re.M)
-        self.assertTrue(forms)
+        self.assertEqual(forms, [])
         allow = self.permissions["allow"]
         for form in forms:
             with self.subTest(form=form):

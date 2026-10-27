@@ -44,7 +44,7 @@ func TestPortfolioLifecycleCLIChild(t *testing.T) {
 		t.Fatal("invalid private CLI fixture")
 	}
 	rel, err := filepath.Rel(os.TempDir(), p.Root)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || !(strings.HasPrefix(p.Image, "example.invalid/runtime@sha256:") || strings.HasPrefix(p.Image, "000000000000.dkr.ecr.ap-east-2.amazonaws.com/qa@sha256:")) {
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || !(strings.HasPrefix(p.Image, "sha256:") || strings.HasPrefix(p.Image, "sha256:")) {
 		t.Fatal("CLI helper requires a private synthetic fixture")
 	}
 	allowed := map[string]bool{"open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "close-session": true, "notification": true}

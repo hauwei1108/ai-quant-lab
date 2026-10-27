@@ -135,9 +135,9 @@ func TestControllerRejectsUnknownCommandsBeforeEffects(t *testing.T) {
 }
 
 func TestHostConfigurationNeverEvaluatesShellOrAcceptsDuplicates(t *testing.T) {
-	base := "REGION='ap-east-2'\nARTIFACT_BUCKET='fixture'\nALERT_TOPIC='arn:aws:sns:ap-east-2:000000000000:test'\nLOG_GROUP='/fixture/runtime'\nOPENAI_SECRET='/fixture/model'\n"
+	base := "PROJECT_NAME='fixture'\nSECRETS_DIR='/etc/aiql/secrets'\n"
 	path := filepath.Join(t.TempDir(), "host-control.conf")
-	for _, suffix := range []string{"REGION='other'\n", "EXTRA='$(PRIVATE)'\n", "EXTRA='`PRIVATE`'\n", "EXTRA='" + strings.Repeat("x", 2049) + "'\n"} {
+	for _, suffix := range []string{"PROJECT_NAME='other'\n", "EXTRA='$(PRIVATE)'\n", "EXTRA='`PRIVATE`'\n", "EXTRA='" + strings.Repeat("x", 2049) + "'\n"} {
 		_ = os.WriteFile(path, []byte(base+suffix), 0600)
 		if _, err := ReadHostConfiguration(path); err == nil {
 			t.Fatal("unsafe literal accepted")
@@ -145,8 +145,14 @@ func TestHostConfigurationNeverEvaluatesShellOrAcceptsDuplicates(t *testing.T) {
 	}
 	_ = os.WriteFile(path, []byte(base), 0600)
 	value, err := ReadHostConfiguration(path)
-	if err != nil || value["REGION"] != "ap-east-2" {
+	if err != nil || value["PROJECT_NAME"] != "fixture" || value["SECRETS_DIR"] != "/etc/aiql/secrets" {
 		t.Fatal(value, err)
+	}
+	// Without the secrets directory the host cannot publish the Broker keys,
+	// so the configuration is incomplete rather than silently cloud-less.
+	_ = os.WriteFile(path, []byte("PROJECT_NAME='fixture'\n"), 0600)
+	if _, err := ReadHostConfiguration(path); err == nil || PublicError(err, nil).Code != "host_configuration_missing" {
+		t.Fatalf("missing SECRETS_DIR accepted: %v", err)
 	}
 }
 

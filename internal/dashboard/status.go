@@ -41,6 +41,15 @@ type statusInputs struct {
 	operationLog string
 	tables       statusTables
 	cache        *evidenceCache
+	// chainRecordedInvalid is the Runtime's standing record of a definitive
+	// chain failure (runtimeRecordedInvalid).
+	chainRecordedInvalid bool
+}
+
+// chainValid is the generation's own verification, overruled by the Runtime's
+// record of a definitive chain failure.
+func (in statusInputs) chainValid() bool {
+	return in.runtime != nil && in.runtime.chain.valid && !in.chainRecordedInvalid
 }
 
 // statusTables are the mutable Runtime tables status reads: the bound
@@ -59,7 +68,7 @@ func (r *Reader) Status(ctx context.Context) (StatusResponse, error) {
 	if ctx == nil {
 		return StatusResponse{}, ErrInvalidConfig
 	}
-	in := statusInputs{now: r.now(), mode: r.mode, calendars: &r.calendars, context: r.contextCache.read(r.runtimeDBPath), runtimeDB: "available", operationLog: "not_configured", cache: r.cache}
+	in := statusInputs{now: r.now(), mode: r.mode, calendars: &r.calendars, context: r.contextCache.read(r.runtimeDBPath), runtimeDB: "available", operationLog: "not_configured", cache: r.cache, chainRecordedInvalid: runtimeRecordedInvalid(r.runtimeDBPath)}
 	day, _ := r.cycleDayAt(in.now)
 	acquire, cancel := context.WithTimeout(ctx, statusAcquireTimeout)
 	in.runtime, in.fresh = r.statusRuntime(acquire, day)
@@ -384,7 +393,7 @@ func composeStatus(in statusInputs) StatusResponse {
 	integrity := IntegrityView{Chain: "unavailable", Ledger: "unavailable"}
 	var asOf *time.Time
 	if in.runtime != nil {
-		integrity = integrityView(in.runtime.chain.valid, fold, runtimeTail(in.runtime))
+		integrity = integrityView(in.chainValid(), fold, runtimeTail(in.runtime))
 		if fold != nil && fold.latest != nil {
 			asOf = timePtr(fold.latest.createdAt.In(taipei))
 		}
@@ -414,7 +423,7 @@ func statusLedger(in statusInputs, fold *ledgerFold) StatusLedger {
 		ledger.Reason = stringPtr(reason)
 		return ledger
 	}
-	if !in.runtime.chain.valid {
+	if !in.chainValid() {
 		ledger.IntegrityReasons = append(ledger.IntegrityReasons, ledgerCutChainBreak)
 	}
 	if fold != nil && fold.latest != nil {
@@ -545,7 +554,7 @@ func commandOutcome(in statusInputs, item StatusCommand, command commandFold, le
 	if best != "" {
 		return best
 	}
-	if *item.LastProcessResult == "exit_ok" && in.operationLog == "available" && in.opsFresh && in.fresh && in.runtime.chain.valid && ledger.trusted() {
+	if *item.LastProcessResult == "exit_ok" && in.operationLog == "available" && in.opsFresh && in.fresh && in.chainValid() && ledger.trusted() {
 		return "no_action"
 	}
 	return "unknown"

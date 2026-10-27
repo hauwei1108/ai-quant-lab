@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +33,10 @@ type ReplayObservation struct {
 	Simulation           bool      `json:"simulation"`
 	TransactionAuthority bool      `json:"transaction_authority"`
 	LiveEffect           string    `json:"live_effect"`
+	// ControlObjectRetained says the control object that ran could not be
+	// removed and is still at its key; the Owner removes it before placing the
+	// next one, so the same object is not replayed again.
+	ControlObjectRetained bool `json:"control_object_retained"`
 }
 
 func validReplayObjectKey(key string) bool {
@@ -124,7 +129,7 @@ func (c *Controller) replayGuard(ctx context.Context, expectedImage string, redu
 		args []string
 		want string
 	}{
-		{[]string{"docker", "inspect", "--format", "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.Config.Image}}", c.cfg.Paper}, "running|healthy|" + image},
+		{[]string{"docker", "inspect", "--format", "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.Image}}", c.cfg.Paper}, "running|healthy|" + image},
 		{[]string{"systemctl", "is-active", "aiql-host-broker.service"}, "active"},
 	} {
 		output, e := c.recovery.command(ctx, probe.args, "replay_runtime_unverified", 5*time.Second)
@@ -149,54 +154,149 @@ func (c *Controller) replayGuard(ctx context.Context, expectedImage string, redu
 	return image, nil
 }
 
-func (c *Controller) loadReplayObject(ctx context.Context, key string) ([]byte, string, error) {
-	if !validReplayObjectKey(key) {
-		return nil, "", fail("replay_object_key_invalid")
-	}
-	region, bucket := c.cfg.Configuration["REGION"], c.cfg.Configuration["ARTIFACT_BUCKET"]
-	if region == "" || bucket == "" {
-		return nil, "", fail("replay_storage_unconfigured")
-	}
-	base := []string{"aws", "s3api", "head-object", "--region", region, "--bucket", bucket, "--key", key, "--query", "ContentLength", "--output", "text"}
-	raw, err := c.recovery.command(ctx, base, "replay_object_unavailable", 10*time.Second)
-	if err != nil {
-		return nil, "", err
-	}
-	size, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
-	if err != nil || size < 1 || size > 131072 {
-		return nil, "", fail("replay_object_size_invalid")
-	}
-	if err = os.MkdirAll(c.cfg.StateDir, 0700); err != nil {
-		return nil, "", fail("replay_storage_unavailable")
-	}
-	file, err := os.CreateTemp(c.cfg.StateDir, ".replay-control-*")
-	if err != nil {
-		return nil, "", fail("replay_storage_unavailable")
-	}
-	path := file.Name()
-	_ = file.Close()
-	defer os.Remove(path)
-	metadata, err := c.recovery.command(ctx, []string{"aws", "s3api", "get-object", "--region", region, "--bucket", bucket, "--key", key, path}, "replay_object_unavailable", 15*time.Second)
-	if err != nil {
-		return nil, "", err
-	}
-	var identity struct{ ETag string }
-	if json.Unmarshal(metadata, &identity) != nil || !regexp.MustCompile(`^"[A-Za-z0-9._:-]{1,128}"$`).MatchString(identity.ETag) {
-		return nil, "", fail("replay_object_identity_invalid")
-	}
-	raw, err = readBounded(path, 131072)
-	if err != nil || int64(len(raw)) != size {
-		return nil, "", fail("replay_object_size_changed")
-	}
-	return raw, identity.ETag, nil
+// replayIdentity is the control object file the Replay read; only that file,
+// unchanged, is consumed afterwards.
+type replayIdentity struct {
+	info   os.FileInfo
+	sha256 string
 }
 
-func (c *Controller) consumeReplayObject(key, etag string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	// Conditional deletion cannot consume a replacement posted by another
-	// request while this Replay was executing.
-	_, _ = c.cfg.Runner.Run(ctx, Command{Name: "aws", Args: []string{"s3api", "delete-object", "--region", c.cfg.Configuration["REGION"], "--bucket", c.cfg.Configuration["ARTIFACT_BUCKET"], "--key", key, "--if-match", etag}, Timeout: 2 * time.Second})
+// replayObjectLoaded observes a successful load; tests use it to change the
+// host between the load and the entry.
+var replayObjectLoaded = func() {}
+
+// loadReplayObject reads the Owner's control object from the root-only host
+// state directory: the key keeps its paper-controls/<name>.json form and names
+// <StateDir>/<key>. No link may appear anywhere below the state directory, the
+// file must be regular and 1..131072 bytes, and the bytes read must be the file
+// that was checked.
+func (c *Controller) loadReplayObject(ctx context.Context, key string) ([]byte, replayIdentity, error) {
+	if !validReplayObjectKey(key) {
+		return nil, replayIdentity{}, fail("replay_object_key_invalid")
+	}
+	// Every component below the state directory is root's, without a link and
+	// without group or other write access, so only root can have placed it.
+	current := c.cfg.StateDir
+	parts := strings.Split(key, "/")
+	for i, part := range parts {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, replayIdentity{}, fail("replay_object_unavailable")
+		}
+		uid, _, owned := hostOwner(current)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 || (i < len(parts)-1 && !info.IsDir()) || !owned || uid != 0 || info.Mode().Perm()&0o022 != 0 {
+			return nil, replayIdentity{}, fail("replay_object_identity_invalid")
+		}
+	}
+	before, err := os.Lstat(current)
+	if err != nil || !before.Mode().IsRegular() {
+		return nil, replayIdentity{}, fail("replay_object_identity_invalid")
+	}
+	if before.Size() < 1 || before.Size() > 131072 {
+		return nil, replayIdentity{}, fail("replay_object_size_invalid")
+	}
+	file, err := openNoFollow(current)
+	if err != nil {
+		return nil, replayIdentity{}, fail("replay_object_unavailable")
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(before, opened) {
+		return nil, replayIdentity{}, fail("replay_object_identity_invalid")
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, 131073))
+	if err != nil || int64(len(raw)) != before.Size() {
+		return nil, replayIdentity{}, fail("replay_object_size_changed")
+	}
+	replayObjectLoaded()
+	return raw, replayIdentity{info: opened, sha256: recoveryHash(raw)}, nil
+}
+
+// replayRename, replayRemove and replayRead are the consumption's file
+// operations; tests replace them to make one of them fail.
+var (
+	replayRename = os.Rename
+	replayRemove = os.Remove
+	replayRead   = func(path string) ([]byte, error) { return readBounded(path, 131072) }
+)
+
+// consumeReplayObject removes the control object once the Replay ran, but only
+// the file that was read and only while its bytes are unchanged: a replacement
+// the Owner wrote while the Replay was executing stays for its own run. The
+// file is first renamed aside, so the identity checked is the identity of what
+// was taken; anything else is put back unless a newer file took its place. A
+// rename can fail where an unlink cannot (a directory that needs a new block
+// for the longer name), so the file is then removed in place under the same
+// identity check. That check and the unlink are two steps: a file the Owner
+// moves onto the key between them is removed without running, which loses a
+// run but never repeats one. It reports whether the file that ran is, or may
+// be, still at its key.
+func (c *Controller) consumeReplayObject(key string, identity replayIdentity) (retained bool) {
+	path := filepath.Join(c.cfg.StateDir, filepath.FromSlash(key))
+	if identity.info == nil {
+		return true
+	}
+	nonce := recoveryNonce()
+	taken := path + ".consumed-" + nonce
+	if nonce == "" || replayRename(path, taken) != nil {
+		current, err := os.Lstat(path)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return false
+		case err != nil:
+			return true
+		case !os.SameFile(identity.info, current):
+			// Another file took its place: it stays for its own run.
+			return false
+		}
+		raw, err := replayRead(path)
+		if err != nil {
+			return true
+		}
+		if recoveryHash(raw) != identity.sha256 {
+			// Rewritten in place: the Owner's next object, not the one that ran.
+			return false
+		}
+		return replayRemove(path) != nil
+	}
+	current, err := os.Lstat(taken)
+	same := err == nil && os.SameFile(identity.info, current)
+	raw, readErr := replayRead(taken)
+	if same && readErr == nil && recoveryHash(raw) == identity.sha256 {
+		// Even if the removal fails, the name no longer matches a control key.
+		_ = replayRemove(taken)
+		return false
+	}
+	// Not the file that ran, or its identity or bytes could not be read:
+	// restore it without replacing a newer one. A file put back without a
+	// proven identity, or the same file put back unread, may be the object
+	// that ran, so it is reported as retained.
+	restored := os.Link(taken, path) == nil
+	if restored {
+		_ = replayRemove(taken)
+	}
+	return restored && (err != nil || (same && readErr != nil))
+}
+
+// withRetainedReplayObject adds control_object_retained to a failed Replay's
+// public result, so the Owner learns of the object on every terminal.
+func withRetainedReplayObject(err error) error {
+	details := map[string]any{}
+	var failure *Failure
+	if errors.As(err, &failure) {
+		for key, value := range failure.Details {
+			details[key] = value
+		}
+	}
+	public := PublicError(err, nil)
+	for key, value := range public.Details {
+		if _, ok := details[key]; !ok {
+			details[key] = value
+		}
+	}
+	details["control_object_retained"] = true
+	return &Failure{Code: public.Code, Details: details}
 }
 
 func (c *Controller) replayFile(path string, raw []byte) (func(), error) {
@@ -264,11 +364,18 @@ func (c *Controller) ReplayEntry(ctx context.Context, key string) (out ReplayObs
 	if err != nil {
 		return out, err
 	}
-	raw, etag, err := c.loadReplayObject(ctx, key)
+	raw, identity, err := c.loadReplayObject(ctx, key)
 	if err != nil {
 		return out, err
 	}
-	defer c.consumeReplayObject(key, etag)
+	defer func() {
+		if c.consumeReplayObject(key, identity) {
+			out.ControlObjectRetained = true
+			if resultErr != nil {
+				resultErr = withRetainedReplayObject(resultErr)
+			}
+		}
+	}()
 	decisionRaw, decision, err := replayDecision(raw)
 	if err != nil {
 		return out, err

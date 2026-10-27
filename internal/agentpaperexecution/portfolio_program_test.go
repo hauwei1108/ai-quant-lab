@@ -44,7 +44,7 @@ func TestActivePortfolioProgramBindsOnlyExactActiveStrategyContexts(t *testing.T
 	strategyRaw, _ := os.ReadFile(strategyPath)
 	programPath := filepath.Join(root, "workspace", "automation", "runtime-control", "contexts", "tmf-portfolio-program.json")
 	now := time.Date(2026, 9, 23, 8, 47, 0, 0, taipei())
-	image := "example.invalid/runtime@sha256:" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	image := "sha256:" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	writePortfolioJSON(t, programPath, PortfolioProgramContext{
 		SchemaVersion: 1, ContextID: "tmf-portfolio-program", Version: "1.0.0", TaskID: "tmf-portfolio-paper", Mode: "paper", Status: "active", Product: "TMF", OperationalReleaseID: "portfolio-paper-release",
 		ExactImageDigest: image, NotBefore: now.Add(-time.Hour), ExpiresAt: now.AddDate(1, 0, 0), StrategyContexts: []PortfolioEvidenceRef{{Path: "workspace/automation/runtime-control/contexts/tmf-program-test.json", SHA256: digestPortfolioBytes(strategyRaw)}}, Simulation: true, BrokerOrders: true, AutomationInitialState: "ACTIVE", LiveEffect: "none",
@@ -57,7 +57,7 @@ func TestActivePortfolioProgramBindsOnlyExactActiveStrategyContexts(t *testing.T
 	if !ok || loaded.StrategyID != strategy.StrategyID {
 		t.Fatalf("active strategy missing: %+v", loaded)
 	}
-	if _, err = LoadActivePortfolioProgramContext(programPath, root, "example.invalid/runtime@sha256:"+"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", now); err == nil {
+	if _, err = LoadActivePortfolioProgramContext(programPath, root, "sha256:"+"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", now); err == nil {
 		t.Fatal("program accepted a different running image")
 	}
 	if _, err = LoadActivePortfolioProgramContext(programPath, root, image, now.AddDate(2, 0, 0)); err == nil {

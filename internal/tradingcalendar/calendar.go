@@ -104,6 +104,7 @@ func Decode(content []byte) (Calendar, error) {
 	return Calendar{id: *raw.CalendarID, version: *raw.Version, year: *raw.Year, market: *raw.Market, knownThrough: known, closed: closed}, nil
 }
 func (c Calendar) ID() string              { return c.id }
+func (c Calendar) Version() string         { return c.version }
 func (c Calendar) Year() int               { return c.year }
 func (c Calendar) Market() string          { return c.market }
 func (c Calendar) KnownThrough() time.Time { return c.knownThrough }

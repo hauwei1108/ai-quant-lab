@@ -23,7 +23,6 @@ class ReleaseScopeTests(unittest.TestCase):
             "workspace/automation/selector/paper-selector-2.0.0.json": "selector_update",
             "frontend/src/page.tsx": "dashboard_image",
             "tools/backtest/lib/candidate.py": "development_only",
-            "deploy/aws/template.yaml": "infrastructure_review",
             ".github/workflows/cloud-operations.yml": "control_plane_review",
             "workspace/context/paper.yaml": "binding_review",
             "some-new-area/unknown.py": "manual_scope_review",
@@ -34,7 +33,7 @@ class ReleaseScopeTests(unittest.TestCase):
 
     def test_mixed_scope_does_not_hide_unknown_or_grant_release_authority(self):
         result = MODULE.summarize([
-            "docs/operations/aws-cloud-runtime.md",
+            "docs/operations/local-paper-host.md",
             "internal/agentpaperexecution/portfolio_runtime.go",
             "unknown/new-contract.bin",
         ])

@@ -14,14 +14,9 @@ func TestCollectServiceRejectsContradictoryFailedUnit(t *testing.T) {
 		t.Fatal(e)
 	}
 	invocation := strings.Repeat("a", 32)
-	captured := ""
 	c.cfg.Runner = recoveryTestRunner(func(_ context.Context, cmd Command) (CommandResult, error) {
 		if cmd.Name == "systemctl" {
 			return CommandResult{Stdout: []byte(fmt.Sprintf("Id=aiql-portfolio-paper-tick.service\nLoadState=loaded\nUnitFileState=static\nActiveState=failed\nJob=0\nInvocationID=%s\nResult=success\nExecMainStatus=0\n", invocation))}, nil
-		}
-		if cmd.Name == "/usr/local/bin/aiql-agent-paper-log-uploader" {
-			captured = cmd.Args[len(cmd.Args)-1]
-			return CommandResult{}, nil
 		}
 		if cmd.Name == "systemd-run" {
 			return CommandResult{}, nil
@@ -31,13 +26,12 @@ func TestCollectServiceRejectsContradictoryFailedUnit(t *testing.T) {
 	})
 	c.recovery.cfg.Runner = c.cfg.Runner
 	value, e := c.CollectService(context.Background(), "portfolio-tick", invocation)
-	if e == nil {
-		row, ok := value.(map[string]any)
-		if !ok || row["service_success"] == true || captured == "0" {
-			t.Fatalf("contradictory failed unit reported successful: capture=%q response=%v", captured, value)
-		}
-	} else if captured == "0" {
-		t.Fatal("error still emitted success capture")
+	if e != nil {
+		t.Fatal(e)
+	}
+	row, ok := value.(map[string]any)
+	if !ok || row["service_success"] != false || row["exit_code"] != 0 || row["service_result"] != "success" {
+		t.Fatalf("contradictory failed unit reported successful: %v", value)
 	}
 }
 

@@ -43,7 +43,7 @@ func TestHostLifecycleChild(t *testing.T) {
 		t.Fatal("invalid private Host configuration")
 	}
 	rel, err := filepath.Rel(os.TempDir(), p.Root)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || !strings.HasPrefix(p.Prefix, "aiql-private-qa-") || p.Image != "000000000000.dkr.ecr.ap-east-2.amazonaws.com/qa@sha256:"+strings.Repeat("d", 64) {
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || !strings.HasPrefix(p.Prefix, "aiql-private-qa-") || p.Image != "sha256:"+strings.Repeat("d", 64) {
 		t.Fatal("Host test must be private and synthetic")
 	}
 	var args []string
@@ -195,9 +195,6 @@ func (r *hostJoinedRunner) Run(ctx context.Context, command papercontrol.Command
 	case "systemd-run":
 		index := -1
 		for i, v := range command.Args {
-			if v == "/usr/local/bin/aiql-agent-paper-log-uploader" {
-				return papercontrol.CommandResult{}, nil
-			}
 			if v == "/usr/local/bin/aiql-agent-paper" {
 				index = i
 			}
@@ -217,35 +214,19 @@ func (r *hostJoinedRunner) Run(ctx context.Context, command papercontrol.Command
 		args = append(args, "/usr/bin/env", "TMPDIR="+os.Getenv("TMPDIR"), "AIQL_PRIVATE_SYSTEMD_TEST=1", "AIQL_PRIVATE_HOST_CONFIG="+r.configPath, os.Args[0], "-test.run=^TestHostLifecycleChild$", "--")
 		command.Args = append(args, command.Args[index+1:]...)
 		return r.execute(ctx, command)
-	case "aws":
-		if len(command.Args) != 8 || command.Args[0] != "sns" || command.Args[1] != "publish" || command.Args[6] != "--message" {
-			return papercontrol.CommandResult{}, fmt.Errorf("unexpected external capability")
+	case "systemd-cat":
+		if len(command.Args) != 4 || command.Args[0] != "-t" || command.Args[1] != "aiql-alert" || command.Args[2] != "-p" || command.Args[3] != "err" {
+			return papercontrol.CommandResult{}, fmt.Errorf("unexpected journal capability")
 		}
 		file, err := os.OpenFile(r.p.Receipts, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 		if err != nil {
 			return papercontrol.CommandResult{}, err
 		}
-		_, err = file.WriteString(command.Args[7] + "\n")
-		_ = file.Close()
-		return papercontrol.CommandResult{}, err
-	case "/usr/local/bin/aiql-agent-paper-log-uploader":
-		if len(command.Args) != 4 || command.Args[0] != "capture" || (command.Args[2] != "portfolio-tick" && command.Args[2] != "portfolio-safety") {
-			return papercontrol.CommandResult{}, fmt.Errorf("unexpected private capture")
-		}
-		raw, _ := json.Marshal(command.Args)
-		file, err := os.OpenFile(filepath.Join(r.p.Root, "service-receipts"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-		if err != nil {
-			return papercontrol.CommandResult{}, err
-		}
-		_, err = file.Write(append(raw, '\n'))
+		_, err = file.Write(command.Input)
 		_ = file.Close()
 		return papercontrol.CommandResult{}, err
 	case "readlink":
 		return papercontrol.CommandResult{Stdout: []byte("/private/" + strings.Repeat("d", 64))}, nil
-	case "/usr/local/bin/aiql-paper-tools":
-		if len(command.Args) == 1 && command.Args[0] == "ensure-host-broker" {
-			return papercontrol.CommandResult{}, nil
-		}
 	case "docker":
 		if command.Args[0] == "inspect" {
 			target := command.Args[len(command.Args)-1]

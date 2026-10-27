@@ -23,7 +23,7 @@ class DailyReleaseTests(unittest.TestCase):
         names = set()
         for path in (REPOSITORY_ROOT / "internal/agentpaperexecution").glob("*_test.go"):
             names.update(re.findall(r"(?m)^func (Test[A-Za-z0-9_]+)\(", path.read_text(encoding="utf-8")))
-        image = "example.invalid/runtime@sha256:" + "a" * 64
+        image = "sha256:" + "a" * 64
         for scenario in ("complete", "missing_late_close", "unexpected", "failed_exit"):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
                 original = str(Path(temporary) / "original-context-not-read-by-native-gate.json")
@@ -74,7 +74,7 @@ class DailyReleaseTests(unittest.TestCase):
                 "maximum_planned_loss_twd": 4000, "round_trip_costs_twd": 80,
                 "paper_observation": {"release_id": "prior", "cycle_id": "agent-paper-20260909", "trading_date": "2026-09-09"},
             }]}
-            artifacts, envelope = prepare(root, original, roster, "daily-test", "example/runtime@sha256:" + "a" * 64, "2026-09-11", at)
+            artifacts, envelope = prepare(root, original, roster, "daily-test", "sha256:" + "a" * 64, "2026-09-11", at)
             for path, raw in artifacts.items():
                 target = root / path
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -93,7 +93,7 @@ class DailyReleaseTests(unittest.TestCase):
             self.assertEqual({binding["name"] for binding in envelope["manifest"]["bindings"]}, set(BINDINGS))
             self.assertEqual(envelope["manifest"]["control_plane"], {"kind": "portfolio_paper"})
             self.assertEqual(len(envelope["portfolio_program"]["strategy_contexts"]), 2)
-            self.assertEqual(envelope["portfolio_program"]["exact_image_digest"], "example/runtime@sha256:" + "a" * 64)
+            self.assertEqual(envelope["portfolio_program"]["exact_image_digest"], "sha256:" + "a" * 64)
             self.assertNotIn("trial_date", envelope["runtime_context"])
             self.assertNotIn("eligible_strategy_id", envelope["runtime_context"])
 

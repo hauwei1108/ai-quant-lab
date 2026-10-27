@@ -1,9 +1,9 @@
 {
   "calendar_id": "taifex-futures-market-calendar",
-  "version": "2026.1",
+  "version": "2026.2",
   "year": 2026,
   "market": "TAIFEX",
-  "known_through": "2026-07-24",
+  "known_through": "2026-12-31",
   "scheduled_non_trading_dates": [
     "2026-01-01",
     "2026-02-12",

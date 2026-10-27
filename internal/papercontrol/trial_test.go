@@ -48,6 +48,7 @@ type trialFixture struct {
 
 func newTrialFixture(t *testing.T) *trialFixture {
 	t.Helper()
+	adapterRoute(t)
 	root := t.TempDir()
 	source, err := filepath.Abs("../..")
 	if err != nil {
@@ -70,6 +71,14 @@ func newTrialFixture(t *testing.T) *trialFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	previousInstall := hostBrokerInstall
+	hostBrokerInstall = func(ctx context.Context, cfg Config, image string) (map[string]any, error) {
+		if !recoveryExists(f.c.recovery.gate) || image != recoveryTestImage {
+			f.t.Fatal("safety setup lost Gate/image binding")
+		}
+		return map[string]any{}, nil
+	}
+	t.Cleanup(func() { hostBrokerInstall = previousInstall })
 	f.write(filepath.Join(root, "trial-plan.yaml"), raw)
 	f.write(filepath.Join(root, "deployments/paper.current"), []byte(recoveryTestImage))
 	f.write(f.c.recovery.contextPath, []byte("normal Context must survive"))
@@ -108,12 +117,6 @@ func (f *trialFixture) decision(phase string) []byte {
 }
 func (f *trialFixture) run(ctx context.Context, command Command) (CommandResult, error) {
 	f.calls = append(f.calls, command)
-	if command.Name == "/usr/local/bin/aiql-install-host-broker" {
-		if !recoveryExists(f.c.recovery.gate) || len(command.Args) != 1 || command.Args[0] != recoveryTestImage {
-			f.t.Fatal("safety setup lost Gate/image binding")
-		}
-		return CommandResult{}, nil
-	}
 	if command.Name == "systemctl" {
 		if len(command.Args) == 2 && command.Args[0] == "is-active" && command.Args[1] == "aiql-host-broker.service" {
 			return CommandResult{Stdout: []byte("active")}, nil
@@ -149,7 +152,7 @@ func (f *trialFixture) run(ctx context.Context, command Command) (CommandResult,
 		}
 		return CommandResult{Stdout: []byte(strings.Join(blocks, "\n\n"))}, nil
 	}
-	if command.Name == f.c.cfg.Tools {
+	if command.Name == adapterTool {
 		switch command.Args[0] {
 		case "prepare-input":
 			if command.Args[2] != trialContextContainer || !strings.HasSuffix(command.Args[3], trialInboxName) {
@@ -702,5 +705,24 @@ func TestTrialSafetyCleansOnlyArchivedCycleOwnedByTrial(t *testing.T) {
 				t.Fatal("another date was touched")
 			}
 		})
+	}
+}
+
+// The Runtime's record of a definitive evidence failure refuses the Trial
+// session before the producer runs; the Trial's safety paths never read it.
+func TestTrialSessionRefusesTheEntryWhileTheEvidenceIsRecordedInvalid(t *testing.T) {
+	f := newTrialFixture(t)
+	f.input("premarket")
+	f.write(filepath.Join(f.c.cfg.Root, "paper/workspace/automation", trialInboxName, f.header.TrialDate, "premarket.json"), f.decision("premarket"))
+	f.write(f.c.recovery.evidenceInvalidPath(), []byte(`{"schema_version":1,"invalid":true}`))
+	f.now = time.Date(2026, 10, 13, 8, 35, 0, 0, paperday.Taipei())
+	out, err := f.c.TrialSession(context.Background())
+	f.assertNoPrivate(out, err)
+	recoveryWantCode(t, err, "runtime_evidence_invalid")
+	if f.sessionCalls != 0 {
+		t.Fatal("the Trial session must not start on recorded-invalid evidence", out)
+	}
+	if _, _, pending, readErr := runtimeCommandObservation(f.c.runtimeCommandPath()); readErr != nil || pending {
+		t.Fatal("a refused session must not leave a pending command", readErr)
 	}
 }

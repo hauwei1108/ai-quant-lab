@@ -384,9 +384,25 @@ func tmfAuditCounts(t *testing.T, dbPath string) (int, int) {
 func tmfSubmit(command, cycle string, session paperbroker.TMFSession, at time.Time) paperbroker.TMFSubmitRequest {
 	return paperbroker.TMFSubmitRequest{CommandID: command, CycleID: cycle, Session: session, Side: paperbroker.TMFBuy, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 44_608, EstimatedMarginTWD: paperbroker.TMFEstimatedMarginTWD, RiskAuthorization: tmfDecision(), EventAt: at}
 }
+
+// tmfDecision obtains an allowed decision through the fixed TMF policy, the
+// only path in the Risk package that can produce one.
 func tmfDecision() paperrisk.Decision {
-	e, _ := paperrisk.NewEvidenceIdentity("risk_decision", "memory://tmf", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-	d, _ := paperrisk.Evaluate(context.Background(), paperrisk.Request{Context: "context", Policy: "policy", Snapshot: "snapshot", AutomationGate: "gate", SessionEvidence: "session", DecisionEvidence: e, Approved: true, ReasonCode: "approved"})
+	e, err := paperrisk.NewEvidenceIdentity("risk_decision", "memory://tmf", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	if err != nil {
+		panic(err)
+	}
+	at := tmfTime(2026, time.July, 27, 8, 59)
+	identity := paperrisk.TMFProposalIdentity{TaskID: "tmf-paper-day", Mode: "paper", Product: "TMF", StrategyID: "price-shock", StrategyVersion: "1.0.0", StrategyStatus: "experimental_paper"}
+	d, err := paperrisk.EvaluateTMFPolicy13(context.Background(), paperrisk.TMFPolicy13Request{
+		Context: identity, Proposal: identity,
+		Snapshot:    paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: true, AsOf: at.Add(-time.Minute), EquityTWD: 200_000, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 200_000},
+		Order:       paperrisk.TMFOrder{Session: paperrisk.TMFTradingSessionDay, Quantity: 1, Side: paperrisk.OrderSideBuy, PositionEffect: paperrisk.PositionEffectOpen, PlannedLossTWD: 4_000, EntryPriceTWD: 45_000, ProtectiveStopTWD: 44_608, PointValueTWD: 10, CostsTWD: 80, EstimatedMarginTWD: 31_800},
+		EvaluatedAt: at, Evidence: e,
+	})
+	if err != nil || !d.Allowed() {
+		panic("fixture risk decision was not allowed")
+	}
 	return d
 }
 func tmfMarket(id string, s paperbroker.TMFSession, at time.Time, open, low, high, close float64, done bool) paperbroker.TMFMarketSummary {

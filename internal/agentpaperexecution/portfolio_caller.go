@@ -73,7 +73,7 @@ func (c *PortfolioCaller) Evaluate(ctx context.Context, request paperrisk.TMFPor
 	if c == nil || request.Risk.Order.PositionEffect != paperrisk.PositionEffectOpen && request.Risk.Order.PositionEffect != paperrisk.PositionEffectClose {
 		return PortfolioEvaluation{}, ErrInvalidRequest
 	}
-	ledger, broker, account, at, err := c.sync(ctx)
+	ledger, broker, account, at, err := c.sync(ctx, true)
 	if err != nil {
 		return PortfolioEvaluation{}, err
 	}
@@ -113,7 +113,7 @@ func (c *PortfolioCaller) ObserveAccount(ctx context.Context) (opsruntime.Portfo
 	if c == nil {
 		return opsruntime.PortfolioLedger{}, multidaypaper.AccountSnapshot{}, ErrInvalidRequest
 	}
-	ledger, _, account, _, err := c.sync(ctx)
+	ledger, _, account, _, err := c.sync(ctx, true)
 	return ledger, account, err
 }
 
@@ -422,7 +422,7 @@ func (c *PortfolioCaller) CancelPending(ctx context.Context) (opsruntime.Portfol
 		return opsruntime.PortfolioLedger{}, err
 	}
 	if !found {
-		initialized, _, _, _, syncErr := c.sync(ctx)
+		initialized, _, _, _, syncErr := c.sync(ctx, true)
 		return initialized, syncErr
 	}
 	if ledger.Pending == nil {
@@ -498,7 +498,12 @@ func (c *PortfolioCaller) pending(ctx context.Context, clientOrderID, effect str
 	return ledger, *ledger.Pending, nil
 }
 
-func (c *PortfolioCaller) sync(ctx context.Context) (opsruntime.PortfolioLedger, AccountSnapshot, multidaypaper.AccountSnapshot, time.Time, error) {
+// sync reads the Broker, validates the verified account against the ledger and
+// returns the current facts. recordAlways appends the verified account snapshot
+// unconditionally (orders, explicit reconciliation, first observation); a
+// routine risk poll passes false so an unchanged account within the heartbeat
+// is validated but not written to the append-only chain again.
+func (c *PortfolioCaller) sync(ctx context.Context, recordAlways bool) (opsruntime.PortfolioLedger, AccountSnapshot, multidaypaper.AccountSnapshot, time.Time, error) {
 	broker, err := snapshotForNewRisk(ctx, c.config.Broker, c.config.CycleID, c.config.ObserveSnapshotRead)
 	if err != nil {
 		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, errors.Join(ErrBrokerStateUnknown, err)
@@ -529,11 +534,20 @@ func (c *PortfolioCaller) sync(ctx context.Context) (opsruntime.PortfolioLedger,
 	if _, err = ledger.State.ObserveVerifiedAccount(account, at); err != nil {
 		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, ErrBrokerStateUnknown
 	}
-	ledger, err = c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{ReleaseID: c.config.ReleaseID, CycleID: c.config.CycleID, ExpectedRevision: ledger.Revision, Reason: "verified_account_snapshot", SourceSHA256: c.config.SourceSHA256, At: at, Account: &account})
+	if !recordAlways && !ledger.State.VerifiedSnapshotDue(account, at, multidaypaper.VerifiedSnapshotHeartbeat) {
+		return ledger, broker, account, at, nil
+	}
+	ledger, err = c.recordVerifiedAccount(ctx, ledger, account, at)
 	if err != nil {
 		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, err
 	}
 	return ledger, broker, account, at, nil
+}
+
+// recordVerifiedAccount appends the verified account observation to the ledger
+// chain. The returned ledger carries it as LastVerifiedAccount at LastVerifiedAt.
+func (c *PortfolioCaller) recordVerifiedAccount(ctx context.Context, ledger opsruntime.PortfolioLedger, account multidaypaper.AccountSnapshot, at time.Time) (opsruntime.PortfolioLedger, error) {
+	return c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{ReleaseID: c.config.ReleaseID, CycleID: c.config.CycleID, ExpectedRevision: ledger.Revision, Reason: "verified_account_snapshot", SourceSHA256: c.config.SourceSHA256, At: at, Account: &account})
 }
 
 func validPortfolioFill(status OrderStatus, clientOrderID string) bool {

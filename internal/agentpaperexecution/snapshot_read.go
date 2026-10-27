@@ -64,7 +64,7 @@ func snapshotReadRetryable(err error) bool {
 		}
 		kind, _ := details["failure_kind"].(string)
 		exception, _ := details["exception_type"].(string)
-		return kind == "timeout" && (exception == "TimeoutError" || exception == "ShioajiTimeoutError" || exception == "ConnectTimeout" || exception == "ReadTimeout") || kind == "connection" && exception == "ConnectionError"
+		return kind == "timeout" && (exception == "TimeoutError" || exception == "ShioajiTimeoutError" || exception == "ConnectTimeout" || exception == "ReadTimeout") || kind == "connection" && (exception == "ConnectionError" || exception == "ShioajiConnectionError")
 	}
 	return snapshotTransportFailure(err)
 }

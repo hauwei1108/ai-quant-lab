@@ -57,6 +57,14 @@ type AgentEODSafetyResult struct {
 	LiveEffect            string `json:"live_effect"`
 }
 
+// sessionEntryGuard is the session's evidence gate. The entry is the session's
+// only path that adds risk, so it is refused while the canonical evidence
+// chain is recorded invalid or fails verification; the reduce-only paths
+// (close, Safety, Snapshot, Reconcile) never consult it.
+func sessionEntryGuard(dbPath string) func(context.Context) error {
+	return func(ctx context.Context) error { return opsruntime.RequireVerifiedEvidence(ctx, dbPath) }
+}
+
 func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessionResult, error) {
 	if config.RepositoryRoot == "" || config.WorkspaceRoot == "" || config.DBPath == "" || config.TaskContextPath == "" || config.PremarketDecision == "" || config.PremarketInputSnapshot == "" || config.IntradayDecision == "" || config.IntradayInputSnapshot == "" {
 		return AgentSessionResult{}, ErrInvalidRequest
@@ -128,7 +136,8 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: premarket.CycleID, TaskID: contextValue.TaskID(), Broker: broker, Journal: journal, OpeningObservationAt: plan.Phases.Session.OpeningObservationAt.On(now, agentTaipei()), TradingDate: premarket.TradingDate, OperationLog: config.OperationLog, OperationMode: config.OperationMode, Replay: config.Replay, Now: config.Now, MaximumPlannedLossTWD: contextValue.MaximumPlannedLossTWD(), RoundTripCostsTWD: contextValue.RoundTripCostsTWD(), EligibleStrategyStage: contextValue.StrategyStage(), OpeningGapFilter: contextValue.OpeningGapFilter()})
+	entryGuard := sessionEntryGuard(config.DBPath)
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: premarket.CycleID, TaskID: contextValue.TaskID(), Broker: broker, Journal: journal, OpeningObservationAt: plan.Phases.Session.OpeningObservationAt.On(now, agentTaipei()), TradingDate: premarket.TradingDate, OperationLog: config.OperationLog, OperationMode: config.OperationMode, Replay: config.Replay, Now: config.Now, MaximumPlannedLossTWD: contextValue.MaximumPlannedLossTWD(), RoundTripCostsTWD: contextValue.RoundTripCostsTWD(), EligibleStrategyStage: contextValue.StrategyStage(), OpeningGapFilter: contextValue.OpeningGapFilter(), EntryGuard: entryGuard})
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
@@ -195,16 +204,27 @@ func recordAgentSessionSchedule(config AgentSessionConfig, decision agentpaper.D
 	})
 }
 
+// A position found by failure safety while no Context is valid belongs to no
+// strategy the Runtime can name; the close adopts it under this explicit
+// identity so the evidence says what happened. The adoption is close-only and
+// stays inside the installed daily plan's one-contract and TWD 4,000 limits.
+const (
+	contextUnavailableStrategyID      = "context-unavailable-risk-reducing-close"
+	contextUnavailableStrategyVersion = "0.0.0"
+	contextUnavailableStrategyStage   = "paper"
+	contextUnavailableTaskID          = "context-unavailable-risk-reducing-close"
+)
+
 // performBoundAgentEODSafetyActions uses a valid Context for identity when
 // available, and Broker-verified execution ownership for risk reduction.
 // Missing Context never grants entry; safety actions precede SQLite work.
-// Failure safety may instead use the canonical fixed Paper plan to close an
-// externally verified stale position after recovery has removed that Context;
-// this fallback cannot open exposure and remains inside the same one-contract
-// and TWD 4,000 limits.
+// Failure safety may instead use the installed daily plan's limits and the
+// context-unavailable identity above to close an externally verified stale
+// position after recovery has removed that Context; this fallback cannot open
+// exposure.
 func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig, cycleID string, now time.Time, result *AgentEODSafetyResult, journal Journal) error {
 	contextValue, _, contextErr := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
-	taskID := "tmf-agent-paper-canary-operational-release"
+	taskID := contextUnavailableTaskID
 	if contextErr == nil {
 		taskID = contextValue.TaskID()
 	}
@@ -237,13 +257,13 @@ func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionC
 		if !config.FailureTriggered {
 			return contextErr
 		}
-		plan, _, planErr := paperday.Load(config.RepositoryRoot)
+		plan, _, planErr := paperday.LoadDaily(config.RepositoryRoot)
 		if planErr != nil {
 			return errors.Join(contextErr, planErr)
 		}
 		// The daily schedule window cannot prevent emergency risk reduction.
 		// Broker identity, verified positions, and Close-only execution still apply.
-		return performAgentEODSafetyWithBroker(ctx, config, broker, plan, plan.Limits.MaximumPlannedLossTWD, cycleID, taskID, plan.Strategy.ID, plan.Strategy.Version, plan.Strategy.RequiredStage, now, result, journal)
+		return performAgentEODSafetyWithBroker(ctx, config, broker, plan, plan.Limits.MaximumPlannedLossTWD, cycleID, taskID, contextUnavailableStrategyID, contextUnavailableStrategyVersion, contextUnavailableStrategyStage, now, result, journal)
 	}
 	profile, err := paperday.LoadExecutionProfile(config.RepositoryRoot, contextValue)
 	if err != nil {

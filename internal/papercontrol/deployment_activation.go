@@ -45,8 +45,9 @@ func (d *Deployment) activateDaily(ctx context.Context, metadata recoveryObject,
 		return err
 	}
 	contextHost := filepath.Join(d.runtime, "agent-paper-control-context.pending.json")
-	// aiql-paper-tools accepts only the fixed /srv/aiql/paper alias, never the
-	// canonical storage path, so the tools receive the alias of the same file.
+	// The Go capabilities map host paths to the Paper container through the
+	// fixed <root>/paper alias, never the canonical storage path, so they
+	// receive the alias of the same file.
 	toolContextHost := filepath.Join(d.cfg.Root, "paper", "runtime", "agent-paper-control-context.pending.json")
 	contextContainer := "/var/lib/aiql/agent-paper-control-context.pending.json"
 	if recoveryExists(contextHost) {
@@ -80,15 +81,13 @@ func (d *Deployment) activateDaily(ctx context.Context, metadata recoveryObject,
 	if _, err = d.runtimeCall(ctx, "paper-day", "rehearse-control", "--task-context", contextContainer); err != nil {
 		return err
 	}
-	if d.cfg.Tools == "" {
-		return fail("paper_capability_unavailable")
-	}
 	offsession := request.NightInputDate != "" && request.NightInputDate != d.recovery.now().Format(time.DateOnly)
-	args := []string{d.cfg.Tools, "rehearse-selector", contextContainer, toolContextHost, request.Release}
+	var raw []byte
 	if offsession {
-		args = []string{d.cfg.Tools, "rehearse-offsession", toolContextHost, request.Release, request.NightInputDate}
+		raw, err = d.capability(ctx, "rehearse-offsession", 15*time.Minute, "paper_selector_rehearsal_failed", toolContextHost, request.Release, request.NightInputDate)
+	} else {
+		raw, err = d.capability(ctx, "rehearse-selector", 25*time.Minute, "paper_selector_rehearsal_failed", contextContainer, toolContextHost, request.Release)
 	}
-	raw, err := d.call(ctx, args, nil, "paper_selector_rehearsal_failed", true)
 	if err != nil {
 		return err
 	}
@@ -96,6 +95,9 @@ func (d *Deployment) activateDaily(ctx context.Context, metadata recoveryObject,
 		evidence, err := deploymentOffsessionEvidence(raw)
 		if err != nil {
 			return err
+		}
+		if recoveryString(evidence, "replay_anchor") != request.NightInputDate {
+			return fail("paper_offsession_rehearsal_invalid")
 		}
 		d.emitEvidence("offsession_selector_replay", evidence)
 	} else {
@@ -120,7 +122,7 @@ func (d *Deployment) activateDaily(ctx context.Context, metadata recoveryObject,
 		return err
 	}
 	if request.NightInputDate != "" {
-		raw, err := d.call(ctx, []string{d.cfg.Tools, "rehearse-night", request.NightInputDate}, nil, "paper_night_rehearsal_failed", true)
+		raw, err := d.capability(ctx, "rehearse-night", 10*time.Minute, "paper_night_rehearsal_failed", request.NightInputDate)
 		if err != nil {
 			return err
 		}
@@ -178,29 +180,26 @@ func (d *Deployment) emitEvidence(stage string, value recoveryObject) {
 	defer func() { _ = recover() }()
 	d.cfg.Emit(Event{Stage: stage, Status: "observed", At: d.recovery.now(), Details: map[string]any(value)})
 }
-func deploymentTagged(raw []byte, prefix string) (recoveryObject, error) {
-	var result recoveryObject
-	for _, line := range strings.Split(string(raw), "\n") {
-		if !strings.HasPrefix(line, prefix) {
-			continue
-		}
-		if result != nil {
-			return nil, fail("paper_rehearsal_evidence_invalid")
-		}
-		value, err := recoveryJSON([]byte(strings.TrimPrefix(line, prefix)))
-		if err != nil {
-			return nil, fail("paper_rehearsal_evidence_invalid")
-		}
-		result = value
+
+// deploymentEvidence reads the capability's JSON result; with a key, the
+// named sub-object of it. Anything else is missing evidence, never success.
+func deploymentEvidence(raw []byte, key string) (recoveryObject, error) {
+	value, err := recoveryJSON(lastObject(raw))
+	if err != nil {
+		return nil, fail("paper_rehearsal_evidence_invalid")
 	}
-	if result == nil {
+	if key == "" {
+		return value, nil
+	}
+	nested, ok := value[key].(map[string]any)
+	if !ok || len(nested) == 0 {
 		return nil, fail("paper_rehearsal_evidence_missing")
 	}
-	return result, nil
+	return recoveryObject(nested), nil
 }
 func deploymentZero(value any) bool { n, ok := recoveryInt(value); return ok && n == 0 }
 func deploymentActiveEvidence(raw []byte) (recoveryObject, error) {
-	v, err := deploymentTagged(raw, "Active selector rehearsal evidence ")
+	v, err := deploymentEvidence(raw, "active_selector_rehearsal")
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +224,7 @@ func deploymentActiveEvidence(raw []byte) (recoveryObject, error) {
 	return out, nil
 }
 func deploymentOffsessionEvidence(raw []byte) (recoveryObject, error) {
-	v, err := deploymentTagged(raw, "Off-session selector replay evidence ")
+	v, err := deploymentEvidence(raw, "")
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +271,7 @@ func deploymentNightEvidence(raw []byte) (recoveryObject, error) {
 	return selected, nil
 }
 func deploymentRegimeEvidence(raw []byte) (recoveryObject, error) {
-	envelope, err := deploymentTagged(raw, "Regime shadow rehearsal evidence ")
+	envelope, err := deploymentEvidence(raw, "regime_shadow_rehearsal")
 	if err != nil {
 		return nil, err
 	}
@@ -345,4 +344,24 @@ func deploymentRegimeEvidence(raw []byte) (recoveryObject, error) {
 		}
 	}
 	return recoveryObject{"status": "regime_shadow_rehearsal_recorded", "observation": safe, "transaction_authority": false, "live_effect": "none"}, nil
+}
+
+// capability runs one Go-owned Host capability for the deployment, under the
+// same terms as the retired adapter calls: a bound that ran out, or a container
+// command that ended without a result, leaves the generation unknown (its work
+// may still be running in the container); every other failure is the given
+// known code.
+func (d *Deployment) capability(ctx context.Context, name string, timeout time.Duration, code string, args ...string) ([]byte, error) {
+	controller, err := NewController(d.cfg)
+	if err != nil {
+		return nil, err
+	}
+	result, err := controller.capability(ctx, name, timeout, args...)
+	if ctx.Err() != nil || controller.commandLost {
+		return nil, unsafeDeployment("paper_release_terminal_unknown")
+	}
+	if err != nil {
+		return nil, fail(code)
+	}
+	return result.Stdout, nil
 }

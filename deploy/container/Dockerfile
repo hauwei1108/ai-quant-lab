@@ -28,9 +28,7 @@ COPY . .
 RUN go test ./internal/agentpaper ./internal/paperday ./internal/operationlog ./internal/agentpaperexecution ./internal/opsruntime ./internal/paperrisk ./internal/multidaypaper ./internal/cloudruntime ./internal/hosttool ./cmd/quant-cloud-runtime ./cmd/quant-host-tool && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-runtime ./cmd/quant-cloud-runtime && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-tool ./cmd/quant-cloud-tool && \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-host-tool ./cmd/quant-host-tool && \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-runtime ./cmd/quant-runtime && \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/report ./cmd/report
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-host-tool ./cmd/quant-host-tool
 
 RUN for package in agentpaper agentpaperexecution paperday paperrisk; do \
       CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go test -c -o /out/qa-$package.test ./internal/$package; \
@@ -58,8 +56,8 @@ USER 0
 ENV BASH_ENV="" ENV="" PROMPT_COMMAND="" APP_ROOT="" HOME=/root \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 WORKDIR /root
-# Refresh signed UBI packages for each candidate. ECR still gates the exact
-# ARM64 child, while the targeted zlib probe covers a vendor-advisory gap.
+# Refresh signed UBI packages for each candidate; the targeted zlib probe
+# covers a vendor-advisory gap.
 # UBI minimal removes zoneinfo files while retaining tzdata's RPM metadata;
 # reinstall restores the actual database needed by Python and Go.
 RUN microdnf -y update && \
@@ -104,19 +102,16 @@ FROM runtime-python-base AS python-deps
 USER 0
 ARG PYYAML_VERSION=6.0.2
 COPY tools/research-requirements.txt /research-requirements.txt
-# Use the official ARM64/glibc wheel; source compilation is not an implicit
-# fallback for a missing or incompatible research dependency.
+# Use the official glibc wheel for the target CPU; source compilation is not an
+# implicit fallback for a missing or incompatible research dependency.
 RUN /usr/bin/python3.14 -m venv /opt/venv && \
     /opt/venv/bin/pip install --no-cache-dir \
       "PyYAML==${PYYAML_VERSION}" --only-binary=duckdb -r /research-requirements.txt && \
     /opt/venv/bin/python -m pip uninstall --yes pip && \
     /opt/venv/bin/python -c "import duckdb; c=duckdb.connect(); c.execute('create table dependency_check as select 1 as n'); assert c.execute('select sum(n) from dependency_check').fetchone() == (1,); c.close()"
 
-# Preserve the approved SDK bytes after the upstream 1.7.3 distribution was
-# removed. Only its checksum-locked wheelhouse is reused, never old Runtime code.
-FROM 681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:623cfceb71b04d78d34afe0acb36647a3393866a51915b364feca1738f70de91 AS host-broker-wheelhouse
-
 FROM --platform=$TARGETPLATFORM python:3.9.25-slim-bookworm@sha256:a02e9c5406c416c504d6c9a1a306ff4080c3173f1008d192f953bd20382a2d5c AS host-python-deps
+ARG TARGETARCH
 
 # Workflow shell tests use jq, as does the GitHub runner. This dependency stays
 # in the build/test stage; only the broker wheelhouse is copied to the Runtime.
@@ -124,13 +119,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /v
 WORKDIR /src
 COPY . .
 COPY deploy/host-broker/requirements.txt /requirements.txt
-COPY --from=host-broker-wheelhouse /opt/aiql/host-broker/wheelhouse/ /wheelhouse/
-COPY deploy/host-broker/wheelhouse.sha256 /wheelhouse.sha256
-RUN (cd /wheelhouse && sha256sum --check /wheelhouse.sha256) && \
+# The Host Broker wheelhouse comes from PyPI for the target CPU and must match
+# the committed lock for that CPU byte for byte. The SDK wheel is abi3; PyYAML
+# is carried for CPython 3.9 through 3.13 so the host venv may use any of them.
+COPY deploy/host-broker/build-wheelhouse.sh deploy/host-broker/wheelhouse-amd64.sha256 deploy/host-broker/wheelhouse-arm64.sha256 /host-broker/
+RUN sed -i 's/\r$//' /host-broker/build-wheelhouse.sh /host-broker/wheelhouse-amd64.sha256 /host-broker/wheelhouse-arm64.sha256 /requirements.txt && \
+    bash /host-broker/build-wheelhouse.sh "$TARGETARCH" /wheelhouse /requirements.txt /host-broker && \
     python -m pip install --disable-pip-version-check --no-cache-dir --no-index --find-links=/wheelhouse "PyYAML==6.0.2" && \
     python tests/cloud/test_host_broker_gateway.py && \
     python -B -m unittest tests.cloud.test_snapshot_worker tools.broker.tests.test_snapshot_failures && \
-    python -B -m unittest tests.cloud.test_trial_input_adapter && \
     python -m unittest tools.backtest.tests.test_sector_relative_performance && \
     python -m unittest tools.strategy.tests.test_strategy_cli.ProvisionalLifecycleTests && \
     python -m unittest tools.backtest.tests.test_institutional_global_intraday && \
@@ -145,6 +142,7 @@ RUN (cd /wheelhouse && sha256sum --check /wheelhouse.sha256) && \
 FROM --platform=$TARGETPLATFORM node:24.14.0-bookworm-slim@sha256:d8e448a56fc63242f70026718378bd4b00f8c82e78d20eefb199224a4d8e33d8 AS codex-deps
 
 ARG CODEX_VERSION=0.149.1
+ARG TARGETARCH
 RUN npm install --global --ignore-scripts "@openai/codex@${CODEX_VERSION}" && \
     npm install --global --ignore-scripts "@openai/codex-responses-api-proxy@${CODEX_VERSION}" && \
     codex-responses-api-proxy --help >/dev/null && \
@@ -152,10 +150,15 @@ RUN npm install --global --ignore-scripts "@openai/codex@${CODEX_VERSION}" && \
 # The npm launchers only dispatch official native executables. Preserve the
 # complete Codex resource layout, but keep Node's bundled libraries out of the
 # service image. Resolve the platform package exactly as the npm launcher does.
-RUN native_root=$(node -p "require('path').join(require('path').dirname(require.resolve('@openai/codex-linux-arm64/package.json', {paths: ['/usr/local/lib/node_modules/@openai/codex']})), 'vendor/aarch64-unknown-linux-musl')") && \
+RUN case "$TARGETARCH" in \
+      amd64) codex_package=codex-linux-x64; native_triple=x86_64-unknown-linux-musl ;; \
+      arm64) codex_package=codex-linux-arm64; native_triple=aarch64-unknown-linux-musl ;; \
+      *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 2 ;; \
+    esac && \
+    native_root=$(node -p "require('path').join(require('path').dirname(require.resolve('@openai/${codex_package}/package.json', {paths: ['/usr/local/lib/node_modules/@openai/codex']})), 'vendor/${native_triple}')") && \
     install -d /out && \
     cp -a "$native_root" /out/codex && \
-    install -m 0755 /usr/local/lib/node_modules/@openai/codex-responses-api-proxy/vendor/aarch64-unknown-linux-musl/codex-responses-api-proxy/codex-responses-api-proxy /out/codex-responses-api-proxy && \
+    install -m 0755 "/usr/local/lib/node_modules/@openai/codex-responses-api-proxy/vendor/${native_triple}/codex-responses-api-proxy/codex-responses-api-proxy" /out/codex-responses-api-proxy && \
     test -x /out/codex/bin/codex-code-mode-host && \
     test -x /out/codex/codex-resources/bwrap && \
     test -x /out/codex/codex-resources/zsh/bin/zsh && \
@@ -206,8 +209,6 @@ COPY --chown=aiql:aiql tools ./tools
 COPY --chown=aiql:aiql strategies ./strategies
 COPY --chown=aiql:aiql workspace ./workspace
 COPY --chown=aiql:aiql rules ./rules
-COPY --chown=aiql:aiql tests/cloud/test_trial_input_adapter.py ./tests/cloud/test_trial_input_adapter.py
-COPY --chown=root:root deploy/host/aiql-paper-tools ./deploy/host/aiql-paper-tools
 COPY --chown=root:root scripts/check-paper.py ./scripts/check-paper.py
 COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/snapshot_worker.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/
 COPY --from=host-python-deps --chown=root:root /wheelhouse/ /opt/aiql/host-broker/wheelhouse/

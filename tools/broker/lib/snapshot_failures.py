@@ -6,10 +6,15 @@ FAILURE_STAGES = {
     "orders_normalize", "margin", "positions_read", "positions_normalize",
     "snapshot_build", "artifact_write",
 }
-# Names and meanings from the pinned Shioaji 1.7.3 exception interface. Never
-# classify by provider message text, which can contain credentials or accounts.
+# Names and meanings from the pinned Shioaji 1.7.7 exception interface (the
+# names 1.7.3 had are all still raised; 1.7.7 adds ShioajiConnectionError and
+# ShioajiPermissionError, the latter raised when the SDK's local contract cache
+# directory is not writable, a host I/O problem rather than an access
+# rejection). Never classify by provider message text, which can contain
+# credentials or accounts.
 SDK_ERRORS = {
-    "ShioajiTimeoutError": ("timeout", None),
+    "ShioajiTimeoutError": ("timeout", None), "ShioajiConnectionError": ("connection", None),
+    "ShioajiPermissionError": ("local_io", None),
     "AuthError": ("authentication", None), "TokenError": ("authentication", 401),
     "CaError": ("permission", None), "CaExpiredError": ("permission", None),
     "CaPasswordError": ("permission", None), "AccountNotSignError": ("permission", None),

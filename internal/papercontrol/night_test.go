@@ -85,7 +85,7 @@ func (p *nightFixture) mutateSignal(change func(map[string]any)) {
 	p.raw = recoveryCanonical(v)
 }
 func (p *nightFixture) run(command Command) (CommandResult, bool) {
-	if command.Name == p.c.cfg.Tools && len(command.Args) > 0 && command.Args[0] == "night-signal" {
+	if command.Name == adapterTool && len(command.Args) > 0 && command.Args[0] == "night-signal" {
 		p.producerCalls++
 		if p.f.locks.held[filepath.Join(p.c.cfg.StateDir, "agent-paper-safety.lock")] > 0 {
 			p.t.Fatal("night Tool held safety mutex")
@@ -297,7 +297,7 @@ func TestNightRehearsalPublicDateWindowRemainsBounded(t *testing.T) {
 			f := newDecisionFixture(t)
 			calls := 0
 			f.c.cfg.Runner = recoveryTestRunner(func(_ context.Context, command Command) (CommandResult, error) {
-				if command.Name != f.c.cfg.Tools || len(command.Args) != 2 || command.Args[0] != "rehearse-night" {
+				if command.Name != adapterTool || len(command.Args) != 2 || command.Args[0] != "rehearse-night" {
 					t.Fatal("unexpected rehearsal capability", command)
 				}
 				calls++

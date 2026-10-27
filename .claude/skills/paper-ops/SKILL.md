@@ -21,7 +21,7 @@ effort: xhigh
 | 情況 | 走法 |
 | --- | --- |
 | 首次單日、固定單一策略日常 Experimental Paper，或 `rules/experimental-paper-fast-path.md` 定義的有界 Paper 策略名單 | `rules/experimental-paper-entry.md` 的五條安全線、受影響核心安全測試、一次同 Runtime 零委託演練。不加 Frozen QA Plan、獨立 Operational QA 或 Canary 天數 |
-| 既有範圍內的有界修復（fast-path「既有範圍內的有界修復」全部條件成立） | 目標回歸、下表的獨立檢查、最終 exact image／Context 在正式 AWS 控制面零交易演練。不宣稱 `operational_ready` |
+| 既有範圍內的有界修復（fast-path「既有範圍內的有界修復」全部條件成立） | 目標回歸、下表的獨立檢查、最終 exact image／Context 在 Paper 主機的同 Runtime 零交易演練（`rehearse`）。不宣稱 `operational_ready` |
 | 不符合上兩列，且命中 [operational-release.md](references/operational-release.md)「何時適用」任一條件（觸發與排除條件只在該處維護） | 受影響範圍的完整 Operational Release 與獨立 QA，見同一份 reference；事前 QA 計畫目前沒有可用格式，該步驟一律 fail closed |
 
 - 無法證明仍在原批准契約內，就不是有界修復，回到完整 Operational Release。標成「修 bug」不代表符合。
@@ -41,7 +41,7 @@ effort: xhigh
 | Go Paper 首次接手 | 寫程式那個 session 以外的檢查：Owner 本人，或 Owner 另外啟動的獨立審查（例如 `/code-review ultra`） |
 | 任何 Live 相關工作 | 同上；Live 最終批准由 Owner 親自執行 |
 | 其他變更（文件、測試、一般程式與工具） | 目標測試，不另找審查 |
-| 單日 Trial 候選（`ops paper-trial prepare --builder … --qa-owner …`） | `--builder` 填建置候選的 session；`--qa-owner` 填實際核對 `paper-candidate-verify` 六情境結果並執行 `qa-finalize` 的一方：`safety-reviewer`（附其審查紀錄）或 Owner 本人。只把同一 session 換個名稱填入不算獨立 |
+| 單日 Trial 候選（`ops paper-trial prepare --builder … --qa-owner …`） | `--builder` 填建置候選的 session；`--qa-owner` 填實際核對 `aiql-agent-paper verify-trial-candidate` 六情境結果並執行 `finalize-trial-candidate` 的一方：`safety-reviewer`（附其審查紀錄）或 Owner 本人。只把同一 session 換個名稱填入不算獨立 |
 
 - 交給 `safety-reviewer` 的只有：diff 範圍、目標與完成條件、已跑測試的原始結果。不得替它選結論、降低門檻或要求忽略失敗情境。
 - 同一 session 自己重看不算獨立；檢查者不得檢查自己寫的程式。
@@ -56,7 +56,7 @@ effort: xhigh
 3. 部署成功與部署回滾都適用。除非 Owner 明確要求保持暫停，不得把 Paper 留在 `disabled`／`inactive`，也不得把重新啟用交給下一個 session 或下一個交易日。
 4. 不得盲目越過安全暫停：Broker、Risk、委託、部位、歸零或對帳任一安全終態不明時，Paper 保持暫停，先完成 Snapshot、Reconciliation、Recovery Gate 與必要的 Owner 批准；安全恢復後仍回到原任務完成恢復。
 
-記錄與恢復已由 Go 編排器執行（`internal/papercontrol` 的 `migration.go`、`deployment_upgrade.go`、`deployment_release.go`、`switch.go`、`deployment_recover.go`）：已知失敗時恢復暫停前的原 snapshot；Migrate 與 Trial switch 成功時啟用目標 Release 的完整 timer set，不看暫停前的 `paper_was_active`；成對 Upgrade 則在原本未啟用時保持暫停。成功的 Migrate 與原本在跑的 Upgrade 都不恢復 review timer，要另經 `paper-review-enable`；終態不明時保留 pending 與 Recovery Gate，只能由正式恢復入口收尾，而且結果一律是 paused，`paper_was_active=true` 時仍須在同一任務內完成 resume。精確行為、`KeepPaused` 的限制，以及 Paper 原本在跑而 Owner 要求部署後保持暫停時的入口，以 `.claude/rules/paper-runtime.md`「計畫性暫停與恢復」為準。Agent 的責任是核對它的輸出是否達到上述終態，不另寫一套。
+記錄與恢復已由 Go 編排器執行（`internal/papercontrol` 的 `migration.go`、`deployment_upgrade.go`、`deployment_release.go`、`switch.go`、`deployment_recover.go`）：已知失敗時恢復暫停前的原 snapshot；Migrate 與 Trial switch 成功時啟用目標 Release 的完整 timer set，不看暫停前的 `paper_was_active`；成對 Upgrade 則在原本未啟用時保持暫停。成功的 Migrate 與原本在跑的 Upgrade 都不恢復 review timer，要另經 `review-enable`；終態不明時保留 pending 與 Recovery Gate，只能由正式恢復入口收尾，而且結果一律是 paused，`paper_was_active=true` 時仍須在同一任務內完成 resume。精確行為、`KeepPaused` 的限制，以及 Paper 原本在跑而 Owner 要求部署後保持暫停時的入口，以 `.claude/rules/paper-runtime.md`「計畫性暫停與恢復」為準。Agent 的責任是核對它的輸出是否達到上述終態，不另寫一套。
 
 ## 恢復時不補跑
 
@@ -72,11 +72,13 @@ effort: xhigh
 3. 已實際啟動
 4. 完整交易日已完成
 
+`migrate-daily` 成功並以 `status` 核對後，更新 `workspace/releases/paper-current.yaml` 並 commit、push（欄位與來源見 `deploy` skill「發布流程」第 5 點）；它只是指標，不是權限，也不取代 `paper-status`。
+
 ## Paper 權限邊界
 
 - Agent 可自主啟用、暫停、替換與淘汰 Experimental Paper 策略，以及跨 Session 持倉的條件，以 `rules/strategy-lifecycle.md` 為準；跨 Session 自主權不是通用豁免，缺少該策略版本的跨 Session 規則與證據時維持原歸零邊界。擴大商品、Session、硬上限、Paper／Live 權限屬 Owner 決定（`rules/decision-change-control.md`）。
-- 會改變 Paper 狀態的 cloud-operations dispatch（啟用、切換、安裝、遷移、恢復）由 guard 與 settings 要求 Owner 確認：先寫出精確指令與預期結果。降低風險的動作走 guard 的 reduce-only 快速通道，不等確認。
-- 正式 Runtime 發布交給 Owner 的 `/deploy`，本 skill 不自行發布。控制面入口、timer 與參數以 `docs/operations/aws-cloud-runtime.md` 為準。
+- 會改變 Paper 狀態的主機動作（啟用、切換、安裝、遷移、恢復）由 Owner 在主機執行：Agent 碰不到主機，先寫出精確指令與預期結果。降低風險的 `aiql-agent-paper safe-close`／`deactivate` 不等任何確認或其他步驟。
+- 正式 Runtime 發布交給 Owner 的 `/deploy`，本 skill 不自行發布。主機動作、timer 與參數以 `docs/operations/local-paper-host.md` 為準。
 
 ## 完成回報
 

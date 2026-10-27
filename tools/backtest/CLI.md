@@ -2,7 +2,7 @@
 
 ## 持久研究試驗摘要
 
-AWS Development 的 `backtest run` 將成功與完整性失敗 Run 的最小摘要追加至 `/var/lib/aiql/research-trials.sqlite3`，與可丟棄的回測明細分開。它不寫 Paper／Live 資料庫、不改策略狀態。保存失敗會明確失敗回報，既有 Run 不覆寫。本機探索預設不建立永久 SQLite；`--trial-ledger <path>` 只用於有界、工作後移除的 QA。
+Development 的 `backtest run` 將成功與完整性失敗 Run 的最小摘要追加至 `/var/lib/aiql/research-trials.sqlite3`，與可丟棄的回測明細分開。它不寫 Paper／Live 資料庫、不改策略狀態。保存失敗會明確失敗回報，既有 Run 不覆寫。本機探索預設不建立永久 SQLite；`--trial-ledger <path>` 只用於有界、工作後移除的 QA。
 
 - `backtest trial-history --import-existing [--dry-run] [--trial-ledger <QA path>]`：匯入目前仍存在的 Run 摘要，不重跑回測、不修改來源。
 - `backtest trial-history --run <reference-run> --as-of <ISO-8601 with timezone> [--trial-ledger <QA path>]`：跨版本查同一家族、同期間、商品與成本條件的已記錄試驗。
@@ -63,7 +63,7 @@ Coverage SHA完全相符時，Diagnostic才會輸出high／low下一日盤direct
 range的中位數差。兩個命令都禁止策略報酬、PnL、成本、勝率、Sharpe、方向、部位與Signal，也不會
 建立Strategy、Paper、Risk、Broker、Automation、Deployment或Live效果。
 
-`export` 是 AWS Development Qualification Artifact 的唯讀取回介面。它只接受正式的
+`export` 是 Development Qualification Artifact 的唯讀取回介面。它只接受正式的
 `bt-` 加 20 位十六進位 Run ID，只能讀取 `workspace/backtests/runs/` 內身分相符且
 `execution_status: completed` 的 JSON。輸出是固定 12,000 字元分段的 deterministic
 `gzip+base64`，每段包含原始檔 SHA-256、完整編碼 SHA-256、分段 SHA-256、分段序號與總段數；
@@ -335,7 +335,7 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   final-holdout config開啟2025-08-20至2026-08-19；兩種結果都只供研究，不直接授予資格。
   `tmf-twse-sector-relative-strength-sideway-reversal-intraday` 是獨立TMF移植版本：訊號仍使用相同官方
   類股資料與前一完成TX Regime，執行改為同契約TMF隔日open、380點保護停損或close，成本固定6／8
-  點每邊。它只供本機淘汰與AWS Development重跑；未完成Signal Runtime與Paper Release前不得進Paper。
+  點每邊。它只供本機淘汰與Development重跑；未完成Signal Runtime與Paper Release前不得進Paper。
 - `tx-twse-sector-five-day-leadership-sideway-continuation-intraday` 是 research-only Engine。它使用同一份
   TWSE 官方電子類與金融保險類報酬指數，比較訊號日與前四個完整觀察所形成的五觀察累積報酬；電子
   嚴格領先計為下一日多方，金融嚴格領先計為下一日空方。只計前一完成 Regime 為 Sideway Low／Normal、
@@ -481,7 +481,7 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 持倉綁定進場時的明確契約，不得換約替代；以回到 SMA20、2 ATR 停損、Regime／趨勢失效、主力契約改變、到期安全或最多 10 個交易日退出。
 - armed 或持倉退出當期不得重新進場；樣本結束必須取消 armed 或以原明確契約平倉。
 - 結果保存 armed／確認／取消、逐期狀態、完整往返、成本、到期與禁止 Regime 曝險的完整性證據。
-- 此 Engine 只為一份已凍結假說提供可否證的歷史探索，不建立 Strategy Library、Paper、Risk、Broker、Automation、AWS Runtime 或 Live 權限。
+- 此 Engine 只為一份已凍結假說提供可否證的歷史探索，不建立 Strategy Library、Paper、Risk、Broker、Automation、Runtime 或 Live 權限。
 
 `tx-sideway-mean-reversion` 額外契約：
 
@@ -647,7 +647,7 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
   才允許下一完整 TX 日盤做多；其他 Regime 與條件不符時保持現金。
 - 執行契約固定為訊號日明確 near 契約；次日換月或到期不安全時持有現金。有效部位只使用次日日盤
   open 到 close，進出各扣一個 outright side 成本，收盤後固定歸零。
-- 本地結果只供探索與淘汰。進入正式 Strategy Library 或 Experimental Paper 前，仍須在 AWS Development
+- 本地結果只供探索與淘汰。進入正式 Strategy Library 或 Experimental Paper 前，仍須在 Development
   以相同凍結資料契約重跑；此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
 
 `tx-taiwan-top10-turnover-concentration-intraday` 是 Research Hypothesis 專用的成交集中延續計算器：
@@ -659,7 +659,7 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
   次日做多，Bear 下跌次日做空；Sideway、uncertain 與方向衝突都保持現金。
 - 執行契約固定為訊號日明確 near 契約；次日換月或到期不安全時持有現金。有效部位只使用次日日盤
   open 到 close，進出各扣一個 outright side 成本，收盤後固定歸零。
-- 本地結果只供探索與淘汰。進入正式 Strategy Library 或 Experimental Paper 前，仍須在 AWS Development
+- 本地結果只供探索與淘汰。進入正式 Strategy Library 或 Experimental Paper 前，仍須在 Development
   以相同凍結資料契約重跑；此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
 
 `tx-taiwan-day-trading-breadth-overheat-reversal-intraday` 是 Research Hypothesis 專用的當沖過熱反轉計算器：
@@ -672,7 +672,7 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 執行契約固定為訊號日明確 near 契約；次日換月或到期不安全時持有現金。有效部位只使用次日日盤
   open 到 close，進出各扣一個 outright side 成本，收盤後固定歸零。
 - Artifact 保存完整往返交易、成本後績效與各 Regime 分解。本地結果只供探索與淘汰；進入正式
-  Strategy Library 或 Experimental Paper 前，仍須在 AWS Development 以相同凍結資料契約重跑。
+  Strategy Library 或 Experimental Paper 前，仍須在 Development 以相同凍結資料契約重跑。
   此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
 
 `tx-taiwan-gap-rejection-breadth-intraday` 是 Research Hypothesis 專用的全市場缺口收回計算器：
@@ -685,7 +685,7 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 執行契約固定為訊號日明確 near 契約；次日換月、跨過長假或到期不安全時持有現金。有效部位
   只使用次日日盤 open 到 close，進出各扣一個 outright side 成本，收盤後固定歸零。
 - Artifact 保存完整往返交易、成本後績效、最佳交易剔除結果與各 Regime 分解。本地結果只供探索與
-  淘汰；進入正式 Strategy Library 或 Experimental Paper 前，仍須在 AWS Development 以相同凍結
+  淘汰；進入正式 Strategy Library 或 Experimental Paper 前，仍須在 Development 以相同凍結
   資料契約重跑。此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
 
 `tx-foreign-positioning-agreement-multiday` 是 Coverage-only 的外資期貨／選擇權同向多日計算器：
@@ -725,7 +725,7 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
   Bear 與 High 時，才允許下一完整 TX 日盤做空；其他市場狀態都保持現金。
 - 執行契約固定為訊號日明確 near 契約；次日換月或到期不安全時持有現金。有效部位只使用次日日盤
   open 到 close，進出各扣一個 outright side 成本，收盤後固定歸零。
-- 本地結果只供探索與淘汰。進入正式 Strategy Library 或 Experimental Paper 前，仍須在 AWS Development
+- 本地結果只供探索與淘汰。進入正式 Strategy Library 或 Experimental Paper 前，仍須在 Development
   以相同凍結資料契約重跑；此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
 
 `tx-prior-day-session-feature-intraday` 是刻意受限的探索計算器：

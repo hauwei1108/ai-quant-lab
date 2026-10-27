@@ -347,7 +347,11 @@ func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnap
 	if r.cache.hooks.project != nil {
 		r.cache.hooks.project()
 	}
-	snapshot, err := r.assembleSnapshot(ctx, source, gen.chain.valid, gen.warnings(), mutable, operationAvailable, operationWarnings)
+	chainValid, runtimeWarnings := gen.chain.valid, gen.warnings()
+	if runtimeRecordedInvalid(r.runtimeDBPath) {
+		chainValid, runtimeWarnings = false, appendUnique(runtimeWarnings, "runtime_event_chain_invalid")
+	}
+	snapshot, err := r.assembleSnapshot(ctx, source, chainValid, runtimeWarnings, mutable, operationAvailable, operationWarnings)
 	if err != nil {
 		return evidenceSnapshot{}, nil, err
 	}

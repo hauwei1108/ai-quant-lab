@@ -34,12 +34,13 @@ func writeRuntimeContext(t *testing.T, runtimePath, content string) {
 	}
 }
 
-const statusImage = "123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/aiql-paper@sha256:" + "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+const statusImage = "sha256:" + "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
 
 // TestStatusIdentity: the runtime context binds the release (missing,
 // oversized, invalid and Live contexts do not), the release state comes from
-// its row, digests lose their repository, and corroboration needs the
-// release row, the ledger and a worker receipt to agree.
+// its row, the image is the local image ID (a registry reference binds none),
+// and corroboration needs the release row, the ledger and a worker receipt to
+// agree.
 func TestStatusIdentity(t *testing.T) {
 	for name, test := range map[string]struct {
 		content string
@@ -92,6 +93,12 @@ func TestStatusIdentity(t *testing.T) {
 	if valueOrEmpty(image.BoundDigest) != digest || valueOrEmpty(image.RecordedDigest) != digest || valueOrEmpty(image.RecordedSource) != "decision_worker_receipt" {
 		t.Fatalf("image %+v", image)
 	}
+	// A registry reference is not an image identity any more: it binds nothing.
+	writeRuntimeContext(t, f.runtimePath, `{"operational_release_id":"`+ledgerWriterRelease+`","exact_image_digest":"example/aiql@`+statusImage+`","mode":"paper"}`)
+	if registry := statusOf(t, reader).Identity.PaperImage; registry.BoundDigest != nil {
+		t.Fatalf("a registry reference was bound as the image: %+v", registry)
+	}
+	writeRuntimeContext(t, f.runtimePath, `{"operational_release_id":"`+ledgerWriterRelease+`","exact_image_digest":"`+statusImage+`","mode":"paper"}`)
 	encoded := string(encodeJSONWithoutHTML(value))
 	if strings.Contains(encoded, "dkr.ecr") || strings.Contains(encoded, "123456789012") || strings.Contains(encoded, "manifest") {
 		t.Fatalf("status leaked a repository, account or manifest path: %s", encoded)

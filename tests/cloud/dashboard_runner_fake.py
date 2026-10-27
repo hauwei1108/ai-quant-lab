@@ -19,20 +19,15 @@ def done(code=0, value=""):
     raise SystemExit(code)
 
 
-if name == "aiql-host":
-    if args == ["container-name", "paper"]:
-        done(value="aiql-operational")
+if name == "aiql-agent-paper":
     if args == ["configuration-mounts"]:
+        # The Go control plane streams its events first and ends with the result.
+        print(json.dumps({"stage": "host.control", "status": "observed", "occurred_at": "2026-10-23T09:00:00+08:00"}))
         if state.get("configuration_fails"):
-            done(1)
-        done(value="/srv/aiql/paper/configuration/strategies|/opt/aiql/strategies")
+            done(1, json.dumps({"status": "error", "error_code": "paper_configuration_pointer_changed", "transaction_authority": False, "live_effect": "none"}))
+        mounts = state.get("configuration_mounts", [{"source": "/srv/aiql/paper/configuration/strategies", "target": "/opt/aiql/strategies"}])
+        done(value=json.dumps({"status": "ok", "mounts": mounts, "transaction_authority": False, "live_effect": "none"}))
     done(2)
-
-if name == "aws":
-    if state.get("aws_fails"):
-        print("An error occurred (AccessDeniedException) when calling the GetSecretValue operation", file=sys.stderr)
-        done(255)
-    done(value='{"google_client_id":"id","google_client_secret":"fixture-secret","allowed_email":"owner@example.test"}')
 
 if name == "docker":
     action = args[0]

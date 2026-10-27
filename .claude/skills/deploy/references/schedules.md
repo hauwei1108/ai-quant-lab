@@ -1,6 +1,6 @@
 # Paper 排程變更
 
-Paper 的排程是 AWS systemd timers，由 `internal/paperday` 從版本化的 day plan YAML 產生（`Plan.Timers()`），隨 Paper Release 安裝到 Host。排程是一項可驗證的營運能力，不是單一 timer 設定；timer `enabled`／`active` 或 Plan 雜湊一致，只代表設定狀態，不代表 Scheduler 已執行，也不代表投資流程、Paper 或 Live 已通過。
+Paper 的排程是 Paper 主機的 systemd timers，由 `internal/paperday` 從版本化的 day plan YAML 產生（`Plan.Timers()`），隨 Host 控制包（`scripts/build-host-control.py` 建置、`install-control` 安裝）帶到主機，不隨 Runtime 映像。新的 day plan 要同時更新 Host 控制包。排程是一項可驗證的營運能力，不是單一 timer 設定；timer `enabled`／`active` 或 Plan 雜湊一致，只代表設定狀態，不代表 Scheduler 已執行，也不代表投資流程、Paper 或 Live 已通過。
 
 ## 授權
 
@@ -10,7 +10,7 @@ Paper 的排程是 AWS systemd timers，由 `internal/paperday` 從版本化的 
 
 ## 事實來源
 
-變更前讀：活動 Operating Scope、Task Context、Automation Contract（`workspace/automation/contracts/`）、day plan（`workspace/automation/definitions/` 下的 `*day-plan*.yaml`）、`tools/REGISTRY.yaml` 的 `automations`，以及目前 timer 的實際狀態（`paper-status`）。
+變更前讀：活動 Task Context、Automation Contract（`workspace/automation/contracts/`）、day plan（`workspace/automation/definitions/` 下的 `*day-plan*.yaml`；現行是 `paper-day-plan-3.0.0.yaml`，Trial 另有自己的 day plan），以及目前 timer 的實際狀態（`paper-status`）。
 
 Day plan 決定：時區 `Asia/Taipei`、各階段的 `due_at`／`deadline_at`、session 開始與停損輪詢、主要歸零與獨立安全時間、安全截止、`missed_schedule_backfill`、安全終態不明時的處置與 watchdog 間隔。
 
@@ -29,7 +29,7 @@ Day plan 決定：時區 `Asia/Taipei`、各階段的 `due_at`／`deadline_at`�
 1. 新增一個版本號更高的 day plan 檔，不就地修改已被綁定的版本。照既有 day plan 在 `.gitattributes` 加 `-text`，避免 Windows 換行改變雜湊。
 2. 用 `git grep <舊 plan 路徑>` 找出所有綁定並一起更新：`internal/paperday/plan.go` 的路徑常數、`tools/ops/lib/daily_release.py`、`tools/REGISTRY.yaml` 的 `day_plan`／`day_plan_sha256` 與相關 Contract。重算所有受影響的 SHA-256。
 3. 改 decision prompt（`workspace/automation/prompts/`）時同樣新增版本並更新綁定。Prompt 只描述 Agent 工作與安全流程，不放投資判斷；必須寫明逾時、缺證據、資料過期或控制面 `unknown` 時 fail closed，禁止補造歷史、直接 SQL、未批准的 Live、秘密與 `.env`。
-4. 更新並執行 timer 產生測試：`go test ./internal/paperday/...`（`TestTimersAreRenderedFromPlan`），以及受影響的 `tests/cloud/test_daily_release.py` 與 `python -B scripts/check-paper.py --json`。
+4. 更新並執行 timer 產生測試：`go test ./internal/paperday/...`（`TestTimersAreRenderedFromPlan`），以及受影響的 `tests/cloud/test_deployment_contract.py`、`tests/cloud/test_agent_paper_operational_day.py` 與 `python -B scripts/check-paper.py --json`。
 5. 依 Paper Release 發布（`/deploy`）。不在 Host 上手動改 timer。
 6. 發布後用 `paper-status` 核對完整 timer set 的狀態與 service 結果。第一次真實觸發發生前，Scheduler 執行結果是 `not_observed`。
 

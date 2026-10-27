@@ -25,6 +25,14 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 	}
 	count := func(n int) bool { return len(values) == n }
 	switch action {
+	case "refresh-secrets":
+		// Runs from aiql-boot-secrets.service before docker and the Host Broker
+		// start, and by the Owner after changing a secret file. It takes no
+		// control lock and ignores a Recovery Gate because it only rewrites the
+		// tmpfs secret copies, never a Gate, timer or image.
+		if count(0) {
+			return RefreshSecrets(c.cfg)
+		}
 	case "portfolio-tick":
 		if count(0) {
 			return c.Tick(ctx)
@@ -81,7 +89,7 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(1) {
 			return c.RecoveryOrder(ctx, values[0])
 		}
-	case "release", "recover-release", "authorize-paper-image", "update-selector", "select-strategy":
+	case "release", "recover-release", "update-selector", "select-strategy":
 		if count(1) {
 			d, err := NewDeployment(c.cfg)
 			if err != nil {
@@ -92,8 +100,6 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 				return d.Release(ctx, values[0])
 			case "recover-release":
 				return d.RecoverRelease(ctx, values[0])
-			case "authorize-paper-image":
-				return d.AuthorizeImage(ctx, values[0])
 			case "update-selector":
 				return d.UpdateSelector(ctx, values[0])
 			default:
@@ -239,11 +245,6 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 			_, err := c.capability(ctx, "prepare-input", 4*time.Minute, values[0], "/var/lib/aiql/agent-paper-runtime-context.json", filepath.Join(c.cfg.Root, "paper/workspace/automation/agent-paper-inbox"))
 			return c.outcome(action, "completed", "", Binding{}), err
 		}
-	case "upload-logs":
-		if count(0) {
-			_, err := c.capability(ctx, "upload-logs", 25*time.Second)
-			return c.outcome(action, "completed", "", Binding{}), err
-		}
 	case "notify":
 		if count(2) {
 			return c.Notify(ctx, values[0], values[1])
@@ -251,6 +252,107 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 	case "alert":
 		if count(1) && recoveryHas([]string{"premarket", "intraday", "session", "eod", "review"}, values[0]) {
 			return c.Alert(ctx, values[0])
+		}
+	case "heal":
+		if count(0) {
+			return c.Heal(ctx)
+		}
+	case "install-host-broker":
+		if count(1) {
+			return c.hostBrokerCommand(ctx, values[0])
+		}
+	case "validate-shioaji":
+		if count(1) {
+			return c.shioajiValidationCommand(ctx, values[0])
+		}
+	case "bootstrap":
+		// The Owner's first install on a prepared host: `bootstrap <image>
+		// <daily-context-path>`. The first daily Context is required: every
+		// later candidate derives its scope and validity from the active one,
+		// and bootstrap refuses a host that already has a Paper, so a host
+		// installed without it could never be activated.
+		if count(2) {
+			if values[1] == "" {
+				return nil, fail("bootstrap_context_required")
+			}
+			unlock, err := c.recovery.lock(ctx, "control.lock")
+			if err != nil {
+				return nil, err
+			}
+			defer unlock()
+			return Bootstrap(ctx, c.cfg, values[0], values[1])
+		}
+		if count(1) {
+			return nil, fail("bootstrap_context_required")
+		}
+	case "logs":
+		if count(2) {
+			return c.ContainerLogs(ctx, values[0], values[1])
+		}
+	case "start":
+		if count(1) {
+			return c.ContainerStart(ctx, values[0])
+		}
+	case "stop":
+		if count(1) {
+			return c.ContainerStop(ctx, values[0])
+		}
+	case "run-tool":
+		if count(1) {
+			return c.RunTool(ctx, values[0])
+		}
+	case "run-host-tool":
+		if count(1) {
+			return c.RunHostTool(ctx, values[0])
+		}
+	case "release-development", "release-dashboard", "verify-runtime":
+		if count(1) {
+			d, err := NewDeployment(c.cfg)
+			if err != nil {
+				return nil, err
+			}
+			switch action {
+			case "release-development":
+				return d.ReleaseDevelopment(ctx, values[0])
+			case "release-dashboard":
+				return d.ReleaseDashboard(ctx, values[0])
+			default:
+				return d.VerifyRuntime(ctx, values[0])
+			}
+		}
+	case "verify-trial-candidate":
+		if count(1) {
+			d, err := NewDeployment(c.cfg)
+			if err != nil {
+				return nil, err
+			}
+			return d.VerifyTrialCandidate(ctx, values[0])
+		}
+	case "finalize-trial-candidate":
+		if count(3) {
+			d, err := NewDeployment(c.cfg)
+			if err != nil {
+				return nil, err
+			}
+			return d.FinalizeTrialCandidate(ctx, values[0], values[1], values[2])
+		}
+	case "stage-live", "configuration-mounts":
+		if count(0) {
+			d, err := NewDeployment(c.cfg)
+			if err != nil {
+				return nil, err
+			}
+			if action == "stage-live" {
+				return d.StageLive(ctx)
+			}
+			return d.ConfigurationMounts()
+		}
+	case "acknowledge-alerts":
+		if count(0) {
+			return c.AcknowledgeAlerts(ctx, "")
+		}
+		if count(1) {
+			return c.AcknowledgeAlerts(ctx, values[0])
 		}
 	}
 	return nil, fail("control_arguments_invalid")
