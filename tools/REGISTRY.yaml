@@ -2545,7 +2545,7 @@ tools:
       secrets_allowed: false
     commands:
       - health
-      - db init|status|migrate|verify
+      - db init|status|verify
       - contract derive
       - release create|amend-draft-bindings|diff|freeze|verify|authorize-pre-canary-smoke|activate-canary|activate-experimental-paper|promote-operational-ready|retire
       - cycle open|status|readiness|finalize

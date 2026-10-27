@@ -1648,6 +1648,28 @@ class OpsCliTests(unittest.TestCase):
             )
         )
 
+    def test_db_init_never_migrates_an_existing_store(self):
+        unchanged = OPS.command_db_init(Namespace(db=str(self.db)))
+        self.assertFalse(unchanged["created"])
+        self.assertEqual(unchanged["applied_migrations"], [])
+        (self.migrations / "999_pending.sql").write_text(
+            "CREATE TABLE pending_only (id INTEGER PRIMARY KEY);\n", encoding="utf-8"
+        )
+        with self.assertRaises(OPS.CliError) as raised:
+            OPS.command_db_init(Namespace(db=str(self.db)))
+        self.assertEqual(raised.exception.error_code, "schema_migration_owned_by_runtime")
+        with OPS.connect(self.db) as connection:
+            self.assertIsNone(
+                connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='pending_only'"
+                ).fetchone()
+            )
+            self.assertIsNone(
+                connection.execute(
+                    "SELECT 1 FROM schema_migrations WHERE version=999"
+                ).fetchone()
+            )
+
     def test_db_pragmas_schema_and_release_drift(self):
         verified = OPS.command_db_verify(Namespace(db=str(self.db)))
         self.assertTrue(verified["passed"])

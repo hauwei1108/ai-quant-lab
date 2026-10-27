@@ -17,6 +17,15 @@ import (
 
 var containerWorkspaceMounts = []string{"data", "risk", "execution", "broker", "automation", "qa"}
 
+// The Dashboard read API socket: the Paper container serves it in
+// <paper>/read-api, and the Dashboard container mounts that directory
+// read-only instead of the Runtime store.
+const (
+	paperReadAPIDirectory = "read-api"
+	paperReadAPIMount     = "/run/aiql-read-api"
+	paperReadAPISocket    = "dashboard.sock"
+)
+
 func containerName(cfg Config, environment string) (string, error) {
 	switch environment {
 	case "paper":
@@ -96,7 +105,10 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 	containerEnvironment, restart, memory := environment, "no", "1200m"
 	switch environment {
 	case "paper":
-		containerEnvironment, restart, memory = "operational", "unless-stopped", "512m"
+		// 768m: the trading processes' 512m plus the Dashboard read API
+		// (GOMEMLIMIT 192MiB), which runs here beside its store and is the
+		// first process the kernel reclaims (cmd/quant-cloud-runtime/read_api.go).
+		containerEnvironment, restart, memory = "operational", "unless-stopped", "768m"
 		if !configurationOnly {
 			if err := requireShioajiCopies(d.cfg); err != nil {
 				return err
@@ -106,6 +118,11 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 			}
 		}
 		mounts = append(mounts, "--mount", "type=bind,source="+filepath.Dir(broker.socket)+",target=/run/aiql-broker,readonly")
+		readAPI := filepath.Join(base, paperReadAPIDirectory)
+		if err := ownedDirectory(base, readAPI, 0o750, runtimeImageUID, runtimeImageUID); err != nil {
+			return fail("paper_read_api_storage_unavailable")
+		}
+		mounts = append(mounts, "--mount", "type=bind,source="+readAPI+",target="+paperReadAPIMount, "--env", "AIQL_READ_API_SOCKET="+paperReadAPIMount+"/"+paperReadAPISocket)
 		selectorMount, err := d.selectorMount(base)
 		if err != nil {
 			return err

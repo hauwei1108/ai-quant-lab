@@ -10,11 +10,18 @@ import (
 // Research summaries remain separate from all Paper/Live performance metrics.
 // This reader neither creates the source database nor upgrades any strategy.
 func (r *Reader) researchTrials(ctx context.Context) ResearchView {
+	return readResearchTrials(ctx, r.mode, r.researchDBPath)
+}
+
+// readResearchTrials is shared by the Reader and the Dashboard-side
+// RemoteReadAPI, which owns the research mount when the Paper container
+// serves the rest.
+func readResearchTrials(ctx context.Context, mode Mode, path string) ResearchView {
 	result := ResearchView{Status: "unavailable", Trials: []ResearchTrial{}}
-	if r.mode != ModePaper || r.researchDBPath == "" {
+	if mode != ModePaper || path == "" {
 		return result
 	}
-	db, err := openReadOnly(ctx, r.researchDBPath)
+	db, err := openReadOnly(ctx, path)
 	if err != nil {
 		return result
 	}

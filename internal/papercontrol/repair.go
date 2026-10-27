@@ -3,18 +3,14 @@ package papercontrol
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 const repairReview = "aiql-daily-review.timer"
@@ -311,34 +307,19 @@ func repairStrategies(root string, program recoveryObject, candidate bool) (reco
 	}
 	return out, nil
 }
+
+// repairLedger reads the current Portfolio ledger from its owner, the Paper
+// container; the Host never opens the Runtime store itself
+// (workspace/plans/2026-10-27-storage-single-owner.md).
 func (r *Recovery) repairLedger(ctx context.Context) (recoveryObject, error) {
-	path := filepath.Join(r.paper, "runtime/runtime.sqlite3")
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, fail("repair_ledger_invalid")
-	}
-	absolute, err := filepath.Abs(path)
+	// The read needs no Program or image binding: a rollback runs it inside the
+	// target image and recover-repair before any Program is loaded.
+	status, err := r.objectCommand(ctx, []string{"docker", "exec", r.cfg.Paper, "/opt/aiql/bin/entrypoint", "quant-cloud-runtime", "paper-portfolio", "ledger", "--environment", "paper", "--db", "/var/lib/aiql/runtime.sqlite3"}, "repair_ledger_invalid", 60*time.Second)
 	if err != nil {
 		return nil, fail("repair_ledger_invalid")
 	}
-	u := url.URL{Scheme: "file", Path: filepath.ToSlash(absolute), RawQuery: "mode=ro&_pragma=busy_timeout(2000)", OmitHost: true}
-	db, err := sql.Open("sqlite", u.String())
-	if err != nil {
-		return nil, fail("repair_ledger_invalid")
-	}
-	defer db.Close()
-	var raw string
-	err = db.QueryRowContext(ctx, "SELECT payload_json FROM runtime_events WHERE event_type='paper.portfolio_ledger' AND schedule_id='tmf-paper-portfolio' ORDER BY event_sequence DESC LIMIT 1").Scan(&raw)
-	if err != nil || len(raw) > 256*1024 {
-		return nil, fail("repair_ledger_invalid")
-	}
-	o, err := recoveryJSON([]byte(raw))
-	if err != nil {
-		return nil, fail("repair_ledger_invalid")
-	}
-	schema, ok := recoveryInt(o["portfolio_ledger_schema_version"])
-	ledger := recoveryMap(o["ledger"])
-	if !ok || schema != 1 || len(ledger) == 0 {
+	ledger := recoveryMap(status["portfolio_ledger"])
+	if status["status"] != "observed" || len(ledger) == 0 || len(recoveryCanonical(ledger)) > 256*1024 {
 		return nil, fail("repair_ledger_invalid")
 	}
 	return ledger, nil
@@ -893,20 +874,20 @@ func (r *Recovery) repairCompleteSafety(ctx context.Context, body, saved recover
 	return result, nil
 }
 func (r *Recovery) repairSafety(ctx context.Context, body, saved recoveryObject, guard func() error) error {
+	// The ledger is read from the Paper container, an external call, so it is
+	// read before the independent Safety lock is taken and never under it.
+	ledger, err := r.repairLedger(ctx)
+	if err != nil {
+		return err
+	}
+	if err = repairOrderScope(ledger, recoveryMap(saved["entry_identity"])); err != nil {
+		return err
+	}
 	unlock, err := r.lock(ctx, "agent-paper-safety.lock")
 	if err != nil {
 		return err
 	}
 	if err = guard(); err != nil {
-		_ = unlock()
-		return err
-	}
-	ledger, err := r.repairLedger(ctx)
-	if err != nil {
-		_ = unlock()
-		return err
-	}
-	if err = repairOrderScope(ledger, recoveryMap(saved["entry_identity"])); err != nil {
 		_ = unlock()
 		return err
 	}

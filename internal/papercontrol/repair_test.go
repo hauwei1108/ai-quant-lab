@@ -2,7 +2,6 @@ package papercontrol
 
 import (
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"fmt"
 	"os"
@@ -15,6 +14,7 @@ import (
 type repairFixture struct {
 	f                          *recoveryFixture
 	meta, body, ledger         recoveryObject
+	published                  recoveryObject
 	artifacts                  []any
 	directory, dayID, target   string
 	beforeContext, broker      []byte
@@ -118,21 +118,16 @@ func (p *repairFixture) saveMeta() {
 		p.f.t.Fatal(err)
 	}
 }
+
+// appendLedger publishes the fixture ledger as the Paper container's
+// current one, as a new ledger event would.
 func (p *repairFixture) appendLedger() {
 	p.f.t.Helper()
-	path := filepath.Join(p.f.r.paper, "runtime/runtime.sqlite3")
-	db, err := sql.Open("sqlite", path)
+	published, err := recoveryJSON(recoveryCanonical(p.ledger))
 	if err != nil {
 		p.f.t.Fatal(err)
 	}
-	defer db.Close()
-	if _, err = db.Exec("CREATE TABLE IF NOT EXISTS runtime_events(event_sequence INTEGER PRIMARY KEY,event_type TEXT,schedule_id TEXT,payload_json TEXT)"); err != nil {
-		p.f.t.Fatal(err)
-	}
-	_, err = db.Exec("INSERT INTO runtime_events(event_type,schedule_id,payload_json) VALUES ('paper.portfolio_ledger','tmf-paper-portfolio',?)", string(recoveryCanonical(recoveryObject{"portfolio_ledger_schema_version": 1, "ledger": p.ledger})))
-	if err != nil {
-		p.f.t.Fatal(err)
-	}
+	p.published = published
 }
 func (p *repairFixture) request(changes recoveryObject) string {
 	body := repairWithout(p.body)
@@ -159,6 +154,13 @@ func (p *repairFixture) run(c Command) (CommandResult, bool) {
 	if p.failAt != "" && strings.Contains(text, p.failAt) {
 		p.failAt = ""
 		return CommandResult{ExitCode: 1, Stderr: []byte("PRIVATE_SECRET")}, true
+	}
+	if strings.Contains(text, "paper-portfolio ledger") {
+		// The ledger read must not depend on a Program or image binding.
+		if strings.Contains(text, "--task-context") || strings.Contains(text, "--repository-root") {
+			return CommandResult{ExitCode: 2}, true
+		}
+		return recoveryTestObject(recoveryObject{"status": "observed", "portfolio_ledger": p.published, "transaction_authority": false, "simulation": true, "live_effect": "none"}), true
 	}
 	if strings.Contains(text, "paper-portfolio status") {
 		value, err := repairObject(f.r.contextPath)

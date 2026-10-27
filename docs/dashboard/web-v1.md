@@ -271,20 +271,16 @@ Dashboard binary. The fixed mode, Google owner-only authentication and GET-only
 same-origin API remain enforced in Go. The five pages share one explicit
 TypeScript/Go fixture contract; no browser-side financial ledger is maintained.
 
-The Docker runner mounts Paper runtime/operation databases read-only. The
-Runtime and Operation Log writers run SQLite in WAL mode; a read-only mount can
-query while the WAL shared-memory sidecar exists, which the probe below ensures.
-Checkpointing and append-only evidence remain unchanged; the reader does not
-mark a changing database immutable.
-Before the Dashboard starts, the runner performs one mode=ro schema probe inside
-the writable Paper container so SQLite can establish the live Runtime WAL shared
-memory sidecar. The Dashboard itself still receives only the read-only mount;
-the probe does not migrate or write trading evidence. When the Paper container
-is not running the probe is skipped with a journal line and the Dashboard still
-starts: it opens the store lazily, retries every 15 seconds, answers data routes
-with dashboard_unavailable and reports `data_source=unavailable` on /healthz
-until the store opens (issue #102). If the Program/strategy configuration mounts
-are unavailable, /healthz reports `configuration=unavailable`.
+The Runtime and Operation Log stores have one owner, the Paper container
+(workspace/plans/2026-10-27-storage-single-owner.md). The read model in
+internal/dashboard runs there, in a child process of `serve` (`quant-cloud-runtime
+read-api`) with its own 192 MiB soft memory limit, one CPU, oom_score_adj 1000 and
+none of the container's secrets, and answers the same GET-only routes on the Unix
+socket `<paper>/read-api/dashboard.sock`. The Dashboard container mounts only that
+directory read-only and forwards `/api/*` to it unchanged (RemoteReadAPI); it never
+mounts or opens a Runtime database. While Paper or its read API is down, data routes
+answer dashboard_unavailable and /healthz reports `data_source=unavailable`; the
+Dashboard itself stays up and retries on every request.
 
 The release uses the exact image the Owner built and loaded on the host; nothing
 is pulled (every create and run uses --pull never). A missing image stops the
@@ -296,7 +292,9 @@ can never block the next release's restart. The OAuth secret is read before the
 container starts, so a failed read keeps its reason as the last journal line.
 
 When the existing Development research-trials.sqlite3 file is available,
-only that file is mounted read-only at /var/lib/aiql-research/. Its summaries
+only that file is mounted read-only at /var/lib/aiql-research/ in the Dashboard
+container, which adds the research view to the strategies response; the Paper
+read API never reads Development research. Its summaries
 are hash-checked, limited to the latest 200 records, and explicitly carry
 authority_effect=none. There is no copy into Paper SQLite and no research
 source access in Live mode. Missing or invalid research data leaves Paper

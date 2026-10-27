@@ -1,6 +1,6 @@
 # 方案：Runtime 儲存改成「一個資料庫一個主人」（對照 Freqtrade）
 
-狀態：**待 Owner 核准**（Owner 2026-10-27 已決定 D1 選 B：Dashboard 改走讀取 API；D2 選「做」：只由 Go 套用正式檔 migration）。本檔只是 plan-change 方案，不是 Decision，不授予任何 Paper／Live、Risk 或部署權限；核准前不改程式。
+狀態：**實作中**（Owner 2026-10-27 合併方案 PR #148；D1 選 B：Dashboard 改走讀取 API；D2 選「做」：只由 Go 套用正式檔 migration）。決定紀錄見 `workspace/decisions/2026-10-27-storage-single-owner.md`。本檔只是 plan-change 方案，不授予任何 Paper／Live、Risk 或部署權限。
 
 來源：Owner 2026-10-27 問「storage 的設計可不可以也學 Freqtrade」。直接起因是同日新 AWS Paper 主機的 `prepare-daily` 失敗：候選容器以唯讀掛載直接開 `runtime.sqlite3`，SQLite 回 `unable to open database file (14)`。該單一案例由「規劃台股實盤機搬回 AWS」工作串以 `VACUUM INTO` 快照修正，本方案不重做，只把它推廣成規則。
 

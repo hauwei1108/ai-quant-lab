@@ -69,6 +69,9 @@ type Health struct {
 
 type Host struct{ config Config }
 
+// Environment is the normalized environment (operational is paper).
+func (h *Host) Environment() string { return h.config.Environment }
+
 func New(config Config) (*Host, error) {
 	if config.Environment == environmentOperational {
 		config.Environment = EnvironmentPaper

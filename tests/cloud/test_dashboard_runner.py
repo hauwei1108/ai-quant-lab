@@ -18,15 +18,17 @@ class DashboardRunnerBehaviour(unittest.TestCase):
         self.assertTrue(bash, "bash is required")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            for relative in ("srv/aiql/deployments", "srv/aiql/paper/runtime", "usr/local/bin", "bin"):
+            read_api_missing = overrides.pop("read_api_missing", False)
+            for relative in ("srv/aiql/deployments", "usr/local/bin", "bin"):
                 (root / relative).mkdir(parents=True, exist_ok=True)
+            if not read_api_missing:
+                (root / "srv/aiql/paper/read-api").mkdir(parents=True)
             (root / "srv/aiql/deployments/dashboard.current").write_text(IMAGE + "\n")
-            (root / "srv/aiql/paper/runtime/runtime.sqlite3").write_text("fixture")
             secrets_dir = root / "etc/aiql/secrets"
             secrets_dir.mkdir(parents=True)
             if not overrides.pop("secret_missing", False):
                 (secrets_dir / "DASHBOARD_GOOGLE_OAUTH").write_text('{"google_client_id":"id","google_client_secret":"fixture-secret","allowed_email":"owner@example.test"}', encoding="utf-8")
-            state = {"calls": [], "images": [IMAGE], "containers": {}, "paper_running": True, "run_exit": 0}
+            state = {"calls": [], "images": [IMAGE], "containers": {}, "run_exit": 0}
             state.update(overrides)
             state_path = root / "state.json"
             state_path.write_text(json.dumps(state))
@@ -54,14 +56,24 @@ class DashboardRunnerBehaviour(unittest.TestCase):
     def calls(observed, name, action=None):
         return [c for c in observed["calls"] if c["name"] == name and (action is None or c["args"][:1] == [action])]
 
-    def test_starts_when_the_paper_container_is_not_running(self):
-        result, observed = self.run_runner(paper_running=False)
+    def test_starts_without_touching_the_paper_container_or_its_store(self):
+        result, observed = self.run_runner()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(len(self.calls(observed, "docker", "run")), 1)
-        self.assertIn("the Paper container is not reachable", result.stderr)
-        # The note must not trip a Host journal reason that would mislead the status.
-        for token in ("permission denied", "Permission denied", "No such file or directory", "docker: error", "AccessDenied"):
-            self.assertNotIn(token, result.stderr)
+        (run,) = self.calls(observed, "docker", "run")
+        # The Paper container owns the store; the Dashboard neither execs into it
+        # nor mounts its database, only the read API socket directory.
+        self.assertEqual(self.calls(observed, "docker", "exec"), [])
+        self.assertEqual(self.calls(observed, "aiql-agent-paper"), [])
+        mounts = [run["args"][i + 1] for i, arg in enumerate(run["args"]) if arg == "--mount"]
+        self.assertTrue(any(m.endswith("/srv/aiql/paper/read-api,target=/run/aiql-read-api,readonly") for m in mounts), mounts)
+        self.assertFalse(any("runtime" in m or "sqlite" in m for m in mounts if "research" not in m), mounts)
+        self.assertIn("AIQL_DASHBOARD_READ_API_SOCKET=/run/aiql-read-api/dashboard.sock", run["args"])
+
+    def test_missing_read_api_directory_stops_with_a_classified_reason(self):
+        result, observed = self.run_runner(read_api_missing=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No such file or directory", result.stderr)  # the Go status classifies path_missing
+        self.assertEqual(self.calls(observed, "docker", "run"), [])
 
     def test_missing_image_stops_with_a_classified_reason_and_never_pulls(self):
         result, observed = self.run_runner(images=[])
@@ -94,10 +106,9 @@ class DashboardRunnerBehaviour(unittest.TestCase):
         self.assertFalse(any("fixture-secret" in arg for c in observed["calls"] for arg in c["args"]))
         self.assertNotIn("fixture-secret", result.stdout + result.stderr)
         mounts = [run["args"][i + 1] for i, arg in enumerate(run["args"]) if arg == "--mount"]
-        self.assertGreaterEqual(len(mounts), 2)
+        self.assertGreaterEqual(len(mounts), 1)
         for mount in mounts:
             self.assertTrue(mount.endswith(",readonly"), mount)
-        self.assertIn("AIQL_DASHBOARD_CONFIGURATION=available", run["args"])
         self.assertNotIn("broker", " ".join(run["args"]))
 
     def test_dashboard_runs_on_a_bridge_network_publishing_only_loopback(self):
@@ -121,26 +132,8 @@ class DashboardRunnerBehaviour(unittest.TestCase):
         args = run["args"]
         memory = args[args.index("--memory") + 1]
         limits = [args[i + 1] for i, arg in enumerate(args) if arg == "--env" and args[i + 1].startswith("GOMEMLIMIT=")]
-        self.assertEqual((memory, limits), ("256m", ["GOMEMLIMIT=192MiB"]))
+        self.assertEqual((memory, limits), ("128m", ["GOMEMLIMIT=96MiB"]))
         self.assertLess(int(limits[0].removeprefix("GOMEMLIMIT=").removesuffix("MiB")), int(memory.removesuffix("m")))
-
-    def test_unavailable_configuration_mounts_are_reported_not_fatal(self):
-        result, observed = self.run_runner(configuration_fails=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        (run,) = self.calls(observed, "docker", "run")
-        self.assertIn("AIQL_DASHBOARD_CONFIGURATION=unavailable", run["args"])
-        self.assertFalse(any("/opt/aiql/strategies" in arg for arg in run["args"]))
-
-    def test_mount_strings_that_could_carry_options_are_reported_unavailable(self):
-        for mounts in ([{"source": "/srv/aiql/paper/configuration/strategies,type=volume", "target": "/opt/aiql/strategies"}],
-                       [{"source": "/srv/aiql/paper/configuration/strategies", "target": "relative/strategies"}],
-                       [{"source": "/srv/aiql/paper/configuration/strategies", "target": "/opt/aiql/strategies|/etc"}]):
-            with self.subTest(mounts=mounts):
-                result, observed = self.run_runner(configuration_mounts=mounts)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                (run,) = self.calls(observed, "docker", "run")
-                self.assertIn("AIQL_DASHBOARD_CONFIGURATION=unavailable", run["args"])
-                self.assertFalse(any("strategies" in arg for arg in run["args"]))
 
     def test_missing_secret_file_keeps_a_classified_reason_and_never_starts_the_dashboard(self):
         result, observed = self.run_runner(secret_missing=True)

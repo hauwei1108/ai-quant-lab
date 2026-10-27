@@ -18,6 +18,12 @@ if [ "$#" -eq 0 ]; then
     if [ "${AIQL_INITIALIZE_DB:-false}" = "true" ]; then
         set -- "$@" --initialize-if-missing
     fi
+    # Paper serves the Dashboard read API beside its store (single owner).
+    if [ -n "${AIQL_READ_API_SOCKET:-}" ]; then
+        set -- "$@" --read-api-socket "$AIQL_READ_API_SOCKET" \
+            --repository-root "$AIQL_REPOSITORY_ROOT" \
+            --operation-log-db "$AIQL_OPERATION_LOG_DB"
+    fi
 fi
 
 exec "$@"

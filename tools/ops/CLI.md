@@ -26,7 +26,7 @@ ops [--db <path>] [--format json|text] <command>
 
 ```text
 ops health
-ops db init|status|migrate|verify
+ops db init|status|verify
 ops contract derive --source <contract.yaml> --target <new-contract.yaml> --version <x.y.z> --release-id <id> --evidence-rule <rule.md> --created-at <ISO-8601>
 
 ops release create --manifest <release.yaml>

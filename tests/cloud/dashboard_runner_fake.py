@@ -19,16 +19,6 @@ def done(code=0, value=""):
     raise SystemExit(code)
 
 
-if name == "aiql-agent-paper":
-    if args == ["configuration-mounts"]:
-        # The Go control plane streams its events first and ends with the result.
-        print(json.dumps({"stage": "host.control", "status": "observed", "occurred_at": "2026-10-23T09:00:00+08:00"}))
-        if state.get("configuration_fails"):
-            done(1, json.dumps({"status": "error", "error_code": "paper_configuration_pointer_changed", "transaction_authority": False, "live_effect": "none"}))
-        mounts = state.get("configuration_mounts", [{"source": "/srv/aiql/paper/configuration/strategies", "target": "/opt/aiql/strategies"}])
-        done(value=json.dumps({"status": "ok", "mounts": mounts, "transaction_authority": False, "live_effect": "none"}))
-    done(2)
-
 if name == "docker":
     action = args[0]
     if args[:2] == ["image", "inspect"]:
@@ -45,8 +35,6 @@ if name == "docker":
         target = args[args.index("--name") + 1]
         state["containers"][target] = {"image": args[-1], "state": "created"}
         done()
-    if action == "exec":
-        done(0 if state.get("paper_running") else 1)
     if action == "pull":
         done(1)
     if action == "run":
