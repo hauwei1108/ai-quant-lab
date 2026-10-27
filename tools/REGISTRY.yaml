@@ -921,6 +921,7 @@ tools:
       - run
       - signal
       - result
+      - exit-reasons
       - export
       - compare
       - portfolio-compare

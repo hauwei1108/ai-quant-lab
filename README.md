@@ -2,7 +2,7 @@
 
 AI Quant Lab 是一套 **以 AI 輔助研究的個人量化交易系統 + 本機 Operational Runtime**。目標是可信的研究結果、可靠的執行與合理的個人維護成本；AI 的自主程度和角色數量不作為成果指標。
 
-目前使用已建立的資料、回測、策略與本機 Paper 主機（AWS 已於 2026-10-22 撤除）。短期主線是修復日常 Paper 的執行與恢復、如實呈現完成範圍、集中驗證少量既有研究線索。固定策略的盤前權限沿用既有契約；本次開發將盤中 AI 建議改為觀察比較，原定退出與安全檢查由 Runtime 執行。正式部署狀態需由 Owner 在 Paper 主機以 `aiql-agent-paper status` 查核，不能從本文件推定新版本已上線。
+目前使用已建立的資料、回測、策略與 Paper 主機（AWS 台北的專用 EC2，2026-10-27 決定）。短期主線是修復日常 Paper 的執行與恢復、如實呈現完成範圍、集中驗證少量既有研究線索。固定策略的盤前權限沿用既有契約；本次開發將盤中 AI 建議改為觀察比較，原定退出與安全檢查由 Runtime 執行。正式部署狀態需由 Owner 在 Paper 主機以 `aiql-agent-paper status` 查核，不能從本文件推定新版本已上線。
 
 ```text
 AI Research Agent
@@ -93,7 +93,7 @@ docs/         架構與其他說明文件
 - Strategy Qualification 與 Experimental Paper Fast Path 已建立；固定策略可在守住既有商品、Session、Risk、Broker 與 Live 邊界下快速進入真實交易日驗收。
 - 通過至少一個完整 Experimental Paper 交易日的策略，可進入受限 Paper Strategy Pool；Portfolio Agent 每日最多選一個符合 Regime 的策略，也可以選 Cash，盤中不得換策略。
 - Operational Runtime 已承接 Paper operating day、Decision Validation、Risk、Broker、Position、EOD Safety、Reconciliation、Recovery 與 SQLite Evidence。
-- Paper 在 Owner 本機的 Linux 主機（amd64 或 arm64）運行：Owner 以本機建置的 exact image ID 與 Go 控制面 `aiql-agent-paper` 安裝、發布與回復（`docs/operations/local-paper-host.md`）；GitHub Actions 只做驗證。
+- Paper 在 AWS 台北（ap-east-2）的專用 EC2 Linux 主機（arm64；流程也支援 amd64）運行：Owner 以本機建置的 exact image ID 與 Go 控制面 `aiql-agent-paper` 安裝、發布與回復（`docs/operations/paper-host.md`）；GitHub Actions 只做驗證。
 - Live Trading 預設關閉；任何 Paper 成果都不自動授予 Live 權限。
 
 下一階段依序改善 Paper 可靠性、研究處置與試驗歷史、以及 AI 的增量效果比較。多策略動態配置、多日聯合避險、更多 Agent 與大型模型平台延後；上方策略池流程描述既有演進方向，並非目前日常 Paper 已具備的完整運作成果。工作範圍見 `workspace/decisions/2026-09-07-personal-quant-reliability-and-research.md`。

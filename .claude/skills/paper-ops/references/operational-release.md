@@ -2,7 +2,7 @@
 
 是否走完整 Operational Release，依下方「何時適用」判定；判定為是之後，才使用本文件其餘程序。首次單日、固定單一策略日常 Experimental Paper 與有界 Paper 策略名單是刻意保留的例外，依 `rules/experimental-paper-entry.md` 進場，不要求本文件的完整 QA，也不得宣稱 `operational_ready`。
 
-現行主機入口（`aiql-agent-paper prepare-daily`、`migrate-daily`、`verify-trial-candidate` 等）見 `docs/operations/local-paper-host.md`。`ops` 與 `report` CLI 仍是 Release、Cycle 與 QA Decision 狀態的唯一 SQLite 介面，不直接下 SQL；`tools/ops/CLI.md` 中 Windows Service 與舊排程控制面的命令範例是歷史相容契約，不是目前的部署或啟用步驟。
+現行主機入口（`aiql-agent-paper prepare-daily`、`migrate-daily`、`verify-trial-candidate` 等）見 `docs/operations/paper-host.md`。`ops` 與 `report` CLI 仍是 Release、Cycle 與 QA Decision 狀態的唯一 SQLite 介面，不直接下 SQL；`tools/ops/CLI.md` 中 Windows Service 與舊排程控制面的命令範例是歷史相容契約，不是目前的部署或啟用步驟。
 
 ## 何時適用
 
@@ -75,7 +75,7 @@
 
 計畫在任何必需情境執行前建立並凍結；計畫建立前產生的結果不得回填為事前 Evidence。
 
-**目前沒有可用格式，一律 fail closed。** 現有範本 `workspace/templates/operational-qa-test-plan.yaml` 與驗證器 `report operational-qa-plan`／`report operational-qa` 只接受兩種已不使用的控制面：schema 1 綁定 Codex 桌面 Automation（`execution_constraints`、`formal_automation_runtime_smoke` 層、App Server thread 收據與已退役的 `Operational QA Agent` owner），schema 2 綁定 Windows Service。這些 `tools/report` 指令屬於 harness 決定中「範圍外、留待另案」的項目。替代的本機 Paper 主機 QA 計畫格式落地前：
+**目前沒有可用格式，一律 fail closed。** 現有範本 `workspace/templates/operational-qa-test-plan.yaml` 與驗證器 `report operational-qa-plan`／`report operational-qa` 只接受兩種已不使用的控制面：schema 1 綁定 Codex 桌面 Automation（`execution_constraints`、`formal_automation_runtime_smoke` 層、App Server thread 收據與已退役的 `Operational QA Agent` owner），schema 2 綁定 Windows Service。這些 `tools/report` 指令屬於 harness 決定中「範圍外、留待另案」的項目。替代的Paper 主機 QA 計畫格式落地前：
 
 - 需要 `report operational-qa-plan` 的完整 Operational Release 停在這一步，依 `workspace/templates/tool-gap.md` 在 `workspace/tool-gaps/` 記錄 Tool Gap 並回報 Owner。
 - 不得填寫、模擬或改寫 Automation 或 Windows Service 收據來通過驗證器，也不得以其他文件代替 Frozen QA Plan。

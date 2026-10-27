@@ -227,7 +227,21 @@ class CloudDeploymentContractTest(unittest.TestCase):
             "workspace/decisions/2026-08-20-on-demand-cloud-deployment.md",
         ):
             self.assertFalse((ROOT / retired_path).exists(), retired_path)
-        self.assertTrue((ROOT / "docs/operations/local-paper-host.md").is_file())
+        self.assertTrue((ROOT / "docs/operations/paper-host.md").is_file())
+
+    def test_aws_paper_host_template_is_machine_only(self) -> None:
+        # Since 2026-10-27 the Paper host is a dedicated EC2, but the stack only
+        # provides the machine: the control plane stays on the host.
+        self.assertTrue((ROOT / "workspace/decisions/2026-10-27-aws-paper-host.md").is_file())
+        template = (ROOT / "deploy/aws-host/template.yaml").read_text(encoding="utf-8")
+        for retired in ("AWS::ECR::", "AWS::SSM::Document", "AWS::SSM::Association", "AWS::Logs::",
+                        "AWS::SNS::", "AWS::SecretsManager::", "AWS::S3::", "AWS::IAM::OIDCProvider",
+                        "SecurityGroupIngress", "aiql-agent-paper", "/etc/aiql/secrets"):
+            self.assertNotIn(retired, template, retired)
+        self.assertIn("AmazonSSMManagedInstanceCore", template)
+        self.assertIn("HttpTokens: required", template)
+        self.assertIn("RequiresMountsFor=/srv/aiql", template)
+        self.assertIn("Assert: !Equals [!Ref \"AWS::Region\", ap-east-2]", template)
 
 
     def test_paper_and_live_are_separate_services_and_live_is_inert(self) -> None:

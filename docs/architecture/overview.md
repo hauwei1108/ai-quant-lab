@@ -66,7 +66,7 @@ Agent 不是常駐交易迴圈的同義詞。Skill 與決策 prompt 描述 Agent
 
 Go Operational Runtime 承接需要長時間、低歧義、狀態化、可恢復與可稽核的營運工作。
 
-Runtime 在 Owner 本機的同一台 Linux 主機上分成三個明確環境（AWS 已於 2026-10-22 撤除）：
+Runtime 在同一台 Paper 主機（AWS 台北的專用 EC2，2026-10-27 決定）上分成三個明確環境：
 
 - `development`：按需工具與候選驗證，不掛 Broker socket。
 - `paper`：日常 Experimental Paper，獨立 SQLite、Context、排程與 Simulation Broker socket。
@@ -82,7 +82,7 @@ Paper release 可以建置新的 Image；Live skeleton 不能重建映像，只�
 - Runtime Manifest 編排。
 - Paper Runtime Candidate 事件鏈。
 - Reconciliation 與 flat／cash outcome 等營運狀態處理。
-- 本機 Linux（amd64 或 arm64）Container 與 Host Broker Gateway 是唯一正式 Runtime 目標。
+- Paper 主機上的 Linux（amd64 或 arm64）Container 與 Host Broker Gateway 是唯一正式 Runtime 目標。
 - 原生告警能力。
 
 這些能力的存在不等於已取得正式 Paper 新風險或 Live 權限。每一個正式 Runtime 路徑仍受 Context、Policy、Release Binding、Operational QA、Risk 與 Broker Gate 約束。
@@ -178,7 +178,7 @@ QA / Release Gate 保證「正式營運前有獨立證據」
 - 互動式開發 Agent 的行為與工作程序：`CLAUDE.md`、`.claude/skills/`、`.claude/agents/`、`.claude/rules/`。
 - Runtime 決策 Agent 的行為：Release 綁定的 selector 定義（`workspace/automation/selector/`）與 `internal/paperday` 的 fallback；Trial 線另見 `workspace/automation/prompts/`。
 - Tool 能力與驗證狀態：`tools/REGISTRY.yaml` 與 `tools/*/CLI.md`。
-- Go Runtime 實作：當前 Go source、`go.mod`、`cmd/` 與實際 package 結構；主機操作方式見 `docs/operations/local-paper-host.md`。
+- Go Runtime 實作：當前 Go source、`go.mod`、`cmd/` 與實際 package 結構；主機操作方式見 `docs/operations/paper-host.md`。
 - 本次允許範圍：活動 Context／Policy／Decision。
 - 正式營運資格：Release Binding、Operational QA 與不可變 Evidence。
 - Paper、Risk、Broker、Reconciliation、Review 與 Runtime Event：Go Runtime SQLite；Repository 不保存逐事件鏡像。
