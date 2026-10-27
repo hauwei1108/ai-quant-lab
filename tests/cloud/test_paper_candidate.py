@@ -116,3 +116,52 @@ class AuxiliaryMarketSeedTests(unittest.TestCase):
             path.write_bytes(b'{"strategies":[]}')
             with self.assertRaisesRegex(ValueError, "binding differs"):
                 candidate.active_market_roots(host)
+
+
+class FreshHostSeedTests(unittest.TestCase):
+    """A fresh host's first Context already names the auxiliary inputs."""
+
+    @unittest.skipIf(sys.platform == "win32", "Production lock and symlink layout is Linux")
+    def test_active_roster_inputs_seed_only_while_every_paper_unit_is_inactive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            host = Path(directory)
+            fee = candidate.AUXILIARY_ROOTS[1]
+            source = host / "development/workspace/data/market"
+            (source / fee).mkdir(parents=True)
+            (source / fee / "latest-index.json").write_bytes(b'{"snapshots":[]}')
+            (source / "research-history.duckdb").write_bytes(b"market-research-fixture")
+            target = host / "paper/workspace/data/market"
+            target.mkdir(parents=True)
+            roster = {"strategies": [{"market_roots": ["workspace/data/market/" + fee]}]}
+            raw = json.dumps(roster).encode()
+            relative = "workspace/automation/runtime-control/rosters/active.json"
+            (host / "paper" / relative).parent.mkdir(parents=True)
+            (host / "paper" / relative).write_bytes(raw)
+            (host / "paper/runtime").mkdir()
+            (host / "paper/runtime/agent-paper-runtime-context.json").write_text(json.dumps({
+                "mode": "paper", "status": "active", "daily_context_schema_version": 1,
+                "roster_reference": {"path": relative, "sha256": candidate.hashlib.sha256(raw).hexdigest()}}))
+            prepared = host / "daily-candidates/test"
+            prepared.mkdir(parents=True)
+            (prepared / "prepared.json").write_text(json.dumps({"release_id": "test", "roster": roster}))
+            locks = host / "locks"
+            locks.mkdir()
+            units = ("aiql-portfolio-paper-tick.timer", "aiql-portfolio-paper-tick.service")
+
+            def systemd(states):
+                def check_output(command, text):
+                    if command[0] == "docker":
+                        return "false\n"
+                    self.assertEqual(command[-len(units):], list(units))
+                    return "\n".join(states) + "\n"
+                return check_output
+
+            for states, given in ((["active", "inactive"], units), (["inactive"], units), ([], ())):
+                with patch.object(candidate.subprocess, "check_output", side_effect=systemd(states)):
+                    with self.assertRaisesRegex(ValueError, "while Paper can run"):
+                        candidate.seed_prepared_market("test", host, locks, given)
+            self.assertFalse((target / fee).exists())
+            with patch.object(candidate.subprocess, "check_output", side_effect=systemd(["inactive", "failed"])):
+                result = candidate.seed_prepared_market("test", host, locks, units)
+            self.assertEqual(result["seeded_datasets"], 2)
+            self.assertTrue((target / fee / "latest-index.json").is_file())

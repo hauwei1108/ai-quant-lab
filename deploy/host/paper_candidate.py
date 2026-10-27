@@ -123,7 +123,17 @@ def active_market_roots(host_root):
                 "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL"}
     raise ValueError("active Paper input scope is unsupported")
 
-def seed_prepared_market(release, host_root=Path("/srv/aiql"), lock_root=Path("/var/lib/aiql-host")):
+def paper_paused(units):
+    """Every Paper trading timer and service the host named is inactive, so no
+    decision can read an input while it is seeded."""
+    if not units:
+        return False
+    states = subprocess.check_output(
+        ["systemctl", "show", "--property=ActiveState", "--value", "--", *units], text=True
+    ).split()
+    return len(states) == len(units) and all(state in ("inactive", "failed") for state in states)
+
+def seed_prepared_market(release, host_root=Path("/srv/aiql"), lock_root=Path("/var/lib/aiql-host"), paused_units=()):
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", release):
         raise ValueError("invalid prepared daily release")
     metadata = json.loads((host_root / "daily-candidates" / release / "prepared.json").read_bytes())
@@ -160,15 +170,20 @@ def seed_prepared_market(release, host_root=Path("/srv/aiql"), lock_root=Path("/
         guarded = {name for name in needed if name != "research-history.duckdb" and not (target / name).exists()}
         if "research-history.duckdb" in needed and not (target / "research-history.duckdb").exists():
             guarded.add(AUXILIARY_ROOTS[1])
-        for name in guarded:
-            proposed = "workspace/data/market/" + name
-            if any(proposed == root or proposed.startswith(root + "/") or root.startswith(proposed + "/") for root in active):
-                raise ValueError("cannot seed inputs used by the active Paper roster")
+        conflicts = [name for name in guarded
+                     if any(("workspace/data/market/" + name) == root
+                            or ("workspace/data/market/" + name).startswith(root + "/")
+                            or root.startswith("workspace/data/market/" + name + "/") for root in active)]
+        # A fresh host's first Context may already name these inputs; they are
+        # seeded only while every Paper unit is inactive, checked under
+        # control.lock so no Context switch or timer enable can follow it.
+        if conflicts and not paper_paused(paused_units):
+            raise ValueError("cannot seed inputs used by the active Paper roster while Paper can run")
         # Scheduled decisions need no new lock: they can only read the existing
         # disjoint roster; control.lock prevents a Context switch during publish.
         return seed_market_inputs(metadata, source, target)
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] != "--seed-market":
+    if len(sys.argv) < 3 or sys.argv[1] != "--seed-market":
         raise SystemExit(2)
-    print(json.dumps(seed_prepared_market(sys.argv[2])))
+    print(json.dumps(seed_prepared_market(sys.argv[2], paused_units=tuple(sys.argv[3:]))))
