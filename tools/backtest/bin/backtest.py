@@ -16,7 +16,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from statistics import NormalDist
-from typing import Any
+from typing import Any, Callable, Sequence
 from zoneinfo import ZoneInfo
 
 try:
@@ -761,6 +761,10 @@ ENGINE_FINGERPRINT_SPECS = {
             "validate_parameter_space",
             "validate_price_shock_night_declaration",
             "validate_price_shock_intraday_constraints",
+            "price_shock_rule_parameters",
+            "price_shock_rule_parameters_invalid",
+            "validate_price_shock_rule_parameters",
+            "price_shock_reversal_decision",
             "build_price_shock_observations",
             "price_shock_expiry_safe",
             "term_structure_regime_applicable",
@@ -812,6 +816,10 @@ ENGINE_FINGERPRINT_SPECS = {
             "validate_parameter_space",
             "validate_price_shock_cross_session_declaration",
             "validate_price_shock_intraday_constraints",
+            "price_shock_rule_parameters",
+            "price_shock_rule_parameters_invalid",
+            "validate_price_shock_rule_parameters",
+            "price_shock_reversal_decision",
             "build_price_shock_observations",
             "price_shock_expiry_safe",
             "term_structure_regime_applicable",
@@ -16424,6 +16432,101 @@ def run_term_structure_carry(
     }
 
 
+def price_shock_rule_parameters(
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+) -> tuple[int, dict[str, Any]]:
+    """價格衝擊家族回測與Signal共用的凍結規則參數；回傳 minimum_reference 與參數空間值。"""
+    reference_observations = int(config.get("reference_observations", 0))
+    minimum_reference = int(
+        strategy.get("parameters", {}).get("minimum_reference_observations", 0)
+    )
+    parameters = {
+        "reference_observations": reference_observations,
+        "shock_percentile": float(config.get("shock_percentile", -1)),
+        "atr_lookback": int(config.get("atr_lookback", 0)),
+        "minimum_true_range_atr_ratio": float(
+            config.get("minimum_true_range_atr_ratio", 0)
+        ),
+        "minimum_trading_days_to_expiry": int(
+            config.get("minimum_trading_days_to_expiry", 0)
+        ),
+    }
+    return minimum_reference, parameters
+
+
+def price_shock_rule_parameters_invalid(
+    minimum_reference: int,
+    parameters: dict[str, Any],
+) -> bool:
+    return bool(
+        parameters["reference_observations"] <= 1
+        or minimum_reference <= 1
+        or minimum_reference > parameters["reference_observations"]
+        or parameters["minimum_trading_days_to_expiry"] < 1
+    )
+
+
+def validate_price_shock_rule_parameters(
+    strategy: dict[str, Any],
+    parameters: dict[str, Any],
+) -> None:
+    validate_price_shock_intraday_constraints(
+        shock_percentile=parameters["shock_percentile"],
+        atr_lookback=parameters["atr_lookback"],
+        minimum_true_range_atr_ratio=parameters["minimum_true_range_atr_ratio"],
+    )
+    validate_parameter_space(strategy, parameters)
+
+
+def price_shock_reversal_decision(
+    shock: dict[str, Any],
+    *,
+    regime_applicable: bool,
+    minimum_true_range_atr_ratio: float,
+    short_reason: str,
+    long_reason: str,
+    gates_before_trigger: Sequence[Callable[[], str | None]] = (),
+    gates_after_trigger: Sequence[Callable[[], str | None]] = (),
+) -> tuple[int, str, bool, bool]:
+    """價格衝擊反轉的共用規則，回傳 (position, reason, shock_triggered, true_range_filter_passed)。
+
+    回測與Signal的差異只放在 gate：gate 依序執行，回傳現金原因或 None，
+    也可以直接拋出完整性錯誤。
+    """
+    absolute_return = shock.get("absolute_intraday_return")
+    shock_boundary = shock.get("shock_boundary")
+    true_range_atr_ratio = shock.get("true_range_atr_ratio")
+    shock_triggered = bool(
+        absolute_return is not None
+        and shock_boundary is not None
+        and float(absolute_return) >= float(shock_boundary)
+    )
+    range_filter_passed = bool(
+        true_range_atr_ratio is not None
+        and float(true_range_atr_ratio) >= minimum_true_range_atr_ratio
+    )
+    gates = (
+        lambda: None if shock["signal_contract_eligible"] else "signal_contract_ineligible_cash",
+        lambda: None if shock["ohlc_complete"] else "signal_ohlc_incomplete_cash",
+        lambda: None if regime_applicable else "regime_cash",
+        lambda: None if shock["reference_ready"] else "reference_warmup_cash",
+        *gates_before_trigger,
+        lambda: None if shock_triggered else "shock_below_threshold_cash",
+        lambda: None if range_filter_passed else "true_range_filter_cash",
+        *gates_after_trigger,
+    )
+    for gate in gates:
+        reason = gate()
+        if reason:
+            return 0, reason, shock_triggered, range_filter_passed
+    if float(shock["intraday_return"]) > 0:
+        return -1, short_reason, shock_triggered, range_filter_passed
+    if float(shock["intraday_return"]) < 0:
+        return 1, long_reason, shock_triggered, range_filter_passed
+    return 0, "zero_return_cash", shock_triggered, range_filter_passed
+
+
 def price_shock_expiry_safe(
     observation: dict[str, Any],
     minimum_expiry_days: int,
@@ -18079,16 +18182,13 @@ def run_price_shock_intraday_reversal(
         validate_price_shock_night_declaration(strategy)
     else:
         validate_price_shock_intraday_declaration(strategy)
-    frozen = strategy.get("parameters", {})
     eligibility = strategy["regime_eligibility"]
-    reference_observations = int(config.get("reference_observations", 0))
-    minimum_reference = int(frozen.get("minimum_reference_observations", 0))
-    shock_percentile = float(config.get("shock_percentile", -1))
-    atr_lookback = int(config.get("atr_lookback", 0))
-    minimum_true_range_atr_ratio = float(
-        config.get("minimum_true_range_atr_ratio", 0)
-    )
-    minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+    minimum_reference, parameters = price_shock_rule_parameters(config, strategy)
+    reference_observations = parameters["reference_observations"]
+    shock_percentile = parameters["shock_percentile"]
+    atr_lookback = parameters["atr_lookback"]
+    minimum_true_range_atr_ratio = parameters["minimum_true_range_atr_ratio"]
+    minimum_expiry_days = parameters["minimum_trading_days_to_expiry"]
     comparison_warmup = int(
         config.get(
             "comparison_warmup",
@@ -18098,30 +18198,15 @@ def run_price_shock_intraday_reversal(
     cost = float(config.get("cost_points_per_side", -1))
     annualization = int(config.get("annualization_periods", 252))
     point_value = float(config.get("point_value_twd", 0))
-    parameters = {
-        "reference_observations": reference_observations,
-        "shock_percentile": shock_percentile,
-        "atr_lookback": atr_lookback,
-        "minimum_true_range_atr_ratio": minimum_true_range_atr_ratio,
-        "minimum_trading_days_to_expiry": minimum_expiry_days,
-    }
     if (
-        reference_observations <= 1
-        or minimum_reference <= 1
-        or minimum_reference > reference_observations
-        or minimum_expiry_days < 1
+        price_shock_rule_parameters_invalid(minimum_reference, parameters)
         or comparison_warmup <= 0
         or cost < 0
         or annualization <= 0
         or point_value <= 0
     ):
         raise CliError(2, "config_invalid", "Price-Shock Intraday Reversal 回測參數無效")
-    validate_price_shock_intraday_constraints(
-        shock_percentile=shock_percentile,
-        atr_lookback=atr_lookback,
-        minimum_true_range_atr_ratio=minimum_true_range_atr_ratio,
-    )
-    validate_parameter_space(strategy, parameters)
+    validate_price_shock_rule_parameters(strategy, parameters)
     if len(curve_series) <= comparison_warmup:
         raise CliError(4, "insufficient_history", "Price-Shock 日內策略回測資料不足")
 
@@ -18221,44 +18306,17 @@ def run_price_shock_intraday_reversal(
             execution_observation,
             minimum_expiry_days,
         )
-        absolute_return = shock.get("absolute_intraday_return")
-        shock_boundary = shock.get("shock_boundary")
-        true_range_atr_ratio = shock.get("true_range_atr_ratio")
-        shock_triggered = bool(
-            absolute_return is not None
-            and shock_boundary is not None
-            and float(absolute_return) >= float(shock_boundary)
+        position, reason, shock_triggered, range_filter_passed = price_shock_reversal_decision(
+            shock,
+            regime_applicable=is_regime_applicable,
+            minimum_true_range_atr_ratio=minimum_true_range_atr_ratio,
+            short_reason="positive_shock_intraday_short",
+            long_reason="negative_shock_intraday_long",
+            gates_before_trigger=(
+                lambda: None if execution_contract_unchanged else "execution_contract_changed_cash",
+                lambda: None if execution_expiry_safe else "expiry_safety_cash",
+            ),
         )
-        range_filter_passed = bool(
-            true_range_atr_ratio is not None
-            and float(true_range_atr_ratio) >= minimum_true_range_atr_ratio
-        )
-        position = 0
-        reason = "cash"
-        if not shock["signal_contract_eligible"]:
-            reason = "signal_contract_ineligible_cash"
-        elif not shock["ohlc_complete"]:
-            reason = "signal_ohlc_incomplete_cash"
-        elif not is_regime_applicable:
-            reason = "regime_cash"
-        elif not shock["reference_ready"]:
-            reason = "reference_warmup_cash"
-        elif not execution_contract_unchanged:
-            reason = "execution_contract_changed_cash"
-        elif not execution_expiry_safe:
-            reason = "expiry_safety_cash"
-        elif not shock_triggered:
-            reason = "shock_below_threshold_cash"
-        elif not range_filter_passed:
-            reason = "true_range_filter_cash"
-        elif float(shock["intraday_return"]) > 0:
-            position = -1
-            reason = "positive_shock_intraday_short"
-        elif float(shock["intraday_return"]) < 0:
-            position = 1
-            reason = "negative_shock_intraday_long"
-        else:
-            reason = "zero_return_cash"
 
         gross_points = 0.0
         open_price = None
@@ -18364,14 +18422,14 @@ def run_price_shock_intraday_reversal(
                 "signal_near_contract": contract,
                 "execution_near_contract": execution_observation.get("near_contract"),
                 "intraday_return": shock.get("intraday_return"),
-                "absolute_intraday_return": absolute_return,
+                "absolute_intraday_return": shock.get("absolute_intraday_return"),
                 "true_range": shock.get("true_range"),
                 "previous_contract_close": shock.get("previous_contract_close"),
                 "shock_reference_count": shock.get("shock_reference_count"),
-                "shock_boundary": shock_boundary,
+                "shock_boundary": shock.get("shock_boundary"),
                 "atr_reference_count": shock.get("atr_reference_count"),
                 "prior_atr": shock.get("prior_atr"),
-                "true_range_atr_ratio": true_range_atr_ratio,
+                "true_range_atr_ratio": shock.get("true_range_atr_ratio"),
                 "signal_contract_eligible": shock["signal_contract_eligible"],
                 "reference_ready": shock["reference_ready"],
                 "shock_triggered": shock_triggered,
@@ -18562,17 +18620,15 @@ def run_price_shock_cross_session_reversal(
             "Price-Shock Cross-Session Reversal 必須使用版本化 Regime 與 Product Spec",
         )
     validate_price_shock_cross_session_declaration(strategy)
-    frozen = strategy.get("parameters", {})
     eligibility = strategy["regime_eligibility"]
-    reference_observations = int(config.get("reference_observations", 0))
-    minimum_reference = int(frozen.get("minimum_reference_observations", 0))
-    shock_percentile = float(config.get("shock_percentile", -1))
-    atr_lookback = int(config.get("atr_lookback", 0))
-    minimum_true_range_atr_ratio = float(
-        config.get("minimum_true_range_atr_ratio", 0)
-    )
-    minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+    minimum_reference, parameters = price_shock_rule_parameters(config, strategy)
+    reference_observations = parameters["reference_observations"]
+    shock_percentile = parameters["shock_percentile"]
+    atr_lookback = parameters["atr_lookback"]
+    minimum_true_range_atr_ratio = parameters["minimum_true_range_atr_ratio"]
+    minimum_expiry_days = parameters["minimum_trading_days_to_expiry"]
     protective_stop_points = float(config.get("protective_stop_points", 0))
+    parameters["protective_stop_points"] = protective_stop_points
     comparison_warmup = int(
         config.get(
             "comparison_warmup",
@@ -18582,19 +18638,8 @@ def run_price_shock_cross_session_reversal(
     cost = float(config.get("cost_points_per_side", -1))
     annualization = int(config.get("annualization_periods", 252))
     point_value = float(config.get("point_value_twd", 0))
-    parameters = {
-        "reference_observations": reference_observations,
-        "shock_percentile": shock_percentile,
-        "atr_lookback": atr_lookback,
-        "minimum_true_range_atr_ratio": minimum_true_range_atr_ratio,
-        "minimum_trading_days_to_expiry": minimum_expiry_days,
-        "protective_stop_points": protective_stop_points,
-    }
     if (
-        reference_observations <= 1
-        or minimum_reference <= 1
-        or minimum_reference > reference_observations
-        or minimum_expiry_days < 1
+        price_shock_rule_parameters_invalid(minimum_reference, parameters)
         or protective_stop_points <= 0
         or comparison_warmup <= 0
         or cost < 0
@@ -18606,12 +18651,7 @@ def run_price_shock_cross_session_reversal(
             "config_invalid",
             "Price-Shock Cross-Session Reversal 回測參數無效",
         )
-    validate_price_shock_intraday_constraints(
-        shock_percentile=shock_percentile,
-        atr_lookback=atr_lookback,
-        minimum_true_range_atr_ratio=minimum_true_range_atr_ratio,
-    )
-    validate_parameter_space(strategy, parameters)
+    validate_price_shock_rule_parameters(strategy, parameters)
     if len(curve_series) <= comparison_warmup:
         raise CliError(4, "insufficient_history", "Price-Shock跨Session回測資料不足")
 
@@ -18708,18 +18748,6 @@ def run_price_shock_cross_session_reversal(
             eligibility,
             directional=True,
         )
-        absolute_return = shock.get("absolute_intraday_return")
-        shock_boundary = shock.get("shock_boundary")
-        true_range_atr_ratio = shock.get("true_range_atr_ratio")
-        shock_triggered = bool(
-            absolute_return is not None
-            and shock_boundary is not None
-            and float(absolute_return) >= float(shock_boundary)
-        )
-        range_filter_passed = bool(
-            true_range_atr_ratio is not None
-            and float(true_range_atr_ratio) >= minimum_true_range_atr_ratio
-        )
         calendar_adjacent = exit_date == signal_date + timedelta(days=1)
         contract = shock.get("near_contract")
         night_contract_unchanged = bool(
@@ -18742,24 +18770,10 @@ def run_price_shock_cross_session_reversal(
             minimum_expiry_days,
         )
 
-        position = 0
-        reason = "cash"
-        if not shock["signal_contract_eligible"]:
-            reason = "signal_contract_ineligible_cash"
-        elif not shock["ohlc_complete"]:
-            reason = "signal_ohlc_incomplete_cash"
-        elif not is_regime_applicable:
-            reason = "regime_cash"
-        elif not shock["reference_ready"]:
-            reason = "reference_warmup_cash"
-        elif not shock_triggered:
-            reason = "shock_below_threshold_cash"
-        elif not range_filter_passed:
-            reason = "true_range_filter_cash"
-        elif not calendar_adjacent:
-            reason = "weekend_or_holiday_cash"
-        elif night_observation is None:
-            raise CliError(
+
+        def require_night_observation() -> None:
+            if night_observation is None:
+                raise CliError(
                 4,
                 "cross_session_contract_price_missing",
                 "跨Session策略缺少訊號日夜盤資料",
@@ -18770,18 +18784,20 @@ def run_price_shock_cross_session_reversal(
                     "missing_session": "night",
                 },
             )
-        elif not night_contract_unchanged or not exit_contract_unchanged:
-            reason = "cross_session_contract_changed_cash"
-        elif not night_expiry_safe or not exit_expiry_safe:
-            reason = "expiry_safety_cash"
-        elif float(shock["intraday_return"]) > 0:
-            position = -1
-            reason = "positive_shock_cross_session_short"
-        elif float(shock["intraday_return"]) < 0:
-            position = 1
-            reason = "negative_shock_cross_session_long"
-        else:
-            reason = "zero_return_cash"
+
+        position, reason, shock_triggered, range_filter_passed = price_shock_reversal_decision(
+            shock,
+            regime_applicable=is_regime_applicable,
+            minimum_true_range_atr_ratio=minimum_true_range_atr_ratio,
+            short_reason="positive_shock_cross_session_short",
+            long_reason="negative_shock_cross_session_long",
+            gates_after_trigger=(
+                lambda: None if calendar_adjacent else "weekend_or_holiday_cash",
+                require_night_observation,
+                lambda: None if night_contract_unchanged and exit_contract_unchanged else "cross_session_contract_changed_cash",
+                lambda: None if night_expiry_safe and exit_expiry_safe else "expiry_safety_cash",
+            ),
+        )
 
         entry_price = None
         exit_price = None
@@ -18981,8 +18997,8 @@ def run_price_shock_cross_session_reversal(
                 ),
                 "exit_day_near_contract": exit_observation.get("near_contract"),
                 "intraday_return": shock.get("intraday_return"),
-                "shock_boundary": shock_boundary,
-                "true_range_atr_ratio": true_range_atr_ratio,
+                "shock_boundary": shock.get("shock_boundary"),
+                "true_range_atr_ratio": shock.get("true_range_atr_ratio"),
                 "reference_ready": shock["reference_ready"],
                 "shock_triggered": shock_triggered,
                 "true_range_filter_passed": range_filter_passed,
@@ -19561,36 +19577,11 @@ def evaluate_price_shock_intraday_signal(
         validate_price_shock_night_declaration(strategy)
     else:
         validate_price_shock_intraday_declaration(strategy)
-    frozen = strategy.get("parameters", {})
     eligibility = strategy["regime_eligibility"]
-    reference_observations = int(config.get("reference_observations", 0))
-    minimum_reference = int(frozen.get("minimum_reference_observations", 0))
-    shock_percentile = float(config.get("shock_percentile", -1))
-    atr_lookback = int(config.get("atr_lookback", 0))
-    minimum_true_range_atr_ratio = float(
-        config.get("minimum_true_range_atr_ratio", 0)
-    )
-    minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
-    parameters = {
-        "reference_observations": reference_observations,
-        "shock_percentile": shock_percentile,
-        "atr_lookback": atr_lookback,
-        "minimum_true_range_atr_ratio": minimum_true_range_atr_ratio,
-        "minimum_trading_days_to_expiry": minimum_expiry_days,
-    }
-    if (
-        reference_observations <= 1
-        or minimum_reference <= 1
-        or minimum_reference > reference_observations
-        or minimum_expiry_days < 1
-    ):
+    minimum_reference, parameters = price_shock_rule_parameters(config, strategy)
+    if price_shock_rule_parameters_invalid(minimum_reference, parameters):
         raise CliError(2, "config_invalid", "Price-Shock Intraday Signal參數無效")
-    validate_price_shock_intraday_constraints(
-        shock_percentile=shock_percentile,
-        atr_lookback=atr_lookback,
-        minimum_true_range_atr_ratio=minimum_true_range_atr_ratio,
-    )
-    validate_parameter_space(strategy, parameters)
+    validate_price_shock_rule_parameters(strategy, parameters)
     regime_by_date = {
         item["date"]: item for item in tag_regimes(regime_price_series, regime_spec)
     }
@@ -19608,69 +19599,45 @@ def evaluate_price_shock_intraday_signal(
         raise CliError(4, "regime_alignment_failed", "價格衝擊與Regime日期無法對齊")
     shock = build_price_shock_observations(
         curve_series[: as_of_index + 1],
-        reference_observations=reference_observations,
+        reference_observations=parameters["reference_observations"],
         minimum_reference_observations=minimum_reference,
-        shock_percentile=shock_percentile,
-        atr_lookback=atr_lookback,
-        minimum_expiry_days=minimum_expiry_days,
+        shock_percentile=parameters["shock_percentile"],
+        atr_lookback=parameters["atr_lookback"],
+        minimum_expiry_days=parameters["minimum_trading_days_to_expiry"],
     )[-1]
     regime_applicable = term_structure_regime_applicable(
         tag,
         eligibility,
         directional=True,
     )
-    shock_triggered = bool(
-        shock.get("absolute_intraday_return") is not None
-        and shock.get("shock_boundary") is not None
-        and float(shock["absolute_intraday_return"])
-        >= float(shock["shock_boundary"])
-    )
-    range_filter_passed = bool(
-        shock.get("true_range_atr_ratio") is not None
-        and float(shock["true_range_atr_ratio"])
-        >= minimum_true_range_atr_ratio
-    )
-    position = 0
-    reason = "cash"
-    if not shock["signal_contract_eligible"]:
-        reason = "signal_contract_ineligible_cash"
-    elif not shock["ohlc_complete"]:
-        reason = "signal_ohlc_incomplete_cash"
-    elif not regime_applicable:
-        reason = "regime_cash"
-    elif not shock["reference_ready"]:
-        reason = "reference_warmup_cash"
-    elif not shock_triggered:
-        reason = "shock_below_threshold_cash"
-    elif not range_filter_passed:
-        reason = "true_range_filter_cash"
-    elif cross_session and official_calendar is None:
-        raise CliError(
-            4,
-            "official_calendar_required",
-            "跨Session Signal必須使用版本化官方開休市日曆",
-        )
-    elif cross_session and not official_calendar_is_trading_day(
-        as_of + timedelta(days=1),
-        official_calendar,
-    ):
-        reason = "next_calendar_day_non_trading_cash"
-    elif float(shock["intraday_return"]) > 0:
-        position = -1
-        reason = (
+
+    def next_calendar_day_trading() -> str | None:
+        if official_calendar is None:
+            raise CliError(
+                4,
+                "official_calendar_required",
+                "跨Session Signal必須使用版本化官方開休市日曆",
+            )
+        if official_calendar_is_trading_day(as_of + timedelta(days=1), official_calendar):
+            return None
+        return "next_calendar_day_non_trading_cash"
+
+    position, reason, shock_triggered, range_filter_passed = price_shock_reversal_decision(
+        shock,
+        regime_applicable=regime_applicable,
+        minimum_true_range_atr_ratio=parameters["minimum_true_range_atr_ratio"],
+        short_reason=(
             "positive_shock_cross_session_short"
             if cross_session
             else "positive_shock_intraday_short_next_session"
-        )
-    elif float(shock["intraday_return"]) < 0:
-        position = 1
-        reason = (
+        ),
+        long_reason=(
             "negative_shock_cross_session_long"
             if cross_session
             else "negative_shock_intraday_long_next_session"
-        )
-    else:
-        reason = "zero_return_cash"
+        ),
+        gates_after_trigger=(next_calendar_day_trading,) if cross_session else (),
+    )
     return {
         "as_of": observation["date"],
         "effective_session": (
