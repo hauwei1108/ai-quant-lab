@@ -34,6 +34,14 @@ live_effect: none
 
 Live 的任何工作；Risk 上限、策略名單或 Investment Mandate 變更；告警推播；Dashboard 對外公開（只用 Session Manager port forwarding）；Agent 直接操作主機或 AWS 寫入權限；ai-quant-lab 在研究機上實際跑研究；crypto-quant-lab 任何資源的變更。
 
+## 第一份 daily Context（2026-10-27）
+
+Owner 在專案對話的決定卡選「10/28 起到 12/31」。範圍沿用 `2026-09-23-portfolio-runtime-paper-activation.md` 與既有 Context 欄位（TMF 日盤、最多 1 口、計畫損失上限 TWD 4,000、Simulation、`live_effect: none`），只有效期是本次決定。
+
+- Context：`workspace/context/paper-aws-host-20261027-daily-context.json`，Release `paper-aws-host-20261027-b90f9996`，exact image `sha256:5dc402b476a7d74c3073e0907c18da9663532e6b83bed8dfeb9d3021c74d0ea3`（Owner 在 EC2 以 `b90f999` 乾淨 checkout 建置，linux/arm64），效期 `2026-10-28T00:00:00+08:00` 至 `2026-12-31T23:59:59+08:00`。
+- Roster：`workspace/context/paper-aws-host-20261027-roster.json`，由同一 commit 的 `quant-cloud-runtime paper-day roster-preview` 在空的 Development SQLite 上產生，三個 provisional 日盤策略（官股支撐反彈 0.1.0、類股相對 0.1.1、借券費率反彈 0.1.0）。`tmf-foreign-options-agreement-only@0.1.0` 以 `paper_admission_unavailable` 排除：它需要的 Paper 觀察證據在已撤除的 AWS SQLite，未匯出（`UNKNOWN`），不補造。主機上同一份 bytes 放在 Context 引用的 `workspace/automation/runtime-control/rosters/paper-aws-host-20261027-b90f9996.json`。
+- `roster-check` 以這份 Context 與 image 核對通過（3 個策略）；`prepare-daily`／`migrate-daily` 的綁定驗證仍是 `not_observed`。
+
 ## 狀態
 
 Stack 建立、主機安裝、Shioaji 驗證與第一個交易日都是 `not_observed`。
