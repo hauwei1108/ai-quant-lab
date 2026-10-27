@@ -133,6 +133,30 @@ def _trade_evidence(round_trips: list[dict[str, Any]], key_field: str) -> dict[s
     return dict(sorted(buckets.items()))
 
 
+def _relative_return(prior: dict[str, Any], current: dict[str, Any]) -> float:
+    """Electronic minus financial one-observation total return; the frozen signal field."""
+    electronic = float(current["electronic_total_return_index"]) / float(prior["electronic_total_return_index"])
+    financial = float(current["financial_insurance_total_return_index"]) / float(prior["financial_insurance_total_return_index"])
+    return electronic - financial
+
+
+def _relative_extreme(relative: list[tuple[date, float]], index: int, parameters: dict[str, Any]) -> tuple[int, float, float, float]:
+    """Reverse a strict nearest-rank extreme against the prior-only reference window.
+
+    Returns (position, current, lower, upper); position 1 is long, -1 short, 0 none.
+    Shared by the study and the Paper signal so the rule exists once.
+    """
+    reference = sorted(value for _, value in relative[index - parameters["reference_observations"]:index])
+    current = relative[index][1]
+    lower = reference[math.ceil(parameters["lower_percentile"] * len(reference)) - 1]
+    upper = reference[math.ceil(parameters["upper_percentile"] * len(reference)) - 1]
+    return (1 if current < lower else -1 if current > upper else 0), current, lower, upper
+
+
+def _sideway_reversal_regime(tag: dict[str, Any]) -> bool:
+    return tag.get("direction") == "Sideway" and tag.get("volatility") in {"Low", "Normal"}
+
+
 def _relative_cash_signal(execution_day: date, reason: str) -> dict[str, Any]:
     return {
         "as_of": execution_day.isoformat(),
@@ -226,20 +250,15 @@ def evaluate_sector_relative_reversal_signal(
     relative: list[tuple[date, float]] = []
     for prior, current in zip(ordered_sector, ordered_sector[1:]):
         try:
-            electronic = float(current["electronic_total_return_index"]) / float(prior["electronic_total_return_index"])
-            financial = float(current["financial_insurance_total_return_index"]) / float(prior["financial_insurance_total_return_index"])
+            value = _relative_return(prior, current)
         except (KeyError, TypeError, ValueError, ZeroDivisionError):
             return _relative_cash_signal(execution_day, "sector_row_invalid")
-        relative.append((_day(current["date"]), electronic - financial))
+        relative.append((_day(current["date"]), value))
     relative_index = next((index for index, item in enumerate(relative) if item[0] == signal_date), None)
     reference_count = parameters["reference_observations"]
     if relative_index is None or relative_index < reference_count:
         return _relative_cash_signal(execution_day, "sector_reference_not_ready")
-    reference = sorted(value for _, value in relative[relative_index-reference_count:relative_index])
-    current_relative = relative[relative_index][1]
-    lower = reference[math.ceil(parameters["lower_percentile"] * len(reference)) - 1]
-    upper = reference[math.ceil(parameters["upper_percentile"] * len(reference)) - 1]
-    position = 1 if current_relative < lower else -1 if current_relative > upper else 0
+    position, current_relative, lower, upper = _relative_extreme(relative, relative_index, parameters)
     if position == 0:
         return _relative_cash_signal(execution_day, "sector_relative_not_extreme")
 
@@ -258,8 +277,7 @@ def evaluate_sector_relative_reversal_signal(
     regime_date = _day(regime_row.get("date"))
     if (
         (signal_date - regime_date).days > parameters["maximum_calendar_gap_days"]
-        or regime.get("direction") != "Sideway"
-        or regime.get("volatility") not in {"Low", "Normal"}
+        or not _sideway_reversal_regime(regime)
     ):
         return _relative_cash_signal(execution_day, "prior_tx_regime_not_applicable")
 
@@ -622,21 +640,19 @@ def evaluate_sector_relative_reversal_intraday(
         raise SectorLeadershipIntradayError("sector_relative_contract_invalid", "Sector-relative reassessment contract changed")
     ordered = sorted(sector_rows, key=lambda x: str(x.get("date"))); relative=[]
     for prior,row in zip(ordered,ordered[1:]):
-        relative.append((_day(row["date"]), float(row["electronic_total_return_index"])/float(prior["electronic_total_return_index"])-float(row["financial_insurance_total_return_index"])/float(prior["financial_insurance_total_return_index"])))
+        relative.append((_day(row["date"]), _relative_return(prior, row)))
     rel_index={day.isoformat():i for i,(day,_) in enumerate(relative)}; cost=float(config["cost_points_per_side"]); trades=[]; opportunities=[]; reference_ready=0; extreme_ready=0; regime_ready=0; execution_ready=0; holdout_tag_counts=defaultdict(int)
     for i,signal in enumerate(series[:-1]):
         sd=_day(signal["date"]); execution=series[i+1]; ed=_day(execution["date"])
         if sd<evaluation_start or ed>evaluation_end: continue
         ri=rel_index.get(sd.isoformat())
         if ri is None or ri<252: continue
-        reference_ready+=1; ref=sorted(value for _,value in relative[ri-252:ri]); current=relative[ri][1]
-        lower=ref[math.ceil(.2*len(ref))-1]; upper=ref[math.ceil(.8*len(ref))-1]
-        position=1 if current<lower else -1 if current>upper else 0
+        reference_ready+=1; position,current,lower,upper=_relative_extreme(relative,ri,expected)
         if not position: continue
         extreme_ready+=1
         tag=regime_tags[i-1] if i>0 else {}
         holdout_tag_counts[f"{tag.get('direction')}|{tag.get('volatility')}"]+=1
-        hard_regime_eligible = tag.get("direction")=="Sideway" and tag.get("volatility") in {"Low","Normal"}
+        hard_regime_eligible = _sideway_reversal_regime(tag)
         if ed<=sd or (ed-sd).days>4 or signal.get("contract")!=execution.get("contract"): continue
         if any(x.get("trading_days_to_last_trading_day") is None or int(x["trading_days_to_last_trading_day"])<=3 for x in (signal,execution)): continue
         entry=float(execution["open"]); exit_price=float(execution["close"]); stop_triggered=False
