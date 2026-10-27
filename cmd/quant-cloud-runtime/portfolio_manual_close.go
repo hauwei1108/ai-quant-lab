@@ -15,6 +15,23 @@ func closePortfolioAll(ctx context.Context, config portfolioActiveConfig) (map[s
 	})
 }
 
+// portfolioLedgerRead returns the stored Portfolio ledger, read-only.
+func portfolioLedgerRead(ctx context.Context, db string) (map[string]any, error) {
+	store, err := opsruntime.OpenReadOnly(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	defer store.Close()
+	ledger, found, err := store.PortfolioLedger(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return map[string]any{"status": "not_initialized", "transaction_authority": false, "simulation": true, "live_effect": "none"}, nil
+	}
+	return map[string]any{"status": "observed", "portfolio_ledger": ledger, "transaction_authority": false, "simulation": true, "live_effect": "none"}, nil
+}
+
 func portfolioFlatProof(ctx context.Context, db string) (map[string]any, error) {
 	store, err := opsruntime.OpenReadOnly(ctx, db)
 	if err != nil {

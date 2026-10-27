@@ -665,12 +665,17 @@ func TestValidationScenarioPanicDoesNotHideIndependentCases(t *testing.T) {
 	}
 }
 
-// The Host reads the full Portfolio ledger through status instead of opening
-// the Runtime store (workspace/plans/2026-10-27-storage-single-owner.md).
-func TestPortfolioStatusCarriesTheStoredLedger(t *testing.T) {
+// The Host reads the full Portfolio ledger through this read instead of
+// opening the Runtime store (workspace/plans/2026-10-27-storage-single-owner.md).
+// It needs only the store, so an expired Program or another image's binding
+// cannot block a repair rollback or recovery.
+func TestPortfolioLedgerReadCarriesTheStoredLedger(t *testing.T) {
 	f := newLifecycleFixture(t, agentpaperexecution.Buy)
+	if status, err := portfolioLedgerRead(context.Background(), f.config.DBPath); err != nil || status["status"] != "not_initialized" {
+		t.Fatalf("empty ledger = %#v %v", status, err)
+	}
 	f.open(t, false)
-	status, err := portfolioStatus(context.Background(), f.config)
+	status, err := portfolioLedgerRead(context.Background(), f.config.DBPath)
 	if err != nil {
 		t.Fatal(err)
 	}

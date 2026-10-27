@@ -82,7 +82,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 		arguments = append([]string{command}, arguments[2:]...)
 	} else if command == "paper-portfolio" {
-		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "flat-proof": true, "close-session": true, "status": true, "observe-night-session": true, "invalidate-review-source": true, "daily-review": true, "record-night-diagnostic": true}
+		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "flat-proof": true, "ledger": true, "close-session": true, "status": true, "observe-night-session": true, "invalidate-review-source": true, "daily-review": true, "record-night-diagnostic": true}
 		if len(arguments) < 2 || !actions[arguments[1]] {
 			fmt.Fprintln(stderr, "Paper portfolio action is invalid")
 			return 2
@@ -151,7 +151,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	var operationSQLite *operationlog.SQLiteRecorder
 	var operationFailure error
 	operationRecorder := operationlog.Recorder(operationlog.NewJSONRecorder(stderr))
-	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "flat-proof" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open" && dispatchCommand != "record-night-diagnostic"
+	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "flat-proof" && dispatchCommand != "ledger" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open" && dispatchCommand != "record-night-diagnostic"
 	if (command == "paper-day" && dispatchCommand != "timeline" || logPortfolio) && *environment == cloudruntime.EnvironmentPaper {
 		path := *operationLogPath
 		if path == "" {
@@ -345,6 +345,20 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			operationFailure = err
 			fmt.Fprintln(stderr, "daily portfolio open failed:", err)
 			writeNotSubmittedTerminal(stdout, err)
+			return 1
+		}
+		return encode(stdout, stderr, result)
+	case "ledger":
+		// The Host repair reads the stored ledger here instead of opening the
+		// Runtime file. It needs only the store: no Program, image binding or
+		// expiry, so a rollback or recovery across images can always read it.
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *initializeIfMissing {
+			return 2
+		}
+		result, err := portfolioLedgerRead(ctx, *dbPath)
+		if err != nil {
+			operationFailure = err
+			fmt.Fprintln(stderr, "Portfolio ledger unavailable")
 			return 1
 		}
 		return encode(stdout, stderr, result)

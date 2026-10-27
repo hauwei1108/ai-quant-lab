@@ -312,7 +312,9 @@ func repairStrategies(root string, program recoveryObject, candidate bool) (reco
 // container; the Host never opens the Runtime store itself
 // (workspace/plans/2026-10-27-storage-single-owner.md).
 func (r *Recovery) repairLedger(ctx context.Context) (recoveryObject, error) {
-	status, err := r.runtimeCode(ctx, "status", "repair_ledger_invalid")
+	// The read needs no Program or image binding: a rollback runs it inside the
+	// target image and recover-repair before any Program is loaded.
+	status, err := r.objectCommand(ctx, []string{"docker", "exec", r.cfg.Paper, "/opt/aiql/bin/entrypoint", "quant-cloud-runtime", "paper-portfolio", "ledger", "--environment", "paper", "--db", "/var/lib/aiql/runtime.sqlite3"}, "repair_ledger_invalid", 60*time.Second)
 	if err != nil {
 		return nil, fail("repair_ledger_invalid")
 	}

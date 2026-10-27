@@ -155,6 +155,13 @@ func (p *repairFixture) run(c Command) (CommandResult, bool) {
 		p.failAt = ""
 		return CommandResult{ExitCode: 1, Stderr: []byte("PRIVATE_SECRET")}, true
 	}
+	if strings.Contains(text, "paper-portfolio ledger") {
+		// The ledger read must not depend on a Program or image binding.
+		if strings.Contains(text, "--task-context") || strings.Contains(text, "--repository-root") {
+			return CommandResult{ExitCode: 2}, true
+		}
+		return recoveryTestObject(recoveryObject{"status": "observed", "portfolio_ledger": p.published, "transaction_authority": false, "simulation": true, "live_effect": "none"}), true
+	}
 	if strings.Contains(text, "paper-portfolio status") {
 		value, err := repairObject(f.r.contextPath)
 		if err != nil {
@@ -165,7 +172,7 @@ func (p *repairFixture) run(c Command) (CommandResult, bool) {
 		if err != nil {
 			f.t.Fatal(err)
 		}
-		return recoveryTestObject(recoveryObject{"status": "observed", "release_id": release, "program_sha256": sha, "revision": p.ledger["revision"], "portfolio_ledger": p.published, "pending_order": f.pending, "day_lane_flat": !f.dayHeld, "multi_day_held": false, "simulation": true, "live_effect": "none"}), true
+		return recoveryTestObject(recoveryObject{"status": "observed", "release_id": release, "program_sha256": sha, "revision": p.ledger["revision"], "pending_order": f.pending, "day_lane_flat": !f.dayHeld, "multi_day_held": false, "simulation": true, "live_effect": "none"}), true
 	}
 	if strings.Contains(text, "execution-reconcile") {
 		return recoveryTestObject(recoveryObject{"schema_version": "1", "tool": "broker", "command": "execution-reconcile", "status": "ok", "data": recoveryObject{"mode": "simulation", "client_order_id": p.dayID, "matched": true, "external_state_verified": true, "state": "filled", "production_accessed": false}}), true
