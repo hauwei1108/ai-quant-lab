@@ -24,7 +24,7 @@ Owner 要求更換、加入、停用 Paper 策略，或指定某天不交易時�
 | 新 Runtime 或新 Program 版本 | Owner 的 `/deploy`（本機建置映像 → `prepare-daily` → `migrate-daily`） | SKILL.md 的計畫性暫停與同任務恢復適用 |
 | 增加商品／Session、提高硬上限、允許盤中換策略、改變 Risk／Broker／Execution 行為 | 不在本文件處理 | 完整 Operational Release，見 [operational-release.md](operational-release.md) |
 
-入口參數與時點以 `docs/operations/local-paper-host.md` 為準。盤中不得換策略，只能維持原決定或降低風險至歸零。
+入口參數與時點以 `docs/operations/paper-host.md` 為準。盤中不得換策略，只能維持原決定或降低風險至歸零。
 
 ## 3. 驗證
 

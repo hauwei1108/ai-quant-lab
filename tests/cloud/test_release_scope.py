@@ -33,7 +33,7 @@ class ReleaseScopeTests(unittest.TestCase):
 
     def test_mixed_scope_does_not_hide_unknown_or_grant_release_authority(self):
         result = MODULE.summarize([
-            "docs/operations/local-paper-host.md",
+            "docs/operations/paper-host.md",
             "internal/agentpaperexecution/portfolio_runtime.go",
             "unknown/new-contract.bin",
         ])

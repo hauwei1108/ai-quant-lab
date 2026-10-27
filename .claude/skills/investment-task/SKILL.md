@@ -6,7 +6,7 @@ effort: high
 
 # 投資作業
 
-Paper 的每日選擇、委託、停損與歸零由 Paper 主機上已批准的 Runtime 程式執行（`docs/operations/local-paper-host.md`）。本 skill 處理互動式的投資判斷與檢討；這裡的結論不會成為 Paper 的決策輸入，要改變 Paper 必須經 `paper-ops` 與新的 Release。
+Paper 的每日選擇、委託、停損與歸零由 Paper 主機上已批准的 Runtime 程式執行（`docs/operations/paper-host.md`）。本 skill 處理互動式的投資判斷與檢討；這裡的結論不會成為 Paper 的決策輸入，要改變 Paper 必須經 `paper-ops` 與新的 Release。
 
 ## 分流
 

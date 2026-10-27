@@ -1,6 +1,6 @@
 # Portfolio 與 Risk
 
-Paper 的每日策略選擇由已批准的 Runtime Program 執行（`docs/operations/local-paper-host.md`）。這裡適用於互動式或 Research Context 中以 CLI 進行的 Portfolio 判斷；結論要進入 Paper，必須經 `paper-ops` 與新的 Release。
+Paper 的每日策略選擇由已批准的 Runtime Program 執行（`docs/operations/paper-host.md`）。這裡適用於互動式或 Research Context 中以 CLI 進行的 Portfolio 判斷；結論要進入 Paper，必須經 `paper-ops` 與新的 Release。
 
 ## 輸入
 

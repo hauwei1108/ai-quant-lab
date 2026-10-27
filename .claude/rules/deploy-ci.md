@@ -10,7 +10,7 @@ paths:
 
 ## 部署
 
-- 正式部署由 Owner 在本機 Paper 主機親自執行（程序見 `deploy` skill 與 `docs/operations/local-paper-host.md`）。沒有部署 workflow，合併 PR 或 push 都不會部署；Agent 碰不到主機，只寫出精確指令與預期結果。
+- 正式部署由 Owner 在Paper 主機親自執行（程序見 `deploy` skill 與 `docs/operations/paper-host.md`）。沒有部署 workflow，合併 PR 或 push 都不會部署；Agent 碰不到主機，只寫出精確指令與預期結果。
 - 只部署已整合並通過驗證的批次：`main` 上 CI 全綠的精確 commit。失敗時先核對原始錯誤、實際部署版本（exact image ID）與復原狀態，建立可重現的目標驗證後才重試。不得只換 Release ID，也不得連續部署猜測性的修正。
 - 如果問題只能在正式環境辨別，先寫下單一待驗假設、成功與失敗的訊號，以及安全的復原方式，再部署一次。
 - 同類失敗重複出現或耗時超出預估時，停下來重估最短路徑，並回報主目標還差什麼；逾時不算完成。

@@ -55,7 +55,7 @@ paths:
 - **已知失敗**：同一個 transaction 內恢復原 image、Context、Host 檔案、暫停前的 timer set 與 review 原狀（`restoreMigration()`、`rollbackUpgrade()`）。Recovery Gate 存在或 Live 隔離不明時不自動恢復，改為保留 Recovery Gate。
 - **終態不明**（Runtime mutation、容器命令或服務終態不明）：保留 pending 與 Recovery Gate（`holdOperation()`），不重送、不切回舊版。只能由正式恢復入口收尾：Migrate、image release 與 Trial switch 用 Owner 在主機執行的 `aiql-agent-paper recover-release <原 pending 的 exact image>`（`RecoverRelease()`）；Upgrade 用同一份原請求執行 `install-control <conf> <request.json> recover`（`RecoverUpgrade()`）。恢復先證明原程序與容器世代已終止、Gate 沒有被其他安全動作取代，結果一律是 paused（`resume_required` 依原 `paper_was_active`），之後另走 verify／resume。
 - **成功後不回滾**：commit 證據（`commit_proof`）持久化後，即使只剩清理失敗，也不回滾已接管的 target。清理只完成自有備份，不改 timers、Gate、Broker 或 Context，並保留 Owner 之後的手動暫停（`cleanupCommitted()`）。Upgrade 成功時 `clearPending()` 會移除自己的復原身分，`RecoverUpgrade()` 無法再執行，沒有退回舊 Bash Host 的路徑（`workspace/decisions/2026-10-19-go-paper-takeover.md` 決定 4）。
-- Paper 原本在跑、Owner 要求部署後保持暫停時，不能直接用 paused-validation：先由 Owner 在主機執行 `aiql-agent-paper safe-close`（取消、歸零、對帳後停用交易 timers）安全暫停並確認終態，再走 paused-validation（safe-close 移除活動 Context 後的候選準備見 `docs/operations/local-paper-host.md`）。
+- Paper 原本在跑、Owner 要求部署後保持暫停時，不能直接用 paused-validation：先由 Owner 在主機執行 `aiql-agent-paper safe-close`（取消、歸零、對帳後停用交易 timers）安全暫停並確認終態，再走 paused-validation（safe-close 移除活動 Context 後的候選準備見 `docs/operations/paper-host.md`）。
 - Broker、Risk、委託、部位、歸零或對帳的安全終態不明時保持暫停，先做 Snapshot、Reconcile 與 Recovery Gate。
 
 操作程序與回報方式見 `paper-ops` skill。驗收的觀察值是：目標 Release 的完整 timer set 都是 enabled／active（`KeepPaused` 時都是 disabled／inactive）、exact image 與 Context／Program 一致、Live stopped；review timer 的狀態另外記錄。

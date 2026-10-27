@@ -1,0 +1,307 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AI Quant Lab Paper host in ap-east-2 (workspace/decisions/2026-10-27-aws-paper-host.md).
+  Machine, network, disks, Elastic IP, Session Manager login and daily snapshots only;
+  Paper is installed by the Owner with docs/operations/paper-host.md.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: ai-quant-lab
+    AllowedPattern: "^[a-z][a-z0-9-]{1,30}$"
+  InstanceType:
+    Type: String
+    Default: t4g.small
+    AllowedValues:
+      - t4g.small
+      - t4g.medium
+  RootVolumeGiB:
+    Type: Number
+    Default: 40
+    MinValue: 30
+    MaxValue: 100
+  DataVolumeGiB:
+    Type: Number
+    Default: 20
+    MinValue: 20
+    MaxValue: 200
+  DataSnapshotId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^snap-[0-9a-f]+$"
+    Description: Restore /srv/aiql from this snapshot instead of creating an empty volume; DataVolumeGiB must be at least the snapshot size.
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id
+    Description: Ubuntu 24.04 LTS arm64.
+
+Rules:
+  TaipeiOnly:
+    Assertions:
+      - Assert: !Equals [!Ref "AWS::Region", ap-east-2]
+        AssertDescription: The Paper host runs in ap-east-2 (Taipei) for a Taiwan IP.
+
+Conditions:
+  HasDataSnapshot: !Not [!Equals [!Ref DataSnapshotId, ""]]
+
+Resources:
+  HostVpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.42.0.0/24
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  InternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      InternetGatewayId: !Ref InternetGateway
+      VpcId: !Ref HostVpc
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      CidrBlock: 10.42.0.0/25
+      MapPublicIpOnLaunch: false
+      VpcId: !Ref HostVpc
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref HostVpc
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  DefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      SubnetId: !Ref PublicSubnet
+
+  HostSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: No inbound access; outbound for Session Manager, Shioaji, FinMind, OpenAI and packages.
+      SecurityGroupEgress:
+        - IpProtocol: "-1"
+          CidrIp: 0.0.0.0/0
+      VpcId: !Ref HostVpc
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  HostRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  HostInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref HostRole
+
+  HostLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        MetadataOptions:
+          HttpEndpoint: enabled
+          HttpTokens: required
+          HttpPutResponseHopLimit: 1
+        TagSpecifications:
+          - ResourceType: volume
+            Tags:
+              - Key: Project
+                Value: !Ref ProjectName
+              - Key: Backup
+                Value: Daily
+
+  PaperHost:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref HostInstanceProfile
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds:
+        - !Ref HostSecurityGroup
+      DisableApiTermination: true
+      LaunchTemplate:
+        LaunchTemplateId: !Ref HostLaunchTemplate
+        Version: !GetAtt HostLaunchTemplate.LatestVersionNumber
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: !Ref RootVolumeGiB
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            # Machine preparation only: no Paper, no secrets, no trading timers.
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y docker.io docker-buildx git python3-venv xfsprogs curl
+            systemctl enable --now docker
+            if ! test -e /swapfile; then
+              fallocate -l 4G /swapfile
+              chmod 0600 /swapfile
+              mkswap /swapfile
+            fi
+            grep -q '^/swapfile ' /etc/fstab || printf '/swapfile none swap sw 0 0\n' >>/etc/fstab
+            swapon --all
+            serial='${DataSerial}'
+            device=""
+            for _ in $(seq 1 60); do
+              device=$(lsblk -dno NAME,SERIAL | awk -v s="$serial" '$2 == s {print "/dev/" $1}')
+              test -n "$device" && break
+              sleep 5
+            done
+            test -n "$device"
+            blkid "$device" >/dev/null || mkfs.xfs -L aiql-data "$device"
+            uuid=$(blkid -s UUID -o value "$device")
+            install -d -m 0755 /srv/aiql
+            grep -q "UUID=$uuid " /etc/fstab || printf 'UUID=%s /srv/aiql xfs defaults,nofail 0 2\n' "$uuid" >>/etc/fstab
+            mountpoint -q /srv/aiql || mount /srv/aiql
+            # Docker (and so every Paper container) never starts without the data volume.
+            install -d -m 0755 /etc/systemd/system/docker.service.d
+            printf '[Unit]\nRequiresMountsFor=/srv/aiql\n' >/etc/systemd/system/docker.service.d/aiql-data.conf
+            systemctl daemon-reload
+          - DataSerial: !Join ["", !Split ["-", !Ref DataVolume]]
+      Tags:
+        - Key: Name
+          Value: !Sub ${ProjectName}-paper-host
+        - Key: Project
+          Value: !Ref ProjectName
+
+  DataVolume:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Encrypted: true
+      VolumeType: gp3
+      SnapshotId: !If [HasDataSnapshot, !Ref DataSnapshotId, !Ref "AWS::NoValue"]
+      Size: !Ref DataVolumeGiB
+      Tags:
+        - Key: Name
+          Value: !Sub ${ProjectName}-paper-data
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Backup
+          Value: Daily
+
+  DataVolumeAttachment:
+    Type: AWS::EC2::VolumeAttachment
+    Properties:
+      Device: /dev/sdf
+      InstanceId: !Ref PaperHost
+      VolumeId: !Ref DataVolume
+
+  HostElasticIp:
+    Type: AWS::EC2::EIP
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  HostElasticIpAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt HostElasticIp.AllocationId
+      InstanceId: !Ref PaperHost
+
+  BackupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: dlm.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSDataLifecycleManagerServiceRole
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  DailySnapshotPolicy:
+    Type: AWS::DLM::LifecyclePolicy
+    Properties:
+      Description: Daily snapshots of the AI Quant Lab Paper host volumes
+      ExecutionRoleArn: !GetAtt BackupRole.Arn
+      PolicyDetails:
+        ResourceTypes:
+          - VOLUME
+        TargetTags:
+          - Key: Backup
+            Value: Daily
+          - Key: Project
+            Value: !Ref ProjectName
+        Schedules:
+          - Name: Daily-0200-Asia-Taipei
+            CopyTags: true
+            CreateRule:
+              Interval: 24
+              IntervalUnit: HOURS
+              Times:
+                - "18:00"
+            RetainRule:
+              Count: 7
+      State: ENABLED
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+Outputs:
+  InstanceId:
+    Value: !Ref PaperHost
+  ElasticIp:
+    Value: !Ref HostElasticIp
+  DataVolumeId:
+    Value: !Ref DataVolume
+  SessionManagerCommand:
+    Value: !Sub aws ssm start-session --region ${AWS::Region} --target ${PaperHost}

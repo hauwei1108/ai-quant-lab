@@ -27,4 +27,4 @@ jobs:
         run: python -B scripts/check-paper.py --json
       # The same-Runtime rehearsal on the paused Paper host is the Owner's
       # `aiql-agent-paper rehearse portfolio-validation-<image hex>` on that host
-      # (docs/operations/local-paper-host.md); no workflow reaches the host.
+      # (docs/operations/paper-host.md); no workflow reaches the host.
