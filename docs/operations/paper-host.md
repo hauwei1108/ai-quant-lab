@@ -105,7 +105,7 @@ Paper 先 `safe-close` 並確認零部位與對帳，主控台關掉 instance �
 
 - 不讀、不改、不停對方的目錄、容器、映像、cron、IAM、Security Group 與自動關機設定。
 - 兩邊共用同一個 Docker daemon，`docker` 群組等同 root：帳號與目錄分開只防誤操作，不是安全隔離，所以研究機永遠不放交易秘密。
-- 研究機是 amd64、Paper 主機是 arm64；研究映像以同一 commit 在研究機另建（`scripts/build-runtime-image.sh --platform linux/amd64 --tag aiql-research-runtime:<sha>`）。跨架構比對以 SHA 與數值容差核對，不假設逐位元相同。
+- 研究機是 amd64、Paper 主機是 arm64；研究映像以同一 commit 在研究機另建（`bash scripts/build-runtime-image.sh --platform linux/amd64 --tag aiql-research-runtime:<sha>`）。跨架構比對以 SHA 與數值容差核對，不假設逐位元相同。
 - 目前只建立帳號與目錄。ai-quant-lab 實際在研究機跑研究要先另提方案：設計資料搬入與研究試驗紀錄寫回 Paper 主機 Development SQLite（`plan-change` 的 `references/artifact-lifecycle.md`），並確認研究機的自動關機怎麼判斷閒置。在那之前研究照舊在 Paper 主機的 Development container 盤後執行。
 
 建立帳號與目錄（Owner 在研究機以 Session Manager 執行）：
@@ -122,7 +122,7 @@ id aiql-research && stat -c '%U %a' /opt/ai-quant-lab-research
 
 Owner 依序執行。每一步的輸出都先看 `status` 與 `error_code`，失敗就停在該步。
 
-1. **建置 Runtime 映像**：在乾淨的 checkout（工作樹等於 HEAD）執行 `scripts/build-runtime-image.sh`。最後一行 JSON 的 `image_id` 就是之後所有命令用的 `<image>`。
+1. **建置 Runtime 映像**：在乾淨的 checkout（工作樹等於 HEAD）執行 `bash scripts/build-runtime-image.sh`。最後一行 JSON 的 `image_id` 就是之後所有命令用的 `<image>`。
 2. **建置 Host 控制包**：`python -B scripts/build-host-control.py --output host-control.tar.gz`（預設本機架構，`--arch amd64|arm64` 可指定）。輸出的 `sha256` 是包的身分；把包解到一個空目錄。
 3. **設定檔草稿**：在解包目錄內寫 `host-control.conf`（第 4、5 步都在這個目錄執行），只有三行、單引號：
 
@@ -147,7 +147,7 @@ Dashboard 另行建置與安裝：`docker buildx build --file deploy/container/D
 
 取代原本的 `paper-release.yml`。只發布已合併到 `main` 且 CI 全綠（Repo Guard、Paper Day Check、Dashboard Check）的精確 commit。
 
-1. 在該 commit 的乾淨 checkout 執行 `scripts/build-runtime-image.sh`，記下最後一行 JSON 的 `image_id`、`platform` 與 `source_sha`。可用 `python -B scripts/release-scope.py --base <上一版 commit>` 列出受影響的範圍；它只供盤點，不授權發布。
+1. 在該 commit 的乾淨 checkout 執行 `bash scripts/build-runtime-image.sh`，記下最後一行 JSON 的 `image_id`、`platform` 與 `source_sha`。可用 `python -B scripts/release-scope.py --base <上一版 commit>` 列出受影響的範圍；它只供盤點，不授權發布。
 2. `sudo aiql-agent-paper status`：記錄 `paper_was_active`、完整交易 timer set、目前 image 與 Context。
 3. Host 控制包有變更時，先依「更新 Host 控制包」安裝。
 4. 準備候選（不暫停 Paper）：
