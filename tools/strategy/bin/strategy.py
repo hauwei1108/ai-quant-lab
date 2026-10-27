@@ -2216,6 +2216,7 @@ def command_activate_experimental(args: argparse.Namespace):
         "actual_product_account_risk",
         "deterministic_signal_runtime",
         "paper_broker_and_reconciliation_available",
+        "no_lookahead_or_recursive_bias",
     }
     gates = qualification.get("gates")
     if not isinstance(gates, dict) or any(gates.get(name) is not True for name in required_gates):
@@ -2252,6 +2253,10 @@ def command_activate_experimental(args: argparse.Namespace):
         qualification.get("account_risk_stress"),
         "Account Risk Stress",
     )
+    bias, bias_path, bias_hash = load_qualification_reference(
+        qualification.get("bias_check"),
+        "Lookahead／Recursive Bias Check",
+    )
     if (
         context.get("status") != "active"
         or context.get("mode") != "experimental_paper_planning"
@@ -2284,6 +2289,18 @@ def command_activate_experimental(args: argparse.Namespace):
         or stress.get("live_approved") is not False
     ):
         raise CliError(5, "experimental_account_risk_not_qualified", "帳戶風險壓力測試未通過")
+    # The baseline run itself must have survived the automatic lookahead and
+    # recursive-dependence reruns; a check of any other run proves nothing.
+    if (
+        bias.get("bias_check_schema_version") != 1
+        or bias.get("decision") != "passed"
+        or bias.get("run_id") != baseline.get("run_id")
+        or bias.get("run_sha256") != baseline_hash
+        or bias.get("strategy_id") != args.id
+        or str(bias.get("strategy_version")) != str(args.version)
+        or bias.get("qualification_authority") is not False
+    ):
+        raise CliError(5, "experimental_bias_check_not_passed", "Baseline Backtest未通過Lookahead／Recursive檢查")
 
     new_state = {
         **state,
@@ -2296,6 +2313,7 @@ def command_activate_experimental(args: argparse.Namespace):
             "sha256": qualification_hash,
             "mandate_sha256": mandate_hash,
             "context_sha256": context_hash,
+            "bias_check_sha256": bias_hash,
         },
         "live_eligible": False,
     }
@@ -2333,6 +2351,7 @@ def command_activate_experimental(args: argparse.Namespace):
         {"type": "baseline_backtest", "path": str(baseline_path), "sha256": baseline_hash},
         {"type": "realistic_cost_backtest", "path": str(realistic_path), "sha256": realistic_hash},
         {"type": "account_risk_stress", "path": str(stress_path), "sha256": stress_hash},
+        {"type": "bias_check", "path": str(bias_path), "sha256": bias_hash},
     ]
     return wrap(
         "activate-experimental",

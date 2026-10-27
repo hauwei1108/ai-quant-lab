@@ -1684,7 +1684,7 @@ class CandidateSchemaTests(unittest.TestCase):
                 STRATEGY.VALIDATION_ROOT = original_validation
         self.assertEqual(error.exception.error_code, "validation_stage_invalid")
 
-    def test_agent_can_activate_and_suspend_qualified_experimental_paper(self):
+    def activate_experimental_with_bias_check(self, bias_change=None):
         original_root = STRATEGY.ROOT
         original_library = STRATEGY.LIBRARY
         original_state = STRATEGY.STATE_ROOT
@@ -1744,6 +1744,7 @@ class CandidateSchemaTests(unittest.TestCase):
                 },
             )
             run_value = {
+                "run_id": "bt-0123456789abcdef0123",
                 "execution_status": "completed",
                 "strategy_id": "tx-test-strategy",
                 "strategy_version": "0.1.0",
@@ -1766,6 +1767,17 @@ class CandidateSchemaTests(unittest.TestCase):
                     "live_approved": False,
                 },
             )
+            bias_value = {
+                "bias_check_schema_version": 1,
+                "decision": "passed",
+                "run_id": "bt-0123456789abcdef0123",
+                "run_sha256": baseline_ref["sha256"],
+                "strategy_id": "tx-test-strategy",
+                "strategy_version": "0.1.0",
+                "qualification_authority": False,
+            }
+            bias_value.update(bias_change or {})
+            bias_ref = write_json("bias-check.json", bias_value)
             qualification = {
                 "qualification_schema_version": 1,
                 "qualification_id": "exp-test",
@@ -1782,12 +1794,14 @@ class CandidateSchemaTests(unittest.TestCase):
                     "actual_product_account_risk": True,
                     "deterministic_signal_runtime": True,
                     "paper_broker_and_reconciliation_available": True,
+                    "no_lookahead_or_recursive_bias": True,
                 },
                 "context": context_ref,
                 "mandate": mandate_ref,
                 "baseline_run": baseline_ref,
                 "realistic_cost_run": realistic_ref,
                 "account_risk_stress": stress_ref,
+                "bias_check": bias_ref,
             }
             qualification_path = root / "qualification.yaml"
             qualification_path.write_text(
@@ -1803,6 +1817,9 @@ class CandidateSchemaTests(unittest.TestCase):
                         dry_run=False,
                     )
                 )
+                state = json.loads(
+                    (STRATEGY.STATE_ROOT / "tx-test-strategy" / "0.1.0.json").read_text(encoding="utf-8")
+                )
                 suspended, suspended_code = STRATEGY.command_deactivate_experimental(
                     Namespace(
                         id="tx-test-strategy",
@@ -1816,12 +1833,37 @@ class CandidateSchemaTests(unittest.TestCase):
                 STRATEGY.ROOT = original_root
                 STRATEGY.LIBRARY = original_library
                 STRATEGY.STATE_ROOT = original_state
+        return payload, code, state, bias_ref, suspended, suspended_code
+
+    def test_agent_can_activate_and_suspend_qualified_experimental_paper(self):
+        payload, code, state, bias_ref, suspended, suspended_code = (
+            self.activate_experimental_with_bias_check()
+        )
         self.assertEqual(code, 0)
         self.assertEqual(payload["data"]["stage"], "experimental_paper")
         self.assertTrue(payload["data"]["portfolio_eligible"])
         self.assertFalse(payload["data"]["live_eligible"])
         self.assertEqual(suspended_code, 0)
         self.assertEqual(suspended["data"]["stage"], "suspended")
+        self.assertEqual(
+            state["experimental_paper_qualification"]["bias_check_sha256"],
+            bias_ref["sha256"],
+        )
+
+    def test_experimental_paper_requires_a_passed_bias_check_of_the_baseline_run(self):
+        for change in (
+            {"decision": "failed"},
+            {"decision": "inconclusive"},
+            {"run_id": "bt-ffffffffffffffffffff"},
+            {"run_sha256": "0" * 64},
+            {"strategy_version": "0.2.0"},
+            {"qualification_authority": True},
+        ):
+            with self.subTest(change=change):
+                with self.assertRaises(STRATEGY.CliError) as error:
+                    self.activate_experimental_with_bias_check(change)
+                self.assertEqual(error.exception.error_code, "experimental_bias_check_not_passed")
+
 
     def test_rejected_strategy_cannot_activate_experimental_paper(self):
         original_library = STRATEGY.LIBRARY
@@ -1867,6 +1909,7 @@ class CandidateSchemaTests(unittest.TestCase):
                             "actual_product_account_risk": True,
                             "deterministic_signal_runtime": True,
                             "paper_broker_and_reconciliation_available": True,
+                            "no_lookahead_or_recursive_bias": True,
                         },
                     },
                     ensure_ascii=False,

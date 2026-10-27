@@ -10,6 +10,17 @@ Development 的 `backtest run` 將成功與完整性失敗 Run 的最小摘要�
 
 匯入不能補造已遺失試驗，也不能證明試驗互相獨立。`historical_coverage_complete=false` 時 DSR 為 `null`，沿用既有 `needs_prospective_evidence` 語意；可另看 `conditional_dsr_on_recorded_runs` 作診斷，但不得把它當作完整多重試驗校正。這不改變既有 Experimental Paper 五條安全線或舊資格結論。
 
+## Lookahead／Recursive Bias Check
+
+`backtest bias-check --run <run_id>` 仿照 Freqtrade 的 lookahead-analysis 與 recursive-analysis，把引擎當黑盒子重跑，只比對 `period_log` 每日的 `position`、`held_contract`、`contract`、`candidate_position_before_regime`。重跑在記憶體內進行，不寫 Run Artifact，也不記入試驗紀錄庫，所以不影響 DSR 的試驗數。
+
+1. 重現：原 Config 重跑一次，`input_fingerprint` 與每日決策必須和已存 Run 完全相同；否則 `inconclusive`，不做後續重跑。
+2. Lookahead：在第一季之後的部位變化日中平均挑最多 `--max-cuts` 個切點 T，以 `end_date`（與 `evaluation_end_date`，若有）設為 T 重跑；T 以前（含 T）任何決策不同即 `failed`。
+3. Recursive：`start_date` 往後移 `--start-shift-days` 個日曆天（不得到達評估期起點）重跑；最後 `--tail-observations` 筆決策不同即 `failed`。
+4. 任何重跑失敗、沒有可切的決策變化、或沒有任何起點平移能檢查時為 `inconclusive`。只有全部通過才是 `passed`。
+
+結果寫入 `workspace/validation/bias-checks/<bc-id>.json`，不可覆寫，綁定 Run ID 與 Run SHA-256。`strategy activate-experimental` 只接受對 Baseline Run 本身、結論為 `passed` 的檢查。限制：只截斷受 Config 日期限制的輸入；同一決策日內用到當日收盤決定當日部位的情況抓不到，仍靠各引擎 Golden Test。檢查本身不授予 Qualification、Paper、Risk、Broker 或 Live 權限。
+
 ## 小型政策比較
 
 `backtest compare-policies --plan <yaml> --dataset <json>` 比較同一組原始交易機會下的 baseline、simple_rule 與 small_model 預測。Plan 固定 `mode: research`、`qualification_authority: false`、三個 policy 名稱、`minimum_paired_observations`、`round_trip_cost_points` 與 `point_value_twd`。每筆機會提供唯一 `opportunity_id`、`features_as_of`、`decision_at`、`outcome_at`、`model_training_end`、固定策略的 `gross_pnl_points`，以及三個 policy 的布林 `selected`。
@@ -48,6 +59,7 @@ backtest result --run <run_id>
 backtest export --run <run_id> --chunk <0-based_chunk_index>
 backtest validate --run <run_id> --plan <validation_plan.yaml>
 backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <paper_readiness_plan.yaml>
+backtest bias-check --run <run_id> [--max-cuts 12] [--start-shift-days 30,90] [--tail-observations 60]
 ```
 
 `drift-coverage` 是研究方法專用的唯讀計算器：它只能讀取一份凍結的市場結構變質計畫與資料範圍本身不跨過封存終點的不可變 TX／US-RISK Snapshot。輸出只統計需要空手的市場結構變質日期；不計算 PnL、不預測方向、不調整部位，且不會產生 Signal、Strategy、Paper、Risk、Broker、Automation 或 Live 效果。
