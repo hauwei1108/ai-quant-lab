@@ -137,3 +137,57 @@ class ReplayParityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SectorRelativeReplayParityTests(unittest.TestCase):
+    """The TMF sector-relative study and its Paper signal share one rule core.
+
+    Two known 0.1.1 differences are excluded explicitly (issue #143): the study
+    also needs the execution day to have more than three trading days to expiry
+    on the same contract, and it reads the prior TMF day's TX regime even after
+    a calendar gap longer than four days.
+    """
+
+    def test_paper_signal_matches_the_study_outside_the_known_differences(self):
+        from tools.backtest.lib import sector_leadership_intraday as sector
+
+        rnd = random.Random(11)
+        days, day = [], date(2023, 6, 1)
+        while day <= date(2026, 8, 19):
+            if day.weekday() < 5 and rnd.random() > 0.03:
+                days.append(day)
+            day += timedelta(days=1)
+        rows, tmf, tx, tags = [], [], [], []
+        electronic = financial = 100.0
+        for day in days:
+            electronic *= 1 + rnd.gauss(0, 0.012)
+            financial *= 1 + rnd.gauss(0, 0.008)
+            rows.append({"date": day.isoformat(), "electronic_total_return_index": electronic, "financial_insurance_total_return_index": financial})
+            opening = 20000 + rnd.gauss(0, 200)
+            closing = opening + rnd.gauss(0, 150)
+            tx.append({"date": day.isoformat(), "open": opening, "close": closing})
+            tags.append({"date": day.isoformat(), "direction": rnd.choice(["Sideway", "Sideway", "Bull", "Bear", "uncertain"]), "volatility": rnd.choice(["Low", "Normal", "High"])})
+            if day >= date(2024, 7, 29):
+                tmf.append({"date": day.isoformat(), "open": opening, "high": max(opening, closing) + rnd.uniform(0, 450), "low": min(opening, closing) - rnd.uniform(0, 450), "close": closing, "contract": day.strftime("%Y%m"), "trading_days_to_last_trading_day": rnd.choice([2, 3, 4, 5, 9, 15])})
+        parameters = {"source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN", "source_dataset": "TwseSectorTotalReturn", "electronic_field": "electronic_total_return_index", "financial_field": "financial_insurance_total_return_index", "signal_field": "electronic_return_minus_financial_return", "reference_observations": 252, "lower_percentile": 0.20, "upper_percentile": 0.80, "threshold_comparison": "strict", "quantile_method": "nearest_rank", "reference_excludes_current": True, "minimum_trading_days_to_expiry": 3, "maximum_calendar_gap_days": 4, "maximum_round_trips_per_day": 1, "end_of_day_flat": True, "protective_stop_points": 380}
+        hypothesis = {"hypothesis_id": "tmf-twse-sector-relative-strength-sideway-reversal-provisional", "version": "0.1.0", "parameters": parameters}
+        config = {"status": "frozen", "mode": "research", "purpose": "tmf_provisional_transfer", "product": "TMF", "session": "day", "start_date": "2024-07-29", "evaluation_start_date": "2024-07-29", "end_date": "2026-08-19", "recent_oos_windows": [{"name": "tmf_available", "start": "2024-07-29", "end": "2026-08-19"}], "protective_stop_points": 380, "cost_points_per_side": 6}
+        strategy = {"strategy_id": "tmf-sector-relative-sideway-reversal-provisional", "engine_id": "tmf-twse-sector-relative-strength-sideway-reversal-intraday", "version": "0.1.0", "parameters": {**parameters, "maximum_directional_gap_return": 0.10}}
+        tag_by_date = {row["date"]: tag for row, tag in zip(tx, tags)}
+        study_tags = [tag_by_date[row["date"]] for row in tmf]
+        trades = {trade["entry_date"]: trade["direction"] for trade in sector.evaluate_sector_relative_reversal_intraday(tmf, rows, study_tags, config, hypothesis, None)["round_trip_log"]}
+        compared = directional = 0
+        for index in range(2, len(tmf)):
+            signal_day, execution_day, regime_day = tmf[index - 1], tmf[index], tmf[index - 2]
+            if (execution_day["trading_days_to_last_trading_day"] <= 3 or signal_day["contract"] != execution_day["contract"]
+                    or (date.fromisoformat(signal_day["date"]) - date.fromisoformat(regime_day["date"])).days > 4):
+                continue
+            as_of = date.fromisoformat(execution_day["date"])
+            known = lambda values: [row for row in values if row["date"] < as_of.isoformat()]
+            signal = sector.evaluate_sector_relative_reversal_signal(known(tmf), known(rows), known(tx), known(tags), config, strategy, as_of)
+            with self.subTest(day=as_of):
+                self.assertEqual(signal["raw_signal"], trades.get(as_of.isoformat(), "flat"))
+            compared += 1
+            directional += signal["raw_signal"] != "flat"
+        self.assertGreater(compared, 300)
+        self.assertGreater(directional, 5)
