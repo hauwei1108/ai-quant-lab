@@ -440,7 +440,7 @@ func portfolioStatus(ctx context.Context, config portfolioActiveConfig) (map[str
 		return map[string]any{"status": "not_initialized", "release_id": program.OperationalReleaseID, "program_sha256": program.SHA256(), "strategy_count": len(program.StrategyContexts), "simulation": true, "live_effect": "none"}, nil
 	}
 	book := ledger.State.Book()
-	return map[string]any{"status": "observed", "release_id": program.OperationalReleaseID, "program_sha256": program.SHA256(), "strategy_count": len(program.StrategyContexts), "revision": ledger.Revision, "day_lane_flat": book.Day == nil, "multi_day_held": book.MultiDay != nil, "pending_order": ledger.Pending != nil, "ledger": ledger.State, "simulation": true, "live_effect": "none"}, nil
+	return map[string]any{"status": "observed", "release_id": program.OperationalReleaseID, "program_sha256": program.SHA256(), "strategy_count": len(program.StrategyContexts), "revision": ledger.Revision, "day_lane_flat": book.Day == nil, "multi_day_held": book.MultiDay != nil, "pending_order": ledger.Pending != nil, "ledger": ledger.State, "portfolio_ledger": ledger, "simulation": true, "live_effect": "none"}, nil
 }
 
 func loadActivePortfolioConfig(config portfolioActiveConfig) (agentpaperexecution.PortfolioProgramContext, error) {

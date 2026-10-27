@@ -2,7 +2,6 @@ package papercontrol
 
 import (
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"fmt"
 	"os"
@@ -15,6 +14,7 @@ import (
 type repairFixture struct {
 	f                          *recoveryFixture
 	meta, body, ledger         recoveryObject
+	published                  recoveryObject
 	artifacts                  []any
 	directory, dayID, target   string
 	beforeContext, broker      []byte
@@ -118,21 +118,16 @@ func (p *repairFixture) saveMeta() {
 		p.f.t.Fatal(err)
 	}
 }
+
+// appendLedger publishes the fixture ledger as the Paper container's
+// current one, as a new ledger event would.
 func (p *repairFixture) appendLedger() {
 	p.f.t.Helper()
-	path := filepath.Join(p.f.r.paper, "runtime/runtime.sqlite3")
-	db, err := sql.Open("sqlite", path)
+	published, err := recoveryJSON(recoveryCanonical(p.ledger))
 	if err != nil {
 		p.f.t.Fatal(err)
 	}
-	defer db.Close()
-	if _, err = db.Exec("CREATE TABLE IF NOT EXISTS runtime_events(event_sequence INTEGER PRIMARY KEY,event_type TEXT,schedule_id TEXT,payload_json TEXT)"); err != nil {
-		p.f.t.Fatal(err)
-	}
-	_, err = db.Exec("INSERT INTO runtime_events(event_type,schedule_id,payload_json) VALUES ('paper.portfolio_ledger','tmf-paper-portfolio',?)", string(recoveryCanonical(recoveryObject{"portfolio_ledger_schema_version": 1, "ledger": p.ledger})))
-	if err != nil {
-		p.f.t.Fatal(err)
-	}
+	p.published = published
 }
 func (p *repairFixture) request(changes recoveryObject) string {
 	body := repairWithout(p.body)
@@ -170,7 +165,7 @@ func (p *repairFixture) run(c Command) (CommandResult, bool) {
 		if err != nil {
 			f.t.Fatal(err)
 		}
-		return recoveryTestObject(recoveryObject{"status": "observed", "release_id": release, "program_sha256": sha, "revision": p.ledger["revision"], "pending_order": f.pending, "day_lane_flat": !f.dayHeld, "multi_day_held": false, "simulation": true, "live_effect": "none"}), true
+		return recoveryTestObject(recoveryObject{"status": "observed", "release_id": release, "program_sha256": sha, "revision": p.ledger["revision"], "portfolio_ledger": p.published, "pending_order": f.pending, "day_lane_flat": !f.dayHeld, "multi_day_held": false, "simulation": true, "live_effect": "none"}), true
 	}
 	if strings.Contains(text, "execution-reconcile") {
 		return recoveryTestObject(recoveryObject{"schema_version": "1", "tool": "broker", "command": "execution-reconcile", "status": "ok", "data": recoveryObject{"mode": "simulation", "client_order_id": p.dayID, "matched": true, "external_state_verified": true, "state": "filled", "production_accessed": false}}), true

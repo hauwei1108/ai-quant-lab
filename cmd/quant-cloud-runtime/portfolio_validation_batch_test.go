@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -661,5 +662,19 @@ func TestValidationScenarioPanicDoesNotHideIndependentCases(t *testing.T) {
 	}
 	if called != 3 {
 		t.Fatal("panic hid subsequent independent scenarios")
+	}
+}
+
+// The Host reads the full Portfolio ledger through status instead of opening
+// the Runtime store (workspace/plans/2026-10-27-storage-single-owner.md).
+func TestPortfolioStatusCarriesTheStoredLedger(t *testing.T) {
+	f := newLifecycleFixture(t, agentpaperexecution.Buy)
+	f.open(t, false)
+	status, err := portfolioStatus(context.Background(), f.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status["status"] != "observed" || !reflect.DeepEqual(status["portfolio_ledger"], f.ledger(t)) {
+		t.Fatalf("status ledger = %#v", status["portfolio_ledger"])
 	}
 }
