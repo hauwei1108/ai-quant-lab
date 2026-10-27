@@ -33,8 +33,8 @@
 
 | 位置 | 誰開 | 方式 | 狀態 |
 | --- | --- | --- | --- |
-| `papercontrol/candidate_daily.go:171` | 每日候選容器 | 唯讀掛載整個 runtime 目錄 | 10/27 失敗；另一工作串改快照中 |
-| `papercontrol/capability_rehearsal.go:134`（`isolatedRunArguments`）與 `:443` | 隔離驗收／離峰選擇演練容器 | 唯讀掛載整個 runtime 目錄，直接開 `/run/aiql-source/runtime.sqlite3` | 同一失敗模式，尚未出事 |
+| `papercontrol/candidate_daily.go:171` | 每日候選容器 | 唯讀掛載整個 runtime 目錄 | 10/27 失敗；分支 `claude/project-thread-sxq955`（commit 60bfd11）已改用快照 |
+| `papercontrol/capability_rehearsal.go:134`（`isolatedRunArguments`）與 `:443` | 隔離驗收／離峰選擇演練容器 | 唯讀掛載整個 runtime 目錄，直接開 `/run/aiql-source/runtime.sqlite3` | 同一失敗模式；同一分支已改用快照 |
 | `papercontrol/repair.go:315` `repairLedger` | Host 控制面程序 | `mode=ro` 直接開正式檔 | Host 有寫權限所以能建 `-shm`，會在正式檔旁留下 root 擁有的 `-shm` 風險 `UNKNOWN` |
 | `aiql-dashboard-paper-run` | Dashboard 容器 | 唯讀掛載 runtime 目錄（兩個檔） | 靠 `-shm` 前置動作；常駐讀者 |
 | `container.go:236` | Host | 只檢查 `-wal`／`-shm` 檔是否存在，不開檔 | 不算違規 |
@@ -65,9 +65,9 @@
 
 ### 4.2 快照
 
-- 沿用另一工作串為 `prepare-daily` 寫的 `VACUUM INTO` 快照（不另寫一份）；必要時把它整理成共用函式：在主人容器內 `docker exec` 產生、rollback journal 模式、寫完 fsync、計算 sha256、原子改名到「該次執行專用」的目錄，由呼叫者以唯讀掛載交給隔離容器。
+- 沿用 AWS 主機工作串已寫好的 `internal/papercontrol/sqlite_snapshot.go`（`canonicalSnapshot`／`snapshotSQLite`：以 `mode=ro` 連線 `VACUUM INTO` 到 `<root>/sqlite-snapshots/`，0440 root:10001、rollback journal，`release()` 刪除），不另寫一份。候選準備與隔離驗收已在該分支改用；本方案只補剩下的呼叫者。
 - 快照取得失敗（主人停止、`busy`、空間不足）回明確錯誤碼，不退回直接讀正式檔。
-- 改用快照的呼叫者：`isolatedRunArguments` 與離峰選擇演練、`repairLedger`（改為在主人內查詢或讀快照，由實作時依測試選較短者）。
+- 本方案還要改的呼叫者：`repairLedger`（改為在主人內查詢或讀快照，由實作時依測試選較短者）。
 - 快照不是證據：用完即刪，不進 Repo。
 
 ### 4.3 Migration 與寫入者（D2，Owner 已選「做」）
@@ -125,12 +125,12 @@ Owner 2026-10-27 在本工作串回覆「要」。
 
 | 項目 | Agent 開發 | 等待 |
 | --- | --- | --- |
-| 快照共用化＋隔離驗收、repair 改用 | 約 0.5–1 天 | CI |
+| repair 改用快照或主人查詢 | 約 2–3 小時 | CI |
 | hygiene 測試 | 約 2 小時 | CI |
 | D1-B Dashboard 讀取 API | 約 2–3 天 | Paper＋Dashboard Release |
 | D2 | 約半天 | 同一次 Release |
 
-`UNKNOWN`：另一工作串快照函式的最終形狀（決定共用化的工作量）；正式資料量成長後 `VACUUM INTO` 的耗時（新主機目前 180 KB，舊主機的量未量）。
+`UNKNOWN`：正式資料量成長後 `VACUUM INTO` 的耗時（新主機目前 180 KB，舊主機的量未量）。
 
 ## 9. Rollback
 
