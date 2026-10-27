@@ -303,8 +303,8 @@ func dailySummary(metadata, seed recoveryObject) DeploymentResult {
 func (d *Deployment) seedCandidateMarket(ctx context.Context, release string) (recoveryObject, error) {
 	// The seeder checks these Paper units itself under control.lock before it
 	// adds an input the active roster already names.
-	args := append([]string{"-B", candidateSeeder, "--seed-market", release}, recoveryAllTimers()...)
-	args = append(args, recoveryServices...)
+	timers, services := paperIdleUnits()
+	args := append(append([]string{"-B", candidateSeeder, "--seed-market", release}, timers...), services...)
 	result, err := d.cfg.Runner.Run(ctx, Command{Name: "python3", Args: args, Timeout: 10 * time.Minute, ExtraFiles: []*os.File{}})
 	if err != nil || result.ExitCode != 0 {
 		return nil, fail("paper_candidate_seed_failed")

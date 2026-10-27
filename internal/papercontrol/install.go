@@ -406,11 +406,21 @@ func (i *Installer) install(ctx context.Context, scope string, files map[string]
 	}
 	return result, nil
 }
-func (i *Installer) requirePaused(ctx context.Context) error {
-	names := recoveryAllTimers()
+
+// paperIdleUnits are the Paper timers and services that are all inactive, with
+// no queued job, when Paper is paused and idle.
+func paperIdleUnits() (timers, services []string) {
+	timers = recoveryAllTimers()
+	services = append(append([]string{}, recoveryServices...), "aiql-agent-paper-regime-shadow.service")
 	for _, phase := range installRetiredPortfolio {
-		names = append(names, "aiql-portfolio-paper-"+phase+".timer")
+		timers = append(timers, "aiql-portfolio-paper-"+phase+".timer")
+		services = append(services, "aiql-portfolio-paper-"+phase+".service")
 	}
+	return timers, services
+}
+
+func (i *Installer) requirePaused(ctx context.Context) error {
+	names, services := paperIdleUnits()
 	states, err := i.units(ctx, names)
 	if err != nil {
 		return err
@@ -420,11 +430,6 @@ func (i *Installer) requirePaused(ctx context.Context) error {
 		if err != nil || state["ActiveState"] != "inactive" {
 			return fail("install_requires_paused_paper")
 		}
-	}
-	services := append([]string{}, recoveryServices...)
-	services = append(services, "aiql-agent-paper-regime-shadow.service")
-	for _, phase := range installRetiredPortfolio {
-		services = append(services, "aiql-portfolio-paper-"+phase+".service")
 	}
 	observed, err := i.units(ctx, services)
 	if err != nil {

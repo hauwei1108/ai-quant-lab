@@ -124,14 +124,19 @@ def active_market_roots(host_root):
     raise ValueError("active Paper input scope is unsupported")
 
 def paper_paused(units):
-    """Every Paper trading timer and service the host named is inactive, so no
-    decision can read an input while it is seeded."""
+    """Every Paper timer and service the host named is inactive with no queued
+    job, as the Go installer's paused-and-idle check requires, so no decision
+    can read an input while it is seeded."""
     if not units:
         return False
-    states = subprocess.check_output(
-        ["systemctl", "show", "--property=ActiveState", "--value", "--", *units], text=True
-    ).split()
-    return len(states) == len(units) and all(state in ("inactive", "failed") for state in states)
+    shown = subprocess.check_output(
+        ["systemctl", "show", "--property=Id,ActiveState,Job", "--", *units], text=True
+    )
+    blocks = [dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+              for block in shown.strip().split("\n\n")]
+    return (len(blocks) == len(units)
+            and all(block.get("ActiveState") in ("inactive", "failed") and block.get("Job", "") in ("", "0")
+                    for block in blocks))
 
 def seed_prepared_market(release, host_root=Path("/srv/aiql"), lock_root=Path("/var/lib/aiql-host"), paused_units=()):
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", release):

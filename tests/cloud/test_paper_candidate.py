@@ -148,20 +148,38 @@ class FreshHostSeedTests(unittest.TestCase):
             locks.mkdir()
             units = ("aiql-portfolio-paper-tick.timer", "aiql-portfolio-paper-tick.service")
 
+            import fcntl
+
+            def held(name):
+                with (locks / name).open("a+b") as stream:
+                    try:
+                        fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        return True
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+                    return False
+
             def systemd(states):
                 def check_output(command, text):
                     if command[0] == "docker":
                         return "false\n"
+                    # The units are read while the seeder holds both writer locks.
+                    self.assertTrue(held("control.lock") and held("development-control.lock"))
                     self.assertEqual(command[-len(units):], list(units))
-                    return "\n".join(states) + "\n"
+                    return "\n\n".join(f"Id={unit}\nActiveState={state}\nJob={job}"
+                                       for unit, (state, job) in zip(units, states)) + "\n"
                 return check_output
 
-            for states, given in ((["active", "inactive"], units), (["inactive"], units), ([], ())):
+            refused = (([("active", ""), ("inactive", "")], units),
+                       ([("inactive", ""), ("inactive", "4211")], units),
+                       ([("inactive", "")], units),
+                       ([], ()))
+            for states, given in refused:
                 with patch.object(candidate.subprocess, "check_output", side_effect=systemd(states)):
                     with self.assertRaisesRegex(ValueError, "while Paper can run"):
                         candidate.seed_prepared_market("test", host, locks, given)
             self.assertFalse((target / fee).exists())
-            with patch.object(candidate.subprocess, "check_output", side_effect=systemd(["inactive", "failed"])):
+            with patch.object(candidate.subprocess, "check_output", side_effect=systemd([("inactive", ""), ("failed", "0")])):
                 result = candidate.seed_prepared_market("test", host, locks, units)
             self.assertEqual(result["seeded_datasets"], 2)
             self.assertTrue((target / fee / "latest-index.json").is_file())
