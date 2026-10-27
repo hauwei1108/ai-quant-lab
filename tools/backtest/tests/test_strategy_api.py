@@ -270,3 +270,92 @@ class ForeignPositioningReplayParityTests(unittest.TestCase):
             directional += side != "flat"
         self.assertGreater(compared, 120)
         self.assertGreater(directional, 2)
+
+
+def price_shock_market(seed=11, sessions=240):
+    """Day and night curves with rolls, shocks, ineligible days and holidays."""
+    rnd = random.Random(seed)
+    days, day = [], date(2024, 1, 2)
+    while len(days) < sessions:
+        if day.weekday() < 5 and rnd.random() > 0.05:
+            days.append(day)
+        day += timedelta(days=1)
+    holidays = [day.isoformat() for day in (days[0] + timedelta(days=offset) for offset in range((days[-1] - days[0]).days)) if day.weekday() < 5 and day not in days]
+    day_curve, night_curve, regime, tags = [], [], [], {}
+    price = 18000.0
+    for index, day in enumerate(days):
+        contract, roll = f"C{index // 20:03d}", f"C{index // 20 + 1:03d}"
+        opening, price = price, price * (1 + rnd.gauss(0, 0.006) * (6 if rnd.random() < 0.12 else 1))
+        row = {"date": day.isoformat(), "complete": rnd.random() > 0.03, "near_contract": contract, "near_open_interest": 5000.0 if rnd.random() > 0.03 else None, "near_settlement": price, "open_by_contract": {contract: opening}, "high_by_contract": {contract: max(opening, price) + abs(rnd.gauss(0, 30))}, "low_by_contract": {contract: min(opening, price) - abs(rnd.gauss(0, 30))}, "close_by_contract": {contract: price} if rnd.random() > 0.02 else {}, "verified_last_trading_day": "2024-12-31", "trading_days_to_last_trading_day": 19 - index % 20}
+        day_curve.append(row)
+        night = contract if rnd.random() > 0.05 else roll
+        night_open = price * (1 + rnd.gauss(0, 0.003))
+        night_close = night_open * (1 + rnd.gauss(0, 0.004))
+        prices = lambda value: {night: value, contract: value}
+        night_curve.append({**row, "complete": True, "near_contract": night, "open_by_contract": prices(night_open), "high_by_contract": prices(max(night_open, night_close) + 20), "low_by_contract": prices(min(night_open, night_close) - 20), "close_by_contract": prices(night_close)})
+        regime.append({"date": day.isoformat(), "contract": contract, "close": price, "volume": 1000})
+        tags[day.isoformat()] = {"date": day.isoformat(), "direction": rnd.choice(["Sideway", "Sideway", "Bull", "uncertain", "Bear"]), "volatility": rnd.choice(["Normal", "High", "uncertain"]), "evidence": {}}
+    return days, day_curve, night_curve, regime, tags, {"year": 2024, "scheduled_non_trading_dates": holidays}
+
+
+class PriceShockReplayParityTests(unittest.TestCase):
+    """The price-shock backtests and the Paper signal share one rule chain.
+
+    Execution-side gates exist only in the backtest, which sees the execution
+    session: a changed contract or unsafe expiry there stays cash.  For the
+    cross-session engine the backtest takes the weekend/holiday rule from the
+    next observed day and the signal from the official calendar; the fixture
+    builds the calendar from the same days so both must agree.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from tools.backtest.tests import test_backtest_cli as cli
+
+        cls.backtest = cli.BACKTEST
+        fixtures = cli.TermStructureCarryTests()
+        fixtures.setUp()
+        cls.days, cls.day_curve, cls.night_curve, cls.regime, cls.tags, cls.calendar = price_shock_market()
+        cls.config = {"reference_observations": 40, "shock_percentile": 0.8, "atr_lookback": 10, "minimum_true_range_atr_ratio": 1.0, "minimum_trading_days_to_expiry": 3, "comparison_warmup": 12, "cost_points_per_side": 2, "annualization_periods": 252, "point_value_twd": 10}
+
+        def frozen(strategy):
+            strategy["parameters"] = {"minimum_reference_observations": 10}
+            strategy["regime_eligibility"]["applicable"] = [{"direction": "Sideway", "volatility": ["Normal", "High"], "allowed_positions": ["long", "short"]}, {"direction": "Bull", "volatility": ["Normal"], "allowed_positions": ["long", "short"]}]
+            strategy["parameter_space"].update({name: [cls.config[name]] for name in ("reference_observations", "shock_percentile", "atr_lookback", "minimum_true_range_atr_ratio", "minimum_trading_days_to_expiry")})
+            return strategy
+
+        cls.night = frozen(fixtures.make_price_shock_night_strategy())
+        cls.cross = frozen(fixtures.make_price_shock_cross_session_strategy())
+        cls.cross["parameter_space"]["protective_stop_points"] = [150]
+
+    def setUp(self):
+        original = self.backtest.tag_regimes
+        self.backtest.tag_regimes = lambda rows, _spec: [self.tags[row["date"]] for row in rows]
+        self.addCleanup(setattr, self.backtest, "tag_regimes", original)
+
+    def replay(self, strategy, session, config, state_log, backtest_reason, excluded, rename):
+        compared = directional = 0
+        for state in state_log:
+            index = next(index for index, day in enumerate(self.days) if day.isoformat() == state["signal_date"])
+            signal = self.backtest.evaluate_price_shock_intraday_signal(self.day_curve[: index + 1], self.regime[: index + 1], config, strategy, {"regime_spec_id": "t", "version": "1"}, self.days[index], execution_session=session, official_calendar=self.calendar)
+            expected, position = backtest_reason(state)
+            if expected in excluded:
+                continue
+            with self.subTest(day=state["signal_date"]):
+                self.assertEqual(rename.get(signal["decision_reason"], signal["decision_reason"]), rename.get(expected, expected))
+                self.assertEqual(signal["target_position_during_session"], position)
+            compared += 1
+            directional += position != 0
+        self.assertGreater(compared, 180)
+        self.assertGreater(directional, 4)
+
+    def test_night_reversal_signal_matches_the_backtest(self):
+        result = self.backtest.run_price_shock_intraday_reversal(self.day_curve, self.regime, self.config, self.night, {"regime_spec_id": "t", "version": "1"}, {"product_spec_id": "p", "version": "1"}, execution_curve_series=self.night_curve, execution_session="night")
+        rename = {"positive_shock_intraday_short_next_session": "positive_shock_intraday_short", "negative_shock_intraday_long_next_session": "negative_shock_intraday_long"}
+        self.replay(self.night, "night", self.config, result["state_log"], lambda state: (state["event"], state["intraday_position"]), {"execution_contract_changed_cash", "expiry_safety_cash"}, rename)
+
+    def test_cross_session_signal_matches_the_backtest(self):
+        config = {**self.config, "protective_stop_points": 150}
+        result = self.backtest.run_price_shock_cross_session_reversal(self.day_curve, self.regime, self.night_curve, config, self.cross, {"regime_spec_id": "t", "version": "1"}, {"product_spec_id": "p", "version": "1"})
+        rename = {"weekend_or_holiday_cash": "calendar_cash", "next_calendar_day_non_trading_cash": "calendar_cash"}
+        self.replay(self.cross, "cross_session", config, result["state_log"], lambda state: (state["entry_event"], state["cross_session_position"]), {"cross_session_contract_changed_cash", "expiry_safety_cash"}, rename)
