@@ -51,7 +51,7 @@ jobs:
       - name: Formatting
         run: test -z "$(gofmt -l ./cmd ./internal ./tests)"
   # The Paper host builds its Runtime image locally and names it by image ID
-  # (docs/operations/local-paper-host.md). This job proves the image still
+  # (docs/operations/paper-host.md). This job proves the image still
   # builds for linux/amd64 from public sources alone, without a registry and
   # without pushing, whenever an input of the image build changes.
   image-build:

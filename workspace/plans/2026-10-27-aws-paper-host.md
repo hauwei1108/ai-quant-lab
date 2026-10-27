@@ -1,6 +1,6 @@
 # 方案：Paper 主機改放 AWS 台北（ap-east-2）的專用 EC2
 
-狀態：**提案，等 Owner 核准**。本檔只是 plan-change 方案，不是 Decision，不授予任何 Paper／Live、Risk 或部署權限。核准前不建立、不修改任何 AWS 資源。
+狀態：**已核准**（Owner 2026-10-27 合併 PR #137，D1–D4 採建議選項），決定記在 `workspace/decisions/2026-10-27-aws-paper-host.md`。本檔不授予任何 Paper／Live、Risk 或部署權限。
 
 ## 1. 目標與完成條件
 
