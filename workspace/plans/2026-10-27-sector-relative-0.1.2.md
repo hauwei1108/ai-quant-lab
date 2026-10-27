@@ -1,6 +1,8 @@
 # 方案：類股相對強弱 0.1.2，讓 Paper 與回測同一套判斷
 
-狀態：**待 Owner 核准**（合併本方案 PR 即核准）。本檔只是 plan-change 方案，不是 Decision，不授予任何 Paper／Live、Risk 或部署權限。
+狀態：**實作中**（Owner 2026-10-27 合併 PR #150 核准）。本檔只是 plan-change 方案，不是 Decision，不授予任何 Paper／Live、Risk 或部署權限。
+
+實作備註：第 3 節第 1 步沒有另包 `FrozenStrategy`／`CausalView` 物件，而是讓回測與 Paper 訊號都呼叫同一個函式 `_relative_reversal_decision`。`CausalView` 的日期字串過濾遇到格式不良的資料列時行為會和 0.1.x 不同，共用函式則完全保留原判斷；完成條件 1 的「同一個判斷、每天相同」由 `SectorRelative012ReplayParityTests` 驗證。
 
 來源：issue #143。Owner 2026-10-27 選了「出 0.1.2 讓 Paper 跟回測一致」。統一策略介面方案（`workspace/plans/2026-10-27-unified-strategy-interface.md`）PR 2 已把兩邊共用的百分位與 Regime 規則抽成一份（#144），剩下三項差異只能靠新版本消除，因為改了就是策略行為改變。
 
