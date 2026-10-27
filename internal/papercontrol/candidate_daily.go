@@ -3,14 +3,18 @@ package papercontrol
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	_ "modernc.org/sqlite"
 )
 
 // dailyVerifiedSuffix names the host's own record that a prepared daily
@@ -19,6 +23,11 @@ import (
 // mounts, so the container cannot create it. A candidate without it is never
 // reused.
 const dailyVerifiedSuffix = ".host-verified.json"
+
+// dailySourceSuffix names the host's snapshot of the canonical SQLite that the
+// prepare container reads: <daily-candidates>/<release> + suffix, beside the
+// candidate directory and removed after the run.
+const dailySourceSuffix = ".source"
 
 func (d *Deployment) dailyVerifiedPath(release string) string {
 	return filepath.Join(d.dailyCandidates, release+dailyVerifiedSuffix)
@@ -38,7 +47,7 @@ func (d *Deployment) dailyVerified(release, image string) bool {
 // The daily release candidate is materialized here, the Go owner of the bash
 // host's prepare_daily_candidate. An isolated container of the exact candidate
 // image runs the Repository's own preparation (ops paper-daily-prepare) with the
-// canonical Runtime mounted read-only; the Host proves the inputs, freezes the
+// canonical Runtime's consistent snapshot mounted read-only; the Host proves the inputs, freezes the
 // outputs read-only for the Runtime user and shows that nothing protected
 // changed meanwhile. It cannot install a Context, mutate timers, admit a
 // release or grant trading authority; the migration verifies the frozen
@@ -162,13 +171,18 @@ func (d *Deployment) prepareDailyCandidate(ctx context.Context, encoded string) 
 			return nil, fail("paper_candidate_storage_unavailable")
 		}
 	}
+	source := filepath.Join(d.dailyCandidates, request.release+dailySourceSuffix)
+	defer os.RemoveAll(source)
+	if err := d.snapshotCanonical(ctx, source); err != nil {
+		return nil, err
+	}
 	run := []string{"run", "--rm", "--pull", "never", "--name", name, "--network", "none", "--read-only", "--user", "10001:10001",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--memory", "512m", "--pids-limit", "128",
 		"--tmpfs", "/tmp:rw,nosuid,nodev,size=128m", "--env", "AIQL_IMAGE_DIGEST=" + request.image, "--env", "AIQL_DAILY_REHEARSAL_ISOLATED=1",
 		"--tmpfs", containerWorkspace + "/signals:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=64m",
 		"--tmpfs", containerWorkspace + "/automation/agent-paper-inbox:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m",
 		"--mount", "type=bind,source=" + filepath.Join(d.paper, "workspace", "data", "market") + ",target=" + containerWorkspace + "/data/market,readonly",
-		"--mount", "type=bind,source=" + d.runtime + ",target=" + dailyCanonicalMount + ",readonly",
+		"--mount", "type=bind,source=" + source + ",target=" + dailyCanonicalMount + ",readonly",
 		"--mount", "type=bind,source=" + original + ",target=" + dailyOriginalMount + ",readonly",
 		"--mount", "type=bind,source=" + filepath.Join(directory, "runtime-control") + ",target=" + containerWorkspace + "/automation/runtime-control",
 		"--mount", "type=bind,source=" + directory + ",target=" + dailyCandidateMount,
@@ -233,6 +247,40 @@ func (d *Deployment) prepareDailyCandidate(ctx context.Context, encoded string) 
 		return nil, err
 	}
 	return dailySummary(metadata, seed), nil
+}
+
+// snapshotCanonical copies the canonical SQLite into source as one consistent
+// rollback-journal file. A WAL database whose writer closed cleanly has no
+// -shm, and SQLite cannot open it from a read-only mount; the snapshot needs
+// neither. The canonical file is opened read-only and never changes.
+func (d *Deployment) snapshotCanonical(ctx context.Context, source string) error {
+	if err := os.RemoveAll(source); err != nil || recoveryExists(source) {
+		return fail("paper_candidate_storage_unavailable")
+	}
+	if err := ownedDirectory(d.dailyCandidates, source, 0o750, 0, runtimeImageUID); err != nil {
+		return fail("paper_candidate_storage_unavailable")
+	}
+	canonical := filepath.Join(d.runtime, "runtime.sqlite3")
+	if info, err := os.Lstat(canonical); err != nil || !info.Mode().IsRegular() {
+		return fail("paper_candidate_source_unavailable")
+	}
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(canonical), RawQuery: "mode=ro&_pragma=busy_timeout(5000)", OmitHost: true}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return fail("paper_candidate_source_unavailable")
+	}
+	defer db.Close()
+	target := filepath.Join(source, "runtime.sqlite3")
+	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", target); err != nil {
+		return fail("paper_candidate_source_unavailable")
+	}
+	if err := db.Close(); err != nil {
+		return fail("paper_candidate_source_unavailable")
+	}
+	if err := publishOwned(target, 0o440, 0, runtimeImageUID); err != nil {
+		return fail("paper_candidate_storage_unavailable")
+	}
+	return nil
 }
 
 // removeHelperContainer removes a helper container and proves it is gone. One
