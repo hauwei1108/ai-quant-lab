@@ -930,6 +930,20 @@ tools:
       - trial-history
       - compare-policies
       - prepare-regime-policy-comparison
+      - bias-check
+    bias_check:
+      command: bias-check
+      method: freqtrade_style_truncated_and_late_start_reruns_compare_period_log_decisions
+      artifact_root: workspace/validation/bias-checks
+      immutable_artifact: true
+      reruns_persisted: false
+      reruns_recorded_as_trials: false
+      decisions: [passed, failed, inconclusive]
+      required_by: strategy activate-experimental
+      qualification_authority: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     trial_history:
       command: trial-history
       durable_development_database: /var/lib/aiql/research-trials.sqlite3

@@ -186,7 +186,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.common.cli_contract import make_envelope as common_make_envelope
 from tools.common.evidence import resolve_relocated_artifact_path
-from tools.backtest.lib import trial_history
+from tools.backtest.lib import bias_check, trial_history
 from tools.backtest.lib.exit_reason_summary import (
     ExitReasonSummaryError,
     summarize as summarize_exit_reasons,
@@ -24160,6 +24160,9 @@ def command_run(args: argparse.Namespace):
     if engine_id not in SUPPORTED_STRATEGIES:
         raise CliError(3, "strategy_unsupported", "Backtest Engine 尚未支援此策略")
     config, config_path, config_hash = load_yaml(args.config, "Backtest Config")
+    bias_probe = getattr(args, "bias_probe", None)
+    if bias_probe is not None:
+        config = {**config, **bias_probe["config_overrides"]}
     if engine_id in tmf_paper_candidates.ENGINES:
         try:
             tmf_paper_candidates.validate_subject(strategy, config)
@@ -25314,7 +25317,7 @@ def command_run(args: argparse.Namespace):
                     product_spec,
                 )
     except CliError as exc:
-        if exc.error_code not in STRATEGY_INTEGRITY_FAILURE_CODES:
+        if exc.error_code not in STRATEGY_INTEGRITY_FAILURE_CODES or bias_probe is not None:
             raise
         failed_artifact = {
             "schema_version": "1",
@@ -25595,6 +25598,10 @@ def command_run(args: argparse.Namespace):
         "broker_effect": "none",
         "live_effect": "none",
     }
+    if bias_probe is not None:
+        # Bias-check reruns are never persisted or counted as research trials.
+        bias_probe["artifact"] = artifact
+        return output("run", data={"run_id": run_id, "bias_probe": True}), 0
     RUN_ROOT.mkdir(parents=True, exist_ok=True)
     path = RUN_ROOT / f"{run_id}.json"
     artifact["created_at"] = original_trial_creation(args, run_id, artifact["created_at"])
@@ -28028,6 +28035,230 @@ def command_portfolio_compare(args: argparse.Namespace):
     ), 0
 
 
+BIAS_CHECK_ROOT = ROOT / "workspace" / "validation" / "bias-checks"
+BIAS_CHECK_DEFAULT_MAX_CUTS = 12
+BIAS_CHECK_DEFAULT_START_SHIFTS = (30, 90)
+BIAS_CHECK_DEFAULT_TAIL = 60
+
+
+def bias_check_source_path(recorded: Any, expected_sha256: Any, label: str) -> Path:
+    """Rebind a Run's recorded absolute path into this checkout and verify it."""
+    original = Path(str(recorded or ""))
+    path = original
+    if not path.is_file():
+        parts = original.as_posix().split("/")
+        for anchor in ("workspace", "strategies", "rules"):
+            if anchor in parts:
+                path = ROOT.joinpath(*parts[parts.index(anchor):])
+                break
+    if not path.is_file() or file_hash(path) != expected_sha256:
+        raise CliError(4, "bias_check_source_unavailable", f"{label}不存在或 SHA-256 與 Run 不符")
+    return path.resolve()
+
+
+def bias_check_probe_args(run: dict[str, Any]) -> argparse.Namespace:
+    evidence = run.get("evidence") if isinstance(run.get("evidence"), list) else []
+
+    def recorded(kind: str) -> dict[str, Any]:
+        items = [item for item in evidence if isinstance(item, dict) and item.get("type") == kind]
+        if len(items) != 1:
+            raise CliError(4, "bias_check_source_unavailable", f"Run 缺少唯一的 {kind} 證據")
+        return items[0]
+
+    config = recorded("config")
+    values = {
+        "strategy": None,
+        "version": None,
+        "hypothesis_file": None,
+        "data": run.get("data_product"),
+        "config": str(bias_check_source_path(config.get("path"), config.get("sha256"), "Backtest Config")),
+        "trial_ledger": None,
+    }
+    if run.get("subject_type") == "research_hypothesis":
+        hypothesis = recorded("research_hypothesis")
+        values["hypothesis_file"] = str(
+            bias_check_source_path(hypothesis.get("path"), hypothesis.get("sha256"), "Research Hypothesis")
+        )
+    elif run.get("subject_type") == "formal_strategy":
+        values["strategy"] = run.get("strategy_id")
+        values["version"] = str(run.get("strategy_version"))
+    else:
+        raise CliError(4, "bias_check_run_invalid", "Run subject_type 無法重跑")
+    return argparse.Namespace(**values)
+
+
+def bias_check_probe(base: argparse.Namespace, overrides: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """Rerun the engine in memory; returns (artifact, error_code)."""
+    probe: dict[str, Any] = {"config_overrides": overrides}
+    try:
+        command_run(argparse.Namespace(**vars(base), bias_probe=probe))
+    except CliError as exc:
+        return None, exc.error_code
+    artifact = probe.get("artifact")
+    if not isinstance(artifact, dict):
+        return None, "bias_probe_no_artifact"
+    return artifact, None
+
+
+def bias_check_parse_shifts(value: str) -> list[int]:
+    try:
+        shifts = [int(item) for item in str(value).split(",") if item.strip()]
+    except ValueError as exc:
+        raise CliError(2, "bias_check_settings_invalid", "--start-shift-days 必須是逗號分隔正整數") from exc
+    if not shifts or any(item < 1 for item in shifts) or len(set(shifts)) != len(shifts):
+        raise CliError(2, "bias_check_settings_invalid", "--start-shift-days 必須是不重複正整數")
+    return sorted(shifts)
+
+
+def command_bias_check(args: argparse.Namespace):
+    run, run_path = load_run(args.run)
+    if run.get("execution_status") != "completed" or run.get("run_id") != args.run:
+        raise CliError(4, "bias_check_run_invalid", "只能檢查成功完成的 Backtest Run")
+    run_sha256 = file_hash(run_path)
+    settings = {
+        "max_cuts": args.max_cuts,
+        "start_shift_calendar_days": bias_check_parse_shifts(args.start_shift_days),
+        "tail_observations": args.tail_observations,
+        "decision_fields": list(bias_check.DECISION_FIELDS),
+    }
+    if args.max_cuts < 1 or args.tail_observations < 1:
+        raise CliError(2, "bias_check_settings_invalid", "--max-cuts 與 --tail-observations 必須是正整數")
+    try:
+        key = bias_check.decision_date_key(run.get("result", {}).get("period_log"))
+        reference = bias_check.decision_view(run["result"]["period_log"], key)
+    except bias_check.BiasCheckError as exc:
+        raise CliError(4, exc.code, exc.message) from exc
+    config = run.get("config") if isinstance(run.get("config"), dict) else {}
+    start = parse_day(config.get("start_date"), "開始日期")
+    base = bias_check_probe_args(run)
+
+    def probe_view(overrides: dict[str, Any]) -> tuple[dict[str, dict[str, Any]] | None, str | None, dict[str, Any] | None]:
+        artifact, error = bias_check_probe(base, overrides)
+        if artifact is None:
+            return None, error, None
+        try:
+            return bias_check.decision_view(artifact["result"]["period_log"], key), None, artifact
+        except (bias_check.BiasCheckError, KeyError, TypeError):
+            return None, "bias_probe_decision_log_invalid", artifact
+
+    full, error, full_artifact = probe_view({})
+    if full is None:
+        reproduction = {"status": "probe_failed", "error_code": error}
+    elif full_artifact.get("input_fingerprint") != run.get("input_fingerprint"):
+        reproduction = {"status": "input_fingerprint_changed"}
+    else:
+        mismatches = bias_check.compare_decisions(reference, full, sorted(set(reference) | set(full)))
+        reproduction = {
+            "status": "matched" if not mismatches else "decisions_changed",
+            "mismatches": bias_check.summarize_mismatches(mismatches),
+        }
+    lookahead: list[dict[str, Any]] = []
+    recursive: list[dict[str, Any]] = []
+    if reproduction["status"] == "matched":
+        for cut in bias_check.select_cut_dates(reference, args.max_cuts):
+            overrides = {"end_date": cut}
+            if "evaluation_end_date" in config:
+                overrides["evaluation_end_date"] = cut
+            view, error, _ = probe_view(overrides)
+            if view is None:
+                lookahead.append({"cut_date": cut, "status": "probe_failed", "error_code": error})
+                continue
+            compared = [day for day in sorted(reference) if day <= cut]
+            mismatches = bias_check.compare_decisions(reference, view, compared)
+            lookahead.append(
+                {
+                    "cut_date": cut,
+                    "status": "mismatch" if mismatches else "matched",
+                    "compared_observations": len(compared),
+                    "mismatches": bias_check.summarize_mismatches(mismatches),
+                }
+            )
+        tail = bias_check.tail_dates(reference, args.tail_observations)
+        latest_allowed = (
+            parse_day(config["evaluation_start_date"], "評估開始日期")
+            if "evaluation_start_date" in config
+            else parse_day(tail[0], "尾段開始日期") if tail else start
+        )
+        for shift in settings["start_shift_calendar_days"]:
+            shifted = bias_check.shifted_start(start, shift, latest_allowed)
+            if shifted is None or not tail:
+                recursive.append({"start_shift_calendar_days": shift, "status": "skipped", "reason": "shift_reaches_scored_window"})
+                continue
+            view, error, _ = probe_view({"start_date": shifted.isoformat()})
+            if view is None:
+                recursive.append({"start_shift_calendar_days": shift, "start_date": shifted.isoformat(), "status": "probe_failed", "error_code": error})
+                continue
+            mismatches = bias_check.compare_decisions(reference, view, tail)
+            recursive.append(
+                {
+                    "start_shift_calendar_days": shift,
+                    "start_date": shifted.isoformat(),
+                    "status": "mismatch" if mismatches else "matched",
+                    "compared_observations": len(tail),
+                    "mismatches": bias_check.summarize_mismatches(mismatches),
+                }
+            )
+    decision, reasons = bias_check.decide(reproduction=reproduction, lookahead=lookahead, recursive=recursive)
+    tool_path = Path(__file__).resolve()
+    library_path = (ROOT / "tools" / "backtest" / "lib" / "bias_check.py").resolve()
+    identity = {
+        "run_id": args.run,
+        "run_sha256": run_sha256,
+        "settings": settings,
+        "tool_sha256": file_hash(tool_path),
+        "library_sha256": file_hash(library_path),
+    }
+    check_id = "bc-" + canonical_sha256(identity)[:20]
+    artifact = {
+        "bias_check_schema_version": 1,
+        "bias_check_id": check_id,
+        "created_at": now(),
+        "decision": decision,
+        "reasons": reasons,
+        "run_id": args.run,
+        "run_sha256": run_sha256,
+        "strategy_id": run.get("strategy_id"),
+        "strategy_version": run.get("strategy_version"),
+        "subject_type": run.get("subject_type"),
+        "engine_id": run.get("engine_id"),
+        "decision_date_field": key,
+        "settings": settings,
+        "reproduction": reproduction,
+        "lookahead": lookahead,
+        "recursive": recursive,
+        "limitations": [
+            "only_inputs_bounded_by_config_dates_are_truncated",
+            "same_bar_lookahead_within_one_decision_date_not_detected",
+        ],
+        "evidence": [
+            {"type": "backtest_run", "path": str(run_path), "sha256": run_sha256},
+            {"type": "backtest_tool", "path": str(tool_path), "sha256": identity["tool_sha256"]},
+            {"type": "bias_check_library", "path": str(library_path), "sha256": identity["library_sha256"]},
+        ],
+        "qualification_authority": False,
+        "lifecycle_effect": "none",
+        "paper_effect": "none",
+        "risk_effect": "none",
+        "broker_effect": "none",
+        "live_effect": "none",
+    }
+    path = BIAS_CHECK_ROOT / f"{check_id}.json"
+    immutable_write_json(path, artifact, "bias_check_conflict", "既有 Bias Check 不可覆寫")
+    return output(
+        "bias-check",
+        data={
+            "bias_check_id": check_id,
+            "artifact": str(path),
+            "sha256": file_hash(path),
+            "decision": decision,
+            "reasons": reasons,
+            "run_id": args.run,
+            "lifecycle_effect": "none",
+        },
+        evidence=artifact["evidence"],
+    ), 0
+
+
 def build_parser():
     root = Parser(prog="backtest")
     commands = root.add_subparsers(dest="command", required=True)
@@ -28121,6 +28352,15 @@ def build_parser():
     readiness.add_argument("--plan", required=True)
     readiness.add_argument("--trial-ledger")
     readiness.set_defaults(handler=command_readiness, label="readiness")
+    bias = commands.add_parser("bias-check")
+    bias.add_argument("--run", required=True)
+    bias.add_argument("--max-cuts", type=int, default=BIAS_CHECK_DEFAULT_MAX_CUTS)
+    bias.add_argument(
+        "--start-shift-days",
+        default=",".join(str(item) for item in BIAS_CHECK_DEFAULT_START_SHIFTS),
+    )
+    bias.add_argument("--tail-observations", type=int, default=BIAS_CHECK_DEFAULT_TAIL)
+    bias.set_defaults(handler=command_bias_check, label="bias-check")
     history = commands.add_parser("trial-history")
     history.add_argument("--trial-ledger")
     history.add_argument("--run")

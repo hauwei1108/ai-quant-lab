@@ -31,6 +31,8 @@ strategy record-validation --id <strategy_id> --version <version> --validation <
 
 Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`backtested`或`validated_candidate`可由Validation Agent與Portfolio Agent引用完整Qualification，經`activate-experimental`進入`experimental_paper`；`rejected`或`needs_revision`不可進入。
 
+Qualification 必須包含 `no_lookahead_or_recursive_bias: true` 閘門，以及 `bias_check: {artifact, sha256}` 指向 `backtest bias-check` 的結果；該結果必須是對 `baseline_run` 同一 Run ID 與 SHA-256 的 `passed`，否則以 `experimental_bias_check_not_passed` 拒絕。已啟用的狀態檔不受影響，但重新執行 `activate-experimental` 也要補這份檢查。
+
 若 Backtest 在產生績效前發生完整性硬失敗，Validation CLI 可直接輸出 `rejected`。Strategy CLI 只在 Validation 為 `integrity_failure` 短路拒絕、包含雜湊相符的同策略 failed Run 且沒有績效時，允許從 `idea` 記錄拒絕；stage 保持 `idea`，`integrity_rejected_before_backtested=true`，且 Portfolio eligibility 必須為 false。其他 Decision 仍不可繞過 `backtested`。
 
 - Library：`strategies/library/<strategy_id>/<version>.yaml`
