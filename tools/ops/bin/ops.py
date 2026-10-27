@@ -2616,17 +2616,21 @@ def migration_files() -> list[tuple[int, Path, str]]:
     return result
 
 
-def apply_migrations(connection: sqlite3.Connection) -> list[int]:
+def initialize_schema(connection: sqlite3.Connection) -> list[int]:
+    """Create the schema in a database that has none.
+
+    The Go Runtime is the only migrator of an existing Runtime store
+    (workspace/plans/2026-10-27-storage-single-owner.md, D2). An existing
+    store whose schema is current is accepted unchanged; one that lacks a
+    migration fails closed instead of being migrated from Python.
+    """
     ensure_migration_table(connection)
+    if connection.execute("SELECT 1 FROM schema_migrations LIMIT 1").fetchone():
+        if not verify_schema(connection)["passed"]:
+            raise CliError(4, "schema_migration_owned_by_runtime", "既有SQLite Runtime的Schema只由Go Runtime遷移")
+        return []
     applied: list[int] = []
     for version, path, checksum in migration_files():
-        existing = connection.execute(
-            "SELECT sha256 FROM schema_migrations WHERE version = ?", (version,)
-        ).fetchone()
-        if existing:
-            if existing["sha256"] != checksum:
-                raise CliError(4, "migration_hash_mismatch", f"Migration {version}雜湊漂移")
-            continue
         try:
             connection.executescript(path.read_text(encoding="utf-8-sig"))
             connection.execute(
@@ -3668,7 +3672,7 @@ def command_db_init(args: argparse.Namespace) -> dict[str, Any]:
     path = db_path(args)
     existed = path.is_file()
     with connect(path, require_exists=False) as connection:
-        applied = apply_migrations(connection)
+        applied = initialize_schema(connection)
         schema = verify_schema(connection)
     return {
         "database": str(path),
@@ -3696,14 +3700,6 @@ def command_db_status(args: argparse.Namespace) -> dict[str, Any]:
         ]:
             counts[table] = connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
     return {"database": str(path), "schema": schema, "counts": counts}
-
-
-def command_db_migrate(args: argparse.Namespace) -> dict[str, Any]:
-    path = db_path(args)
-    with connect(path, require_exists=False) as connection:
-        applied = apply_migrations(connection)
-        schema = verify_schema(connection)
-    return {"database": str(path), "applied_migrations": applied, "schema": schema}
 
 
 def command_db_verify(args: argparse.Namespace) -> dict[str, Any]:
@@ -6542,7 +6538,7 @@ def command_evidence_rebuild(args: argparse.Namespace) -> dict[str, Any]:
         raise CliError(5, "target_database_exists", "重建目標資料庫已存在")
     verified = verify_evidence_events(root)
     with connect(target, require_exists=False) as connection:
-        apply_migrations(connection)
+        initialize_schema(connection)
         with immediate(connection):
             for event, path, checksum in verified["events"]:
                 payload_json = canonical(event["payload"])
@@ -9405,7 +9401,6 @@ def build_parser() -> Parser:
     for name, handler in [
         ("init", command_db_init),
         ("status", command_db_status),
-        ("migrate", command_db_migrate),
         ("verify", command_db_verify),
     ]:
         item = db_commands.add_parser(name)
