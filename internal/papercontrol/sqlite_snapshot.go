@@ -7,9 +7,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
+
+// snapshotMaxAge outlasts the longest container run that reads a snapshot.
+const snapshotMaxAge = 6 * time.Hour
 
 // snapshotSQLite copies the canonical SQLite into directory/runtime.sqlite3 as
 // one consistent rollback-journal file, readable by the Runtime user only. A
@@ -18,7 +22,8 @@ import (
 // opened read-only and never changes. Every container that reads the canonical
 // SQLite without the right to write it reads such a snapshot.
 func snapshotSQLite(ctx context.Context, canonical, directory string) error {
-	if info, err := os.Lstat(canonical); err != nil || !info.Mode().IsRegular() {
+	before, err := os.Lstat(canonical)
+	if err != nil || !before.Mode().IsRegular() {
 		return errors.New("canonical SQLite is not a regular file")
 	}
 	absolute, err := filepath.Abs(canonical)
@@ -38,6 +43,11 @@ func snapshotSQLite(ctx context.Context, canonical, directory string) error {
 	if err = db.Close(); err != nil {
 		return err
 	}
+	// The Runtime user owns the canonical directory; a file it swapped in for
+	// the one checked above is not the canonical SQLite.
+	if after, err := os.Lstat(canonical); err != nil || !os.SameFile(before, after) {
+		return errors.New("canonical SQLite changed during the snapshot")
+	}
 	return publishOwned(target, 0o440, 0, runtimeImageUID)
 }
 
@@ -50,12 +60,21 @@ func canonicalSnapshot(ctx context.Context, root, canonical string) (string, fun
 	if err := ownedDirectory(root, parent, 0o755, 0, 0); err != nil {
 		return "", nil, err
 	}
+	// A snapshot a killed controller left behind is removed once it is older
+	// than any run that could still be reading it.
+	if entries, err := os.ReadDir(parent); err == nil {
+		for _, entry := range entries {
+			if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) > snapshotMaxAge {
+				_ = os.RemoveAll(filepath.Join(parent, entry.Name()))
+			}
+		}
+	}
 	directory, err := os.MkdirTemp(parent, "snapshot-")
 	if err != nil {
 		return "", nil, err
 	}
 	release := func() { _ = os.RemoveAll(directory) }
-	if err = os.Chown(directory, 0, runtimeImageUID); err == nil {
+	if err = hostChown(directory, 0, runtimeImageUID); err == nil {
 		err = os.Chmod(directory, 0o750)
 	}
 	if err == nil {

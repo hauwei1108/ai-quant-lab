@@ -7,9 +7,20 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
+// snapshotOwnership records ownership instead of applying it, as the host
+// fixture does, so the tests run without root.
+func snapshotOwnership(t *testing.T) {
+	chown, fchown := hostChown, hostFchown
+	hostChown = func(string, int, int) error { return nil }
+	hostFchown = func(*os.File, int, int) error { return nil }
+	t.Cleanup(func() { hostChown, hostFchown = chown, fchown })
+}
+
 func TestCanonicalSnapshotCarriesUncheckpointedWALAndLeavesTheCanonicalBytes(t *testing.T) {
+	snapshotOwnership(t)
 	root := t.TempDir()
 	canonical := filepath.Join(root, "runtime.sqlite3")
 	canonicalWAL(t, canonical)
@@ -48,6 +59,7 @@ func TestCanonicalSnapshotCarriesUncheckpointedWALAndLeavesTheCanonicalBytes(t *
 }
 
 func TestCanonicalSnapshotRefusesALinkedCanonicalAndLeavesNothing(t *testing.T) {
+	snapshotOwnership(t)
 	root := t.TempDir()
 	real := filepath.Join(root, "real.sqlite3")
 	canonicalWAL(t, real)
@@ -57,5 +69,33 @@ func TestCanonicalSnapshotRefusesALinkedCanonicalAndLeavesNothing(t *testing.T) 
 	}
 	if _, _, err := canonicalSnapshot(context.Background(), root, linked); err == nil || snapshotsLeft(t, root) != 0 {
 		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestCanonicalSnapshotRemovesOnlyStaleSnapshots(t *testing.T) {
+	snapshotOwnership(t)
+	root := t.TempDir()
+	canonical := filepath.Join(root, "runtime.sqlite3")
+	canonicalWAL(t, canonical)
+	stale, fresh := filepath.Join(root, "sqlite-snapshots", "snapshot-stale"), filepath.Join(root, "sqlite-snapshots", "snapshot-fresh")
+	for _, dir := range []string{stale, fresh} {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-snapshotMaxAge - time.Minute)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	_, release, err := canonicalSnapshot(context.Background(), root, canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
+		t.Fatal("stale snapshot kept")
+	}
+	if _, err := os.Lstat(fresh); err != nil {
+		t.Fatal("a snapshot a running container may read was removed")
 	}
 }
