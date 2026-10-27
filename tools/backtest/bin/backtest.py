@@ -24591,7 +24591,7 @@ def command_run(args: argparse.Namespace):
     ).hexdigest()
     engine_source_paths = [Path(__file__).resolve()]
     if engine_id in tmf_paper_candidates.ENGINES:
-        engine_source_paths.extend(ROOT / "tools/backtest/lib" / name for name in ("tmf_paper_candidates.py", "government_bank_support_intraday.py", "opening_vwap_acceptance_intraday.py", "securities_lending_fee_crowding.py"))
+        engine_source_paths.extend(ROOT / "tools/backtest/lib" / name for name in ("tmf_paper_candidates.py", "strategy_api.py", "government_bank_support_intraday.py", "opening_vwap_acceptance_intraday.py", "securities_lending_fee_crowding.py"))
     if engine_id == "tx-intraday-mechanism-research":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "intraday_mechanisms.py").resolve()

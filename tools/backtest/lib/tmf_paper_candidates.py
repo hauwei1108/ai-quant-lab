@@ -2,6 +2,8 @@
 
 Signal calculations are shared with the original TX research. Historical fills
 use TMF bars and expose their timestamp/price proxy; no result grants trading.
+The study (`evaluate`) and the Paper signal (`evaluate_daily_open_signal`) both
+decide through the registered `strategy_api` strategy below.
 """
 from __future__ import annotations
 
@@ -10,6 +12,7 @@ import math
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from . import strategy_api
 from .government_bank_support_intraday import government_support_signal
 from .opening_vwap_acceptance_intraday import opening_vwap_values, OpeningVwapAcceptanceIntradayError
 from .securities_lending_fee_crowding import _signal_dates, SecuritiesLendingFeeCrowdingError
@@ -166,34 +169,41 @@ def causal_signal(engine: str, trading_day: str, tx_series: list[dict[str, Any]]
     return result
 
 
-def _fill(day: str, minutes: dict[str, Any] | None, side: str, contract: dict[str, Any], cost: float) -> dict[str, Any] | None:
-    bars = _bars_by_time(day, minutes)
-    first, last = contract["entry_price_bar_label"], "13:42"
-    keys = sorted(key for key in bars if first <= key <= last)
-    expected_count = int((datetime.strptime(last, "%H:%M") - datetime.strptime(first, "%H:%M")).total_seconds() // 60) + 1
-    if not keys or keys[0] != first or keys[-1] != last or len(keys) != expected_count:
-        return None
-    entry = float(bars[first]["open"])
-    sign = 1 if side == "long" else -1
-    stop = entry - sign * contract["protective_stop_points"]
-    exit_price, reason, exit_label = float(bars[last]["close"]), "scheduled_flatten_price_proxy", last
-    for key in keys:
-        bar = bars[key]
-        opening, high, low, closing = (float(bar[field]) for field in ("open", "high", "low", "close"))
-        if any(not math.isfinite(value) or value <= 0 for value in (opening, high, low, closing)) or high < max(opening, closing) or low > min(opening, closing):
-            raise PaperCandidateError("paper_candidate_execution_price_invalid", "TMF execution OHLC is invalid")
-        if (sign == 1 and low <= stop) or (sign == -1 and high >= stop):
-            exit_price = min(opening, stop) if sign == 1 else max(opening, stop)
-            reason, exit_label = "protective_stop", key
-            break
-    gross = sign * (exit_price - entry)
-    return {"entry_date": day, "exit_date": day, "direction": side, "entry_price": entry, "exit_price": exit_price, "entry_at": contract["entry_at"], "entry_source_bar_label": first, "exit_source_bar_label": exit_label, "exit_reason": reason, "gross_pnl_points": gross, "cost_points": cost * 2, "net_pnl_points": gross - cost * 2, "planned_loss_overrun_twd": max(0, -(gross - cost * 2) * 10 - 3960), "end_of_day_position": 0}
+class _Candidate:
+    """The frozen candidate behind the shared strategy interface."""
+
+    def __init__(self, engine: str):
+        self.engine_id = engine
+
+    def validate(self, strategy: dict[str, Any], config: dict[str, Any]) -> None:
+        validate_subject(strategy, config)
+
+    def execution(self) -> strategy_api.ExecutionContract:
+        return strategy_api.ExecutionContract.from_mapping(execution_contract(self.engine_id))
+
+    def view(self, trading_day: date, *, tx_series: list[dict[str, Any]], regime_tags: list[dict[str, Any]], auxiliary_rows: list[dict[str, Any]], tx_minutes: dict[str, Any] | None = None) -> strategy_api.CausalView:
+        return strategy_api.CausalView(
+            self.execution().decision_at(trading_day),
+            daily={"tx": tx_series, "regime": regime_tags, "auxiliary": auxiliary_rows},
+            minutes={"tx": tx_minutes or {}},
+        )
+
+    def decide(self, view: strategy_api.CausalView) -> strategy_api.Intent:
+        try:
+            signal = causal_signal(self.engine_id, view.trading_day.isoformat(), view.daily("tx"), view.daily("regime"), view.daily("auxiliary"), view.minutes("tx"), observed_at=view.decision_at)
+        except strategy_api.StrategyApiError as exc:
+            raise PaperCandidateError("paper_candidate_" + exc.code, exc.message) from exc
+        return strategy_api.Intent(signal.pop("side"), signal.pop("reason"), signal)
+
+
+STRATEGIES = {engine: strategy_api.register(_Candidate(engine)) for engine in sorted(ENGINES)}
 
 
 def evaluate(*, hypothesis: dict[str, Any], config: dict[str, Any], tx_series: list[dict[str, Any]], tmf_series: list[dict[str, Any]], regime_tags: list[dict[str, Any]], auxiliary_rows: list[dict[str, Any]], tmf_minutes: list[dict[str, Any]], tx_minutes: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     validate_subject(hypothesis, config)
     engine = hypothesis["engine_id"]
-    contract = execution_contract(engine)
+    strategy = STRATEGIES[engine]
+    contract = strategy.execution()
     actual = {str(row["date"]): row for row in tmf_minutes}
     signal_minutes = {str(row["date"]): row for row in tx_minutes or []}
     if len(actual) != len(tmf_minutes) or len(signal_minutes) != len(tx_minutes or []):
@@ -203,7 +213,7 @@ def evaluate(*, hypothesis: dict[str, Any], config: dict[str, Any], tx_series: l
         day = str(row["date"])
         if not str(config["evaluation_start_date"]) <= day <= str(config["evaluation_end_date"]):
             continue
-        signal = causal_signal(engine, day, tx_series, regime_tags, auxiliary_rows, signal_minutes.get(day), observed_at=datetime.combine(date.fromisoformat(day), time(9, 16), tzinfo=TAIPEI))
+        signal = strategy.decide(strategy.view(date.fromisoformat(day), tx_series=tx_series, regime_tags=regime_tags, auxiliary_rows=auxiliary_rows, tx_minutes=signal_minutes)).record()
         if signal["reason"] in DATA_GAP_REASONS:
             missing_signal += 1
         if signal["side"] != "cash":
@@ -211,7 +221,10 @@ def evaluate(*, hypothesis: dict[str, Any], config: dict[str, Any], tx_series: l
             if not prior or prior.get("contract") != row.get("contract") or any(item.get("trading_days_to_last_trading_day") is None or int(item["trading_days_to_last_trading_day"]) <= 3 for item in (prior, row)):
                 signal = {**signal, "side": "cash", "reason": "contract_or_expiry_ineligible"}
             else:
-                fill = _fill(day, actual.get(day), signal["side"], contract, float(config["cost_points_per_side"]))
+                try:
+                    fill = strategy_api.day_flat_fixed_stop_fill(day, actual.get(day), signal["side"], contract, float(config["cost_points_per_side"]), point_value_twd=config["point_value_twd"])
+                except strategy_api.StrategyApiError as exc:
+                    raise PaperCandidateError("paper_candidate_" + exc.code, exc.message) from exc
                 if fill is None:
                     missing += 1
                     signal = {**signal, "side": "cash", "reason": "execution_minutes_missing"}
@@ -250,7 +263,8 @@ def evaluate_daily_open_signal(*, strategy: dict[str, Any], config: dict[str, An
     if (not valid_contract or execution_metadata.get("date") != as_of.isoformat() or execution_metadata.get("near_contract") != contract
             or not execution_metadata.get("verified_last_trading_day") or type(expiry) is not int or expiry <= EXECUTION["minimum_trading_days_to_expiry"]):
         return {**result, "decision_reason": "execution_contract_or_expiry_ineligible"}
-    signal = causal_signal(engine, as_of.isoformat(), tx_series, regime_tags, auxiliary_rows)
+    strategy_impl = STRATEGIES[engine]
+    signal = strategy_impl.decide(strategy_impl.view(as_of, tx_series=tx_series, regime_tags=regime_tags, auxiliary_rows=auxiliary_rows)).record()
     result.update(decision_reason=signal["reason"], signal_date=signal.get("signal_date"), historical_regime_information_date=signal.get("regime_information_date"))
     if signal["side"] != "cash":
         result.update(raw_signal=signal["side"], execution_binding={"execution_date":as_of.isoformat(),"contract":contract}, selected_contract=contract, protective_stop_distance_points=EXECUTION["protective_stop_points"], maximum_round_trips_per_day=1)

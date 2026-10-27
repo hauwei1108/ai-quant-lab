@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.backtest.lib import tmf_paper_candidates as paper
+from tools.backtest.lib import strategy_api, tmf_paper_candidates as paper
 from tools.backtest.bin import backtest
 
 
@@ -196,15 +196,15 @@ class PaperCandidateTests(unittest.TestCase):
         for bar in minutes["bars"]:
             if "T09:16:" in bar["timestamp"]:
                 bar.update(open=9000, high=9002, low=8998, close=9000)
-        contract = paper.execution_contract(paper.BEAR)
-        result = paper._fill("2025-07-23", minutes, "short", contract, 8)
+        contract = strategy_api.ExecutionContract.from_mapping(paper.execution_contract(paper.BEAR))
+        result = strategy_api.day_flat_fixed_stop_fill("2025-07-23", minutes, "short", contract, 8, point_value_twd=10)
         self.assertEqual(result["entry_price"], 1000)
         self.assertEqual(result["entry_source_bar_label"], "09:17")
         self.assertEqual(result["net_pnl_points"], -16)
         for bar in minutes["bars"]:
             if "T09:18:" in bar["timestamp"]:
                 bar.update(open=1500, high=1502, low=1498, close=1500)
-        stopped = paper._fill("2025-07-23", minutes, "short", contract, 8)
+        stopped = strategy_api.day_flat_fixed_stop_fill("2025-07-23", minutes, "short", contract, 8, point_value_twd=10)
         self.assertEqual(stopped["exit_price"], 1500)
         self.assertEqual(stopped["planned_loss_overrun_twd"], 1200)
         self.assertEqual(stopped["exit_reason"], "protective_stop")
@@ -212,7 +212,7 @@ class PaperCandidateTests(unittest.TestCase):
     def test_missing_tmf_execution_minutes_are_not_imputed(self):
         minutes = minute_rows()
         minutes["bars"] = [bar for bar in minutes["bars"] if "T11:00:" not in bar["timestamp"]]
-        self.assertIsNone(paper._fill("2025-07-23", minutes, "long", paper.execution_contract(paper.BANK), 8))
+        self.assertIsNone(strategy_api.day_flat_fixed_stop_fill("2025-07-23", minutes, "long", strategy_api.ExecutionContract.from_mapping(paper.execution_contract(paper.BANK)), 8, point_value_twd=10))
 
     def test_frozen_subject_rejects_different_signal_or_execution_assumptions(self):
         hypothesis = {"engine_id": paper.BANK, "parameters": paper.SIGNAL_RULES[paper.BANK], "market": {"product": "TMF", "session": "day", "signal_product": "TX"}, "execution_contract": paper.execution_contract(paper.BANK), "sample_plan": {"data_start": "2024-07-29", "evaluation_start": "2024-07-30", "evaluation_end": "2025-07-23"}}
