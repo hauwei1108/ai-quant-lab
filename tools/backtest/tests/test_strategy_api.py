@@ -191,3 +191,82 @@ class SectorRelativeReplayParityTests(unittest.TestCase):
             directional += signal["raw_signal"] != "flat"
         self.assertGreater(compared, 300)
         self.assertGreater(directional, 5)
+
+
+FOREIGN_PARAMETERS = {'mechanism': 'foreign_options_agreement_only', 'minimum_prior_position_observations': 126, 'position_lookback_observations': 252, 'position_strength_percentile': 0.7, 'minimum_prior_us_observations': 126, 'strong_move_lookback_observations': 252, 'strong_move_percentile': 0.7, 'minimum_prior_gap_observations': 126, 'gap_lookback_observations': 252, 'maximum_directional_gap_percentile': 0.7, 'stop_range_lookback_days': 20, 'stop_range_multiple': 1.0, 'maximum_calendar_gap_days': 4, 'require_futures_position_and_change_agreement': True, 'end_of_day_flat': True, 'maximum_round_trips_per_day': 1}
+
+def foreign_contract_for(day):
+    first = date(day.year, day.month, 1)
+    third = date(day.year, day.month, 1 + (2 - first.weekday()) % 7 + 14)
+    if day < third:
+        return day.strftime("%Y%m")
+    nxt = (first + timedelta(days=32)).replace(day=1)
+    return nxt.strftime("%Y%m")
+
+def foreign_market(seed=5, start=date(2022, 1, 3), end=date(2025, 6, 30)):
+    rnd = random.Random(seed)
+    days, day = [], start
+    while day <= end:
+        if day.weekday() < 5 and rnd.random() > 0.03:
+            days.append(day)
+        day += timedelta(days=1)
+    day_rows, night_rows, inst = [], [], []
+    net = 0.0; call = put = 0.0; price = 15000.0
+    for index, day in enumerate(days):
+        # Day rows for the selected (night) contract of this day; nights are dated by their session day.
+        contract = foreign_contract_for(day)
+        opening = price * (1 + rnd.gauss(0, 0.006)); closing = opening * (1 + rnd.gauss(0, 0.01))
+        day_rows.append({"date": day.isoformat(), "contract": contract, "open": opening, "high": max(opening, closing) * (1 + rnd.uniform(0, 0.01)), "low": min(opening, closing) * (1 - rnd.uniform(0, 0.01)), "close": closing})
+        # Also keep a row for the next contract so rolls have history.
+        nxt = foreign_contract_for(day + timedelta(days=25))
+        if nxt != contract:
+            day_rows.append({"date": day.isoformat(), "contract": nxt, "open": opening + 20, "high": max(opening, closing) + 60, "low": min(opening, closing) - 20, "close": closing + 20})
+        price = closing
+        night_rows.append({"date": day.isoformat(), "contract": foreign_contract_for(day + timedelta(days=1))})
+        net += rnd.gauss(0, 3000); call = rnd.gauss(0, 2000); put = rnd.gauss(0, 2000)
+        for market_name, option_type, long_oi, short_oi in (("futures", None, max(net, 0) + 50000, max(-net, 0) + 50000), ("options", "call", max(call, 0) + 1000, max(-call, 0) + 1000), ("options", "put", max(put, 0) + 1000, max(-put, 0) + 1000)):
+            if rnd.random() < 0.01:
+                continue
+            inst.append({"date": day.isoformat(), "investor": "foreign", "observation_status": "complete", "market": market_name, "option_type": option_type, "long_open_interest": long_oi, "short_open_interest": short_oi, "long_deal_volume": rnd.randint(0, 9999), "short_deal_volume": rnd.randint(0, 9999)})
+    return days, day_rows, night_rows, inst
+
+def foreign_config(days):
+    return {"cost_points_per_side": 2, "annualization_periods": 252, "point_value_twd": 200, "evaluation_start_date": days[300].isoformat(), "evaluation_end_date": days[-1].isoformat()}
+
+
+class ForeignPositioningReplayParityTests(unittest.TestCase):
+    """The foreign-options study and its Paper signal share freshness, gap and stop rules.
+
+    The Paper side applies the opening-gap guard at the open, so the replay
+    applies it here to the execution-day open.  Known differences, kept as
+    they are: the study also needs the execution-day row of the selected
+    contract, ignores invalid ranges differently, and with 08:46 minute data
+    builds its gap history from 08:46 opens instead of daily opens.
+    """
+
+    def test_paper_signal_plus_open_guard_matches_the_study_on_every_day(self):
+        from tools.backtest.lib import institutional_global_intraday as foreign
+
+        days, day_rows, night_rows, institutional = foreign_market()
+        config, hypothesis = foreign_config(days), {"parameters": FOREIGN_PARAMETERS}
+        trades = {trade["signal_date"]: trade["direction"] for trade in foreign.evaluate_institutional_global_intraday(day_rows, night_rows, institutional, [], config, hypothesis, minute_days=None)["trade_log"]}
+        rows = {(row["date"], row["contract"]): row for row in day_rows}
+        compared = directional = 0
+        for day in days[300::4]:  # every fourth session keeps the replay fast
+            known = lambda values: [row for row in values if row["date"] < day.isoformat()]
+            signal = foreign.evaluate_institutional_signal(known(day_rows), known(night_rows), known(institutional), [], config, hypothesis, day)
+            side = signal["raw_signal"]
+            if side != "flat":
+                guard = signal["opening_gap_guard"]
+                row = rows.get((day.isoformat(), guard["contract"]))
+                if row is None:
+                    continue
+                gap = row["open"] / guard["prior_close"] - 1
+                if (1 if side == "long" else -1) * gap > guard["maximum_directional_gap_return"]:
+                    side = "flat"
+            with self.subTest(day=day):
+                self.assertEqual(side, trades.get(day.isoformat(), "flat"))
+            compared += 1
+            directional += side != "flat"
+        self.assertGreater(compared, 120)
+        self.assertGreater(directional, 2)

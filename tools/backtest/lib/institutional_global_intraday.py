@@ -527,6 +527,33 @@ def _mechanism_position(
     return direction if us_opposes and options_agree else 0
 
 
+def _fresh(execution_day: date, observed_day: date, parameters: dict[str, Any]) -> bool:
+    return (execution_day - observed_day).days <= parameters["maximum_calendar_gap_days"]
+
+
+def _prior_gap_threshold(
+    opening_gap_history: list[dict[str, Any]],
+    execution_day: date,
+    parameters: dict[str, Any],
+) -> float | None:
+    """Directional gap limit from the last prior-only absolute opening gaps.
+
+    Shared by the study and the Paper signal; None until enough history exists.
+    """
+    prior_gaps = [
+        item["absolute_gap"]
+        for item in opening_gap_history
+        if item["day"] < execution_day
+    ][-parameters["gap_lookback_observations"] :]
+    if len(prior_gaps) < parameters["minimum_prior_gap_observations"]:
+        return None
+    return _percentile(prior_gaps, parameters["maximum_directional_gap_percentile"])
+
+
+def _stop_distance(prior_ranges: list[float], parameters: dict[str, Any]) -> float:
+    return statistics.median(prior_ranges) * parameters["stop_range_multiple"]
+
+
 def _regime_allowed_positions(
     regime_tag: dict[str, Any] | None,
     eligibility: dict[str, Any],
@@ -588,10 +615,8 @@ def evaluate_institutional_signal(
     context_fresh = bool(
         foreign is not None
         and night is not None
-        and (execution_day - foreign["day"]).days
-        <= parameters["maximum_calendar_gap_days"]
-        and (execution_day - _day(night.get("date"))).days
-        <= parameters["maximum_calendar_gap_days"]
+        and _fresh(execution_day, foreign["day"], parameters)
+        and _fresh(execution_day, _day(night.get("date")), parameters)
     )
     if not context_fresh:
         return _cash_signal(execution_day, "positioning_or_night_context_stale")
@@ -601,11 +626,7 @@ def evaluate_institutional_signal(
         (item for item in reversed(us_features) if item["day"] < execution_day),
         None,
     )
-    us_fresh = bool(
-        us is not None
-        and (execution_day - us["day"]).days
-        <= parameters["maximum_calendar_gap_days"]
-    )
+    us_fresh = bool(us is not None and _fresh(execution_day, us["day"], parameters))
     mechanism = parameters["mechanism"]
     if mechanism != "foreign_options_agreement_only" and not us_fresh:
         return _cash_signal(execution_day, "us_context_stale")
@@ -651,17 +672,9 @@ def evaluate_institutional_signal(
         night_rows,
         maximum_calendar_gap_days=parameters["maximum_calendar_gap_days"],
     )
-    prior_gaps = [
-        item["absolute_gap"]
-        for item in opening_gap_history
-        if item["day"] < execution_day
-    ][-parameters["gap_lookback_observations"] :]
-    if len(prior_gaps) < parameters["minimum_prior_gap_observations"]:
+    gap_threshold = _prior_gap_threshold(opening_gap_history, execution_day, parameters)
+    if gap_threshold is None:
         return _cash_signal(execution_day, "opening_gap_history_missing")
-    gap_threshold = _percentile(
-        prior_gaps,
-        parameters["maximum_directional_gap_percentile"],
-    )
 
     prior_ranges = []
     for item in histories[-parameters["stop_range_lookback_days"] :]:
@@ -688,8 +701,7 @@ def evaluate_institutional_signal(
             "prior_close": prior_close,
             "maximum_directional_gap_return": gap_threshold,
         },
-        "protective_stop_distance_points": statistics.median(prior_ranges)
-        * parameters["stop_range_multiple"],
+        "protective_stop_distance_points": _stop_distance(prior_ranges, parameters),
         "maximum_round_trips_per_day": 1,
         "end_of_day_flat": True,
         "uses_execution_day_close": False,
@@ -898,7 +910,6 @@ def evaluate_institutional_global_intraday(
         maximum_calendar_gap_days=parameters["maximum_calendar_gap_days"],
         opening_observations=contract_bound_opening_observations,
     )
-    opening_gap_days = [item["day"] for item in opening_gap_history]
 
     day_by_date_contract: dict[tuple[str, str], dict[str, Any]] = {}
     dates: set[str] = set()
@@ -989,16 +1000,13 @@ def evaluate_institutional_global_intraday(
         previous = histories[-1] if histories else None
         context_valid = bool(
             foreign is not None
-            and (execution_day - foreign["day"]).days <= parameters["maximum_calendar_gap_days"]
+            and _fresh(execution_day, foreign["day"], parameters)
             and night is not None
-            and (execution_day - _day(night["date"])).days <= parameters["maximum_calendar_gap_days"]
+            and _fresh(execution_day, _day(night["date"]), parameters)
             and row is not None
             and previous is not None
         )
-        us_fresh = bool(
-            us is not None
-            and (execution_day - us["day"]).days <= parameters["maximum_calendar_gap_days"]
-        )
+        us_fresh = bool(us is not None and _fresh(execution_day, us["day"], parameters))
         if us is not None and not us_fresh:
             stale_us_observations += 1
         expiry_unsafe = _contract_is_expiry_unsafe(contract, execution_day)
@@ -1043,21 +1051,7 @@ def evaluate_institutional_global_intraday(
             position = 0
             blocked_candidate_signals += 1
 
-        prior_gap_index = bisect_left(opening_gap_days, execution_day)
-        prior_gaps = [
-            item["absolute_gap"]
-            for item in opening_gap_history[
-                max(0, prior_gap_index - parameters["gap_lookback_observations"]):prior_gap_index
-            ]
-        ]
-        gap_threshold = (
-            _percentile(
-                prior_gaps,
-                parameters["maximum_directional_gap_percentile"],
-            )
-            if len(prior_gaps) >= parameters["minimum_prior_gap_observations"]
-            else None
-        )
+        gap_threshold = _prior_gap_threshold(opening_gap_history, execution_day, parameters)
         opening_gap = None
         if context_valid:
             if entry_observations is None:
@@ -1087,7 +1081,7 @@ def evaluate_institutional_global_intraday(
                 if entry_observation is not None
                 else float(row["open"])
             )
-            stop_distance = statistics.median(prior_ranges) * parameters["stop_range_multiple"]
+            stop_distance = _stop_distance(prior_ranges, parameters)
             stop_price = entry - position * stop_distance
             stop_hit = False
             exit_price = (
