@@ -216,6 +216,11 @@ func TestPrepareDailyMaterializesTheCandidateInAnIsolatedContainerAndFreezesIt(t
 	if !(f.index(label) < f.index(run) && f.index(run) < f.index(seed)) {
 		t.Fatalf("order: %v", f.calls)
 	}
+	// The seeder is handed every Paper timer and service to check under its lock.
+	timers, services := paperIdleUnits()
+	if f.index(seed+" "+strings.Join(append(timers, services...), " ")) < 0 {
+		t.Fatalf("seed lacks the Paper units: %v", f.calls)
+	}
 	// The release-named helper is removed and proven gone before the
 	// directory is touched and again after the run, before anything it wrote
 	// is read or frozen.
