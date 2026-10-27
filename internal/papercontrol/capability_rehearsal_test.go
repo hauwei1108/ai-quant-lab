@@ -154,7 +154,7 @@ func TestRehearseSelectorRunsProducersCaptureWorkerAndIsolatedAcceptance(t *test
 		}
 	}
 	qa := r.qaRoot("release-r5")
-	for _, want := range []string{"docker run --rm --pull never --network none --read-only --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 128 --memory 512m --env AIQL_IMAGE_DIGEST=" + r.f.image + " --env AIQL_DAILY_REHEARSAL_ISOLATED=1 ", " --tmpfs /opt/aiql/workspace/signals:", " --tmpfs /opt/aiql/workspace/automation/agent-paper-inbox:", " --mount type=bind,source=" + filepath.Join(r.f.paper(), "runtime") + ",target=/run/aiql-source,readonly ", " --mount type=bind,source=" + filepath.Join(qa, "premarket.input.json") + ",target=/run/aiql-input.json,readonly ", " --mount type=bind,source=" + filepath.Join(qa, "premarket-output", "paper-decision.json") + ",target=/run/aiql-proposal.json,readonly ", " --mount type=bind,src=" + filepath.Join(r.f.paper(), filepath.FromSlash(marketRootTMF)) + ",dst=/opt/aiql/" + marketRootTMF + ",readonly ", " --tmpfs /opt/aiql/" + marketRootTXInstitute + ":ro,noexec,nosuid,nodev,size=1m "} {
+	for _, want := range []string{"docker run --rm --pull never --network none --read-only --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 128 --memory 512m --env AIQL_IMAGE_DIGEST=" + r.f.image + " --env AIQL_DAILY_REHEARSAL_ISOLATED=1 ", " --tmpfs /opt/aiql/workspace/signals:", " --tmpfs /opt/aiql/workspace/automation/agent-paper-inbox:", " --mount type=bind,source=" + filepath.Join(r.f.cfg.Root, "sqlite-snapshots", "snapshot-"), ",target=/run/aiql-source,readonly ", " --mount type=bind,source=" + filepath.Join(qa, "premarket.input.json") + ",target=/run/aiql-input.json,readonly ", " --mount type=bind,source=" + filepath.Join(qa, "premarket-output", "paper-decision.json") + ",target=/run/aiql-proposal.json,readonly ", " --mount type=bind,src=" + filepath.Join(r.f.paper(), filepath.FromSlash(marketRootTMF)) + ",dst=/opt/aiql/" + marketRootTMF + ",readonly ", " --tmpfs /opt/aiql/" + marketRootTXInstitute + ":ro,noexec,nosuid,nodev,size=1m "} {
 		if !strings.Contains(acceptance, want) {
 			t.Fatalf("acceptance lacks %q:\n%s", want, acceptance)
 		}
@@ -373,9 +373,10 @@ func TestRehearseOffsessionHasNoNetworkBrokerOrTradingCapability(t *testing.T) {
 	f, c := capabilityHost(t)
 	f.marketDir(marketRootTMF)
 	replay := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "selector_version": "2.0.0", "regime_binding_version": "2.1.0", "strategy_eligibility_verified": true, "decision_action": "cash", "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "trading_date": "2026-10-21", "replay_anchor": "2026-10-22", "replay_age_days": 1, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
-	seen := ""
+	seen, snapshot := "", ""
 	f.runs = func(cmd Command) (CommandResult, bool) {
 		seen = execText(cmd)
+		snapshot = snapshotJournal(f.t, cmd.Args, "/run/aiql-source")
 		return recoveryTestObject(replay), true
 	}
 	f.exec = func(cmd Command) (CommandResult, bool) {
@@ -389,6 +390,11 @@ func TestRehearseOffsessionHasNoNetworkBrokerOrTradingCapability(t *testing.T) {
 	value, err := c.rehearseOffsession(context.Background(), contextHost, "release-r5", "2026-10-22")
 	if err != nil || value["status"] != "passed" {
 		t.Fatalf("value=%v err=%v", value, err)
+	}
+	// It read a rollback-journal snapshot of the canonical SQLite, removed
+	// after the run, never the canonical WAL file itself.
+	if left := snapshotsLeft(t, f.cfg.Root); snapshot != "rollback:1" || left != 0 || strings.Contains(seen, "source="+filepath.Join(f.paper(), "runtime")+",") {
+		t.Fatalf("snapshot=%s left=%d run=%s", snapshot, left, seen)
 	}
 	for _, want := range []string{" --network none ", " --tmpfs /opt/aiql/workspace/signals:", " --tmpfs /opt/aiql/workspace/automation/agent-paper-inbox:", " --mount type=bind,src=" + filepath.Join(f.paper(), filepath.FromSlash(marketRootTMF)) + ",dst=/opt/aiql/" + marketRootTMF + ",readonly ", " rehearse-offsession-selection --environment development --repository-root /opt/aiql --db /run/aiql-source/runtime.sqlite3 --task-context /run/aiql-context.json --trading-date 2026-10-22"} {
 		if !strings.Contains(seen, want) {

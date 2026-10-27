@@ -49,14 +49,24 @@ func canonicalWAL(t *testing.T, path string) {
 	}
 }
 
-// snapshotJournal reads the database mounted at the canonical mount while the
-// prepare container runs and reports its journal format and rows.
-func snapshotJournal(t *testing.T, args []string) string {
+// snapshotsLeft counts the SQLite snapshots a run left behind.
+func snapshotsLeft(t *testing.T, root string) int {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(root, "sqlite-snapshots"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return len(entries)
+}
+
+// snapshotJournal reads the database mounted read-only at target while the
+// container runs and reports its journal format and rows.
+func snapshotJournal(t *testing.T, args []string, target string) string {
 	t.Helper()
 	source := ""
 	for i, arg := range args {
-		if arg == "--mount" && strings.HasSuffix(args[i+1], ",target="+dailyCanonicalMount+",readonly") {
-			source = strings.TrimSuffix(strings.TrimPrefix(args[i+1], "type=bind,source="), ",target="+dailyCanonicalMount+",readonly")
+		if arg == "--mount" && strings.HasSuffix(args[i+1], ",target="+target+",readonly") {
+			source = strings.TrimSuffix(strings.TrimPrefix(args[i+1], "type=bind,source="), ",target="+target+",readonly")
 		}
 	}
 	raw, err := os.ReadFile(filepath.Join(source, "runtime.sqlite3"))
@@ -85,7 +95,6 @@ func dailyHost(t *testing.T) (*hostFixture, *Deployment, *dailyFake) {
 	t.Helper()
 	f, _ := capabilityHost(t)
 	fake := &dailyFake{f: f}
-	canonicalWAL(t, filepath.Join(f.paper(), "runtime", "runtime.sqlite3"))
 	f.runs = func(cmd Command) (CommandResult, bool) {
 		text := execText(cmd)
 		if !strings.Contains(text, " --name aiql-daily-prepare-") {
@@ -93,7 +102,7 @@ func dailyHost(t *testing.T) (*hostFixture, *Deployment, *dailyFake) {
 		}
 		fake.run = text
 		fake.runs++
-		fake.snapshot = snapshotJournal(f.t, cmd.Args)
+		fake.snapshot = snapshotJournal(f.t, cmd.Args, dailyCanonicalMount)
 		if fake.fail {
 			return CommandResult{ExitCode: 1, Stdout: recoveryCanonical(recoveryObject{"status": "error", "error": recoveryObject{"code": "daily_native_rehearsal_failed", "message": "PRIVATE_TOOL_TRACE"}}), Stderr: []byte("PRIVATE_TOOL_TRACE")}, true
 		}
@@ -186,14 +195,14 @@ func TestPrepareDailyMaterializesTheCandidateInAnIsolatedContainerAndFreezesIt(t
 		t.Fatalf("value=%s err=%v locked=%v", recoveryCanonical(value), err, locked)
 	}
 	directory := filepath.Join(f.cfg.Root, "daily-candidates", "daily-r7")
-	for _, want := range []string{"docker run --rm --pull never --name aiql-daily-prepare-", " --network none --read-only --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --pids-limit 128 --tmpfs /tmp:rw,nosuid,nodev,size=128m --env AIQL_IMAGE_DIGEST=" + f.image + " --env AIQL_DAILY_REHEARSAL_ISOLATED=1 --tmpfs /opt/aiql/workspace/signals:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=64m --tmpfs /opt/aiql/workspace/automation/agent-paper-inbox:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m --mount type=bind,source=" + filepath.Join(f.paper(), "workspace", "data", "market") + ",target=/opt/aiql/workspace/data/market,readonly --mount type=bind,source=" + directory + ".source,target=/run/aiql-canonical,readonly --mount type=bind,source=" + filepath.Join(f.paper(), "runtime", deploymentContexts[0]) + ",target=/run/aiql-original-context.json,readonly --mount type=bind,source=" + filepath.Join(directory, "runtime-control") + ",target=/opt/aiql/workspace/automation/runtime-control --mount type=bind,source=" + directory + ",target=/run/aiql-daily-candidate " + f.image + " /opt/venv/bin/python -B /opt/aiql/tools/ops/bin/ops.py paper-daily-prepare --release-id daily-r7 --image-digest " + f.image + " --original-context /run/aiql-original-context.json --source-db /run/aiql-canonical/runtime.sqlite3 --output /run/aiql-daily-candidate/prepared.json"} {
+	for _, want := range []string{"docker run --rm --pull never --name aiql-daily-prepare-", " --network none --read-only --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --pids-limit 128 --tmpfs /tmp:rw,nosuid,nodev,size=128m --env AIQL_IMAGE_DIGEST=" + f.image + " --env AIQL_DAILY_REHEARSAL_ISOLATED=1 --tmpfs /opt/aiql/workspace/signals:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=64m --tmpfs /opt/aiql/workspace/automation/agent-paper-inbox:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m --mount type=bind,source=" + filepath.Join(f.paper(), "workspace", "data", "market") + ",target=/opt/aiql/workspace/data/market,readonly --mount type=bind,source=" + filepath.Join(f.cfg.Root, "sqlite-snapshots", "snapshot-"), ",target=/run/aiql-canonical,readonly --mount type=bind,source=" + filepath.Join(f.paper(), "runtime", deploymentContexts[0]) + ",target=/run/aiql-original-context.json,readonly --mount type=bind,source=" + filepath.Join(directory, "runtime-control") + ",target=/opt/aiql/workspace/automation/runtime-control --mount type=bind,source=" + directory + ",target=/run/aiql-daily-candidate " + f.image + " /opt/venv/bin/python -B /opt/aiql/tools/ops/bin/ops.py paper-daily-prepare --release-id daily-r7 --image-digest " + f.image + " --original-context /run/aiql-original-context.json --source-db /run/aiql-canonical/runtime.sqlite3 --output /run/aiql-daily-candidate/prepared.json"} {
 		if !strings.Contains(fake.run, want) {
 			t.Fatalf("run lacks %q:\n%s", want, fake.run)
 		}
 	}
 	// The container read a consistent rollback-journal snapshot, which a
 	// read-only mount opens without -shm; the snapshot is gone afterwards.
-	if fake.snapshot != "rollback:1" || recoveryExists(directory+dailySourceSuffix) {
+	if fake.snapshot != "rollback:1" || snapshotsLeft(t, f.cfg.Root) != 0 {
 		t.Fatalf("snapshot=%s", fake.snapshot)
 	}
 	for _, forbidden := range []string{"/run/aiql-broker", "--replay-proposal", "PRIVATE", "/run/aiql-secrets"} {
@@ -507,7 +516,7 @@ func TestPrepareDailyRefusesBeforeTheContainerWithoutACanonicalDatabase(t *testi
 		t.Fatal(err)
 	}
 	_, err := d.prepareDailyCandidate(context.Background(), dailyEncoded(recoveryObject{"release_id": "daily-r7", "image_digest": f.image}))
-	if err == nil || !strings.Contains(err.Error(), "paper_candidate_source_unavailable") || fake.runs != 0 || recoveryExists(filepath.Join(f.cfg.Root, "daily-candidates", "daily-r7"+dailySourceSuffix)) {
+	if err == nil || !strings.Contains(err.Error(), "paper_candidate_source_unavailable") || fake.runs != 0 || snapshotsLeft(t, f.cfg.Root) != 0 {
 		t.Fatalf("err=%v runs=%d", err, fake.runs)
 	}
 }
