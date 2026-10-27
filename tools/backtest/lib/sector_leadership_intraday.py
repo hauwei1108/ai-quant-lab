@@ -157,6 +157,18 @@ def _sideway_reversal_regime(tag: dict[str, Any]) -> bool:
     return tag.get("direction") == "Sideway" and tag.get("volatility") in {"Low", "Normal"}
 
 
+EARLIER_EXIT_VERSIONS = {"0.1.1", "0.1.2"}
+# 0.1.2 (issue #143): the signal and the study call one decision, so the
+# expiry rule reads the execution day and the study adopts the signal's TX
+# regime gap and opening gap guard.
+EXECUTION_DAY_EXPIRY_VERSIONS = {"0.1.2"}
+
+
+def _opening_gap_blocked(position: int, prior_close: float, opening: float, maximum_gap: float) -> bool:
+    """The Runtime's opening guard (`internal/runtime/opening_gap.go`): a directional gap beyond the limit stays cash."""
+    return position * (opening / prior_close - 1) > maximum_gap
+
+
 def _relative_cash_signal(execution_day: date, reason: str) -> dict[str, Any]:
     return {
         "as_of": execution_day.isoformat(),
@@ -201,7 +213,7 @@ def evaluate_sector_relative_reversal_signal(
         "maximum_directional_gap_return": 0.10,
     }
     parameters = strategy.get("parameters")
-    earlier_exit = strategy.get("version") == "0.1.1"
+    earlier_exit = strategy.get("version") in EARLIER_EXIT_VERSIONS
     if (
         strategy.get("strategy_id")
         != "tmf-sector-relative-sideway-reversal-provisional"
@@ -223,25 +235,56 @@ def evaluate_sector_relative_reversal_signal(
             "sector_relative_signal_contract_invalid",
             "TMF sector-relative Signal contract changed",
         )
+    return _relative_reversal_decision(
+        series,
+        sector_rows,
+        tx_series,
+        tx_regime_tags,
+        parameters,
+        execution_day,
+        execution_day_expiry=strategy.get("version") in EXECUTION_DAY_EXPIRY_VERSIONS,
+    )[0]
 
+
+def _relative_reversal_decision(
+    series: list[dict[str, Any]],
+    sector_rows: list[dict[str, Any]],
+    tx_series: list[dict[str, Any]],
+    tx_regime_tags: list[dict[str, Any]],
+    parameters: dict[str, Any],
+    execution_day: date,
+    *,
+    execution_day_expiry: bool,
+) -> tuple[dict[str, Any], int, dict[str, Any] | None]:
+    """The one causal decision for an execution day, shared by the Paper signal and the 0.1.2 study.
+
+    Reads only rows dated before `execution_day`.  Returns the signal record,
+    the extreme position before the regime check (0 when no extreme was
+    reached) and the prior TX regime tag that was read.  With
+    `execution_day_expiry` the expiry rule applies to the execution day, which
+    is the next trading day and so has one trading day fewer than the signal
+    day.
+    """
     completed = sorted(
         (item for item in series if _day(item.get("date")) < execution_day),
         key=lambda item: str(item.get("date")),
     )
     if not completed:
-        return _relative_cash_signal(execution_day, "tmf_history_missing")
+        return _relative_cash_signal(execution_day, "tmf_history_missing"), 0, None
     signal_day = completed[-1]
     signal_date = _day(signal_day.get("date"))
     if (execution_day - signal_date).days > parameters["maximum_calendar_gap_days"]:
-        return _relative_cash_signal(execution_day, "tmf_signal_stale")
+        return _relative_cash_signal(execution_day, "tmf_signal_stale"), 0, None
     contract = str(signal_day.get("contract") or "")
     try:
         prior_close = float(signal_day.get("close"))
         expiry_days = int(signal_day.get("trading_days_to_last_trading_day"))
     except (TypeError, ValueError):
-        return _relative_cash_signal(execution_day, "tmf_contract_evidence_missing")
+        return _relative_cash_signal(execution_day, "tmf_contract_evidence_missing"), 0, None
+    if execution_day_expiry:
+        expiry_days -= 1
     if not contract or prior_close <= 0 or expiry_days <= parameters["minimum_trading_days_to_expiry"]:
-        return _relative_cash_signal(execution_day, "tmf_contract_unsafe")
+        return _relative_cash_signal(execution_day, "tmf_contract_unsafe"), 0, None
 
     ordered_sector = sorted(
         (item for item in sector_rows if _day(item.get("date")) <= signal_date),
@@ -252,15 +295,15 @@ def evaluate_sector_relative_reversal_signal(
         try:
             value = _relative_return(prior, current)
         except (KeyError, TypeError, ValueError, ZeroDivisionError):
-            return _relative_cash_signal(execution_day, "sector_row_invalid")
+            return _relative_cash_signal(execution_day, "sector_row_invalid"), 0, None
         relative.append((_day(current["date"]), value))
     relative_index = next((index for index, item in enumerate(relative) if item[0] == signal_date), None)
     reference_count = parameters["reference_observations"]
     if relative_index is None or relative_index < reference_count:
-        return _relative_cash_signal(execution_day, "sector_reference_not_ready")
+        return _relative_cash_signal(execution_day, "sector_reference_not_ready"), 0, None
     position, current_relative, lower, upper = _relative_extreme(relative, relative_index, parameters)
     if position == 0:
-        return _relative_cash_signal(execution_day, "sector_relative_not_extreme")
+        return _relative_cash_signal(execution_day, "sector_relative_not_extreme"), 0, None
 
     if len(tx_series) != len(tx_regime_tags):
         raise SectorLeadershipIntradayError(
@@ -272,14 +315,14 @@ def evaluate_sector_relative_reversal_signal(
         if _day(item.get("date")) < signal_date
     ]
     if not prior_tx:
-        return _relative_cash_signal(execution_day, "prior_tx_regime_missing")
+        return _relative_cash_signal(execution_day, "prior_tx_regime_missing"), position, None
     regime_row, regime = prior_tx[-1]
     regime_date = _day(regime_row.get("date"))
     if (
         (signal_date - regime_date).days > parameters["maximum_calendar_gap_days"]
         or not _sideway_reversal_regime(regime)
     ):
-        return _relative_cash_signal(execution_day, "prior_tx_regime_not_applicable")
+        return _relative_cash_signal(execution_day, "prior_tx_regime_not_applicable"), position, regime
 
     return {
         "as_of": execution_day.isoformat(),
@@ -302,7 +345,7 @@ def evaluate_sector_relative_reversal_signal(
         "maximum_round_trips_per_day": 1,
         "end_of_day_flat": True,
         "uses_execution_day_close": False,
-    }
+    }, position, regime
 
 
 def evaluate_sector_five_day_leadership_intraday(
@@ -610,16 +653,28 @@ def _relative_minute_exit(execution: dict[str, Any], bars: list[dict[str, Any]],
 
 
 def evaluate_sector_relative_reversal_intraday(
-    series: list[dict[str, Any]], sector_rows: list[dict[str, Any]], regime_tags: list[dict[str, Any]], config: dict[str, Any], hypothesis: dict[str, Any], minute_sessions: list[dict[str, Any]] | None = None
+    series: list[dict[str, Any]], sector_rows: list[dict[str, Any]], regime_tags: list[dict[str, Any]], config: dict[str, Any], hypothesis: dict[str, Any], minute_sessions: list[dict[str, Any]] | None = None,
+    *, tx_series: list[dict[str, Any]] | None = None, tx_regime_tags: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Reverse prior-only p20/p80 electronic-minus-financial extremes in Sideway."""
+    """Reverse prior-only p20/p80 electronic-minus-financial extremes in Sideway.
+
+    From 0.1.2 each execution day is decided by `_relative_reversal_decision`,
+    the same call the Paper signal makes, using the TX rows and tags instead
+    of `regime_tags`; the Runtime's opening gap guard is then applied to the
+    execution-day open.
+    """
     provisional = hypothesis.get("hypothesis_id") == "tmf-twse-sector-relative-strength-sideway-reversal-provisional"
+    shared_decision = provisional and hypothesis.get("version") in EXECUTION_DAY_EXPIRY_VERSIONS
     expected = {"source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN", "source_dataset": "TwseSectorTotalReturn", "electronic_field": "electronic_total_return_index", "financial_field": "financial_insurance_total_return_index", "signal_field": "electronic_return_minus_financial_return", "reference_observations": 252, "lower_percentile": 0.20, "upper_percentile": 0.80, "threshold_comparison": "strict", "quantile_method": "nearest_rank", "reference_excludes_current": True, "minimum_trading_days_to_expiry": 3, "maximum_calendar_gap_days": 4, "maximum_round_trips_per_day": 1, "end_of_day_flat": True}
     if provisional: expected["protective_stop_points"] = 380
+    if shared_decision:
+        expected["maximum_directional_gap_return"] = 0.10
+        if config.get("purpose") != "tmf_provisional_transfer" or tx_series is None or tx_regime_tags is None:
+            raise SectorLeadershipIntradayError("sector_relative_contract_invalid", "0.1.2 needs the TMF transfer purpose and the TX regime rows")
     earlier_exit = config.get("earlier_exit_at") == "13:43"
     if earlier_exit:
-        if not provisional or hypothesis.get("version") != "0.1.1":
-            raise SectorLeadershipIntradayError("sector_exit_contract_invalid", "Earlier exit requires the frozen 0.1.1 hypothesis")
+        if not provisional or hypothesis.get("version") not in EARLIER_EXIT_VERSIONS:
+            raise SectorLeadershipIntradayError("sector_exit_contract_invalid", "Earlier exit requires a frozen 0.1.1 or later hypothesis")
         expected["force_flat_at"] = "13:43"
     elif config.get("earlier_exit_at") is not None:
         raise SectorLeadershipIntradayError("sector_exit_contract_invalid", "Only the declared 13:43 comparison is supported")
@@ -645,16 +700,23 @@ def evaluate_sector_relative_reversal_intraday(
     for i,signal in enumerate(series[:-1]):
         sd=_day(signal["date"]); execution=series[i+1]; ed=_day(execution["date"])
         if sd<evaluation_start or ed>evaluation_end: continue
-        ri=rel_index.get(sd.isoformat())
-        if ri is None or ri<252: continue
-        reference_ready+=1; position,current,lower,upper=_relative_extreme(relative,ri,expected)
-        if not position: continue
-        extreme_ready+=1
-        tag=regime_tags[i-1] if i>0 else {}
-        holdout_tag_counts[f"{tag.get('direction')}|{tag.get('volatility')}"]+=1
-        hard_regime_eligible = _sideway_reversal_regime(tag)
-        if ed<=sd or (ed-sd).days>4 or signal.get("contract")!=execution.get("contract"): continue
-        if any(x.get("trading_days_to_last_trading_day") is None or int(x["trading_days_to_last_trading_day"])<=3 for x in (signal,execution)): continue
+        if shared_decision:
+            decision,position,tag=_relative_reversal_decision(series,sector_rows,tx_series,tx_regime_tags,expected,ed,execution_day_expiry=True)
+            if not position or signal.get("contract")!=execution.get("contract"): continue
+            if _opening_gap_blocked(position,float(signal["close"]),float(execution["open"]),expected["maximum_directional_gap_return"]): continue
+            tag=tag or {}
+            hard_regime_eligible=decision["raw_signal"]!="flat"
+        else:
+            ri=rel_index.get(sd.isoformat())
+            if ri is None or ri<252: continue
+            reference_ready+=1; position,current,lower,upper=_relative_extreme(relative,ri,expected)
+            if not position: continue
+            extreme_ready+=1
+            tag=regime_tags[i-1] if i>0 else {}
+            holdout_tag_counts[f"{tag.get('direction')}|{tag.get('volatility')}"]+=1
+            hard_regime_eligible = _sideway_reversal_regime(tag)
+            if ed<=sd or (ed-sd).days>4 or signal.get("contract")!=execution.get("contract"): continue
+            if any(x.get("trading_days_to_last_trading_day") is None or int(x["trading_days_to_last_trading_day"])<=3 for x in (signal,execution)): continue
         entry=float(execution["open"]); exit_price=float(execution["close"]); stop_triggered=False
         if transfer:
             stop=entry-380 if position>0 else entry+380
@@ -681,7 +743,7 @@ def evaluate_sector_relative_reversal_intraday(
     if earlier_exit:
         original_values=[trade["prior_daily_close_net_points"] for trade in trades]
         expected_net,expected_without_best=(1559,1228) if cost==6 else (1427,1100)
-        if n!=33 or long_n!=17 or short_n!=16 or sum(original_values)!=expected_net or sum(original_values)-max(original_values)!=expected_without_best:
+        if not shared_decision and (n!=33 or long_n!=17 or short_n!=16 or sum(original_values)!=expected_net or sum(original_values)-max(original_values)!=expected_without_best):
             raise SectorLeadershipIntradayError("sector_exit_baseline_reproduction_failed","The published 33-trade TMF baseline summary was not reproduced")
         fingerprint=hashlib.sha256(json.dumps([(t["signal_date"],t["entry_date"],t["direction"]) for t in trades],separators=(",",":")).encode()).hexdigest()
         for trade in trades: trade["recomputed_sample_sha256"]=fingerprint

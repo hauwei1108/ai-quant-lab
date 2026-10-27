@@ -193,6 +193,116 @@ class SectorRelativeReplayParityTests(unittest.TestCase):
         self.assertGreater(directional, 5)
 
 
+SECTOR_PARAMETERS = {"source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN", "source_dataset": "TwseSectorTotalReturn", "electronic_field": "electronic_total_return_index", "financial_field": "financial_insurance_total_return_index", "signal_field": "electronic_return_minus_financial_return", "reference_observations": 252, "lower_percentile": 0.20, "upper_percentile": 0.80, "threshold_comparison": "strict", "quantile_method": "nearest_rank", "reference_excludes_current": True, "minimum_trading_days_to_expiry": 3, "maximum_calendar_gap_days": 4, "maximum_round_trips_per_day": 1, "end_of_day_flat": True, "protective_stop_points": 380, "maximum_directional_gap_return": 0.10, "force_flat_at": "13:43"}
+
+
+def sector_market(seed=17):
+    """TMF, sector, TX rows and 300 TMF minute bars per day with a long holiday and limit-size opening gaps."""
+    rnd = random.Random(seed)
+    holiday = (date(2025, 1, 25), date(2025, 2, 3))
+    days, day = [], date(2023, 6, 1)
+    while day <= date(2026, 8, 19):
+        if day.weekday() < 5 and rnd.random() > 0.03 and not holiday[0] <= day <= holiday[1]:
+            days.append(day)
+        day += timedelta(days=1)
+    sector, tmf, tx, tags, minutes = [], [], [], [], []
+    electronic = financial = 100.0
+    closing = 20000.0
+    for day in days:
+        electronic *= 1 + rnd.gauss(0, 0.012)
+        financial *= 1 + rnd.gauss(0, 0.008)
+        sector.append({"date": day.isoformat(), "electronic_total_return_index": electronic, "financial_insurance_total_return_index": financial})
+        opening = closing * (1 + rnd.choice([-0.12, 0.12])) if rnd.random() < 0.04 else closing + rnd.gauss(0, 150)
+        closing = opening + rnd.gauss(0, 150)
+        tx.append({"date": day.isoformat(), "open": opening, "close": closing})
+        tags.append({"date": day.isoformat(), "direction": rnd.choice(["Sideway", "Sideway", "Bull", "Bear", "uncertain"]), "volatility": rnd.choice(["Low", "Normal", "High"])})
+        if day < date(2024, 7, 29):
+            continue
+        high, low = max(opening, closing) + rnd.uniform(1, 450), min(opening, closing) - rnd.uniform(1, 450)
+        tmf.append({"date": day.isoformat(), "open": opening, "high": high, "low": low, "close": closing, "contract": day.strftime("%Y%m"), "trading_days_to_last_trading_day": rnd.choice([2, 3, 4, 5, 9, 15])})
+        start = datetime.combine(day, datetime.min.time(), tzinfo=TAIPEI).replace(hour=8, minute=46)
+        path = [opening + (closing - opening) * step / 299 for step in range(300)]
+        bars = [{"timestamp": (start + timedelta(minutes=step)).isoformat(), "open": path[step - 1] if step else opening, "high": max(path[step - 1] if step else opening, path[step]), "low": min(path[step - 1] if step else opening, path[step]), "close": path[step]} for step in range(300)]
+        bars[100]["high"], bars[200]["low"] = high, low
+        minutes.append({"date": day.isoformat(), "bars": bars})
+    return tmf, sector, tx, tags, minutes
+
+
+class SectorRelative012ReplayParityTests(unittest.TestCase):
+    """From 0.1.2 the study and the Paper signal make one decision, so no day is excluded.
+
+    The only step outside the signal is the Runtime's opening check, which the
+    replay applies as the Runtime does: same contract at the open and a
+    directional gap no larger than the frozen limit.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from tools.backtest.lib import sector_leadership_intraday as sector
+
+        cls.sector = sector
+        cls.tmf, cls.rows, cls.tx, cls.tags, cls.minutes = sector_market()
+        cls.config = {"status": "frozen", "mode": "research", "purpose": "tmf_provisional_transfer", "product": "TMF", "session": "day", "start_date": "2024-07-29", "evaluation_start_date": "2024-07-29", "end_date": "2026-08-19", "recent_oos_windows": [{"name": "tmf_available", "start": "2024-07-29", "end": "2026-08-19"}], "protective_stop_points": 380, "cost_points_per_side": 6, "earlier_exit_at": "13:43"}
+        cls.hypothesis = {"hypothesis_id": "tmf-twse-sector-relative-strength-sideway-reversal-provisional", "version": "0.1.2", "parameters": {key: value for key, value in SECTOR_PARAMETERS.items() if key != "force_flat_at"} | {"force_flat_at": "13:43"}}
+        cls.strategy = {"strategy_id": "tmf-sector-relative-sideway-reversal-provisional", "engine_id": "tmf-twse-sector-relative-strength-sideway-reversal-intraday", "version": "0.1.2", "parameters": SECTOR_PARAMETERS}
+        cls.study = sector.evaluate_sector_relative_reversal_intraday(cls.tmf, cls.rows, [], cls.config, cls.hypothesis, cls.minutes, tx_series=cls.tx, tx_regime_tags=cls.tags)
+
+    def signal(self, execution_day):
+        known = lambda values: [row for row in values if row["date"] < execution_day]
+        return self.sector.evaluate_sector_relative_reversal_signal(known(self.tmf), known(self.rows), known(self.tx), known(self.tags), self.config, self.strategy, execution_day)
+
+    def test_every_day_matches_the_signal_after_the_runtime_opening_check(self):
+        trades = {trade["entry_date"]: trade["direction"] for trade in self.study["round_trip_log"]}
+        reasons, gap_blocked = set(), 0
+        for row in self.tmf[1:]:
+            signal = self.signal(row["date"])
+            side = signal["raw_signal"]
+            reasons.add(signal["decision_reason"])
+            if side != "flat":
+                guard = signal["opening_gap_guard"]
+                if guard["contract"] != row["contract"]:
+                    side = "flat"
+                elif self.sector._opening_gap_blocked(1 if side == "long" else -1, guard["prior_close"], row["open"], guard["maximum_directional_gap_return"]):
+                    side, gap_blocked = "flat", gap_blocked + 1
+            with self.subTest(day=row["date"]):
+                self.assertEqual(side, trades.get(row["date"], "flat"))
+        self.assertGreater(len(trades), 10)
+        self.assertGreater(gap_blocked, 0)
+        self.assertTrue({"tmf_contract_unsafe", "prior_tx_regime_not_applicable", "tmf_signal_stale"} <= reasons)
+
+    def test_expiry_reads_the_execution_day(self):
+        signal_day = next(index for index, row in enumerate(self.tmf[:-1]) if row["trading_days_to_last_trading_day"] == 4)
+        execution_day = self.tmf[signal_day + 1]["date"]
+        self.assertEqual(self.signal(execution_day)["decision_reason"], "tmf_contract_unsafe")
+        earlier = {**self.strategy, "version": "0.1.1", "parameters": SECTOR_PARAMETERS}
+        known = lambda values: [row for row in values if row["date"] < execution_day]
+        self.assertNotEqual(self.sector.evaluate_sector_relative_reversal_signal(known(self.tmf), known(self.rows), known(self.tx), known(self.tags), self.config, earlier, execution_day)["decision_reason"], "tmf_contract_unsafe")
+
+    def always_long_in_sideway(self):
+        """Every day is a long extreme in Sideway Low, so only the 0.1.2 gates decide."""
+        original = self.sector._relative_extreme
+        self.sector._relative_extreme = lambda relative, index, parameters: (1, 0.0, 0.0, 0.0)
+        self.addCleanup(setattr, self.sector, "_relative_extreme", original)
+        tags = [{"date": row["date"], "direction": "Sideway", "volatility": "Low"} for row in self.tx]
+        return {trade["entry_date"] for trade in self.sector.evaluate_sector_relative_reversal_intraday(self.tmf, self.rows, [], self.config, self.hypothesis, self.minutes, tx_series=self.tx, tx_regime_tags=tags)["round_trip_log"]}
+
+    def test_study_takes_the_tx_regime_gap_from_the_signal(self):
+        traded = self.always_long_in_sideway()
+        after_holiday = [row["date"] for row in self.tmf if row["date"] > "2025-02-03"]
+        # The first day's TMF signal is stale; on the second the prior TX regime is more than four days old.
+        self.assertNotIn(after_holiday[0], traded)
+        self.assertNotIn(after_holiday[1], traded)
+        if next(row for row in self.tmf if row["date"] == after_holiday[1])["trading_days_to_last_trading_day"] > 4:
+            self.assertIn(after_holiday[2], traded)
+
+    def test_study_applies_the_opening_gap_guard(self):
+        traded = self.always_long_in_sideway()
+        gaps = [row["date"] for previous, row in zip(self.tmf, self.tmf[1:]) if row["open"] / previous["close"] - 1 > 0.10]
+        self.assertTrue(gaps)
+        self.assertFalse(set(gaps) & traded)
+        self.assertGreater(len(traded), 100)
+
+
 FOREIGN_PARAMETERS = {'mechanism': 'foreign_options_agreement_only', 'minimum_prior_position_observations': 126, 'position_lookback_observations': 252, 'position_strength_percentile': 0.7, 'minimum_prior_us_observations': 126, 'strong_move_lookback_observations': 252, 'strong_move_percentile': 0.7, 'minimum_prior_gap_observations': 126, 'gap_lookback_observations': 252, 'maximum_directional_gap_percentile': 0.7, 'stop_range_lookback_days': 20, 'stop_range_multiple': 1.0, 'maximum_calendar_gap_days': 4, 'require_futures_position_and_change_agreement': True, 'end_of_day_flat': True, 'maximum_round_trips_per_day': 1}
 
 def foreign_contract_for(day):

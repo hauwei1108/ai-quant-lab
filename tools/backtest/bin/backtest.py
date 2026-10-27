@@ -24281,6 +24281,7 @@ def command_run(args: argparse.Namespace):
     dealer_hedging_rows: list[dict[str, Any]] | None = None
     sector_leadership_rows: list[dict[str, Any]] | None = None
     sector_transfer_regime_tags: list[dict[str, Any]] | None = None
+    sector_transfer_tx: dict[str, list[dict[str, Any]]] = {}
     sector_exit_minutes: list[dict[str, Any]] | None = None
     oi_strike_magnet_option_rows: list[dict[str, Any]] | None = None
     oi_strike_magnet_futures_curve: list[dict[str, Any]] | None = None
@@ -24527,7 +24528,8 @@ def command_run(args: argparse.Namespace):
         if engine_id == "tmf-twse-sector-relative-strength-sideway-reversal-intraday":
             tx_rows, tx_evidence = load_bounded_market_snapshot("TX", date(2021, 1, 4), end)
             tx_series = front_series(tx_rows, "day")
-            tx_tags = {str(item["date"]): tag for item, tag in zip(tx_series, tag_regimes(tx_series, regime_spec))}
+            sector_transfer_tx = {"tx_series": tx_series, "tx_regime_tags": tag_regimes(tx_series, regime_spec)}
+            tx_tags = {str(item["date"]): tag for item, tag in zip(sector_transfer_tx["tx_series"], sector_transfer_tx["tx_regime_tags"])}
             sector_transfer_regime_tags = [tx_tags.get(str(item["date"]), {"direction":"uncertain","volatility":"uncertain"}) for item in series]
             data_evidence = [*data_evidence, *tx_evidence]
             if config.get("earlier_exit_at") is not None:
@@ -25030,7 +25032,7 @@ def command_run(args: argparse.Namespace):
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id in {"tx-twse-sector-relative-strength-sideway-reversal-intraday","tmf-twse-sector-relative-strength-sideway-reversal-intraday"}:
             if regime_spec is None: raise CliError(4,"regime_spec_required","Sector relative requires Regime")
-            try: result=evaluate_sector_relative_reversal_intraday(series,sector_leadership_rows or [],sector_transfer_regime_tags or tag_regimes(series,regime_spec),config,strategy,sector_exit_minutes)
+            try: result=evaluate_sector_relative_reversal_intraday(series,sector_leadership_rows or [],sector_transfer_regime_tags or tag_regimes(series,regime_spec),config,strategy,sector_exit_minutes,**sector_transfer_tx)
             except SectorLeadershipIntradayError as exc: raise CliError(2,exc.code,exc.message) from exc
         elif engine_id == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
             if regime_spec is None:
