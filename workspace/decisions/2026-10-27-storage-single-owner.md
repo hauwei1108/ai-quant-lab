@@ -34,4 +34,5 @@ live_effect: none
 ## 發布與回退
 
 - 需要一次 Paper Release（image 與 Host 控制包）後，再一次 Dashboard Release。順序相反時 Dashboard runner 找不到 `<paper>/read-api` 會以 path_missing 停住並每 30 秒重試，不影響 Paper。
+- repair 讀帳本改用 `paper-portfolio ledger`，只有含本變更的 image 才有。repair 的原 image 或目標 image 早於本變更時，repair 在任何修改前或回滾時以 `repair_ledger_invalid` 停住（保留 pending 與 Recovery Gate，Paper 維持暫停），不會繞回直接讀檔；所以本變更的 Paper Release 本身不要走 repair 路徑。
 - 回退：Dashboard 退回前一版即恢復直接讀檔（Paper 的 runtime 目錄未變）；Paper 退回前一版只是不再提供讀取 API。
