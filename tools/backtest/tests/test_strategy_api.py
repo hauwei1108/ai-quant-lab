@@ -359,3 +359,80 @@ class PriceShockReplayParityTests(unittest.TestCase):
         result = self.backtest.run_price_shock_cross_session_reversal(self.day_curve, self.regime, self.night_curve, config, self.cross, {"regime_spec_id": "t", "version": "1"}, {"product_spec_id": "p", "version": "1"})
         rename = {"weekend_or_holiday_cash": "calendar_cash", "next_calendar_day_non_trading_cash": "calendar_cash"}
         self.replay(self.cross, "cross_session", config, result["state_log"], lambda state: (state["entry_event"], state["cross_session_position"]), {"cross_session_contract_changed_cash", "expiry_safety_cash"}, rename)
+
+
+def carry_market(seed=21, sessions=260):
+    """Adjacent-month curves with rolls, thin or missing liquidity and expiry countdowns."""
+    rnd = random.Random(seed)
+    days, day = [], date(2020, 1, 2)
+    while len(days) < sessions:
+        if day.weekday() < 5 and rnd.random() > 0.04:
+            days.append(day)
+        day += timedelta(days=1)
+    curve, price = [], 12000.0
+    for index, day in enumerate(days):
+        previous, near, following = (f"N{index // 20 + offset:03d}" for offset in (-1, 0, 1))
+        slope, opening = rnd.gauss(0, 0.004), price
+        price *= 1 + rnd.gauss(0, 0.008)
+        ratio = rnd.choice([0.005, 0.05, 0.2, 0.5, 0.9, 1.2])
+        curve.append({"date": day.isoformat(), "complete": rnd.random() > 0.03, "incomplete_reason": None, "pair": (near, following), "near_contract": near, "next_contract": following, "near_settlement": price, "next_settlement": price * (1 + slope), "near_volume": 1000.0, "next_volume": 1000.0 * ratio, "near_open_interest": 5000.0 if rnd.random() > 0.03 else None, "next_open_interest": 1000.0, "volume_ratio": ratio, "monthly_slope": slope, "settlement_by_contract": {previous: price * 0.999, near: price, following: price * (1 + slope)}, "open_by_contract": {near: opening}, "close_by_contract": {near: price}, "verified_last_trading_day": "2020-12-31", "expiry_calendar_status": "verified_nominal", "trading_days_to_last_trading_day": 19 - index % 20})
+    regime = [{"date": row["date"], "contract": row["near_contract"], "close": row["near_settlement"], "volume": 1000} for row in curve]
+    tag_rnd = random.Random(4)
+    tags = {row["date"]: {"date": row["date"], "direction": tag_rnd.choice(["Sideway", "Sideway", "Bull", "Bear", "uncertain"]), "volatility": tag_rnd.choice(["Normal", "Normal", "High", "uncertain"]), "evidence": {}} for row in regime}
+    return days, curve, regime, tags
+
+
+class CarryReplayParityTests(unittest.TestCase):
+    """The carry backtests and their signals share eligibility, rolling boundaries and rules.
+
+    The prior-day backtest also sees the execution day, so a changed contract
+    or unsafe expiry there stays cash; those days are excluded.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from tools.backtest.tests import test_backtest_cli as cli
+
+        cls.backtest = cli.BACKTEST
+        fixtures = cli.TermStructureCarryTests()
+        fixtures.setUp()
+        cls.days, cls.curve, cls.regime, cls.tags = carry_market()
+        cls.directional = fixtures.make_directional_strategy()
+        cls.directional["product_spec"] = {"product_spec_id": "p", "version": "1"}
+        cls.directional["parameter_space"]["minimum_trading_days_to_expiry"] = [3]
+        cls.directional["parameter_constraints"].append("minimum_trading_days_to_expiry >= 1")
+        cls.directional_config = {**fixtures.config, "comparison_warmup": 6, "minimum_trading_days_to_expiry": 3}
+        cls.prior = fixtures.make_prior_day_intraday_strategy()
+        cls.prior["parameter_space"]["minimum_trading_days_to_expiry"] = [3]
+        cls.prior_config = {"reference_observations": 5, "lower_entry_percentile": 0.1, "upper_entry_percentile": 0.9, "minimum_next_to_near_volume_ratio": 0.01, "minimum_trading_days_to_expiry": 3, "comparison_warmup": 6, "cost_points_per_side": 2, "annualization_periods": 252, "point_value_twd": 10}
+
+    def setUp(self):
+        original = self.backtest.tag_regimes
+        self.backtest.tag_regimes = lambda rows, _spec: [self.tags[row["date"]] for row in rows]
+        self.addCleanup(setattr, self.backtest, "tag_regimes", original)
+
+    def replay(self, evaluate, config, strategy, state_log, backtest_decision, excluded, rename):
+        index_by_date = {day.isoformat(): index for index, day in enumerate(self.days)}
+        compared = directional = 0
+        for state in state_log:
+            index = index_by_date[state["signal_date"]]
+            signal = evaluate(self.curve[: index + 1], self.regime[: index + 1], config, strategy, {"regime_spec_id": "t", "version": "1"}, self.days[index])
+            expected, position = backtest_decision(state)
+            if expected in excluded:
+                continue
+            with self.subTest(day=state["signal_date"]):
+                self.assertEqual(rename.get(signal["decision_reason"], signal["decision_reason"]), expected)
+                self.assertEqual({"long": 1, "short": -1, "flat": 0}[signal["raw_signal"]], position)
+            compared += 1
+            directional += position != 0
+        self.assertGreater(compared, 200)
+        self.assertGreater(directional, 8)
+
+    def test_directional_carry_signal_matches_the_backtest_state(self):
+        result = self.backtest.run_term_structure_carry(self.curve, self.regime, self.directional_config, self.directional, {"regime_spec_id": "t", "version": "1"}, {"product_spec_id": "p", "version": "1"})
+        self.replay(self.backtest.evaluate_directional_carry_signal, self.directional_config, self.directional, result["state_log"], lambda state: (state["event"], state["to_position"]), {"end_of_sample_exit"}, {})
+
+    def test_prior_day_carry_signal_matches_the_backtest(self):
+        result = self.backtest.run_prior_day_carry_intraday(self.curve, self.regime, self.prior_config, self.prior, {"regime_spec_id": "t", "version": "1"}, {"product_spec_id": "p", "version": "1"})
+        rename = {"intraday_long_next_session": "intraday_long", "intraday_short_next_session": "intraday_short"}
+        self.replay(self.backtest.evaluate_prior_day_intraday_signal, self.prior_config, self.prior, result["state_log"], lambda state: (state["event"], state["intraday_position"]), {"execution_contract_changed_cash", "expiry_safety_cash"}, rename)
