@@ -1,6 +1,6 @@
 # 方案：Runtime 儲存改成「一個資料庫一個主人」（對照 Freqtrade）
 
-狀態：**待 Owner 核准**（D1 已由 Owner 2026-10-27 選 B：Dashboard 改走讀取 API；D2 待決）。本檔只是 plan-change 方案，不是 Decision，不授予任何 Paper／Live、Risk 或部署權限；核准前不改程式。
+狀態：**待 Owner 核准**（Owner 2026-10-27 已決定 D1 選 B：Dashboard 改走讀取 API；D2 選「做」：只由 Go 套用正式檔 migration）。本檔只是 plan-change 方案，不是 Decision，不授予任何 Paper／Live、Risk 或部署權限；核准前不改程式。
 
 來源：Owner 2026-10-27 問「storage 的設計可不可以也學 Freqtrade」。直接起因是同日新 AWS Paper 主機的 `prepare-daily` 失敗：候選容器以唯讀掛載直接開 `runtime.sqlite3`，SQLite 回 `unable to open database file (14)`。該單一案例由「規劃台股實盤機搬回 AWS」工作串以 `VACUUM INTO` 快照修正，本方案不重做，只把它推廣成規則。
 
@@ -70,7 +70,7 @@
 - 改用快照的呼叫者：`isolatedRunArguments` 與離峰選擇演練、`repairLedger`（改為在主人內查詢或讀快照，由實作時依測試選較短者）。
 - 快照不是證據：用完即刪，不進 Repo。
 
-### 4.3 Migration 與寫入者（D2）
+### 4.3 Migration 與寫入者（D2，Owner 已選「做」）
 
 - 正式檔的 schema 只由 Go Runtime（`serve --initialize-if-missing` 或明確的 migrate 指令）套用；Python `ops.py` 遇到 schema 版本不符時 fail closed，不自己 migrate。開發與測試用的新資料庫仍可由 Python 建立。
 - Python 繼續寫它現在寫的表（release、QA plan、cycle 等），事件鏈 hash 規則已有 Go 驗證覆蓋；把這些寫入搬到 Go 不在本方案（見 §6）。
@@ -85,7 +85,7 @@
 - `serve` 壞掉或 Paper 容器停止時 Dashboard 回 `dashboard_unavailable`（與今天相同）；取消、歸零、Reconcile 不經 `serve`，不受影響。
 - 發布：需要一次 Paper Release（image 內 `serve` 改變）與一次 Dashboard Release（runner 與 image 改變），先 Paper 後 Dashboard；回退時 Dashboard 回前一版仍可直接讀檔。
 
-## 5. 需要 Owner 決定
+## 5. Owner 決定紀錄
 
 ### D1：Dashboard 怎麼讀（已決定：B）
 
@@ -97,7 +97,10 @@ Owner 2026-10-27 在本工作串選 B。以下保留當時的選項與代價供�
 
 當時建議 A：今天出事的都是「一次性讀者」，快照就能根治；Dashboard 已經能穩定讀，換成 B 的主要收益是概念一致，卻讓交易容器多承擔網頁讀取負載。
 
-### D2：Python 停止自己 migrate 正式檔
+### D2：Python 停止自己 migrate 正式檔（已決定：做）
+
+Owner 2026-10-27 在本工作串回覆「要」。
+
 
 - **做（建議）**：避免兩套 migration 執行器將來各自演化。半天內。
 - **不做**：維持現狀，兩邊讀同一份 SQL，靠 hash 比對防漂移。
