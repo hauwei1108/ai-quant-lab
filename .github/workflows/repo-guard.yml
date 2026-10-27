@@ -1,9 +1,15 @@
 name: Repo Guard
 on:
+  # Branch pushes are checked through their pull request; only main runs on push.
   push:
+    branches: [main]
   pull_request:
 permissions:
   contents: read
+concurrency:
+  # A newer push to the same pull request supersedes the running check; every main commit keeps its own run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   repo-guard:
     runs-on: ubuntu-latest
