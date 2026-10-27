@@ -55,7 +55,7 @@ func runReadAPI(arguments []string, stderr io.Writer) int {
 	if *operationLogPath == "" {
 		*operationLogPath = filepath.Join(filepath.Dir(*dbPath), "operation-log.sqlite3")
 	}
-	if err := os.WriteFile(readAPIOOMScorePath, []byte("1000\n"), 0); err != nil {
+	if err := raiseReadAPIOOMScore(); err != nil {
 		fmt.Fprintln(stderr, "read API could not lower its own memory priority")
 		return 1
 	}
@@ -73,6 +73,20 @@ func runReadAPI(arguments []string, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// raiseReadAPIOOMScore writes the process's own oom_score_adj; the file
+// always exists under /proc, so it is never created.
+func raiseReadAPIOOMScore() error {
+	file, err := os.OpenFile(readAPIOOMScorePath, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	if _, err = file.WriteString("1000\n"); err != nil {
+		file.Close()
+		return err
+	}
+	return file.Close()
 }
 
 // superviseReadAPI keeps the read API child running until ctx ends. It never

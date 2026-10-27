@@ -130,6 +130,10 @@ func TestReadAPIProcessServesTheStore(t *testing.T) {
 	}
 	store.Close()
 	socket, oom := filepath.Join(directory, "dashboard.sock"), filepath.Join(directory, "oom_score_adj")
+	// Stands in for /proc/self/oom_score_adj, which always exists.
+	if err = os.WriteFile(oom, []byte("0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, executable, "-test.run=^TestReadAPIChild$")
