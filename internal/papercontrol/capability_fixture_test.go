@@ -30,6 +30,7 @@ func capabilityHost(t *testing.T) (*hostFixture, *Controller) {
 			t.Fatal(err)
 		}
 	}
+	canonicalWAL(t, filepath.Join(f.paper(), "runtime", "runtime.sqlite3"))
 	// The generated roster the daily Context binds by path and SHA.
 	if err := os.WriteFile(filepath.Join(f.paper(), filepath.FromSlash(fixtureRosterPath)), fixtureRoster, 0o644); err != nil {
 		t.Fatal(err)

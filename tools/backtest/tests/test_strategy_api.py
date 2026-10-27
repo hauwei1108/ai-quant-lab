@@ -193,6 +193,116 @@ class SectorRelativeReplayParityTests(unittest.TestCase):
         self.assertGreater(directional, 5)
 
 
+SECTOR_PARAMETERS = {"source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN", "source_dataset": "TwseSectorTotalReturn", "electronic_field": "electronic_total_return_index", "financial_field": "financial_insurance_total_return_index", "signal_field": "electronic_return_minus_financial_return", "reference_observations": 252, "lower_percentile": 0.20, "upper_percentile": 0.80, "threshold_comparison": "strict", "quantile_method": "nearest_rank", "reference_excludes_current": True, "minimum_trading_days_to_expiry": 3, "maximum_calendar_gap_days": 4, "maximum_round_trips_per_day": 1, "end_of_day_flat": True, "protective_stop_points": 380, "maximum_directional_gap_return": 0.10, "force_flat_at": "13:43"}
+
+
+def sector_market(seed=17):
+    """TMF, sector, TX rows and 300 TMF minute bars per day with a long holiday and limit-size opening gaps."""
+    rnd = random.Random(seed)
+    holiday = (date(2025, 1, 25), date(2025, 2, 3))
+    days, day = [], date(2023, 6, 1)
+    while day <= date(2026, 8, 19):
+        if day.weekday() < 5 and rnd.random() > 0.03 and not holiday[0] <= day <= holiday[1]:
+            days.append(day)
+        day += timedelta(days=1)
+    sector, tmf, tx, tags, minutes = [], [], [], [], []
+    electronic = financial = 100.0
+    closing = 20000.0
+    for day in days:
+        electronic *= 1 + rnd.gauss(0, 0.012)
+        financial *= 1 + rnd.gauss(0, 0.008)
+        sector.append({"date": day.isoformat(), "electronic_total_return_index": electronic, "financial_insurance_total_return_index": financial})
+        opening = closing * (1 + rnd.choice([-0.12, 0.12])) if rnd.random() < 0.04 else closing + rnd.gauss(0, 150)
+        closing = opening + rnd.gauss(0, 150)
+        tx.append({"date": day.isoformat(), "open": opening, "close": closing})
+        tags.append({"date": day.isoformat(), "direction": rnd.choice(["Sideway", "Sideway", "Bull", "Bear", "uncertain"]), "volatility": rnd.choice(["Low", "Normal", "High"])})
+        if day < date(2024, 7, 29):
+            continue
+        high, low = max(opening, closing) + rnd.uniform(1, 450), min(opening, closing) - rnd.uniform(1, 450)
+        tmf.append({"date": day.isoformat(), "open": opening, "high": high, "low": low, "close": closing, "contract": day.strftime("%Y%m"), "trading_days_to_last_trading_day": rnd.choice([2, 3, 4, 5, 9, 15])})
+        start = datetime.combine(day, datetime.min.time(), tzinfo=TAIPEI).replace(hour=8, minute=46)
+        path = [opening + (closing - opening) * step / 299 for step in range(300)]
+        bars = [{"timestamp": (start + timedelta(minutes=step)).isoformat(), "open": path[step - 1] if step else opening, "high": max(path[step - 1] if step else opening, path[step]), "low": min(path[step - 1] if step else opening, path[step]), "close": path[step]} for step in range(300)]
+        bars[100]["high"], bars[200]["low"] = high, low
+        minutes.append({"date": day.isoformat(), "bars": bars})
+    return tmf, sector, tx, tags, minutes
+
+
+class SectorRelative012ReplayParityTests(unittest.TestCase):
+    """From 0.1.2 the study and the Paper signal make one decision, so no day is excluded.
+
+    The only step outside the signal is the Runtime's opening check, which the
+    replay applies as the Runtime does: same contract at the open and a
+    directional gap no larger than the frozen limit.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from tools.backtest.lib import sector_leadership_intraday as sector
+
+        cls.sector = sector
+        cls.tmf, cls.rows, cls.tx, cls.tags, cls.minutes = sector_market()
+        cls.config = {"status": "frozen", "mode": "research", "purpose": "tmf_provisional_transfer", "product": "TMF", "session": "day", "start_date": "2024-07-29", "evaluation_start_date": "2024-07-29", "end_date": "2026-08-19", "recent_oos_windows": [{"name": "tmf_available", "start": "2024-07-29", "end": "2026-08-19"}], "protective_stop_points": 380, "cost_points_per_side": 6, "earlier_exit_at": "13:43"}
+        cls.hypothesis = {"hypothesis_id": "tmf-twse-sector-relative-strength-sideway-reversal-provisional", "version": "0.1.2", "parameters": {key: value for key, value in SECTOR_PARAMETERS.items() if key != "force_flat_at"} | {"force_flat_at": "13:43"}}
+        cls.strategy = {"strategy_id": "tmf-sector-relative-sideway-reversal-provisional", "engine_id": "tmf-twse-sector-relative-strength-sideway-reversal-intraday", "version": "0.1.2", "parameters": SECTOR_PARAMETERS}
+        cls.study = sector.evaluate_sector_relative_reversal_intraday(cls.tmf, cls.rows, [], cls.config, cls.hypothesis, cls.minutes, tx_series=cls.tx, tx_regime_tags=cls.tags)
+
+    def signal(self, execution_day):
+        known = lambda values: [row for row in values if row["date"] < execution_day]
+        return self.sector.evaluate_sector_relative_reversal_signal(known(self.tmf), known(self.rows), known(self.tx), known(self.tags), self.config, self.strategy, execution_day)
+
+    def test_every_day_matches_the_signal_after_the_runtime_opening_check(self):
+        trades = {trade["entry_date"]: trade["direction"] for trade in self.study["round_trip_log"]}
+        reasons, gap_blocked = set(), 0
+        for row in self.tmf[1:]:
+            signal = self.signal(row["date"])
+            side = signal["raw_signal"]
+            reasons.add(signal["decision_reason"])
+            if side != "flat":
+                guard = signal["opening_gap_guard"]
+                if guard["contract"] != row["contract"]:
+                    side = "flat"
+                elif self.sector._opening_gap_blocked(1 if side == "long" else -1, guard["prior_close"], row["open"], guard["maximum_directional_gap_return"]):
+                    side, gap_blocked = "flat", gap_blocked + 1
+            with self.subTest(day=row["date"]):
+                self.assertEqual(side, trades.get(row["date"], "flat"))
+        self.assertGreater(len(trades), 10)
+        self.assertGreater(gap_blocked, 0)
+        self.assertTrue({"tmf_contract_unsafe", "prior_tx_regime_not_applicable", "tmf_signal_stale"} <= reasons)
+
+    def test_expiry_reads_the_execution_day(self):
+        signal_day = next(index for index, row in enumerate(self.tmf[:-1]) if row["trading_days_to_last_trading_day"] == 4)
+        execution_day = self.tmf[signal_day + 1]["date"]
+        self.assertEqual(self.signal(execution_day)["decision_reason"], "tmf_contract_unsafe")
+        earlier = {**self.strategy, "version": "0.1.1", "parameters": SECTOR_PARAMETERS}
+        known = lambda values: [row for row in values if row["date"] < execution_day]
+        self.assertNotEqual(self.sector.evaluate_sector_relative_reversal_signal(known(self.tmf), known(self.rows), known(self.tx), known(self.tags), self.config, earlier, execution_day)["decision_reason"], "tmf_contract_unsafe")
+
+    def always_long_in_sideway(self):
+        """Every day is a long extreme in Sideway Low, so only the 0.1.2 gates decide."""
+        original = self.sector._relative_extreme
+        self.sector._relative_extreme = lambda relative, index, parameters: (1, 0.0, 0.0, 0.0)
+        self.addCleanup(setattr, self.sector, "_relative_extreme", original)
+        tags = [{"date": row["date"], "direction": "Sideway", "volatility": "Low"} for row in self.tx]
+        return {trade["entry_date"] for trade in self.sector.evaluate_sector_relative_reversal_intraday(self.tmf, self.rows, [], self.config, self.hypothesis, self.minutes, tx_series=self.tx, tx_regime_tags=tags)["round_trip_log"]}
+
+    def test_study_takes_the_tx_regime_gap_from_the_signal(self):
+        traded = self.always_long_in_sideway()
+        after_holiday = [row["date"] for row in self.tmf if row["date"] > "2025-02-03"]
+        # The first day's TMF signal is stale; on the second the prior TX regime is more than four days old.
+        self.assertNotIn(after_holiday[0], traded)
+        self.assertNotIn(after_holiday[1], traded)
+        if next(row for row in self.tmf if row["date"] == after_holiday[1])["trading_days_to_last_trading_day"] > 4:
+            self.assertIn(after_holiday[2], traded)
+
+    def test_study_applies_the_opening_gap_guard(self):
+        traded = self.always_long_in_sideway()
+        gaps = [row["date"] for previous, row in zip(self.tmf, self.tmf[1:]) if row["open"] / previous["close"] - 1 > 0.10]
+        self.assertTrue(gaps)
+        self.assertFalse(set(gaps) & traded)
+        self.assertGreater(len(traded), 100)
+
+
 FOREIGN_PARAMETERS = {'mechanism': 'foreign_options_agreement_only', 'minimum_prior_position_observations': 126, 'position_lookback_observations': 252, 'position_strength_percentile': 0.7, 'minimum_prior_us_observations': 126, 'strong_move_lookback_observations': 252, 'strong_move_percentile': 0.7, 'minimum_prior_gap_observations': 126, 'gap_lookback_observations': 252, 'maximum_directional_gap_percentile': 0.7, 'stop_range_lookback_days': 20, 'stop_range_multiple': 1.0, 'maximum_calendar_gap_days': 4, 'require_futures_position_and_change_agreement': True, 'end_of_day_flat': True, 'maximum_round_trips_per_day': 1}
 
 def foreign_contract_for(day):
@@ -359,3 +469,80 @@ class PriceShockReplayParityTests(unittest.TestCase):
         result = self.backtest.run_price_shock_cross_session_reversal(self.day_curve, self.regime, self.night_curve, config, self.cross, {"regime_spec_id": "t", "version": "1"}, {"product_spec_id": "p", "version": "1"})
         rename = {"weekend_or_holiday_cash": "calendar_cash", "next_calendar_day_non_trading_cash": "calendar_cash"}
         self.replay(self.cross, "cross_session", config, result["state_log"], lambda state: (state["entry_event"], state["cross_session_position"]), {"cross_session_contract_changed_cash", "expiry_safety_cash"}, rename)
+
+
+def carry_market(seed=21, sessions=260):
+    """Adjacent-month curves with rolls, thin or missing liquidity and expiry countdowns."""
+    rnd = random.Random(seed)
+    days, day = [], date(2020, 1, 2)
+    while len(days) < sessions:
+        if day.weekday() < 5 and rnd.random() > 0.04:
+            days.append(day)
+        day += timedelta(days=1)
+    curve, price = [], 12000.0
+    for index, day in enumerate(days):
+        previous, near, following = (f"N{index // 20 + offset:03d}" for offset in (-1, 0, 1))
+        slope, opening = rnd.gauss(0, 0.004), price
+        price *= 1 + rnd.gauss(0, 0.008)
+        ratio = rnd.choice([0.005, 0.05, 0.2, 0.5, 0.9, 1.2])
+        curve.append({"date": day.isoformat(), "complete": rnd.random() > 0.03, "incomplete_reason": None, "pair": (near, following), "near_contract": near, "next_contract": following, "near_settlement": price, "next_settlement": price * (1 + slope), "near_volume": 1000.0, "next_volume": 1000.0 * ratio, "near_open_interest": 5000.0 if rnd.random() > 0.03 else None, "next_open_interest": 1000.0, "volume_ratio": ratio, "monthly_slope": slope, "settlement_by_contract": {previous: price * 0.999, near: price, following: price * (1 + slope)}, "open_by_contract": {near: opening}, "close_by_contract": {near: price}, "verified_last_trading_day": "2020-12-31", "expiry_calendar_status": "verified_nominal", "trading_days_to_last_trading_day": 19 - index % 20})
+    regime = [{"date": row["date"], "contract": row["near_contract"], "close": row["near_settlement"], "volume": 1000} for row in curve]
+    tag_rnd = random.Random(4)
+    tags = {row["date"]: {"date": row["date"], "direction": tag_rnd.choice(["Sideway", "Sideway", "Bull", "Bear", "uncertain"]), "volatility": tag_rnd.choice(["Normal", "Normal", "High", "uncertain"]), "evidence": {}} for row in regime}
+    return days, curve, regime, tags
+
+
+class CarryReplayParityTests(unittest.TestCase):
+    """The carry backtests and their signals share eligibility, rolling boundaries and rules.
+
+    The prior-day backtest also sees the execution day, so a changed contract
+    or unsafe expiry there stays cash; those days are excluded.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from tools.backtest.tests import test_backtest_cli as cli
+
+        cls.backtest = cli.BACKTEST
+        fixtures = cli.TermStructureCarryTests()
+        fixtures.setUp()
+        cls.days, cls.curve, cls.regime, cls.tags = carry_market()
+        cls.directional = fixtures.make_directional_strategy()
+        cls.directional["product_spec"] = {"product_spec_id": "p", "version": "1"}
+        cls.directional["parameter_space"]["minimum_trading_days_to_expiry"] = [3]
+        cls.directional["parameter_constraints"].append("minimum_trading_days_to_expiry >= 1")
+        cls.directional_config = {**fixtures.config, "comparison_warmup": 6, "minimum_trading_days_to_expiry": 3}
+        cls.prior = fixtures.make_prior_day_intraday_strategy()
+        cls.prior["parameter_space"]["minimum_trading_days_to_expiry"] = [3]
+        cls.prior_config = {"reference_observations": 5, "lower_entry_percentile": 0.1, "upper_entry_percentile": 0.9, "minimum_next_to_near_volume_ratio": 0.01, "minimum_trading_days_to_expiry": 3, "comparison_warmup": 6, "cost_points_per_side": 2, "annualization_periods": 252, "point_value_twd": 10}
+
+    def setUp(self):
+        original = self.backtest.tag_regimes
+        self.backtest.tag_regimes = lambda rows, _spec: [self.tags[row["date"]] for row in rows]
+        self.addCleanup(setattr, self.backtest, "tag_regimes", original)
+
+    def replay(self, evaluate, config, strategy, state_log, backtest_decision, excluded, rename):
+        index_by_date = {day.isoformat(): index for index, day in enumerate(self.days)}
+        compared = directional = 0
+        for state in state_log:
+            index = index_by_date[state["signal_date"]]
+            signal = evaluate(self.curve[: index + 1], self.regime[: index + 1], config, strategy, {"regime_spec_id": "t", "version": "1"}, self.days[index])
+            expected, position = backtest_decision(state)
+            if expected in excluded:
+                continue
+            with self.subTest(day=state["signal_date"]):
+                self.assertEqual(rename.get(signal["decision_reason"], signal["decision_reason"]), expected)
+                self.assertEqual({"long": 1, "short": -1, "flat": 0}[signal["raw_signal"]], position)
+            compared += 1
+            directional += position != 0
+        self.assertGreater(compared, 200)
+        self.assertGreater(directional, 8)
+
+    def test_directional_carry_signal_matches_the_backtest_state(self):
+        result = self.backtest.run_term_structure_carry(self.curve, self.regime, self.directional_config, self.directional, {"regime_spec_id": "t", "version": "1"}, {"product_spec_id": "p", "version": "1"})
+        self.replay(self.backtest.evaluate_directional_carry_signal, self.directional_config, self.directional, result["state_log"], lambda state: (state["event"], state["to_position"]), {"end_of_sample_exit"}, {})
+
+    def test_prior_day_carry_signal_matches_the_backtest(self):
+        result = self.backtest.run_prior_day_carry_intraday(self.curve, self.regime, self.prior_config, self.prior, {"regime_spec_id": "t", "version": "1"}, {"product_spec_id": "p", "version": "1"})
+        rename = {"intraday_long_next_session": "intraday_long", "intraday_short_next_session": "intraday_short"}
+        self.replay(self.backtest.evaluate_prior_day_intraday_signal, self.prior_config, self.prior, result["state_log"], lambda state: (state["event"], state["intraday_position"]), {"execution_contract_changed_cash", "expiry_safety_cash"}, rename)

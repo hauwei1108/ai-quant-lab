@@ -56,7 +56,7 @@ Owner 輸入 `/deploy` 就是這次正式部署的決定，範圍以 Owner 指�
 
 依 `docs/operations/paper-host.md`「發布 Portfolio Paper」，Agent 為每一步寫出精確指令（含 base64url 請求的產生方式）與預期結果：
 
-1. Owner 在乾淨 checkout 執行 `scripts/build-runtime-image.sh`，貼回 `image_id`、`source_sha`。
+1. Owner 在乾淨 checkout 執行 `bash scripts/build-runtime-image.sh`，貼回 `image_id`、`source_sha`。
 2. `sudo aiql-agent-paper status`：記錄 `paper_was_active`、完整 timer set、image 與 Context。
 3. `prepare-daily <請求>`：預期 `portfolio_candidate_prepared`、`paper_changed=false`。
 4. `migrate-daily <release-id>`（或 `<release-id>/paused-validation-YYYY-MM-DD`）：預期 `portfolio_paper_configured`（或 `_paused`），`runtime_started` 與 `full_cycle_completed` 為 `not_observed`。

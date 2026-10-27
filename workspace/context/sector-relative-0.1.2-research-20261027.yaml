@@ -1,0 +1,13 @@
+task_id: sector-relative-0.1.2-research-20261027
+mode: research
+status: active
+decision: workspace/decisions/2026-09-09-sector-paper-trial.md
+plan: workspace/plans/2026-10-27-sector-relative-0.1.2.md
+purpose: rerun Development evidence for the shared-decision 0.1.2 and decide provisional
+  Paper admission; switching Paper is not in scope
+strategy_id: tmf-sector-relative-sideway-reversal-provisional
+strategy_version: 0.1.2
+paper: false
+risk: false
+broker: false
+live_effect: none

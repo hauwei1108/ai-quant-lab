@@ -121,17 +121,27 @@ func regimeShadowValid(value recoveryObject) bool {
 	return recoveryHas([]string{"observed", "not_observed"}, recoveryString(value, "status")) && observation["selector_effect"] == "none" && observation["paper_effect"] == "none" && observation["live_effect"] == "none" && value["transaction_authority"] == false && value["live_effect"] == "none"
 }
 
+// rehearsalSource writes a snapshot of the Paper runtime's SQLite for one
+// isolated acceptance container; release removes it after the run.
+func (c *Controller) rehearsalSource(ctx context.Context) (string, func(), error) {
+	source, release, err := canonicalSnapshot(ctx, c.cfg.Root, filepath.Join(c.paperRoot(), "runtime", "runtime.sqlite3"))
+	if err != nil {
+		return "", nil, fail("paper_rehearsal_source_unavailable")
+	}
+	return source, release, nil
+}
+
 // isolatedRunArguments are the common bounds of an isolated acceptance
 // container: no network, read-only root, the Runtime user, no capabilities,
-// the Paper runtime mounted read-only as the acceptance's source.
-func (c *Controller) isolatedRunArguments(image, contextHost string) []string {
+// the snapshot of the Paper runtime mounted read-only as its source.
+func (c *Controller) isolatedRunArguments(image, contextHost, source string) []string {
 	return []string{"run", "--rm", "--pull", "never", "--network", "none", "--read-only", "--user", "10001:10001",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--pids-limit", "128", "--memory", "512m",
 		"--env", "AIQL_IMAGE_DIGEST=" + image, "--env", "AIQL_DAILY_REHEARSAL_ISOLATED=1",
 		"--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=128m",
 		"--tmpfs", containerWorkspace + "/signals:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=64m",
 		"--tmpfs", containerWorkspace + "/automation/agent-paper-inbox:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m",
-		"--mount", "type=bind,source=" + filepath.Join(c.paperRoot(), "runtime") + ",target=/run/aiql-source,readonly",
+		"--mount", "type=bind,source=" + source + ",target=/run/aiql-source,readonly",
 		"--mount", "type=bind,source=" + contextHost + ",target=/run/aiql-context.json,readonly"}
 }
 
@@ -277,7 +287,12 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 		if err != nil || image == "" {
 			return report, report.failed(report.stage, "", fail("paper_image_unavailable"))
 		}
-		run := append(c.isolatedRunArguments(image, contextHost),
+		source, release, err := c.rehearsalSource(ctx)
+		if err != nil {
+			return report, report.failed(report.stage, "", err)
+		}
+		defer release()
+		run := append(c.isolatedRunArguments(image, contextHost, source),
 			"--mount", "type=bind,source="+inputHost+",target=/run/aiql-input.json,readonly",
 			"--mount", "type=bind,source="+proposalHost+",target=/run/aiql-proposal.json,readonly")
 		state := []string{}
@@ -423,7 +438,12 @@ func (c *Controller) rehearseOffsession(ctx context.Context, contextHost, releas
 	if err != nil {
 		return nil, err
 	}
-	run := c.isolatedRunArguments(image, contextHost)
+	source, release, err := c.rehearsalSource(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	run := c.isolatedRunArguments(image, contextHost, source)
 	configuration, err := c.configurationMountArguments()
 	if err != nil {
 		return nil, err

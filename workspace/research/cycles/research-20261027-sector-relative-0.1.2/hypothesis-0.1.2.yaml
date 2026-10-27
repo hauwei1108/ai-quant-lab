@@ -1,0 +1,80 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tmf-twse-sector-relative-strength-sideway-reversal-provisional
+version: 0.1.2
+status: frozen
+mode: research
+engine_id: tmf-twse-sector-relative-strength-sideway-reversal-intraday
+evaluation_use: shared_decision_revalidation_not_new_oos
+market:
+  product: TMF
+  session: day
+  frequency: daily
+parameters:
+  source_product: TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN
+  source_dataset: TwseSectorTotalReturn
+  electronic_field: electronic_total_return_index
+  financial_field: financial_insurance_total_return_index
+  signal_field: electronic_return_minus_financial_return
+  reference_observations: 252
+  lower_percentile: 0.2
+  upper_percentile: 0.8
+  threshold_comparison: strict
+  quantile_method: nearest_rank
+  reference_excludes_current: true
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  protective_stop_points: 380
+  force_flat_at: '13:43'
+  maximum_directional_gap_return: 0.1
+regime_spec:
+  id: tx-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tx-daily-1.0.0.yaml
+product_spec:
+  id: taifex-tmf-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tmf-1.0.0.json
+regime_eligibility:
+  applicable:
+  - direction: Sideway
+    volatility:
+    - Low
+    - Normal
+    allowed_positions:
+    - long
+    - short
+  prohibited:
+    direction:
+    - Bull
+    - Bear
+    - uncertain
+    volatility:
+    - High
+    - uncertain
+source_reassessment:
+  path: workspace/research/cycles/research-20260831-rejected-strategy-reassessment/conclusion.yaml
+  tx_strategy: tx-twse-electronic-financial-relative-strength-sideway-reversal@0.1.0
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+frozen_at: '2026-10-27T17:55:00+08:00'
+execution_model_disclosure:
+  entry: retain frozen daily open; prospective 08:47 LMT fills are not modeled; a
+    directional open gap above 10% of the signal-day close maps to cash, the same
+    check the Runtime makes on the 08:46 open
+  decision: each execution day calls the same decision as the Paper signal; expiry
+    is read on the execution day (signal-day remaining trading days minus 1 must
+    exceed 3) and a TX regime row more than 4 calendar days before the signal day
+    maps to cash
+  exit: close of last minute strictly before 13:43, paired with the same proxy before
+    13:45; causal 380-point stop with adverse gap at open
+  contract_check: daily and R1 open/high/low must agree exactly; terminal closes are
+    recorded separately and never used by the early-exit proxy; historical monthly
+    identity remains unconfirmed
+  prior_version: 0.1.1 frozen parameters are unchanged; only the three decision
+    rules above differ, all toward cash
+data_validation_revision: 2

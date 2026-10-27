@@ -2,7 +2,9 @@ name: Paper Day Check
 on:
   workflow_call:
   workflow_dispatch:
+  # Branch pushes are checked through their pull request; only main runs on push.
   push:
+    branches: [main]
     paths:
       - 'deploy/host/**'
       - 'deploy/host-broker/**'
@@ -64,6 +66,10 @@ on:
       - '.github/workflows/paper-switch-check.yml'
 permissions:
   contents: read
+concurrency:
+  # A newer push to the same pull request supersedes the running check; every main commit keeps its own run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   isolated-switch:
     runs-on: ubuntu-latest
@@ -74,7 +80,9 @@ jobs:
         with:
           go-version: '1.26.5'
           cache: true
+      # On push and pull_request, repo-guard's go-check already tests and vets every package.
       - name: Verify daily decision, execution, risk and SQLite seams
+        if: github.event_name != 'push' && github.event_name != 'pull_request'
         run: |
           go test ./internal/agentpaper ./internal/agentpaperexecution ./internal/hosttool ./internal/paperday ./internal/papercontract ./internal/papercontrol ./internal/opsruntime ./internal/paperrisk ./internal/multidaypaper ./internal/tradingcalendar ./internal/toolclient ./cmd/quant-cloud-runtime ./cmd/quant-paper-control -skip '^TestPortfolioValidationBatch$'
           go vet ./internal/agentpaper ./internal/agentpaperexecution ./internal/hosttool ./internal/paperday ./internal/papercontract ./internal/papercontrol ./internal/opsruntime ./internal/paperrisk ./internal/multidaypaper ./internal/tradingcalendar ./cmd/quant-cloud-runtime ./cmd/quant-paper-control

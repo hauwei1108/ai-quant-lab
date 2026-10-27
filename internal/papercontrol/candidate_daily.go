@@ -38,7 +38,7 @@ func (d *Deployment) dailyVerified(release, image string) bool {
 // The daily release candidate is materialized here, the Go owner of the bash
 // host's prepare_daily_candidate. An isolated container of the exact candidate
 // image runs the Repository's own preparation (ops paper-daily-prepare) with the
-// canonical Runtime mounted read-only; the Host proves the inputs, freezes the
+// canonical Runtime's consistent snapshot mounted read-only; the Host proves the inputs, freezes the
 // outputs read-only for the Runtime user and shows that nothing protected
 // changed meanwhile. It cannot install a Context, mutate timers, admit a
 // release or grant trading authority; the migration verifies the frozen
@@ -162,13 +162,18 @@ func (d *Deployment) prepareDailyCandidate(ctx context.Context, encoded string) 
 			return nil, fail("paper_candidate_storage_unavailable")
 		}
 	}
+	source, release, err := canonicalSnapshot(ctx, d.cfg.Root, filepath.Join(d.runtime, "runtime.sqlite3"))
+	if err != nil {
+		return nil, fail("paper_candidate_source_unavailable")
+	}
+	defer release()
 	run := []string{"run", "--rm", "--pull", "never", "--name", name, "--network", "none", "--read-only", "--user", "10001:10001",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--memory", "512m", "--pids-limit", "128",
 		"--tmpfs", "/tmp:rw,nosuid,nodev,size=128m", "--env", "AIQL_IMAGE_DIGEST=" + request.image, "--env", "AIQL_DAILY_REHEARSAL_ISOLATED=1",
 		"--tmpfs", containerWorkspace + "/signals:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=64m",
 		"--tmpfs", containerWorkspace + "/automation/agent-paper-inbox:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m",
 		"--mount", "type=bind,source=" + filepath.Join(d.paper, "workspace", "data", "market") + ",target=" + containerWorkspace + "/data/market,readonly",
-		"--mount", "type=bind,source=" + d.runtime + ",target=" + dailyCanonicalMount + ",readonly",
+		"--mount", "type=bind,source=" + source + ",target=" + dailyCanonicalMount + ",readonly",
 		"--mount", "type=bind,source=" + original + ",target=" + dailyOriginalMount + ",readonly",
 		"--mount", "type=bind,source=" + filepath.Join(directory, "runtime-control") + ",target=" + containerWorkspace + "/automation/runtime-control",
 		"--mount", "type=bind,source=" + directory + ",target=" + dailyCandidateMount,

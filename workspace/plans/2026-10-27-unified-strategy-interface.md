@@ -1,6 +1,6 @@
 # 方案：回測與 Paper 共用同一份策略程式
 
-狀態：**實作中**（Owner 2026-10-27 合併方案 PR #139 後開工；PR #142、#144、#146 已合併）。本檔只是 plan-change 方案，不是 Decision，不授予任何 Paper／Live、Risk 或部署權限。
+狀態：**D2 範圍完成**（Owner 2026-10-27 合併方案 PR #139 後開工；9 個 Engine 的共用規則核心與逐日重播測試在 PR #142、#144、#146、#147、#149 合併）。完成條件 5（Owner 主機真實資料新舊輸出比對）仍是 `not_observed`，下一次 Paper Release 前要做；類股相對強弱的剩餘差異改由新版本處理，見 `workspace/plans/2026-10-27-sector-relative-0.1.2.md`。本檔只是 plan-change 方案，不是 Decision，不授予任何 Paper／Live、Risk 或部署權限。
 
 來源：2026-10-27 Freqtrade 借鏡評估的長期項目「統一策略介面」（Freqtrade 的 `IStrategy` 讓回測與實盤跑同一份策略程式碼）。只借「同一份程式」這個想法，不借 Freqtrade「策略自己下單」的架構。
 

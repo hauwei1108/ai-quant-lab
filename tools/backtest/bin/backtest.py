@@ -667,6 +667,9 @@ ENGINE_FINGERPRINT_SPECS = {
             "validate_term_structure_declaration",
             "validate_term_structure_constraints",
             "term_structure_regime_applicable",
+            "carry_expiry_safe",
+            "carry_curve_eligible",
+            "carry_rolling_boundaries",
             "term_structure_transition",
             "max_drawdown",
             "run_term_structure_carry",
@@ -13818,6 +13821,142 @@ def term_structure_regime_applicable(
     return False
 
 
+def carry_expiry_safe(
+    observation: dict[str, Any],
+    minimum_expiry_days: int | None,
+) -> bool:
+    """None 表示該 Engine 未啟用到期安全；否則距最後交易日必須大於門檻。"""
+    return minimum_expiry_days is None or bool(
+        observation.get("verified_last_trading_day") is not None
+        and observation.get("trading_days_to_last_trading_day") is not None
+        and int(observation["trading_days_to_last_trading_day"])
+        > int(minimum_expiry_days)
+    )
+
+
+def carry_curve_eligible(
+    observation: dict[str, Any],
+    *,
+    minimum_volume_ratio: float,
+    maximum_volume_ratio: float,
+    minimum_expiry_days: int | None,
+) -> bool:
+    """Carry 家族回測與Signal共用的曲線合格條件。"""
+    ratio = observation.get("volume_ratio")
+    expiry_safe = carry_expiry_safe(observation, minimum_expiry_days)
+    return bool(
+        observation.get("complete")
+        and observation.get("near_open_interest") is not None
+        and observation.get("next_open_interest") is not None
+        and ratio is not None
+        and minimum_volume_ratio <= float(ratio) < maximum_volume_ratio
+        and expiry_safe
+    )
+
+
+def carry_rolling_boundaries(
+    curve_series: list[dict[str, Any]],
+    curve_eligible: Callable[[dict[str, Any]], bool],
+    *,
+    reference_observations: int,
+    minimum_reference: int,
+    percentiles: dict[str, float],
+) -> list[dict[str, float | int | None]]:
+    """每個觀察日的分位邊界只使用當日以前的合格斜率。"""
+    rolling_boundaries: list[dict[str, float | int | None]] = []
+    qualified_slopes: list[float] = []
+    for observation in curve_series:
+        reference = qualified_slopes[-reference_observations:]
+        ready = len(reference) >= minimum_reference
+        rolling_boundaries.append(
+            {
+                "reference_count": len(reference),
+                **{
+                    name: percentile(reference, value) if ready else None
+                    for name, value in percentiles.items()
+                },
+            }
+        )
+        if curve_eligible(observation):
+            qualified_slopes.append(float(observation["monthly_slope"]))
+    return rolling_boundaries
+
+
+def prior_day_carry_rule_parameters(
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+) -> tuple[int, float, dict[str, Any]]:
+    """Prior-Day Carry 回測與Signal共用的凍結參數：minimum_reference、最大量比與參數空間值。"""
+    frozen = strategy.get("parameters", {})
+    reference_observations = int(config.get("reference_observations", 0))
+    minimum_reference = int(frozen.get("minimum_reference_observations", 0))
+    lower_entry = float(config.get("lower_entry_percentile", -1))
+    upper_entry = float(config.get("upper_entry_percentile", -1))
+    minimum_volume_ratio = float(
+        config.get("minimum_next_to_near_volume_ratio", -1)
+    )
+    maximum_volume_ratio = float(
+        frozen.get("maximum_next_to_near_volume_ratio", 0)
+    )
+    minimum_expiry_days = int(
+        config.get("minimum_trading_days_to_expiry", 0)
+    )
+    parameters = {
+        "reference_observations": reference_observations,
+        "lower_entry_percentile": lower_entry,
+        "upper_entry_percentile": upper_entry,
+        "minimum_next_to_near_volume_ratio": minimum_volume_ratio,
+        "minimum_trading_days_to_expiry": minimum_expiry_days,
+    }
+    return minimum_reference, maximum_volume_ratio, parameters
+
+
+def prior_day_carry_rule_parameters_invalid(
+    minimum_reference: int,
+    maximum_volume_ratio: float,
+    parameters: dict[str, Any],
+) -> bool:
+    return bool(
+        parameters["reference_observations"] <= 1
+        or minimum_reference <= 1
+        or minimum_reference > parameters["reference_observations"]
+        or parameters["minimum_next_to_near_volume_ratio"] <= 0
+        or maximum_volume_ratio <= parameters["minimum_next_to_near_volume_ratio"]
+        or parameters["minimum_trading_days_to_expiry"] < 1
+    )
+
+
+def prior_day_carry_decision(
+    *,
+    slope: Any,
+    boundaries: dict[str, float | int | None],
+    curve_eligible: bool,
+    regime_applicable: bool,
+    long_reason: str,
+    short_reason: str,
+    execution_gates: Sequence[tuple[bool, str]] = (),
+) -> tuple[int, str]:
+    """Prior-Day Carry 的共用規則；回測另以 execution_gates 加入執行日檢查。"""
+    gates = (
+        (curve_eligible, "signal_curve_ineligible_cash"),
+        (regime_applicable, "regime_cash"),
+        (
+            boundaries["lower_entry"] is not None
+            and boundaries["upper_entry"] is not None,
+            "reference_warmup_cash",
+        ),
+        *execution_gates,
+    )
+    for passed, reason in gates:
+        if not passed:
+            return 0, reason
+    if slope is not None and float(slope) <= float(boundaries["lower_entry"]):
+        return 1, long_reason
+    if slope is not None and float(slope) >= float(boundaries["upper_entry"]):
+        return -1, short_reason
+    return 0, "cash"
+
+
 def term_structure_transition(
     previous_position: int,
     holding_periods: int,
@@ -15745,48 +15884,25 @@ def run_term_structure_carry(
             raise CliError(4, "regime_alignment_failed", "曲線與 Regime 價格日期無法對齊")
 
     def curve_is_eligible(observation: dict[str, Any]) -> bool:
-        ratio = observation.get("volume_ratio")
-        expiry_safe = (
-            not expiry_safety_enabled
-            or (
-                observation.get("verified_last_trading_day") is not None
-                and observation.get("trading_days_to_last_trading_day") is not None
-                and int(observation["trading_days_to_last_trading_day"])
-                > int(minimum_trading_days_to_expiry)
-            )
-        )
-        return bool(
-            observation.get("complete")
-            and observation.get("near_open_interest") is not None
-            and observation.get("next_open_interest") is not None
-            and ratio is not None
-            and minimum_volume_ratio <= float(ratio) < maximum_volume_ratio
-            and expiry_safe
+        return carry_curve_eligible(
+            observation,
+            minimum_volume_ratio=minimum_volume_ratio,
+            maximum_volume_ratio=maximum_volume_ratio,
+            minimum_expiry_days=minimum_trading_days_to_expiry,
         )
 
-    rolling_boundaries: list[dict[str, float | int | None]] = []
-    qualified_slopes: list[float] = []
-    for observation in curve_series:
-        reference = qualified_slopes[-reference_observations:]
-        if len(reference) >= minimum_reference:
-            boundaries: dict[str, float | int | None] = {
-                "reference_count": len(reference),
-                "lower_entry": percentile(reference, lower_entry),
-                "upper_entry": percentile(reference, upper_entry),
-                "lower_exit": percentile(reference, lower_exit),
-                "upper_exit": percentile(reference, upper_exit),
-            }
-        else:
-            boundaries = {
-                "reference_count": len(reference),
-                "lower_entry": None,
-                "upper_entry": None,
-                "lower_exit": None,
-                "upper_exit": None,
-            }
-        rolling_boundaries.append(boundaries)
-        if curve_is_eligible(observation):
-            qualified_slopes.append(float(observation["monthly_slope"]))
+    rolling_boundaries = carry_rolling_boundaries(
+        curve_series,
+        curve_is_eligible,
+        reference_observations=reference_observations,
+        minimum_reference=minimum_reference,
+        percentiles={
+            "lower_entry": lower_entry,
+            "upper_entry": upper_entry,
+            "lower_exit": lower_exit,
+            "upper_exit": upper_exit,
+        },
+    )
 
     evaluation_start = parse_day(
         config.get(
@@ -15903,15 +16019,7 @@ def run_term_structure_carry(
             last_selected_pair is not None and current_pair != last_selected_pair
         )
         curve_eligible = curve_is_eligible(observation)
-        expiry_safe = (
-            not expiry_safety_enabled
-            or (
-                observation.get("verified_last_trading_day") is not None
-                and observation.get("trading_days_to_last_trading_day") is not None
-                and int(observation["trading_days_to_last_trading_day"])
-                > int(minimum_trading_days_to_expiry)
-            )
-        )
+        expiry_safe = carry_expiry_safe(observation, minimum_trading_days_to_expiry)
         is_regime_applicable = term_structure_regime_applicable(
             tag,
             eligibility,
@@ -17727,41 +17835,21 @@ def run_prior_day_carry_intraday(
             "Prior-Day Carry Intraday 必須使用版本化 Regime 與 Product Spec",
         )
     validate_prior_day_intraday_declaration(strategy)
-    frozen = strategy.get("parameters", {})
     eligibility = strategy["regime_eligibility"]
-    reference_observations = int(config.get("reference_observations", 0))
-    minimum_reference = int(frozen.get("minimum_reference_observations", 0))
-    lower_entry = float(config.get("lower_entry_percentile", -1))
-    upper_entry = float(config.get("upper_entry_percentile", -1))
-    minimum_volume_ratio = float(
-        config.get("minimum_next_to_near_volume_ratio", -1)
-    )
-    maximum_volume_ratio = float(
-        frozen.get("maximum_next_to_near_volume_ratio", 0)
-    )
-    minimum_expiry_days = int(
-        config.get("minimum_trading_days_to_expiry", 0)
-    )
+    minimum_reference, maximum_volume_ratio, parameters = prior_day_carry_rule_parameters(config, strategy)
+    reference_observations = parameters["reference_observations"]
+    lower_entry = parameters["lower_entry_percentile"]
+    upper_entry = parameters["upper_entry_percentile"]
+    minimum_volume_ratio = parameters["minimum_next_to_near_volume_ratio"]
+    minimum_expiry_days = parameters["minimum_trading_days_to_expiry"]
     comparison_warmup = int(
         config.get("comparison_warmup", minimum_reference + 1)
     )
     cost = float(config.get("cost_points_per_side", -1))
     annualization = int(config.get("annualization_periods", 252))
     point_value = float(config.get("point_value_twd", 0))
-    parameters = {
-        "reference_observations": reference_observations,
-        "lower_entry_percentile": lower_entry,
-        "upper_entry_percentile": upper_entry,
-        "minimum_next_to_near_volume_ratio": minimum_volume_ratio,
-        "minimum_trading_days_to_expiry": minimum_expiry_days,
-    }
     if (
-        reference_observations <= 1
-        or minimum_reference <= 1
-        or minimum_reference > reference_observations
-        or minimum_volume_ratio <= 0
-        or maximum_volume_ratio <= minimum_volume_ratio
-        or minimum_expiry_days < 1
+        prior_day_carry_rule_parameters_invalid(minimum_reference, maximum_volume_ratio, parameters)
         or comparison_warmup <= 0
         or cost < 0
         or annualization <= 0
@@ -17785,46 +17873,21 @@ def run_prior_day_carry_intraday(
         if observation["date"] not in regime_by_date:
             raise CliError(4, "regime_alignment_failed", "曲線與Regime價格日期無法對齊")
 
-    def expiry_safe(observation: dict[str, Any]) -> bool:
-        return bool(
-            observation.get("verified_last_trading_day") is not None
-            and observation.get("trading_days_to_last_trading_day") is not None
-            and int(observation["trading_days_to_last_trading_day"])
-            > minimum_expiry_days
-        )
-
     def curve_is_eligible(observation: dict[str, Any]) -> bool:
-        ratio = observation.get("volume_ratio")
-        return bool(
-            observation.get("complete")
-            and observation.get("near_open_interest") is not None
-            and observation.get("next_open_interest") is not None
-            and ratio is not None
-            and minimum_volume_ratio <= float(ratio) < maximum_volume_ratio
-            and expiry_safe(observation)
+        return carry_curve_eligible(
+            observation,
+            minimum_volume_ratio=minimum_volume_ratio,
+            maximum_volume_ratio=maximum_volume_ratio,
+            minimum_expiry_days=minimum_expiry_days,
         )
 
-    rolling_boundaries: list[dict[str, float | int | None]] = []
-    qualified_slopes: list[float] = []
-    for observation in curve_series:
-        reference = qualified_slopes[-reference_observations:]
-        rolling_boundaries.append(
-            {
-                "reference_count": len(reference),
-                "lower_entry": (
-                    percentile(reference, lower_entry)
-                    if len(reference) >= minimum_reference
-                    else None
-                ),
-                "upper_entry": (
-                    percentile(reference, upper_entry)
-                    if len(reference) >= minimum_reference
-                    else None
-                ),
-            }
-        )
-        if curve_is_eligible(observation):
-            qualified_slopes.append(float(observation["monthly_slope"]))
+    rolling_boundaries = carry_rolling_boundaries(
+        curve_series,
+        curve_is_eligible,
+        reference_observations=reference_observations,
+        minimum_reference=minimum_reference,
+        percentiles={"lower_entry": lower_entry, "upper_entry": upper_entry},
+    )
 
     evaluation_start = parse_day(
         config.get(
@@ -17889,30 +17952,23 @@ def run_prior_day_carry_intraday(
             contract
             and execution_observation.get("near_contract") == contract
         )
-        execution_expiry_safe = expiry_safe(execution_observation)
+        execution_expiry_safe = carry_expiry_safe(execution_observation, minimum_expiry_days)
         boundaries_ready = (
             boundaries["lower_entry"] is not None
             and boundaries["upper_entry"] is not None
         )
-        position = 0
-        reason = "cash"
-        slope = signal_observation.get("monthly_slope")
-        if not signal_curve_eligible:
-            reason = "signal_curve_ineligible_cash"
-        elif not is_regime_applicable:
-            reason = "regime_cash"
-        elif not boundaries_ready:
-            reason = "reference_warmup_cash"
-        elif not execution_pair_unchanged:
-            reason = "execution_contract_changed_cash"
-        elif not execution_expiry_safe:
-            reason = "expiry_safety_cash"
-        elif slope is not None and float(slope) <= float(boundaries["lower_entry"]):
-            position = 1
-            reason = "intraday_long"
-        elif slope is not None and float(slope) >= float(boundaries["upper_entry"]):
-            position = -1
-            reason = "intraday_short"
+        position, reason = prior_day_carry_decision(
+            slope=signal_observation.get("monthly_slope"),
+            boundaries=boundaries,
+            curve_eligible=signal_curve_eligible,
+            regime_applicable=is_regime_applicable,
+            long_reason="intraday_long",
+            short_reason="intraday_short",
+            execution_gates=(
+                (execution_pair_unchanged, "execution_contract_changed_cash"),
+                (execution_expiry_safe, "expiry_safety_cash"),
+            ),
+        )
 
         gross_points = 0.0
         open_price = None
@@ -18010,7 +18066,7 @@ def run_prior_day_carry_intraday(
                 "execution_date": execution_observation["date"],
                 "signal_near_contract": signal_observation.get("near_contract"),
                 "execution_near_contract": execution_observation.get("near_contract"),
-                "monthly_slope": slope,
+                "monthly_slope": signal_observation.get("monthly_slope"),
                 "volume_ratio": signal_observation.get("volume_ratio"),
                 "reference_count": boundaries["reference_count"],
                 "lower_entry_boundary": boundaries["lower_entry"],
@@ -19239,45 +19295,25 @@ def evaluate_directional_carry_signal(
             raise CliError(4, "regime_alignment_failed", "曲線與 Regime 價格日期無法對齊")
 
     def curve_is_eligible(observation: dict[str, Any]) -> bool:
-        ratio = observation.get("volume_ratio")
-        expiry_safe = bool(
-            observation.get("verified_last_trading_day") is not None
-            and observation.get("trading_days_to_last_trading_day") is not None
-            and int(observation["trading_days_to_last_trading_day"])
-            > minimum_expiry_days
-        )
-        return bool(
-            observation.get("complete")
-            and observation.get("near_open_interest") is not None
-            and observation.get("next_open_interest") is not None
-            and ratio is not None
-            and minimum_volume_ratio <= float(ratio) < maximum_volume_ratio
-            and expiry_safe
+        return carry_curve_eligible(
+            observation,
+            minimum_volume_ratio=minimum_volume_ratio,
+            maximum_volume_ratio=maximum_volume_ratio,
+            minimum_expiry_days=minimum_expiry_days,
         )
 
-    rolling_boundaries: list[dict[str, float | int | None]] = []
-    qualified_slopes: list[float] = []
-    for observation in curve_series:
-        reference = qualified_slopes[-reference_observations:]
-        if len(reference) >= minimum_reference:
-            boundaries: dict[str, float | int | None] = {
-                "reference_count": len(reference),
-                "lower_entry": percentile(reference, lower_entry),
-                "upper_entry": percentile(reference, upper_entry),
-                "lower_exit": percentile(reference, lower_exit),
-                "upper_exit": percentile(reference, upper_exit),
-            }
-        else:
-            boundaries = {
-                "reference_count": len(reference),
-                "lower_entry": None,
-                "upper_entry": None,
-                "lower_exit": None,
-                "upper_exit": None,
-            }
-        rolling_boundaries.append(boundaries)
-        if curve_is_eligible(observation):
-            qualified_slopes.append(float(observation["monthly_slope"]))
+    rolling_boundaries = carry_rolling_boundaries(
+        curve_series,
+        curve_is_eligible,
+        reference_observations=reference_observations,
+        minimum_reference=minimum_reference,
+        percentiles={
+            "lower_entry": lower_entry,
+            "upper_entry": upper_entry,
+            "lower_exit": lower_exit,
+            "upper_exit": upper_exit,
+        },
+    )
 
     matching = [
         index
@@ -19315,11 +19351,7 @@ def evaluate_directional_carry_signal(
         tag = regime_by_date[observation["date"]]
         current_pair = tuple(observation["pair"]) if observation.get("pair") else None
         pair_changed = last_selected_pair is not None and current_pair != last_selected_pair
-        expiry_safe = bool(
-            observation.get("verified_last_trading_day") is not None
-            and observation.get("trading_days_to_last_trading_day") is not None
-            and int(observation["trading_days_to_last_trading_day"]) > minimum_expiry_days
-        )
+        expiry_safe = carry_expiry_safe(observation, minimum_expiry_days)
         curve_eligible = curve_is_eligible(observation)
         regime_applicable = term_structure_regime_applicable(
             tag,
@@ -19430,40 +19462,13 @@ def evaluate_prior_day_intraday_signal(
     if regime_spec is None:
         raise CliError(4, "regime_spec_required", "日內Signal必須使用版本化Regime")
     validate_prior_day_intraday_declaration(strategy)
-    frozen = strategy.get("parameters", {})
     eligibility = strategy["regime_eligibility"]
-    reference_observations = int(config.get("reference_observations", 0))
-    minimum_reference = int(frozen.get("minimum_reference_observations", 0))
-    lower_entry = float(config.get("lower_entry_percentile", -1))
-    upper_entry = float(config.get("upper_entry_percentile", -1))
-    minimum_volume_ratio = float(
-        config.get("minimum_next_to_near_volume_ratio", -1)
-    )
-    maximum_volume_ratio = float(
-        frozen.get("maximum_next_to_near_volume_ratio", 0)
-    )
-    minimum_expiry_days = int(
-        config.get("minimum_trading_days_to_expiry", 0)
-    )
-    parameters = {
-        "reference_observations": reference_observations,
-        "lower_entry_percentile": lower_entry,
-        "upper_entry_percentile": upper_entry,
-        "minimum_next_to_near_volume_ratio": minimum_volume_ratio,
-        "minimum_trading_days_to_expiry": minimum_expiry_days,
-    }
-    if (
-        reference_observations <= 1
-        or minimum_reference <= 1
-        or minimum_reference > reference_observations
-        or minimum_volume_ratio <= 0
-        or maximum_volume_ratio <= minimum_volume_ratio
-        or minimum_expiry_days < 1
-    ):
+    minimum_reference, maximum_volume_ratio, parameters = prior_day_carry_rule_parameters(config, strategy)
+    if prior_day_carry_rule_parameters_invalid(minimum_reference, maximum_volume_ratio, parameters):
         raise CliError(2, "config_invalid", "Prior-Day Carry Intraday Signal參數無效")
     validate_prior_day_intraday_constraints(
-        lower_entry=lower_entry,
-        upper_entry=upper_entry,
+        lower_entry=parameters["lower_entry_percentile"],
+        upper_entry=parameters["upper_entry_percentile"],
     )
     validate_parameter_space(strategy, parameters)
     regime_by_date = {
@@ -19483,30 +19488,23 @@ def evaluate_prior_day_intraday_signal(
         raise CliError(4, "regime_alignment_failed", "曲線與Regime價格日期無法對齊")
 
     def eligible(item: dict[str, Any]) -> bool:
-        ratio = item.get("volume_ratio")
-        return bool(
-            item.get("complete")
-            and item.get("near_open_interest") is not None
-            and item.get("next_open_interest") is not None
-            and ratio is not None
-            and minimum_volume_ratio <= float(ratio) < maximum_volume_ratio
-            and item.get("verified_last_trading_day") is not None
-            and item.get("trading_days_to_last_trading_day") is not None
-            and int(item["trading_days_to_last_trading_day"]) > minimum_expiry_days
+        return carry_curve_eligible(
+            item,
+            minimum_volume_ratio=parameters["minimum_next_to_near_volume_ratio"],
+            maximum_volume_ratio=maximum_volume_ratio,
+            minimum_expiry_days=parameters["minimum_trading_days_to_expiry"],
         )
 
-    prior_slopes = [
-        float(item["monthly_slope"])
-        for item in curve_series[:as_of_index]
-        if eligible(item)
-    ][-reference_observations:]
-    boundaries_ready = len(prior_slopes) >= minimum_reference
-    lower_boundary = (
-        percentile(prior_slopes, lower_entry) if boundaries_ready else None
-    )
-    upper_boundary = (
-        percentile(prior_slopes, upper_entry) if boundaries_ready else None
-    )
+    boundaries = carry_rolling_boundaries(
+        curve_series[: as_of_index + 1],
+        eligible,
+        reference_observations=parameters["reference_observations"],
+        minimum_reference=minimum_reference,
+        percentiles={
+            "lower_entry": parameters["lower_entry_percentile"],
+            "upper_entry": parameters["upper_entry_percentile"],
+        },
+    )[-1]
     curve_eligible = eligible(observation)
     regime_applicable = term_structure_regime_applicable(
         tag,
@@ -19514,20 +19512,14 @@ def evaluate_prior_day_intraday_signal(
         directional=True,
     )
     slope = observation.get("monthly_slope")
-    position = 0
-    reason = "cash"
-    if not curve_eligible:
-        reason = "signal_curve_ineligible_cash"
-    elif not regime_applicable:
-        reason = "regime_cash"
-    elif not boundaries_ready:
-        reason = "reference_warmup_cash"
-    elif slope is not None and float(slope) <= float(lower_boundary):
-        position = 1
-        reason = "intraday_long_next_session"
-    elif slope is not None and float(slope) >= float(upper_boundary):
-        position = -1
-        reason = "intraday_short_next_session"
+    position, reason = prior_day_carry_decision(
+        slope=slope,
+        boundaries=boundaries,
+        curve_eligible=curve_eligible,
+        regime_applicable=regime_applicable,
+        long_reason="intraday_long_next_session",
+        short_reason="intraday_short_next_session",
+    )
     return {
         "as_of": observation["date"],
         "effective_session": "next_complete_day_session_open_to_close",
@@ -19543,9 +19535,9 @@ def evaluate_prior_day_intraday_signal(
         "execution_contract_rule": "same_explicit_near_contract_if_still_near_and_expiry_safe",
         "monthly_slope": slope,
         "volume_ratio": observation.get("volume_ratio"),
-        "reference_count": len(prior_slopes),
-        "lower_entry_boundary": lower_boundary,
-        "upper_entry_boundary": upper_boundary,
+        "reference_count": boundaries["reference_count"],
+        "lower_entry_boundary": boundaries["lower_entry"],
+        "upper_entry_boundary": boundaries["upper_entry"],
         "curve_eligible": curve_eligible,
         "regime_direction_evidence": tag["direction"],
         "regime_volatility_evidence": tag["volatility"],
@@ -24289,6 +24281,7 @@ def command_run(args: argparse.Namespace):
     dealer_hedging_rows: list[dict[str, Any]] | None = None
     sector_leadership_rows: list[dict[str, Any]] | None = None
     sector_transfer_regime_tags: list[dict[str, Any]] | None = None
+    sector_transfer_tx: dict[str, list[dict[str, Any]]] = {}
     sector_exit_minutes: list[dict[str, Any]] | None = None
     oi_strike_magnet_option_rows: list[dict[str, Any]] | None = None
     oi_strike_magnet_futures_curve: list[dict[str, Any]] | None = None
@@ -24535,7 +24528,8 @@ def command_run(args: argparse.Namespace):
         if engine_id == "tmf-twse-sector-relative-strength-sideway-reversal-intraday":
             tx_rows, tx_evidence = load_bounded_market_snapshot("TX", date(2021, 1, 4), end)
             tx_series = front_series(tx_rows, "day")
-            tx_tags = {str(item["date"]): tag for item, tag in zip(tx_series, tag_regimes(tx_series, regime_spec))}
+            sector_transfer_tx = {"tx_series": tx_series, "tx_regime_tags": tag_regimes(tx_series, regime_spec)}
+            tx_tags = {str(item["date"]): tag for item, tag in zip(sector_transfer_tx["tx_series"], sector_transfer_tx["tx_regime_tags"])}
             sector_transfer_regime_tags = [tx_tags.get(str(item["date"]), {"direction":"uncertain","volatility":"uncertain"}) for item in series]
             data_evidence = [*data_evidence, *tx_evidence]
             if config.get("earlier_exit_at") is not None:
@@ -25038,7 +25032,7 @@ def command_run(args: argparse.Namespace):
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id in {"tx-twse-sector-relative-strength-sideway-reversal-intraday","tmf-twse-sector-relative-strength-sideway-reversal-intraday"}:
             if regime_spec is None: raise CliError(4,"regime_spec_required","Sector relative requires Regime")
-            try: result=evaluate_sector_relative_reversal_intraday(series,sector_leadership_rows or [],sector_transfer_regime_tags or tag_regimes(series,regime_spec),config,strategy,sector_exit_minutes)
+            try: result=evaluate_sector_relative_reversal_intraday(series,sector_leadership_rows or [],sector_transfer_regime_tags or tag_regimes(series,regime_spec),config,strategy,sector_exit_minutes,**sector_transfer_tx)
             except SectorLeadershipIntradayError as exc: raise CliError(2,exc.code,exc.message) from exc
         elif engine_id == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
             if regime_spec is None:
