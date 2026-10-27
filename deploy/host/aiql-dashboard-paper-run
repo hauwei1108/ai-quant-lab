@@ -8,16 +8,19 @@ if test -z "${SECRETS_DIR:-}" && test -r /etc/aiql/host-control.conf; then
   SECRETS_DIR=$(. /etc/aiql/host-control.conf 2>/dev/null && printf '%s' "${SECRETS_DIR:-}")
 fi
 readonly SECRET_FILE="${SECRETS_DIR:-/etc/aiql/secrets}/DASHBOARD_GOOGLE_OAUTH"
-readonly RUNTIME_DIR=/srv/aiql/paper/runtime
-readonly RUNTIME_DB_CONTAINER=/var/lib/aiql/runtime.sqlite3
+readonly READ_API_DIR=/srv/aiql/paper/read-api
 readonly DASHBOARD_IMAGE_FILE=/srv/aiql/deployments/dashboard.current
 readonly PIN_CONTAINER=aiql-dashboard-image-pin
 
 test -s "$DASHBOARD_IMAGE_FILE" || exit 1
 image=$(cat "$DASHBOARD_IMAGE_FILE")
 [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
-test -d "$RUNTIME_DIR" || exit 1
-test -r "$RUNTIME_DIR/runtime.sqlite3" || exit 1
+# The Paper container owns the Runtime store and serves the Dashboard read API
+# on a socket in this directory; a Paper release creates it.
+if ! test -d "$READ_API_DIR"; then
+  echo "aiql-dashboard-runner: the Paper read API directory is missing (No such file or directory); run a Paper release first" >&2
+  exit 1
+fi
 
 # The release loads the exact image as root; an image ID cannot be pulled, so
 # stop with a reason the Host status already classifies (path_missing) when the
@@ -37,50 +40,12 @@ if test "$pinned" != "$image"; then
   fi
 fi
 
-# A read-only SQLite client can consume a live WAL only when its shared-memory
-# sidecar already exists.  The Paper container owns the writable Runtime mount;
-# establish that read structure there before the Dashboard receives the same
-# directory read-only.  This query cannot migrate or change trading evidence.
-# Without a running Paper container the Dashboard still starts and retries the
-# store itself, reporting data_source=unavailable until it opens.
-readonly PAPER_CONTAINER=aiql-operational
-if ! docker exec "$PAPER_CONTAINER" /opt/venv/bin/python -c \
-  'import sqlite3,sys; db=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True); db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone(); db.close()' \
-  "$RUNTIME_DB_CONTAINER"; then
-  echo "aiql-dashboard-runner: the Paper container is not reachable; the Dashboard starts and retries its read-only store" >&2
-fi
-
 # Optional research summaries contain no account or execution capabilities.
 # The source remains in Development; do not copy it into the Paper database.
 research_args=()
 if test -r /srv/aiql/development/runtime/research-trials.sqlite3; then
   research_args=(--env AIQL_DASHBOARD_RESEARCH_DB=/var/lib/aiql-research/research-trials.sqlite3
     --mount type=bind,source=/srv/aiql/development/runtime/research-trials.sqlite3,target=/var/lib/aiql-research/research-trials.sqlite3,readonly)
-fi
-
-# Consume the same immutable Program/strategy configuration as Paper, read-only.
-# The Go control plane lists the mounts the Paper container was created with
-# (its last output line is the result object; the lines before it are events).
-# The Dashboard receives neither the Broker socket nor a Host control binary.
-# Without it the Dashboard still serves Evidence and reports configuration=unavailable.
-configuration_args=()
-configuration_status=available
-if configuration_json=$(/usr/local/bin/aiql-agent-paper configuration-mounts | tail -n 1) &&
-   configuration_lines=$(printf '%s' "$configuration_json" | python3 -B -c 'import json,sys
-value=json.loads(sys.stdin.read())
-if value.get("status")!="ok" or not isinstance(value.get("mounts"),list): raise SystemExit(1)
-for mount in value["mounts"]:
-    source,target=mount["source"],mount["target"]
-    if not (isinstance(source,str) and isinstance(target,str) and source.startswith("/") and target.startswith("/")) or any(ch in source+target for ch in ",|\n\r\t "): raise SystemExit(1)
-    print(source+"|"+target)'); then
-  while IFS='|' read -r source target; do
-    test -n "$source" || continue
-    configuration_args+=(--mount "type=bind,src=$source,dst=$target,readonly")
-  done <<<"$configuration_lines"
-else
-  configuration_args=()
-  configuration_status=unavailable
-  echo "aiql-dashboard-runner: the Paper configuration mounts are unavailable; strategy configuration is reported as unavailable" >&2
 fi
 
 # The OAuth client JSON is a root-only file the Owner keeps in SECRETS_DIR. It
@@ -106,17 +71,14 @@ printf '%s' "$secret" |
     --cap-drop ALL \
     --security-opt no-new-privileges:true \
     --pids-limit 64 \
-    --memory 256m \
+    --memory 128m \
     --cpus 0.5 \
-    --env GOMEMLIMIT=192MiB \
+    --env GOMEMLIMIT=96MiB \
     --env AIQL_DASHBOARD_GOOGLE_OAUTH_FROM_STDIN=true \
     --env AIQL_DASHBOARD_MODE=paper \
     --env AIQL_DASHBOARD_LISTEN=0.0.0.0:8088 \
     --env AIQL_DASHBOARD_PUBLIC_URL=https://paper.aiquantstack.com \
-    --env AIQL_DASHBOARD_RUNTIME_DB=/var/lib/aiql/runtime.sqlite3 \
-    --env AIQL_DASHBOARD_OPERATION_LOG_DB=/var/lib/aiql/operation-log.sqlite3 \
-    --env "AIQL_DASHBOARD_CONFIGURATION=$configuration_status" \
+    --env AIQL_DASHBOARD_READ_API_SOCKET=/run/aiql-read-api/dashboard.sock \
     "${research_args[@]}" \
-    "${configuration_args[@]}" \
-    --mount type=bind,source=/srv/aiql/paper/runtime,target=/var/lib/aiql,readonly \
+    --mount "type=bind,source=$READ_API_DIR,target=/run/aiql-read-api,readonly" \
     "$image"

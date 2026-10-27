@@ -336,16 +336,13 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 			}
 			return d.FinalizeTrialCandidate(ctx, values[0], values[1], values[2])
 		}
-	case "stage-live", "configuration-mounts":
+	case "stage-live":
 		if count(0) {
 			d, err := NewDeployment(c.cfg)
 			if err != nil {
 				return nil, err
 			}
-			if action == "stage-live" {
-				return d.StageLive(ctx)
-			}
-			return d.ConfigurationMounts()
+			return d.StageLive(ctx)
 		}
 	case "acknowledge-alerts":
 		if count(0) {

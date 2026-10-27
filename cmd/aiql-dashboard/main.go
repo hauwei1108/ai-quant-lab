@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -26,44 +25,37 @@ func run() int {
 	flags.SetOutput(os.Stderr)
 	modeValue := flags.String("mode", envOr("AIQL_DASHBOARD_MODE", ""), "fixed dashboard mode: paper or live")
 	listen := flags.String("listen", envOr("AIQL_DASHBOARD_LISTEN", "127.0.0.1:8088"), "listen address")
-	runtimeDB := flags.String("runtime-db", envOr("AIQL_DASHBOARD_RUNTIME_DB", ""), "existing canonical Runtime SQLite path")
-	operationDB := flags.String("operation-log-db", envOr("AIQL_DASHBOARD_OPERATION_LOG_DB", ""), "existing operation-log SQLite path")
+	readAPISocket := flags.String("read-api-socket", envOr("AIQL_DASHBOARD_READ_API_SOCKET", ""), "Unix socket of the Paper container's read API")
 	publicURL := flags.String("public-url", envOr("AIQL_DASHBOARD_PUBLIC_URL", ""), "public HTTPS URL used for Google OAuth callback")
-	repositoryRoot := flags.String("repository-root", envOr("AIQL_DASHBOARD_REPOSITORY_ROOT", "."), "read-only versioned strategy definitions")
 	researchDB := flags.String("research-db", envOr("AIQL_DASHBOARD_RESEARCH_DB", ""), "optional read-only Development research summary database")
 	if err := flags.Parse(os.Args[1:]); err != nil || flags.NArg() != 0 {
 		return 2
 	}
 	mode := dashboard.Mode(strings.ToLower(strings.TrimSpace(*modeValue)))
-	if mode != dashboard.ModePaper && mode != dashboard.ModeLive || strings.TrimSpace(*runtimeDB) == "" {
+	if mode != dashboard.ModePaper && mode != dashboard.ModeLive || strings.TrimSpace(*readAPISocket) == "" {
 		fmt.Fprintln(os.Stderr, "dashboard configuration is invalid")
 		return 2
-	}
-	if strings.TrimSpace(*operationDB) == "" {
-		*operationDB = filepath.Join(filepath.Dir(*runtimeDB), "operation-log.sqlite3")
 	}
 	oauth, err := loadGoogleOAuthSecret(os.Stdin)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dashboard authentication configuration is invalid")
 		return 2
 	}
-	configuration := envOr("AIQL_DASHBOARD_CONFIGURATION", dashboard.ConfigurationAvailable)
-	// The store may be unreadable while Paper is stopped; serve and retry instead of exiting.
-	reader, err := dashboard.NewLazyReader(dashboard.Config{Mode: mode, RuntimeDBPath: *runtimeDB, OperationLogDBPath: *operationDB, RepositoryRoot: *repositoryRoot, ResearchDBPath: *researchDB, ConfigurationUnavailable: configuration == dashboard.ConfigurationUnavailable}, 15*time.Second, os.Stderr)
+	// The Runtime store has one owner: the Paper container reads it and
+	// answers on its socket. While Paper is stopped the API reports
+	// dashboard_unavailable and /healthz data_source=unavailable.
+	remote, err := dashboard.NewRemoteReadAPI(*readAPISocket, mode, *researchDB)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dashboard configuration is invalid")
 		return 2
 	}
-	defer reader.Close()
-	reader.DataSourceAvailable(context.Background())
-	app, err := dashboard.NewApp(reader, dashboard.AppConfig{
+	app, err := dashboard.NewRemoteApp(remote, dashboard.AppConfig{
 		Mode:               mode,
 		PublicURL:          *publicURL,
 		GoogleClientID:     oauth.GoogleClientID,
 		GoogleClientSecret: oauth.GoogleClientSecret,
 		AllowedEmail:       oauth.AllowedEmail,
 		CookieSecure:       true,
-		Configuration:      configuration,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dashboard authentication configuration is invalid")

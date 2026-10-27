@@ -27,13 +27,14 @@ func TestCreateContainerBuildsThePaperContainerFromTheExactImageWithJournaldAndT
 		t.Fatal(err)
 	}
 	base := filepath.Join(f.cfg.Root, "paper")
-	want := "docker create --pull never --name aiql-operational --restart unless-stopped --memory 512m --cpus 1.5 --security-opt no-new-privileges:true --cap-drop ALL --log-driver journald --log-opt tag=aiql-paper --env AIQL_ENVIRONMENT=operational --env AIQL_INITIALIZE_DB=true --env AIQL_IMAGE_DIGEST=" + f.image + " --env AIQL_TRANSACTION_AUTHORITY=false --env AIQL_LIVE_EFFECT=none --mount type=bind,source=" + base + "/runtime,target=/var/lib/aiql"
+	want := "docker create --pull never --name aiql-operational --restart unless-stopped --memory 768m --cpus 1.5 --security-opt no-new-privileges:true --cap-drop ALL --log-driver journald --log-opt tag=aiql-paper --env AIQL_ENVIRONMENT=operational --env AIQL_INITIALIZE_DB=true --env AIQL_IMAGE_DIGEST=" + f.image + " --env AIQL_TRANSACTION_AUTHORITY=false --env AIQL_LIVE_EFFECT=none --mount type=bind,source=" + base + "/runtime,target=/var/lib/aiql"
 	for _, dir := range []string{"data", "risk", "execution", "broker", "automation", "qa"} {
 		want += " --mount type=bind,source=" + base + "/workspace/" + dir + ",target=/opt/aiql/workspace/" + dir
 	}
 	want += " --mount type=bind,source=" + base + "/exports,target=/opt/aiql/workspace/exports"
 	want += " --mount type=bind,source=" + f.runtimeDir + "/FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly"
 	want += " --mount type=bind,source=" + filepath.Dir(f.socket) + ",target=/run/aiql-broker,readonly"
+	want += " --mount type=bind,source=" + base + "/read-api,target=/run/aiql-read-api --env AIQL_READ_API_SOCKET=/run/aiql-read-api/dashboard.sock"
 	want += " --mount type=bind,source=" + filepath.Join(f.cfg.Root, "paper-selector") + ",target=/opt/aiql/.paper-selector,readonly"
 	want += " " + f.image
 	if create := f.find("docker create --pull never --name aiql-operational "); create != want {

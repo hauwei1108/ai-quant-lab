@@ -54,6 +54,9 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	if len(arguments) > 0 && arguments[0] == "paper-control" {
 		return runPaperControl(arguments[1:], stdin, stdout, stderr)
 	}
+	if len(arguments) > 0 && arguments[0] == "read-api" {
+		return runReadAPI(arguments[1:], stderr)
+	}
 	if len(arguments) == 0 {
 		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <action>|paper-portfolio <action>")
 		return 2
@@ -127,6 +130,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	notificationComponent := flags.String("notification-component", "", "Paper day notification component")
 	notificationStatus := flags.String("notification-status", "", "Paper day notification status")
 	operationLogPath := flags.String("operation-log-db", "", "passive Paper/Live operation log SQLite path")
+	readAPISocket := flags.String("read-api-socket", "", "serve only: Unix socket for the Dashboard read API (Paper)")
 	tradingDateValue := flags.String("trading-date", "", "Paper/Live operation trading date")
 	operationMode := flags.String("mode", "paper", "paper, live, or replay operation log mode")
 	pageOffset := flags.Int("page-offset", 0, "append-only timeline event offset from the previous page")
@@ -1035,6 +1039,18 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			return 2
 		}
 		if command == "serve" {
+			if *readAPISocket != "" {
+				executable, exeErr := os.Executable()
+				if host.Environment() != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || exeErr != nil {
+					fmt.Fprintln(stderr, "read API configuration is invalid")
+					return 2
+				}
+				readAPIArgs := []string{"read-api", "--environment", "paper", "--db", *dbPath, "--repository-root", *repositoryRoot, "--socket", *readAPISocket}
+				if *operationLogPath != "" {
+					readAPIArgs = append(readAPIArgs, "--operation-log-db", *operationLogPath)
+				}
+				go superviseReadAPI(ctx, executable, readAPIArgs, stderr)
+			}
 			if err = host.Run(ctx); err != nil {
 				fmt.Fprintln(stderr, err)
 				return 1

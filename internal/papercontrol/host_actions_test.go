@@ -949,34 +949,6 @@ func TestRecordLiveRanNamesOnlyALiveThatStartedOrHasADatabase(t *testing.T) {
 	}
 }
 
-func TestConfigurationMountsListTheBoundConfigurationOrNothing(t *testing.T) {
-	f, _, d, _ := hostActionsHost(t)
-	value, err := d.ConfigurationMounts()
-	if err != nil || value["status"] != "ok" {
-		t.Fatalf("value=%s err=%v", recoveryCanonical(value), err)
-	}
-	if rows, _ := value["mounts"].([]any); len(rows) != 0 {
-		t.Fatalf("mounts without a pointer: %v", rows)
-	}
-	// A pointer that is a link or names a changed candidate is refused, never
-	// followed.
-	if err := os.Symlink(filepath.Join(f.root, "etc/hostname"), d.pointer); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.ConfigurationMounts(); err == nil || PublicError(err, nil).Code != "paper_configuration_pointer_invalid" {
-		t.Fatalf("linked pointer: %v", err)
-	}
-	if err := os.Remove(d.pointer); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(d.pointer, recoveryCanonical(recoveryObject{"candidate": "release-1/" + strings.Repeat("a", 32), "request_sha256": strings.Repeat("0", 64)}), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.ConfigurationMounts(); err == nil || PublicError(err, nil).Code != "paper_configuration_pointer_changed" {
-		t.Fatalf("changed candidate: %v", err)
-	}
-}
-
 func TestHostStatusReportsContainersUnitsDashboardAndControlIdentity(t *testing.T) {
 	f, c, _, endpoint := hostActionsHost(t)
 	ctx := context.Background()

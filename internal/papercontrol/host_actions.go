@@ -988,18 +988,3 @@ func (d *Deployment) StageLive(ctx context.Context) (DeploymentResult, error) {
 	}
 	return DeploymentResult{"status": "live_skeleton_staged", "image": image, "state": string(live), "transaction_authority": false, "live_effect": "none"}, nil
 }
-
-// ConfigurationMounts lists the read-only strategy configuration mounts the
-// Paper container was created with, so the Dashboard runner mounts the same
-// immutable configuration; without a configuration pointer the list is empty.
-func (d *Deployment) ConfigurationMounts() (DeploymentResult, error) {
-	mounts, err := d.paperConfigurationMounts()
-	if err != nil {
-		return nil, err
-	}
-	rows := []any{}
-	for _, mount := range mounts {
-		rows = append(rows, map[string]any{"source": mount.Source, "target": mount.Target})
-	}
-	return DeploymentResult{"status": "ok", "mounts": rows, "transaction_authority": false, "live_effect": "none"}, nil
-}

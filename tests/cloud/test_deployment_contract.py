@@ -56,7 +56,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         status = (ROOT / "internal/papercontrol/host_status.go").read_text(encoding="utf-8")
         helpers = (ROOT / "internal/papercontrol/recovery_helpers.go").read_text(encoding="utf-8")
         self.assertIn("^sha256:[a-f0-9]{64}$", helpers)
-        self.assertIn('"operational", "unless-stopped", "512m"', container)
+        self.assertIn('"operational", "unless-stopped", "768m"', container)
         self.assertIn('containerEnvironment, restart, memory := environment, "no", "1200m"', container)
         self.assertIn('"exec", developmentContainer, containerRepository + "/bin/entrypoint", "quant-cloud-tool", "--request", request', actions)
         self.assertIn('"python3", "-B", hostToolWorker, "--route", request', actions)
@@ -256,7 +256,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn('for _, environment := range []string{"paper", "live", "development"}', status)
         # The running Paper is stopped before its replacement starts.
         self.assertLess(container.index('"docker", "stop", "-t", "20", name'), container.index('"docker", "start", name'))
-        self.assertIn('containerEnvironment, restart, memory = "operational", "unless-stopped", "512m"', container)
+        self.assertIn('containerEnvironment, restart, memory = "operational", "unless-stopped", "768m"', container)
         self.assertIn('"--env", "AIQL_ENVIRONMENT=" + containerEnvironment', container)
         self.assertIn('case "live":\n\t\trestart, memory = "no", "512m"', container)
         self.assertIn("AIQL_TRANSACTION_AUTHORITY=false", container)
@@ -293,18 +293,19 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("--network bridge", runner)
         self.assertIn("--publish 127.0.0.1:8088:8088", runner)
         self.assertIn("--env AIQL_DASHBOARD_PUBLIC_URL=https://paper.aiquantstack.com", runner)
-        self.assertIn("--env AIQL_DASHBOARD_RUNTIME_DB=/var/lib/aiql/runtime.sqlite3", runner)
-        self.assertIn("--env AIQL_DASHBOARD_OPERATION_LOG_DB=/var/lib/aiql/operation-log.sqlite3", runner)
-        # The Go heap is held under the 256 MiB container limit, leaving room for
-        # SQLite and runtime memory outside it, so GC tightens before an OOM kill.
-        self.assertIn("--memory 256m", runner)
-        self.assertIn("--env GOMEMLIMIT=192MiB", runner)
-        self.assertIn("--mount type=bind,source=/srv/aiql/paper/runtime,target=/var/lib/aiql,readonly", runner)
-        self.assertIn('readonly PAPER_CONTAINER=aiql-operational', runner)
-        self.assertIn('/usr/local/bin/aiql-agent-paper configuration-mounts | tail -n 1', runner)
+        # The Paper container owns the Runtime store; the Dashboard mounts only
+        # the read API socket directory, never the database.
+        self.assertIn("--env AIQL_DASHBOARD_READ_API_SOCKET=/run/aiql-read-api/dashboard.sock", runner)
+        self.assertIn('--mount "type=bind,source=$READ_API_DIR,target=/run/aiql-read-api,readonly"', runner)
+        self.assertIn("readonly READ_API_DIR=/srv/aiql/paper/read-api", runner)
+        self.assertNotIn("/srv/aiql/paper/runtime", runner)
+        self.assertNotIn("sqlite3.connect", runner)
+        self.assertNotIn("configuration-mounts", runner)
+        # The read model runs in Paper; the Dashboard only forwards, so its
+        # heap stays under a smaller limit.
+        self.assertIn("--memory 128m", runner)
+        self.assertIn("--env GOMEMLIMIT=96MiB", runner)
         self.assertNotIn('aiql-host ', runner)
-        self.assertIn('sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True)', runner)
-        self.assertLess(runner.index('sqlite3.connect'), runner.index('cat "$SECRET_FILE"'))
         self.assertNotIn("--network host", runner)
         self.assertNotIn("0.0.0.0:8088:8088", runner)
         self.assertNotIn("google_client_secret", runner)
@@ -321,7 +322,6 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("docker pull", runner)
         self.assertIn("docker image inspect", runner)
         self.assertIn("aiql-dashboard-image-pin", runner)
-        self.assertIn("AIQL_DASHBOARD_CONFIGURATION=", runner)
         # The Go status keeps the Dashboard rows: health endpoint, files and free
         # space, the classified journal and the read-only schema probe.
         self.assertIn('dashboardHealthURL   = "http://127.0.0.1:8088/healthz"', actions)

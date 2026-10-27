@@ -21,6 +21,20 @@ func NewApp(query DashboardReadModel, config AppConfig) (http.Handler, error) {
 	if query == nil {
 		return nil, ErrInvalidConfig
 	}
+	source, _ := query.(DataSourceStatus)
+	return newApp(Handler(query), source, config)
+}
+
+// NewRemoteApp is the production Dashboard: the read model runs in the Paper
+// container and remote forwards /api/* to it.
+func NewRemoteApp(remote *RemoteReadAPI, config AppConfig) (http.Handler, error) {
+	if remote == nil {
+		return nil, ErrInvalidConfig
+	}
+	return newApp(remote, remote, config)
+}
+
+func newApp(api http.Handler, source DataSourceStatus, config AppConfig) (http.Handler, error) {
 	authenticator, err := newDashboardAuthenticator(config)
 	if err != nil {
 		return nil, err
@@ -32,7 +46,7 @@ func NewApp(query DashboardReadModel, config AppConfig) (http.Handler, error) {
 	if configuration != ConfigurationAvailable && configuration != ConfigurationUnavailable {
 		return nil, ErrInvalidConfig
 	}
-	app := &dashboardApp{query: query, authenticator: authenticator, mode: config.Mode, configuration: configuration}
+	app := &dashboardApp{api: api, source: source, authenticator: authenticator, mode: config.Mode, configuration: configuration}
 	return app, nil
 }
 
@@ -44,7 +58,8 @@ const (
 )
 
 type dashboardApp struct {
-	query         DashboardReadModel
+	api           http.Handler
+	source        DataSourceStatus
 	authenticator *dashboardAuthenticator
 	mode          Mode
 	configuration string
@@ -106,7 +121,7 @@ func (a *dashboardApp) ServeHTTP(writer http.ResponseWriter, request *http.Reque
 			writeAppJSONError(writer, http.StatusUnauthorized, "authentication_required")
 			return
 		}
-		http.StripPrefix("/api", Handler(a.query)).ServeHTTP(writer, request)
+		http.StripPrefix("/api", a.api).ServeHTTP(writer, request)
 		return
 	}
 	http.NotFound(writer, request)
@@ -190,7 +205,7 @@ func setSecurityHeaders(writer http.ResponseWriter) {
 // not depend on Paper; data_source shows whether the Runtime store is readable.
 func (a *dashboardApp) writeHealth(writer http.ResponseWriter, request *http.Request) {
 	dataSource := "available"
-	if status, ok := a.query.(DataSourceStatus); ok && !status.DataSourceAvailable(request.Context()) {
+	if a.source != nil && !a.source.DataSourceAvailable(request.Context()) {
 		dataSource = "unavailable"
 	}
 	writeAppJSON(writer, http.StatusOK, map[string]any{"status": "ok", "mode": a.mode, "read_only": true, "data_source": dataSource, "configuration": a.configuration})

@@ -179,8 +179,6 @@ WORKDIR /opt/aiql
 FROM component-base AS dashboard
 LABEL org.aiql.component=dashboard
 COPY --from=dashboard-go-build --chown=aiql:aiql /out/aiql-dashboard /opt/aiql/bin/aiql-dashboard
-COPY --chown=aiql:aiql strategies ./strategies
-COPY --chown=aiql:aiql rules/calendars ./rules/calendars
 COPY --chown=root:root deploy/host/aiql-dashboard-paper-run deploy/host/aiql-dashboard.service /opt/aiql/host-control/
 ENV PATH="/opt/aiql/bin:${PATH}" HOME=/home/aiql
 USER 10001:10001

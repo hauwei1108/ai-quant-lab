@@ -182,6 +182,7 @@ QA / Release Gate 保證「正式營運前有獨立證據」
 - 本次允許範圍：活動 Context／Policy／Decision。
 - 正式營運資格：Release Binding、Operational QA 與不可變 Evidence。
 - Paper、Risk、Broker、Reconciliation、Review 與 Runtime Event：Go Runtime SQLite；Repository 不保存逐事件鏡像。
+- Runtime SQLite 只由該環境的 Runtime 容器開啟；Host、候選與驗收容器讀快照，Dashboard 讀 Paper 容器的讀取 API（`workspace/decisions/2026-10-27-storage-single-owner.md`）。
 - 歷史 Release、QA 與 Evidence：Git 歷史或明確外部備份，不是目前狀態。
 
 任何文件與上述動態 Source of Truth 衝突時，不得用 README 或本架構總覽覆寫較具體且經驗證的活動狀態。
