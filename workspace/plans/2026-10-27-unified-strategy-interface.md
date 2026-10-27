@@ -103,7 +103,7 @@ class FrozenStrategy(Protocol):
 
 ## 5. 需要 Owner 決定
 
-**D1：沒有 Paper 資格的約 40 個舊研究 Engine 怎麼處理？**（建議 A）
+**D1：沒有 Paper 資格的約 40 個舊研究 Engine 怎麼處理？** → **Owner 2026-10-27 選 A**（專案對話的決定卡）：只遷移 9 個有訊號路徑的 Engine，舊研究 Engine 等下次研究用到時才遷移。
 
 | 選項 | 結果 | 代價 |
 | --- | --- | --- |
