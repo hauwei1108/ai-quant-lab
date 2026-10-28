@@ -274,7 +274,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("Action: ssm:SendCommand\n            NotResource:", allowlist)
         self.assertIn("document/${ProjectName}-agent-paper-ops\n", allowlist)
         self.assertIn("instance/${PaperHostInstanceId}\n", allowlist)
-        self.assertEqual(allowlist.count("\n              - "), 2)
+        self.assertEqual(allowlist.count("\n              - "), 3)
+        # Nobody but the Paper host stack may create the allowlist document, and that stack stays read-only.
+        self.assertIn("Sid: Floor1DenyAllowlistDocumentCreation\n            Effect: Deny\n            Action: ssm:CreateDocument", allowlist)
+        self.assertIn("stack/${ProjectName}-paper-host/*", access[access.index("Sid: Floor2DenyAccessStackChanges"):])
         self.assertIn("Name: !Sub ${ProjectName}-agent-paper-ops", template)
         self.assertNotIn("AWS::IAM::ManagedPolicy", template)
 

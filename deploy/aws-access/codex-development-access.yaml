@@ -4,9 +4,10 @@ Description: Broad long-term AWS development identity for AI Quant Lab (default 
 # Owner decision 2026-10-18 (workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md):
 # allow by default and enforce four floors with explicit deny, which no allow can override:
 #   1 secrets, 2 permanent identities and privilege escalation, 3 Live, 4 irreversible deletion or exposure.
-# The same managed policy is both the grant and the permissions boundary. The main stack has no
-# CloudFormation service role and iam:PassRole is denied, so the floors also hold for changes
-# executed through CloudFormation.
+# The same managed policy is both the grant and the permissions boundary. iam:PassRole is denied and,
+# on 2026-10-28, neither the main stack nor ai-quant-lab-paper-host had a CloudFormation service role,
+# so the floors also hold for changes executed through CloudFormation. The Paper host stack is
+# read-only for this user as well (Floor2DenyAccessStackChanges).
 # 2026-10-28 (workspace/decisions/2026-10-28-agent-host-commands.md): ssm:SendCommand is allowed
 # only for the Paper host's allowlist document on the Paper host; every other host command stays denied.
 
@@ -96,6 +97,12 @@ Resources:
             NotResource:
               - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-agent-paper-ops
               - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${PaperHostInstanceId}
+          # The allowlist document is owned by the Paper host stack; this user may not create it first.
+          - Sid: Floor1DenyAllowlistDocumentCreation
+            Effect: Deny
+            Action: ssm:CreateDocument
+            Resource:
+              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-agent-paper-ops
           # Floor 2: permanent identities, privilege escalation, account and audit.
           - Sid: Floor2DenyIdentityAndEscalation
             Effect: Deny
@@ -157,6 +164,7 @@ Resources:
               - cloudformation:List*
             Resource:
               - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*
+              - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${ProjectName}-paper-host/*
           # Floor 3: Live. Live is staged on the Paper host only through the
           # stage-live SSM document, which needs ssm:SendCommand (denied above)
           # and the GitHub live-release OIDC role (sts:AssumeRole* denied above).
