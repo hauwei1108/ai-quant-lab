@@ -18,6 +18,7 @@ type portfolioReviewCommandConfig struct {
 	Action, RepositoryRoot, DBPath, ProgramPath string
 	TradingDate, ResultSHA                      string
 	TargetEventHash, CorrectionReason           string
+	StrategyID, StrategyVersion                 string
 	Now                                         func() time.Time
 }
 
@@ -31,6 +32,9 @@ func runPortfolioReviewCommand(ctx context.Context, config portfolioReviewComman
 	}
 	if config.Action == "shadow-ledger" {
 		return readStrategyShadowLedger(ctx, config.DBPath, config.TradingDate)
+	}
+	if config.Action == "resume-strategy" {
+		return resumeStrategySuspension(ctx, config.DBPath, config.StrategyID, config.StrategyVersion, now)
 	}
 	if config.Action == "invalidate-review-source" {
 		store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
@@ -171,6 +175,7 @@ func runPortfolioDailyReview(ctx context.Context, config portfolioReviewCommandC
 	if err != nil {
 		return nil, err
 	}
-	shadow := recordStrategyShadowLedger(ctx, store, config.RepositoryRoot, previous.Format(time.DateOnly), review, now)
-	return map[string]any{"status": "review_recorded", "trading_date": day, "review_id": review.ReviewID, "review_status": review.Status, "notification_due": review.NotificationDue, "revision": review.Revision, "strategy_shadow": shadow, "simulation": true, "transaction_authority": false, "live_effect": "none"}, nil
+	shadow, candidates := recordStrategyShadowLedger(ctx, store, config.RepositoryRoot, previous.Format(time.DateOnly), review, now)
+	suspension := checkStrategySuspensions(ctx, store, config.RepositoryRoot, previous.Format(time.DateOnly), candidates, now)
+	return map[string]any{"status": "review_recorded", "trading_date": day, "review_id": review.ReviewID, "review_status": review.Status, "notification_due": review.NotificationDue || suspension["attention"] == true, "revision": review.Revision, "strategy_shadow": shadow, "strategy_suspension": suspension, "simulation": true, "transaction_authority": false, "live_effect": "none"}, nil
 }

@@ -206,6 +206,24 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(1) {
 			return c.timeline(ctx, values[0])
 		}
+	case "resume-strategy":
+		// Owner-only lift of a per-strategy auto-suspension; the Runtime
+		// appends the resume record and the next roster can select the
+		// strategy again. No Program is needed and nothing else changes.
+		if count(2) {
+			if !repairIdent.MatchString(values[0]) || !repairIdent.MatchString(values[1]) {
+				return nil, fail("control_arguments_invalid")
+			}
+			r, err := c.runtime(ctx, "paper-portfolio", "resume-strategy", nil, "--environment", "paper", "--repository-root", "/opt/aiql", "--db", "/var/lib/aiql/runtime.sqlite3", "--strategy-id", values[0], "--strategy-version", values[1])
+			if err != nil {
+				return nil, err
+			}
+			var value recoveryObject
+			if DecodeLastObject(r.Stdout, &value) != nil {
+				return nil, fail("runtime_response_invalid")
+			}
+			return value, nil
+		}
 	case "rehearse":
 		if count(1) {
 			if sha := strings.TrimPrefix(values[0], "portfolio-validation-"); sha != values[0] && recoverySHA.MatchString(sha) {

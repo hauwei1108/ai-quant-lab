@@ -36,32 +36,32 @@ const shadowLedgerBudget = 100 * time.Second
 // roster candidate the selector saw for priorDay gets a shadow record.  It
 // never fails the review; whatever it could not compute is reported as
 // not_observed inside the records and in the returned summary.
-func recordStrategyShadowLedger(ctx context.Context, store *opsruntime.Store, root, priorDay string, review opsruntime.DailyResearchReview, now time.Time) map[string]any {
+func recordStrategyShadowLedger(ctx context.Context, store *opsruntime.Store, root, priorDay string, review opsruntime.DailyResearchReview, now time.Time) (map[string]any, []agentpaper.DailyCandidate) {
 	summary := map[string]any{"trading_date": priorDay, "records": 0, "filled": 0, "selector_effect": "none", "paper_effect": "none", "risk_effect": "none", "broker_effect": "none", "live_effect": "none"}
 	accepted, found, err := store.AcceptedDailyDecision(ctx, priorDay, agentpaper.PhasePremarket)
 	if err != nil {
 		summary["status"], summary["reason"] = "failed", "premarket_decision_unreadable"
-		return summary
+		return summary, nil
 	}
 	if !found {
 		summary["status"], summary["reason"] = "skipped", "premarket_decision_unavailable"
-		return summary
+		return summary, nil
 	}
 	var input agentpaper.InputSnapshot
 	var decision agentpaper.Decision
 	var proposal agentpaper.DailyProposal
 	if json.Unmarshal(accepted.InputBytes, &input) != nil || json.Unmarshal(accepted.DecisionBytes, &decision) != nil || json.Unmarshal(accepted.ProposalBytes, &proposal) != nil || input.TradingDate != priorDay || decision.TradingDate != priorDay {
 		summary["status"], summary["reason"] = "failed", "premarket_decision_invalid"
-		return summary
+		return summary, nil
 	}
 	if len(input.Candidates) == 0 {
 		summary["status"], summary["reason"] = "skipped", "no_roster_candidates"
-		return summary
+		return summary, nil
 	}
 	inputs, err := shadowLedgerTools(root)
 	if err != nil {
 		summary["status"], summary["reason"] = "failed", "strategy_tool_unavailable"
-		return summary
+		return summary, input.Candidates
 	}
 	inputs.Root, inputs.TradingDate, inputs.Candidates, inputs.Proposal, inputs.Decision = root, priorDay, input.Candidates, proposal, decision
 	inputs.Regime, inputs.RegimeFound, err = store.DailyRegimeShadow(ctx, priorDay, accepted.ProposalBytes)
@@ -101,7 +101,7 @@ func recordStrategyShadowLedger(ctx context.Context, store *opsruntime.Store, ro
 	}
 	sort.Strings(missing)
 	summary["status"], summary["records"], summary["filled"], summary["missing"], summary["strategies"] = "recorded", len(records), filled, missing, results
-	return summary
+	return summary, input.Candidates
 }
 
 func firstNonEmpty(values ...string) string {
@@ -158,5 +158,9 @@ func readStrategyShadowLedger(ctx context.Context, dbPath, day string) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"status": "ok", "trading_date": day, "records": records, "summary_through_date": summary, "simulation": true, "transaction_authority": false, "selector_effect": "none", "live_effect": "none"}, nil
+	suspensions, err := store.StrategySuspensions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"status": "ok", "trading_date": day, "records": records, "summary_through_date": summary, "suspensions": suspensions, "simulation": true, "transaction_authority": false, "selector_effect": "none", "live_effect": "none"}, nil
 }

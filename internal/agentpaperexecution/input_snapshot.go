@@ -223,6 +223,16 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 			if !agentpaper.CandidateMarketDataAvailable(profile, failed) {
 				candidate.Eligible, candidate.Reason = false, "market_data_unavailable"
 			}
+			if candidate.Eligible {
+				// A strategy the daily review auto-suspended stays on the
+				// roster for its shadow ledger but cannot be selected until
+				// the Owner resumes it.
+				if _, suspended, suspendErr := store.ActiveStrategySuspension(ctx, profile.Strategy.ID, profile.Strategy.Version); suspendErr != nil {
+					return agentpaper.InputSnapshot{}, "", suspendErr
+				} else if suspended {
+					candidate.Eligible, candidate.Reason = false, "auto_suspended"
+				}
+			}
 			if candidate.Eligible && (snapshot.Selection.Mode == "ai" || snapshot.Selection.StrategyID == profile.Strategy.ID && snapshot.Selection.StrategyVersion == profile.Strategy.Version) {
 				eligible++
 			}

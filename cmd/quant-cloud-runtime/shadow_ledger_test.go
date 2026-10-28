@@ -90,7 +90,7 @@ func TestDailyReviewShadowLedgerRecordsRosterCandidatesAndReadsBack(t *testing.T
 	}
 	t.Cleanup(func() { shadowLedgerTools = priorTools })
 
-	summary := recordStrategyShadowLedger(ctx, store, p.f.root, day, opsruntime.DailyResearchReview{}, p.f.at.Add(24*time.Hour))
+	summary, _ := recordStrategyShadowLedger(ctx, store, p.f.root, day, opsruntime.DailyResearchReview{}, p.f.at.Add(24*time.Hour))
 	if summary["status"] != "recorded" || summary["records"] != 2 || summary["filled"] != 2 || summary["session_evidence"] != true || summary["regime_shadow"] != true || summary["paper_effect"] != "none" {
 		t.Fatalf("shadow summary: %+v", summary)
 	}
@@ -101,12 +101,12 @@ func TestDailyReviewShadowLedgerRecordsRosterCandidatesAndReadsBack(t *testing.T
 	if err != nil || len(records) != 2 || records[0].StrategyID != "bank" || records[0].Revision != 1 || records[0].Fill.Status != "filled" || records[0].Signal.DecisionReason != "government_net_buy" || records[0].Selected || records[1].CandidateEligible || records[1].CandidateReason != "regime_not_applicable" || records[0].ReleaseID != p.binding.ReleaseID {
 		t.Fatalf("stored shadows: %+v err=%v", records, err)
 	}
-	replay := recordStrategyShadowLedger(ctx, store, p.f.root, day, opsruntime.DailyResearchReview{}, p.f.at.Add(25*time.Hour))
+	replay, _ := recordStrategyShadowLedger(ctx, store, p.f.root, day, opsruntime.DailyResearchReview{}, p.f.at.Add(25*time.Hour))
 	strategies := replay["strategies"].([]map[string]any)
 	if replay["status"] != "recorded" || strategies[0]["replayed"] != true || strategies[0]["revision"] != 1 {
 		t.Fatalf("recomputation was not a replay: %+v", replay)
 	}
-	skipped := recordStrategyShadowLedger(ctx, store, p.f.root, "2026-10-12", opsruntime.DailyResearchReview{}, p.f.at)
+	skipped, _ := recordStrategyShadowLedger(ctx, store, p.f.root, "2026-10-12", opsruntime.DailyResearchReview{}, p.f.at)
 	if skipped["status"] != "skipped" || skipped["reason"] != "premarket_decision_unavailable" {
 		t.Fatalf("missing decision invented shadows: %+v", skipped)
 	}

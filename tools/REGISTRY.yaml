@@ -924,6 +924,7 @@ tools:
       - shadow-fill
       - result
       - exit-reasons
+      - suspension-baseline
       - export
       - compare
       - portfolio-compare

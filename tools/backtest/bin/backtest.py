@@ -341,7 +341,7 @@ from tools.backtest.lib.full_session_trend_stop import (
     evaluate_tmf_bull_trend_paper,
     validate_tmf_bull_paper_subject,
 )
-from tools.backtest.lib import shadow_fill, tmf_paper_candidates
+from tools.backtest.lib import shadow_fill, suspension_baseline, tmf_paper_candidates
 
 SUPPORTED_STRATEGIES.extend(sorted(tmf_paper_candidates.ENGINES))
 RESEARCH_HYPOTHESIS_ENGINES.update(tmf_paper_candidates.ENGINES)
@@ -25704,6 +25704,34 @@ def command_result(args: argparse.Namespace):
     ), 0
 
 
+def command_suspension_baseline(args: argparse.Namespace):
+    if not re.fullmatch(r"bt-[a-f0-9]{20}", args.run):
+        raise CliError(2, "artifact_id_invalid", "Backtest Run ID 格式無效")
+    value, path = load_run(args.run)
+    try:
+        baseline = suspension_baseline.summarize(value)
+    except suspension_baseline.SuspensionBaselineError as exc:
+        raise CliError(4, exc.code, exc.message) from exc
+    return output(
+        "suspension-baseline",
+        data={
+            "run_id": args.run,
+            "strategy_id": value.get("strategy_id"),
+            "strategy_version": value.get("strategy_version"),
+            "engine_id": value.get("engine_id"),
+            "data_product": value.get("data_product"),
+            "artifact_sha256": file_hash(path),
+            "baseline": baseline,
+            "selector_effect": "none",
+            "paper_effect": "none",
+            "risk_effect": "none",
+            "broker_effect": "none",
+            "live_effect": "none",
+        },
+        evidence=[{"type": "backtest_run", "path": str(path), "sha256": file_hash(path)}],
+    ), 0
+
+
 def command_exit_reasons(args: argparse.Namespace):
     if not re.fullmatch(r"bt-[a-f0-9]{20}", args.run):
         raise CliError(2, "artifact_id_invalid", "Backtest Run ID 格式無效")
@@ -28387,6 +28415,9 @@ def build_parser():
     exit_reasons = commands.add_parser("exit-reasons")
     exit_reasons.add_argument("--run", required=True)
     exit_reasons.set_defaults(handler=command_exit_reasons, label="exit-reasons")
+    suspension = commands.add_parser("suspension-baseline")
+    suspension.add_argument("--run", required=True)
+    suspension.set_defaults(handler=command_suspension_baseline, label="suspension-baseline")
     export = commands.add_parser("export")
     export.add_argument("--run", required=True)
     export.add_argument("--chunk", required=True, type=int)

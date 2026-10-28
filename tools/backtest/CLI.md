@@ -58,6 +58,7 @@ backtest compare --runs <run_id,run_id,...>
 backtest portfolio-compare --runs <run_id,run_id,...> --plan <multi_strategy_assessment.yaml>
 backtest result --run <run_id>
 backtest exit-reasons --run <run_id>
+backtest suspension-baseline --run <run_id>
 backtest export --run <run_id> --chunk <0-based_chunk_index>
 backtest validate --run <run_id> --plan <validation_plan.yaml>
 backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <paper_readiness_plan.yaml>
@@ -80,6 +81,8 @@ range的中位數差。兩個命令都禁止策略報酬、PnL、成本、勝率
 建立Strategy、Paper、Risk、Broker、Automation、Deployment或Live效果。
 
 `exit-reasons` 是已完成 Run 的唯讀出場原因統計（對應 Freqtrade 的 Exit Reason Stats）。它讀取 `round_trip_log`（沒有時才用 `trade_log`），依每筆往返交易既有的 `exit_reason` 分組，輸出筆數、佔比、勝／平／負、勝率，以及 `net_pnl_points` 的合計、平均、最佳與最差；Run 的 `parameters.point_value_twd` 存在時另列每口新台幣合計。沒有記錄原因的交易歸入 `UNKNOWN` 並標 `exit_reason_complete=false`；任何一筆缺少有限數值 `net_pnl_points` 則整批以 `net_pnl_missing` 拒絕，不補值。輸出也核對筆數是否等於 `metrics.round_trips`。命令不重算價格、不篩選交易、不寫檔，也不改變 Strategy、Paper、Risk、Broker 或 Live 狀態。
+
+`suspension-baseline` 是已完成 Run 的唯讀自動停用基準：把 `round_trip_log`（沒有時才用 `trade_log`）依 `exit_date`、`entry_date`、記錄順序排序，用 Run 的 `point_value_twd` 換算新台幣後算出累計淨損益的最大峰谷回撤（`max_drawdown_twd`）與最長連續虧損筆數（`longest_losing_streak`），輸出筆數、淨損益、首末出場日與 Run 的 SHA-256；缺 `exit_date`、`net_pnl_points` 或 `point_value_twd`，或筆數與 `metrics.round_trips` 不符就拒絕，不補值。這兩個數字由 Owner 寫進 `rules/strategy-suspension-tmf-day-<版本>.yaml` 的 `baselines`，Paper 日審用它乘以政策倍數判斷是否自動停用該策略。命令不重算價格、不寫檔，也不改變 Strategy、Paper、Risk、Broker 或 Live 狀態。
 
 `export` 是 Development Qualification Artifact 的唯讀取回介面。它只接受正式的
 `bt-` 加 20 位十六進位 Run ID，只能讀取 `workspace/backtests/runs/` 內身分相符且
