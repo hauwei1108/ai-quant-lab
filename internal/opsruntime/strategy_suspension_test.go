@@ -3,6 +3,7 @@ package opsruntime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -139,5 +140,31 @@ func TestStrategySuspensionIsRecordedOnceResumedByOwnerAndReadBack(t *testing.T)
 	var raw string
 	if err = store.db.QueryRow(`SELECT payload_json FROM runtime_events WHERE event_type=? ORDER BY event_sequence LIMIT 1`, strategySuspensionEvent).Scan(&raw); err != nil || !strings.Contains(raw, `"paper_effect":"none"`) || !json.Valid([]byte(raw)) {
 		t.Fatalf("stored payload: %s err=%v", raw, err)
+	}
+}
+
+func TestAutoSuspendedStrategyFailsEligibilityUntilResumed(t *testing.T) {
+	store, now := dailyStoreFixture(t)
+	ctx := context.Background()
+	decision, accepted := dailyAcceptedFixture(t, now)
+	if _, err := store.AcceptDailyDecision(ctx, "daily-release", decision, accepted, now); err != nil {
+		t.Fatal(err)
+	}
+	profile := agentpaper.DailyStrategy{Strategy: agentpaper.StrategyBinding{ID: "bank", Version: "0.1.0", Stage: "provisional_paper"}}
+	before := store.VerifyDailyStrategyEligibility(ctx, t.TempDir(), profile, "2026-09-11")
+	if !errors.Is(before, ErrPaperObservationRequired) {
+		t.Fatalf("baseline eligibility: %v", before)
+	}
+	if _, _, err := store.RecordStrategySuspension(ctx, suspensionFixture(decision.TradingDate), now); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.VerifyDailyStrategyEligibility(ctx, t.TempDir(), profile, "2026-09-11"); !errors.Is(err, ErrStrategySuspended) {
+		t.Fatalf("suspended strategy passed eligibility: %v", err)
+	}
+	if _, err := store.ResumeStrategySuspension(ctx, "bank", "0.1.0", "2026-09-11", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.VerifyDailyStrategyEligibility(ctx, t.TempDir(), profile, "2026-09-12"); !errors.Is(err, ErrPaperObservationRequired) {
+		t.Fatalf("resumed strategy still blocked: %v", err)
 	}
 }

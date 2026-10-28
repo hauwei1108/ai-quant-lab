@@ -27,6 +27,10 @@ const (
 	StrategyResumed   = "resumed"
 )
 
+// ErrStrategySuspended is the eligibility verdict for an auto-suspended
+// strategy version: the roster records it as ineligible instead of failing.
+var ErrStrategySuspended = errors.New("strategy is auto-suspended")
+
 type StrategyLedgerEntry struct {
 	TradingDate string  `json:"trading_date"`
 	Source      string  `json:"source"`
