@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
@@ -38,6 +39,14 @@ type ShadowLedgerInputs struct {
 }
 
 const shadowRegimeDecider = "regime_shadow_fixed_program"
+
+// shadowToolTimeout bounds each read-only Tool call so one slow candidate
+// cannot hold the daily review past the host's exec limit; the caller's
+// context carries the whole ledger's budget and, once it is spent, the
+// remaining candidates are written as not_observed instead of waited for.
+const shadowToolTimeout = 25 * time.Second
+
+const shadowBudgetExhausted = "shadow_budget_exhausted"
 
 var errShadowArtifact = errors.New("shadow signal artifact unavailable")
 
@@ -121,14 +130,23 @@ func shadowSignalAndFill(ctx context.Context, in ShadowLedgerInputs, candidate a
 		signal.Reason = "regime_unavailable"
 		return signal, fill
 	}
+	if ctx.Err() != nil {
+		signal.Reason = shadowBudgetExhausted
+		return signal, fill
+	}
 	if in.Evaluate == nil || strings.TrimSpace(candidate.SignalConfig.Path) == "" {
 		signal.Reason = "evaluation_unavailable"
 		return signal, fill
 	}
 	identity := runtimeintegration.StrategyIdentity{ID: candidate.Strategy.ID, Version: candidate.Strategy.Version, DefinitionPath: filepath.ToSlash(filepath.Join("strategies", "library", candidate.Strategy.ID, candidate.Strategy.Version+".yaml"))}
-	result, err := in.Evaluate.EvaluatePaper(ctx, runtimeintegration.PaperEvaluationRequest{EvaluationRequest: runtimeintegration.EvaluationRequest{Identity: identity, Product: "TMF", Session: "day", AsOf: in.TradingDate, ConfigPath: candidate.SignalConfig.Path}, MarketRegimePath: regimePath})
+	evaluateCtx, cancelEvaluate := context.WithTimeout(ctx, shadowToolTimeout)
+	result, err := in.Evaluate.EvaluatePaper(evaluateCtx, runtimeintegration.PaperEvaluationRequest{EvaluationRequest: runtimeintegration.EvaluationRequest{Identity: identity, Product: "TMF", Session: "day", AsOf: in.TradingDate, ConfigPath: candidate.SignalConfig.Path}, MarketRegimePath: regimePath})
+	cancelEvaluate()
 	if err != nil || result.Authority != runtimeintegration.PaperReadOnlyAuthority() || result.Identity != identity || result.AsOf != in.TradingDate {
 		signal.Reason = "evaluation_failed"
+		if ctx.Err() != nil {
+			signal.Reason = shadowBudgetExhausted
+		}
 		return signal, fill
 	}
 	artifactRelative, detail, err := readShadowArtifact(in.Root, in.TradingDate, result)
@@ -230,8 +248,16 @@ func shadowFill(ctx context.Context, in ShadowLedgerInputs, candidate agentpaper
 	failed := func(reason string) opsruntime.StrategyShadowFill {
 		return opsruntime.StrategyShadowFill{Status: "not_observed", Reason: reason}
 	}
-	result, err := in.Fill.ShadowFill(ctx, toolclient.StrategyShadowFillRequest{StrategyID: candidate.Strategy.ID, StrategyVersion: candidate.Strategy.Version, SignalArtifactPath: artifactRelative, SessionEvidencePath: in.SessionEvidencePath})
+	if ctx.Err() != nil {
+		return failed(shadowBudgetExhausted)
+	}
+	fillCtx, cancelFill := context.WithTimeout(ctx, shadowToolTimeout)
+	defer cancelFill()
+	result, err := in.Fill.ShadowFill(fillCtx, toolclient.StrategyShadowFillRequest{StrategyID: candidate.Strategy.ID, StrategyVersion: candidate.Strategy.Version, SignalArtifactPath: artifactRelative, SessionEvidencePath: in.SessionEvidencePath})
 	if err != nil {
+		if ctx.Err() != nil {
+			return failed(shadowBudgetExhausted)
+		}
 		return failed("fill_tool_failed")
 	}
 	if result.ExitCode != 0 || result.Envelope.Status != "ok" || result.Envelope.Tool != "strategy" || result.Envelope.Command != "shadow-fill" {

@@ -169,3 +169,22 @@ func TestShadowLedgerReportsMissingRegimeEvidenceAndFillAsNotObserved(t *testing
 		t.Fatalf("artifact hash mismatch was accepted: %+v", records[0].Signal)
 	}
 }
+
+func TestShadowLedgerStopsAtTheBudgetWithoutWaitingOnTools(t *testing.T) {
+	root := t.TempDir()
+	inputs, evaluator, filler := shadowInputs(t, root)
+	spent, cancel := context.WithCancel(context.Background())
+	cancel()
+	records := ComputeStrategyShadows(spent, inputs)
+	if len(records) != 3 {
+		t.Fatalf("records: %d", len(records))
+	}
+	for _, record := range records {
+		if record.Signal.Status != "not_observed" || record.Signal.Reason != shadowBudgetExhausted || record.Fill.Status != "not_observed" || record.Regime.Status != "observed" {
+			t.Fatalf("spent budget did not stop the candidate: %+v", record)
+		}
+	}
+	if len(evaluator.requests) != 0 || len(filler.requests) != 0 {
+		t.Fatal("tools were called after the budget was spent")
+	}
+}

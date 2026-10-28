@@ -26,6 +26,12 @@ var shadowLedgerTools = func(root string) (paperday.ShadowLedgerInputs, error) {
 	return paperday.ShadowLedgerInputs{Evaluate: strategypapereval.NewAdapter(runner), Fill: runner}, nil
 }
 
+// shadowLedgerBudget caps the whole shadow computation: the host runs the
+// daily review through a 170 second exec limit and the review itself must
+// still report back, so whatever the budget cannot cover is recorded as
+// not_observed rather than waited for.
+const shadowLedgerBudget = 100 * time.Second
+
 // recordStrategyShadowLedger runs after the day's research review: every
 // roster candidate the selector saw for priorDay gets a shadow record.  It
 // never fails the review; whatever it could not compute is reported as
@@ -70,7 +76,9 @@ func recordStrategyShadowLedger(ctx context.Context, store *opsruntime.Store, ro
 	inputs.SessionEvidencePath = shadowSessionEvidencePath(root, priorDay, decision.Binding.OperationalReleaseID)
 	summary["session_evidence"] = inputs.SessionEvidencePath != ""
 	summary["regime_shadow"] = inputs.RegimeFound && inputs.Regime.Status == "observed"
-	records := paperday.ComputeStrategyShadows(ctx, inputs)
+	computeCtx, cancelCompute := context.WithTimeout(ctx, shadowLedgerBudget)
+	records := paperday.ComputeStrategyShadows(computeCtx, inputs)
+	cancelCompute()
 	results := make([]map[string]any, 0, len(records))
 	filled, missing := 0, []string{}
 	for _, record := range records {

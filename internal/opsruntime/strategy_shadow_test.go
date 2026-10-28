@@ -63,6 +63,21 @@ func TestStrategyShadowBindsAcceptedDayRevisesOnChangeAndReplaysIdentical(t *tes
 	if err = store.db.QueryRow(`SELECT count(*) FROM runtime_events WHERE event_type=?`, strategyShadowEvent).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("shadow event count=%d err=%v", count, err)
 	}
+	if _, err = store.db.Exec(`UPDATE releases SET state='frozen' WHERE release_id='daily-release'`); err != nil {
+		t.Fatal(err)
+	}
+	net = -200
+	superseded := shadowRecordFixture(day, "bank", &net)
+	stored, replayed, err = store.RecordStrategyShadow(ctx, superseded, now.Add(3))
+	if err != nil || replayed || stored.Revision != 3 || stored.ReleaseID != "daily-release" {
+		t.Fatalf("frozen release blocked the finished day's shadow: %+v replayed=%v err=%v", stored, replayed, err)
+	}
+	if _, err = store.db.Exec(`UPDATE releases SET state='draft' WHERE release_id='daily-release'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = store.RecordStrategyShadow(ctx, shadowRecordFixture(day, "bank", nil), now.Add(4)); err == nil {
+		t.Fatal("draft release accepted a shadow record")
+	}
 }
 
 func TestStrategyShadowSummaryAccumulatesPerStrategyWithoutInventingMissingDays(t *testing.T) {

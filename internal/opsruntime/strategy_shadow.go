@@ -147,7 +147,10 @@ func (s *Store) RecordStrategyShadow(ctx context.Context, record StrategyShadowR
 	if err = tx.QueryRowContext(ctx, "SELECT release_id FROM runtime_events WHERE event_type=? AND schedule_id=? ORDER BY event_sequence LIMIT 1", dailyDecisionEvent, decisionKey).Scan(&releaseID); err != nil || !validIdentifier(releaseID) {
 		return StrategyShadowRecord{}, false, ErrConflict
 	}
-	if err = requireAgentPaperRelease(ctx, tx, releaseID, false); err != nil {
+	// The shadow describes a finished day; its decision's release may already
+	// have been frozen by an evening migration, and the record grants nothing,
+	// so a frozen release is still an acceptable binding.
+	if err = requireAgentPaperRelease(ctx, tx, releaseID, true); err != nil {
 		return StrategyShadowRecord{}, false, err
 	}
 	record.ReleaseID = releaseID
