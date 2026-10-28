@@ -1,0 +1,29 @@
+{
+  "strategy_id": "tmf-sector-relative-sideway-reversal-provisional",
+  "version": "0.1.2",
+  "stage": "provisional_paper",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-10-28T17:04:02.560868+08:00",
+      "evidence": "066281b9a3d1587c2c402092469898502a8d21100fd47f4578402e40d95f9470"
+    },
+    {
+      "from": "idea",
+      "to": "provisional_paper",
+      "at": "2026-10-28T17:04:02.693622+08:00",
+      "event": "provisional_paper_admitted",
+      "evidence": "5cb10107c7f697a4c725012c5dbf217d03fb78751de3bed4074918535335a257"
+    }
+  ],
+  "portfolio_evaluation_eligible": true,
+  "portfolio_eligible": true,
+  "qualification_authority": false,
+  "provisional_paper_admission": {
+    "path": "workspace/validation/provisional-paper/tmf-sector-relative-sideway-reversal-provisional-0.1.2.json",
+    "sha256": "5cb10107c7f697a4c725012c5dbf217d03fb78751de3bed4074918535335a257"
+  },
+  "paper_activated": false,
+  "live_eligible": false
+}

@@ -1,0 +1,73 @@
+{
+  "provisional_paper_admission_schema_version": 1,
+  "policy": "rules/provisional-paper-admission-1.0.0.yaml",
+  "candidate_source": {
+    "path": "workspace/research/cycles/research-20261027-sector-relative-0.1.2/provisional-candidate-0.1.2.yaml",
+    "sha256": "62bd94e41a53356fa0574abf7a4b1074244487849007c8150223d5c644fb5847"
+  },
+  "assessment": {
+    "provisional_paper_candidate_schema_version": 1,
+    "strategy_id": "tmf-sector-relative-sideway-reversal-provisional",
+    "version": "0.1.2",
+    "admitted_at": "2026-10-28T16:58:00+08:00",
+    "product": "TMF",
+    "session": "day",
+    "simulation": true,
+    "live_effect": "none",
+    "maximum_contracts": 1,
+    "end_of_day_flat_required": true,
+    "frozen_planned_loss_twd": 3960,
+    "complete_round_trips": 32,
+    "normal_cost_net_twd": 16390,
+    "stress_cost_net_twd": 15110,
+    "net_without_largest_winner_twd": 12020,
+    "data_integrity_passed": true,
+    "evidence_environment": "development",
+    "development_evidence_reference": {
+      "path": "workspace/research/cycles/research-20261027-sector-relative-0.1.2/development-evidence.yaml",
+      "sha256": "c332409d48ea79de11eaaa3224d01dc227a5529b5f5b62204f2323ed3d6af49d"
+    },
+    "data_contract_reference": {
+      "path": "workspace/research/cycles/research-20261027-sector-relative-0.1.2/paper-contract-0.1.2.yaml",
+      "sha256": "708a265fb91a5a8c710d5dcb53e268f11b50ee7d251bdd9fc28b1b5e14756096"
+    },
+    "paper_signal_config_reference": {
+      "path": "workspace/research/cycles/research-20261027-sector-relative-0.1.2/baseline-0.1.2.yaml",
+      "sha256": "007401e9be13c3cbf1615d00253bdf5a83d11db9492107b047810fa9fcd77bde"
+    },
+    "evidence_gaps": [
+      "recent_window_duration_insufficient"
+    ],
+    "failure_classes": [],
+    "frozen_contract": {
+      "hypothesis": "Extreme prior-day electronic-versus-financial leadership reverses during Sideway Low or Normal TMF day sessions.",
+      "direction": "Below prior-only p20 is long; above prior-only p80 is short; otherwise cash.",
+      "regime": "Sideway Low or Normal only with Market Agent confidence at least 0.70.",
+      "signal": "Prior completed TWSE sector total-return data with 252 observations excluding the current signal day.",
+      "entry": "One TMF contract only after the completed 08:46 opening observation, the directional gap is within 10%, the execution day has more than 3 trading days to expiry, the TX regime row is at most 4 calendar days old, and all contract checks pass; the backtest applies the same rules.",
+      "exit": "Protective stop at 380 TMF points or primary flatten at 13:43; independent safety flatten and reconciliation at 13:44.",
+      "holding": "Same day session only, one round trip maximum, no overnight exposure.",
+      "cost": "6 points per side baseline and 8 points per side stress.",
+      "risk": "Maximum planned loss TWD 3,960 under stress cost, absolute cap TWD 4,000, Simulation only."
+    },
+    "frozen_contract_sha256": "708a265fb91a5a8c710d5dcb53e268f11b50ee7d251bdd9fc28b1b5e14756096",
+    "qualification_authority": false,
+    "paper_activated": false,
+    "risk_approved": false,
+    "broker_authorized": false,
+    "market_evidence_roots": [
+      "workspace/data/market/finmind/TaiwanFuturesDaily/TMF",
+      "workspace/data/market/finmind/TaiwanFuturesDaily/TX",
+      "workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN"
+    ],
+    "status": "pending",
+    "admission_class": "provisional",
+    "qualification_decision": "eligible_for_provisional_paper_observation",
+    "observation_attempts": 0,
+    "new_risk": false
+  },
+  "paper_activated": false,
+  "risk_approved": false,
+  "broker_authorized": false,
+  "live_effect": "none"
+}
