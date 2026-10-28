@@ -34,7 +34,7 @@ func TestDailyRosterIncludesFrozenCandidateBeforeItsFirstPaperTrade(t *testing.T
 	}
 	var profile agentpaper.DailyStrategy
 	for _, candidate := range roster.Strategies {
-		if candidate.Strategy.ID == "tmf-sector-relative-sideway-reversal-provisional" && candidate.Strategy.Version == "0.1.1" {
+		if candidate.Strategy.ID == "tmf-sector-relative-sideway-reversal-provisional" && candidate.Strategy.Version == "0.1.2" {
 			profile = candidate
 		}
 	}
