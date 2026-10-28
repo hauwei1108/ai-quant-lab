@@ -23,3 +23,12 @@
 
 限制沿用 0.1.1：歷史樣本重用不是獨立 OOS 或 Qualification；TMFR1 別名不能獨立證明歷史月份契約；
 進場仍用凍結的日線開盤價，不模擬 08:47 限價單成交。
+
+## 結果（2026-10-28）
+
+Development（映像 `sha256:c03120e1…`，commit d1f491d）重跑：baseline 32 筆、淨 1639 點；stress 淨 1511 點、
+拿掉最大贏家後 1202 點；收盤零部位。門檻全數通過，已登錄並取得 provisional Paper 准入
+（`development-evidence.yaml`）。研究資料一律使用截止日不晚於 2026-08-19 的快照。
+
+Strategy Lineage 的 `cycle_id` 只接受小寫英數與連字號，因此登錄為 `research-20261027-sector-relative-0-1-2`，
+指的就是本資料夾。

@@ -1,0 +1,126 @@
+development_evidence_schema_version: 1
+evidence_id: tmf-sector-relative-sideway-reversal-provisional-shared-decision-development-20261028
+created_at: '2026-10-28T16:57:00+08:00'
+record_type: manually_curated_research_summary_of_development_tool_output
+environment: development
+host: ai-quant-lab-paper-host (ap-east-2) Development container, operated by the Owner
+repository_commit: d1f491d5783ec77fc9430f1a4c986277a03c9a31
+runtime_image: sha256:c03120e125d05101739e044bf927928b91e74fa2d1c9122dab96f7afd9efdcb8
+development_release:
+  command: aiql-agent-paper release-development
+  status: deployed
+  protected_paper_state_unchanged: true
+frozen_subject:
+  hypothesis: workspace/research/cycles/research-20261027-sector-relative-0.1.2/hypothesis-0.1.2.yaml
+  hypothesis_sha256: 076247b6da200f49489b62b41071edb132a9ab2761ee23db0d5c159a5d667a90
+  hypothesis_id: tmf-twse-sector-relative-strength-sideway-reversal-provisional
+  version: 0.1.2
+  product: TMF
+  evaluation_period:
+    start: '2024-07-29'
+    end: '2026-08-19'
+data_preparation:
+  rule: research reads only snapshots whose requested end is on or before 2026-08-19
+  snapshots:
+  - source: finmind
+    dataset: TaiwanFuturesDaily
+    product: TX
+    requested: 2021-01-04..2026-08-19
+    record_count: 33432
+  - source: finmind
+    dataset: TaiwanFuturesDaily
+    product: TMF
+    requested: 2024-07-29..2026-08-19
+    record_count: 13757
+  - source: twse
+    dataset: TwseSectorTotalReturn
+    product: TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN
+    requested: 2021-01-04..2026-08-19
+    record_count: 1365
+  - source: shioaji
+    dataset: FuturesKbars1m
+    product: TMF
+    session: day
+    requested: 2024-07-29..2026-08-19
+    requests: 9 pieces of up to 30 days through 2025-04-24; the next 30-day piece
+      failed with exit code 6, so 2025-04-25..2026-08-19 was read in pieces of up to
+      15 days, three of which failed once with exit code 6 and succeeded on the single
+      retry
+  snapshot_hashes: recorded in each run artifact's evidence list
+baseline:
+  config: workspace/research/cycles/research-20261027-sector-relative-0.1.2/baseline-0.1.2.yaml
+  config_sha256: 007401e9be13c3cbf1615d00253bdf5a83d11db9492107b047810fa9fcd77bde
+  status: ok
+  run_id: bt-c6a6fce5d4cfb7b88c46
+  artifact_path: workspace/backtests/runs/bt-c6a6fce5d4cfb7b88c46.json
+  artifact_location: Development container image layer, not exported
+  artifact_sha256: 500ebab8ca874674a9404bf335827c4c0273e3504b2a64794740ee92f1ee8536
+  cost_points_per_side: 6
+  metrics:
+    end_of_day_open_positions: 0
+    gross_pnl_points: 2023
+    largest_winner_pnl_points: 313
+    largest_winner_share_of_positive_pnl: 0.10642638558313498
+    long_round_trips: 16
+    net_pnl_points: 1639
+    net_without_largest_winner_points: 1326
+    round_trips: 32
+    short_round_trips: 16
+    total_cost_points: 384
+    win_rate: 0.6875
+  trial_ledger_summary_sha256: 3cdd18f6e6aa85cdb809e9e0396d17379e52a0c7b8cf3d7d86608b069f7a3233
+stress:
+  config: workspace/research/cycles/research-20261027-sector-relative-0.1.2/stress-0.1.2.yaml
+  config_sha256: f30f026d001c43aae362c7657e10da656ae7947aecdd62298ef9c119a96a5b09
+  status: ok
+  run_id: bt-b7a51a750faf8d015c69
+  artifact_path: workspace/backtests/runs/bt-b7a51a750faf8d015c69.json
+  artifact_location: Development container image layer, not exported
+  artifact_sha256: 5cba9ee651ac29873a76d827900c88ac9675991a52b5e370ff9ed4447321edb1
+  cost_points_per_side: 8
+  metrics:
+    end_of_day_open_positions: 0
+    gross_pnl_points: 2023
+    largest_winner_pnl_points: 309
+    largest_winner_share_of_positive_pnl: 0.10830704521556257
+    long_round_trips: 16
+    net_pnl_points: 1511
+    net_without_largest_winner_points: 1202
+    round_trips: 32
+    short_round_trips: 16
+    total_cost_points: 512
+    win_rate: 0.6875
+  trial_ledger_summary_sha256: 8ea585f438e767667a10b158b8fd814476fc7367691453608bdd20d57f473bd0
+admission_gates:
+  stress_net_positive: true
+  stress_net_without_largest_winner_positive: true
+  end_of_day_open_positions_zero: true
+  one_round_trip_per_day: engine_contract
+  result: pass
+comparison_with_0_1_1:
+  round_trips: 33 -> 32
+  baseline_net_points: 1538 -> 1639
+  stress_net_points: 1406 -> 1511
+  attribution: UNKNOWN; 0.1.1 ran on the retired AWS host with different data snapshots,
+    and the trade lists were not exported, so the removed trade and the subset relation
+    are not_observed
+integrity:
+  data_integrity_passed: true
+  basis: both runs completed with status ok; the engine refuses mismatched sector,
+    TX, contract, expiry or minute price evidence instead of returning a result
+  parameter_search: forbidden
+  parameters_changed_after_results: false
+  trials_declared_before_backtest: baseline and stress only
+  integrity_counters: recorded in the run artifacts; not part of the pasted summary
+  formal_qualification_granted: false
+  paper_activated: false
+  risk_approved: false
+  broker_authorized: false
+  live_effect: none
+limitations:
+- Historical sample reuse is not independent OOS or Qualification.
+- TMFR1 alias does not independently establish historical monthly-contract identity.
+- Frozen daily-open entry does not model prospective 08:47 limit-order fills.
+- Run artifacts remain in the Development container and were not exported; this record
+  carries their SHA-256 and the pasted summary metrics only.
+live_effect: none
