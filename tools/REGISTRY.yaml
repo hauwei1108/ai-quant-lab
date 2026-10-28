@@ -730,6 +730,7 @@ tools:
       - show
       - evidence
       - evaluate
+      - shadow-fill
       - transition
       - admit-provisional
       - activate-experimental
@@ -920,6 +921,7 @@ tools:
       - drift-diagnostic
       - run
       - signal
+      - shadow-fill
       - result
       - exit-reasons
       - export

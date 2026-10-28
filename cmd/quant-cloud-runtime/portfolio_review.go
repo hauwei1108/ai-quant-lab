@@ -29,6 +29,9 @@ func runPortfolioReviewCommand(ctx context.Context, config portfolioReviewComman
 	if config.Action == "daily-review" {
 		return runPortfolioDailyReview(ctx, config, now)
 	}
+	if config.Action == "shadow-ledger" {
+		return readStrategyShadowLedger(ctx, config.DBPath, config.TradingDate)
+	}
 	if config.Action == "invalidate-review-source" {
 		store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
 		if err != nil {
@@ -168,5 +171,6 @@ func runPortfolioDailyReview(ctx context.Context, config portfolioReviewCommandC
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"status": "review_recorded", "trading_date": day, "review_id": review.ReviewID, "review_status": review.Status, "notification_due": review.NotificationDue, "revision": review.Revision, "simulation": true, "transaction_authority": false, "live_effect": "none"}, nil
+	shadow := recordStrategyShadowLedger(ctx, store, config.RepositoryRoot, previous.Format(time.DateOnly), review, now)
+	return map[string]any{"status": "review_recorded", "trading_date": day, "review_id": review.ReviewID, "review_status": review.Status, "notification_due": review.NotificationDue, "revision": review.Revision, "strategy_shadow": shadow, "simulation": true, "transaction_authority": false, "live_effect": "none"}, nil
 }

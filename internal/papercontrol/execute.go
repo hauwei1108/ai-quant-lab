@@ -401,7 +401,7 @@ func (c *Controller) capabilityObject(ctx context.Context, action string, timeou
 	return value, nil
 }
 
-var timelineArgument = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:/([0-9]{1,9}|report|signal))?$`)
+var timelineArgument = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:/([0-9]{1,9}|report|signal|shadow))?$`)
 
 func (c *Controller) timeline(ctx context.Context, argument string) (any, error) {
 	m := timelineArgument.FindStringSubmatch(argument)
@@ -410,6 +410,19 @@ func (c *Controller) timeline(ctx context.Context, argument string) (any, error)
 	}
 	if m[2] == "report" {
 		return c.dayObject(ctx, "trade-report", "--task-context", "/var/lib/aiql/agent-paper-runtime-context.json", "--trading-date", m[1])
+	}
+	if m[2] == "shadow" {
+		// Read-only per-strategy shadow ledger for the day plus the cumulative
+		// per-strategy summary through that day; it needs no active Program.
+		r, err := c.runtime(ctx, "paper-portfolio", "shadow-ledger", nil, "--environment", "paper", "--repository-root", "/opt/aiql", "--db", "/var/lib/aiql/runtime.sqlite3", "--trading-date", m[1])
+		if err != nil {
+			return nil, err
+		}
+		var value recoveryObject
+		if DecodeLastObject(r.Stdout, &value) != nil {
+			return nil, fail("shadow_ledger_response_invalid")
+		}
+		return value, nil
 	}
 	if m[2] == "signal" {
 		raw, err := readBounded("/usr/local/bin/paper_signal_evidence.py", 128*1024)

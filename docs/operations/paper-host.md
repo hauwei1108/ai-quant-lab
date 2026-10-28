@@ -195,9 +195,9 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 
 - `status`：控制包與 binary sha256、Host Broker（active、release）、Paper／Live／Development container 的狀態與 health、Live skeleton 是否停止、交易與輔助單元的 load／enabled／active 與最後結果、Dashboard 健康、未確認告警。只有活動 Release 的完整交易 timer set 全部 `disabled` 加 `inactive` 才是安全暫停；缺失、混用或讀取失敗回報 `unknown`。
 - `logs <paper|live|development> <行數>`：容器 log 的最後幾行（1 到 9999）；也可直接 `journalctl CONTAINER_NAME=<容器>`。
-- `timeline <YYYY-MM-DD>`：去敏的一日時間線；依 `next_offset` 用 `YYYY-MM-DD/OFFSET` 續讀到 null。`event_count` 是全日事件數，單頁不能代表整日。單筆超過 12KB 的事件只保留身分、階段、結果與完整事件的雜湊與大小。`YYYY-MM-DD/signal` 以唯讀方式讀已接受盤前決策的原始訊號與未進場原因。`YYYY-MM-DD/report` 會查券商並追加 SQLite，不是唯讀。
+- `timeline <YYYY-MM-DD>`：去敏的一日時間線；依 `next_offset` 用 `YYYY-MM-DD/OFFSET` 續讀到 null。`event_count` 是全日事件數，單頁不能代表整日。單筆超過 12KB 的事件只保留身分、階段、結果與完整事件的雜湊與大小。`YYYY-MM-DD/signal` 以唯讀方式讀已接受盤前決策的原始訊號與未進場原因。`YYYY-MM-DD/shadow` 以唯讀方式讀那一天每個名單策略的影子紀錄（Regime、凍結訊號、回測成交程式的虛擬成交與損益，被選中的策略並列實際結果）與截至那天的各策略累計摘要（筆數、勝率、淨損益、最大回撤、連續虧損）；影子紀錄由隔日 07:45 的 `daily-review` 產生。`YYYY-MM-DD/report` 會查券商並追加 SQLite，不是唯讀。
 - `recovery-status`：所有 Paper 交易 timers 安全暫停時，以獨立的唯讀 Simulation Context 讀取去識別的部位與委託總數後立即移除；不送委託、不清除 Gate。
-- `daily-review`：前一交易日的研究覆盤（平日 07:45 由 `aiql-daily-review.timer` 執行）。
+- `daily-review`：前一交易日的研究覆盤（平日 07:45 由 `aiql-daily-review.timer` 執行），並為前一交易日名單上的每個日盤策略寫一筆影子紀錄（`paper.strategy_shadow.recorded`）；缺 Regime 影子、訊號或 Session Evidence 時寫 `not_observed` 與原因，不補造。
 
 ### 降低風險與恢復
 

@@ -53,6 +53,7 @@ backtest drift-diagnostic --plan <frozen_benchmark_plan.yaml> --run <bt-id> --ou
 backtest run --strategy <id> --version <version> --data <product> --config <file>
 backtest run --hypothesis-file <frozen_research_hypothesis.yaml> --data <product> --config <file>
 backtest signal --strategy <id> --version <version> --data <product> --config <file> --as-of <YYYY-MM-DD> [--allow-prospective-as-of] [--session-evidence <artifact>]
+backtest shadow-fill --strategy <id> --version <version> --signal-artifact <workspace/signals/<date>/sig-*.json> --session-evidence <workspace/data/market/session-evidence/*.json>
 backtest compare --runs <run_id,run_id,...>
 backtest portfolio-compare --runs <run_id,run_id,...> --plan <multi_strategy_assessment.yaml>
 backtest result --run <run_id>
@@ -62,6 +63,8 @@ backtest validate --run <run_id> --plan <validation_plan.yaml>
 backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <paper_readiness_plan.yaml>
 backtest bias-check --run <run_id> [--max-cuts 12] [--start-shift-days 30,90] [--tail-observations 60]
 ```
+
+`shadow-fill` 只對一份既有的 `purpose=paper` Signal Artifact 做事後成交模擬：`effective_signal` 為 `flat` 時回報 `no_entry` 與不進場原因；為 `long`／`short` 時驗證同日營運 Session Evidence（與 `signal --session-evidence` 相同的契約），取近月 300 根分鐘 K，將起始分鐘標示平移為回測的結束分鐘標示，再呼叫該 Engine 在 Development 回測用的同一份成交程式（`tmf-government-bank-support-paper`、`tmf-securities-lending-fee-paper`：`strategy_api.day_flat_fixed_stop_fill`，08:48 進場、380 點停損、13:42 收盤歸零；`tmf-twse-sector-relative-strength-sideway-reversal-intraday`：日開盤進場、`opening_gap_guard` 擋跳空、`_relative_minute_exit` 13:43 前歸零）。來回成本固定每邊 6 點、每點 10 元、1 口。Session Evidence 近月與 Artifact `execution_binding.contract` 不同時回報 `not_observed: session_contract_mismatch`；其他 Engine 回報 `not_supported`。它不寫任何檔案，也不產生 Strategy、Paper、Risk、Broker、Automation 或 Live 效果。
 
 `drift-coverage` 是研究方法專用的唯讀計算器：它只能讀取一份凍結的市場結構變質計畫與資料範圍本身不跨過封存終點的不可變 TX／US-RISK Snapshot。輸出只統計需要空手的市場結構變質日期；不計算 PnL、不預測方向、不調整部位，且不會產生 Signal、Strategy、Paper、Risk、Broker、Automation 或 Live 效果。
 
