@@ -231,17 +231,36 @@ class CloudDeploymentContractTest(unittest.TestCase):
 
     def test_aws_paper_host_template_is_machine_only(self) -> None:
         # Since 2026-10-27 the Paper host is a dedicated EC2, but the stack only
-        # provides the machine: the control plane stays on the host.
+        # provides the machine: the control plane stays on the host. Since
+        # 2026-10-28 the agent's only host entry is one allowlisted command
+        # document (workspace/plans/2026-10-28-agent-host-commands.md).
         self.assertTrue((ROOT / "workspace/decisions/2026-10-27-aws-paper-host.md").is_file())
         template = (ROOT / "deploy/aws-host/template.yaml").read_text(encoding="utf-8")
-        for retired in ("AWS::ECR::", "AWS::SSM::Document", "AWS::SSM::Association", "AWS::Logs::",
+        for retired in ("AWS::ECR::", "AWS::SSM::Association", "AWS::Logs::",
                         "AWS::SNS::", "AWS::SecretsManager::", "AWS::S3::", "AWS::IAM::OIDCProvider",
-                        "SecurityGroupIngress", "aiql-agent-paper", "/etc/aiql/secrets"):
+                        "SecurityGroupIngress", "/etc/aiql/secrets", "AWS-RunShellScript"):
             self.assertNotIn(retired, template, retired)
+        self.assertEqual(template.count("AWS::SSM::Document"), 1)
         self.assertIn("AmazonSSMManagedInstanceCore", template)
         self.assertIn("HttpTokens: required", template)
         self.assertIn("RequiresMountsFor=/srv/aiql", template)
         self.assertIn("Assert: !Equals [!Ref \"AWS::Region\", ap-east-2]", template)
+
+    def test_agent_host_commands_are_an_allowlist_without_secrets_or_live(self) -> None:
+        template = (ROOT / "deploy/aws-host/template.yaml").read_text(encoding="utf-8")
+        start = template.index("            allowedValues:\n")
+        end = template.index("          argument:", start)
+        allowed = [line.strip()[2:] for line in template[start:end].splitlines()[1:]]
+        self.assertEqual(allowed, ["status", "recovery-status", "timeline", "verify-runtime", "run-tool",
+                                   "deactivate", "safe-close"])
+        self.assertIn('allowedPattern: "^[A-Za-z0-9_:/=-]{0,8192}$"', template)
+        self.assertIn("exec /usr/local/bin/aiql-agent-paper", template)
+        for never in ("stage-live", "refresh-secrets", "install-host-broker", "bootstrap", "complete-recovery",
+                      "portfolio-recover", "run-host-tool", "start paper", "validate-shioaji"):
+            self.assertNotIn(never, template, never)
+        # The agent cannot open a shell on the host, rewrite the allowlist or widen its own access.
+        for sid in ("NoInteractiveShellOnPaperHost", "NoChangeToAllowlist", "NoSelfEscalation", "NoChangeToThisPolicy"):
+            self.assertIn("Sid: " + sid, template)
 
 
     def test_paper_and_live_are_separate_services_and_live_is_inert(self) -> None:

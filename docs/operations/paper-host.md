@@ -30,7 +30,13 @@ Owner 親自放置 root 專用目錄 `/etc/aiql/secrets`（0700），每個檔 0
 
 範本 `deploy/aws-host/template.yaml` 只建立：VPC 與 public subnet、沒有 inbound 的 Security Group、t4g.small（或 t4g.medium）Ubuntu 24.04 arm64、IMDSv2、加密 gp3 根磁碟 40 GiB 與資料磁碟 20 GiB（掛 `/srv/aiql`）、Elastic IP、只有 `AmazonSSMManagedInstanceCore` 的 instance profile、DLM 每日快照（台北 02:00，兩顆磁碟各留 7 份）。user-data 只裝 Docker（含 buildx）、git、python3-venv，建 4 GiB swap，掛資料磁碟，並讓 Docker 在 `/srv/aiql` 沒掛上時不啟動；它不安裝 Paper、不放秘密、不啟用 timer。範本只接受 ap-east-2。
 
-沒有 ECR、SSM Document、CloudWatch Logs、SNS、Secrets Manager 或 GitHub 部署角色：映像在主機建置、log 進 journald、告警寫主機 spool、秘密由 Owner 放 `/etc/aiql/secrets`。
+沒有 ECR、SSM Association、CloudWatch Logs、SNS、Secrets Manager 或 GitHub 部署角色：映像在主機建置、log 進 journald、告警寫主機 spool、秘密由 Owner 放 `/etc/aiql/secrets`。
+
+### Agent 指令單
+
+範本另有一份 SSM Command Document `ai-quant-lab-agent-paper-ops` 與一份 IAM managed policy（參數 `AgentUserName`，預設 `ai-quant-lab-codex-development`）。Agent 經 AWS 連接器只能對這台主機送這份 Document，`action` 限 `status`、`recovery-status`、`timeline`、`verify-runtime`、`run-tool`、`deactivate`、`safe-close`，`argument` 只接受 `[A-Za-z0-9_:/=-]`；以 root 執行 `/usr/local/bin/aiql-agent-paper <action> [argument]`。同一 policy 拒絕這台主機的 Session Manager 與 EC2 Instance Connect、拒絕修改 Document 與改自己的權限。執行紀錄在 Systems Manager → Run Command。方案見 `workspace/plans/2026-10-28-agent-host-commands.md`。
+
+Agent 的呼叫方式（連接器 `run_script`）：`ssm` `SendCommand`，`DocumentName=ai-quant-lab-agent-paper-ops`、`InstanceIds=[<InstanceId>]`、`Parameters={"action":[…],"argument":[…]}`；再以 `GetCommandInvocation` 讀 `Status` 與 `StandardOutputContent`（上限約 24,000 字元，結果 JSON 在最後一行）。同一時間只送一個指令，另一個工作串正在主機操作時先協調。
 
 ### 建立
 
