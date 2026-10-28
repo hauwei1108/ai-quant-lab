@@ -6,15 +6,15 @@
     {
       "from": null,
       "to": "idea",
-      "at": "2026-10-28T16:58:03.126631+08:00",
-      "evidence": "c96a61a4ed2b2452d28989292c90d353a3a79a686fbf127ef48e5f0733b7fe41"
+      "at": "2026-10-28T17:04:02.560868+08:00",
+      "evidence": "066281b9a3d1587c2c402092469898502a8d21100fd47f4578402e40d95f9470"
     },
     {
       "from": "idea",
       "to": "provisional_paper",
-      "at": "2026-10-28T16:58:03.285174+08:00",
+      "at": "2026-10-28T17:04:02.693622+08:00",
       "event": "provisional_paper_admitted",
-      "evidence": "34c8ed5b7ac2da8aaba66b4591c5ecccfc524c7f9dd81205be3d6b38adfabeac"
+      "evidence": "5cb10107c7f697a4c725012c5dbf217d03fb78751de3bed4074918535335a257"
     }
   ],
   "portfolio_evaluation_eligible": true,
@@ -22,7 +22,7 @@
   "qualification_authority": false,
   "provisional_paper_admission": {
     "path": "workspace/validation/provisional-paper/tmf-sector-relative-sideway-reversal-provisional-0.1.2.json",
-    "sha256": "34c8ed5b7ac2da8aaba66b4591c5ecccfc524c7f9dd81205be3d6b38adfabeac"
+    "sha256": "5cb10107c7f697a4c725012c5dbf217d03fb78751de3bed4074918535335a257"
   },
   "paper_activated": false,
   "live_eligible": false

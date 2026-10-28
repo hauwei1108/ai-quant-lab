@@ -121,9 +121,9 @@ research_coverage:
   minimum_eligible_regime_observations: 12
   evidence:
     path: workspace/research/cycles/research-20261027-sector-relative-0.1.2/development-evidence.yaml
-    sha256: e4142a5eefe9c4d1c4d0447aba75b21c52fc74fd00ecdfb922783739a7b209eb
+    sha256: c332409d48ea79de11eaaa3224d01dc227a5529b5f5b62204f2323ed3d6af49d
 provisional_paper_admission:
   path: workspace/validation/provisional-paper/tmf-sector-relative-sideway-reversal-provisional-0.1.2.json
-  sha256: 34c8ed5b7ac2da8aaba66b4591c5ecccfc524c7f9dd81205be3d6b38adfabeac
+  sha256: 5cb10107c7f697a4c725012c5dbf217d03fb78751de3bed4074918535335a257
 qualification_authority: false
 live_effect: none

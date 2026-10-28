@@ -17,7 +17,7 @@ data_integrity_passed: true
 evidence_environment: development
 development_evidence_reference:
   path: workspace/research/cycles/research-20261027-sector-relative-0.1.2/development-evidence.yaml
-  sha256: e4142a5eefe9c4d1c4d0447aba75b21c52fc74fd00ecdfb922783739a7b209eb
+  sha256: c332409d48ea79de11eaaa3224d01dc227a5529b5f5b62204f2323ed3d6af49d
 data_contract_reference:
   path: workspace/research/cycles/research-20261027-sector-relative-0.1.2/paper-contract-0.1.2.yaml
   sha256: 708a265fb91a5a8c710d5dcb53e268f11b50ee7d251bdd9fc28b1b5e14756096

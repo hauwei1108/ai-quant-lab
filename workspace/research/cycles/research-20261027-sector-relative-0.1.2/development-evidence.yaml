@@ -50,7 +50,8 @@ data_preparation:
 baseline:
   config: workspace/research/cycles/research-20261027-sector-relative-0.1.2/baseline-0.1.2.yaml
   config_sha256: 007401e9be13c3cbf1615d00253bdf5a83d11db9492107b047810fa9fcd77bde
-  status: ok
+  run_status: completed
+  exit_code: 0
   run_id: bt-c6a6fce5d4cfb7b88c46
   artifact_path: workspace/backtests/runs/bt-c6a6fce5d4cfb7b88c46.json
   artifact_location: Development container image layer, not exported
@@ -72,7 +73,8 @@ baseline:
 stress:
   config: workspace/research/cycles/research-20261027-sector-relative-0.1.2/stress-0.1.2.yaml
   config_sha256: f30f026d001c43aae362c7657e10da656ae7947aecdd62298ef9c119a96a5b09
-  status: ok
+  run_status: completed
+  exit_code: 0
   run_id: bt-b7a51a750faf8d015c69
   artifact_path: workspace/backtests/runs/bt-b7a51a750faf8d015c69.json
   artifact_location: Development container image layer, not exported

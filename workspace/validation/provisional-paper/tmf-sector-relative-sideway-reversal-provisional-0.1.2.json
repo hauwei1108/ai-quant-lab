@@ -3,7 +3,7 @@
   "policy": "rules/provisional-paper-admission-1.0.0.yaml",
   "candidate_source": {
     "path": "workspace/research/cycles/research-20261027-sector-relative-0.1.2/provisional-candidate-0.1.2.yaml",
-    "sha256": "4bae15fdb4bc66e1e789d87cf828c7e05be00448a0dbfaf6bd33f606715b2eaa"
+    "sha256": "62bd94e41a53356fa0574abf7a4b1074244487849007c8150223d5c644fb5847"
   },
   "assessment": {
     "provisional_paper_candidate_schema_version": 1,
@@ -25,7 +25,7 @@
     "evidence_environment": "development",
     "development_evidence_reference": {
       "path": "workspace/research/cycles/research-20261027-sector-relative-0.1.2/development-evidence.yaml",
-      "sha256": "e4142a5eefe9c4d1c4d0447aba75b21c52fc74fd00ecdfb922783739a7b209eb"
+      "sha256": "c332409d48ea79de11eaaa3224d01dc227a5529b5f5b62204f2323ed3d6af49d"
     },
     "data_contract_reference": {
       "path": "workspace/research/cycles/research-20261027-sector-relative-0.1.2/paper-contract-0.1.2.yaml",
