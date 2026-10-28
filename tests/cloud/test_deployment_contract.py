@@ -233,8 +233,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
         # Since 2026-10-27 the Paper host is a dedicated EC2, but the stack only
         # provides the machine: the control plane stays on the host. Since
         # 2026-10-28 the agent's only host entry is one allowlisted command
-        # document (workspace/plans/2026-10-28-agent-host-commands.md).
+        # document (workspace/decisions/2026-10-28-agent-host-commands.md).
         self.assertTrue((ROOT / "workspace/decisions/2026-10-27-aws-paper-host.md").is_file())
+        self.assertTrue((ROOT / "workspace/decisions/2026-10-28-agent-host-commands.md").is_file())
         template = (ROOT / "deploy/aws-host/template.yaml").read_text(encoding="utf-8")
         for retired in ("AWS::ECR::", "AWS::SSM::Association", "AWS::Logs::",
                         "AWS::SNS::", "AWS::SecretsManager::", "AWS::S3::", "AWS::IAM::OIDCProvider",
@@ -252,11 +253,13 @@ class CloudDeploymentContractTest(unittest.TestCase):
         end = template.index("          argument:", start)
         allowed = [line.strip()[2:] for line in template[start:end].splitlines()[1:]]
         self.assertEqual(allowed, ["status", "recovery-status", "timeline", "verify-runtime", "run-tool",
-                                   "deactivate", "safe-close"])
-        self.assertIn('allowedPattern: "^[A-Za-z0-9_:/=-]{0,8192}$"', template)
+                                   "deactivate", "safe-close", "heal", "acknowledge-alerts", "prepare-daily",
+                                   "migrate-daily", "release", "update-selector"])
+        self.assertIn('allowedPattern: "^[A-Za-z0-9_.:/=-]{0,8192}$"', template)
         self.assertIn("exec /usr/local/bin/aiql-agent-paper", template)
         for never in ("stage-live", "refresh-secrets", "install-host-broker", "bootstrap", "complete-recovery",
-                      "portfolio-recover", "run-host-tool", "start paper", "validate-shioaji"):
+                      "portfolio-recover", "recover-release", "switch-paper", "run-host-tool", "start paper",
+                      "validate-shioaji"):
             self.assertNotIn(never, template, never)
         # The agent cannot open a shell on the host, rewrite the allowlist or widen its own access.
         for sid in ("NoInteractiveShellOnPaperHost", "NoChangeToAllowlist", "NoSelfEscalation", "NoChangeToThisPolicy"):

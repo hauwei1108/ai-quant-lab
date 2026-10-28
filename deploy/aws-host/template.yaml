@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   AI Quant Lab Paper host in ap-east-2 (workspace/decisions/2026-10-27-aws-paper-host.md).
   Machine, network, disks, Elastic IP, Session Manager login, daily snapshots and the
-  agent's allowlisted host commands (workspace/plans/2026-10-28-agent-host-commands.md);
+  agent's allowlisted host commands (workspace/decisions/2026-10-28-agent-host-commands.md);
   Paper is installed by the Owner with docs/operations/paper-host.md.
 
 Parameters:
@@ -326,10 +326,16 @@ Resources:
               - run-tool
               - deactivate
               - safe-close
+              - heal
+              - acknowledge-alerts
+              - prepare-daily
+              - migrate-daily
+              - release
+              - update-selector
           argument:
             type: String
             default: ""
-            allowedPattern: "^[A-Za-z0-9_:/=-]{0,8192}$"
+            allowedPattern: "^[A-Za-z0-9_.:/=-]{0,8192}$"
         mainSteps:
           - action: aws:runShellScript
             name: agentPaperOps
@@ -342,8 +348,9 @@ Resources:
                 - action='{{ action }}'
                 - argument='{{ argument }}'
                 - case "$action" in
-                - '  status|recovery-status|deactivate|safe-close) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" ;;'
-                - '  timeline|verify-runtime|run-tool) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;'
+                - '  status|recovery-status|deactivate|safe-close|heal) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" ;;'
+                - '  timeline|verify-runtime|run-tool|prepare-daily|migrate-daily|release|update-selector) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;'
+                - '  acknowledge-alerts) if test -z "$argument"; then exec /usr/local/bin/aiql-agent-paper "$action"; fi; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;'
                 - '  *) echo action_not_allowed >&2; exit 2 ;;'
                 - esac
       Tags:

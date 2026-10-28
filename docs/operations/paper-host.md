@@ -34,9 +34,9 @@ Owner 親自放置 root 專用目錄 `/etc/aiql/secrets`（0700），每個檔 0
 
 ### Agent 指令單
 
-範本另有一份 SSM Command Document `ai-quant-lab-agent-paper-ops` 與一份 IAM managed policy（參數 `AgentUserName`，預設 `ai-quant-lab-codex-development`）。Agent 經 AWS 連接器只能對這台主機送這份 Document，`action` 限 `status`、`recovery-status`、`timeline`、`verify-runtime`、`run-tool`、`deactivate`、`safe-close`，`argument` 只接受 `[A-Za-z0-9_:/=-]`；以 root 執行 `/usr/local/bin/aiql-agent-paper <action> [argument]`。同一 policy 拒絕這台主機的 Session Manager 與 EC2 Instance Connect、拒絕修改 Document 與改自己的權限。執行紀錄在 Systems Manager → Run Command。方案見 `workspace/plans/2026-10-28-agent-host-commands.md`。
+範本另有一份 SSM Command Document `ai-quant-lab-agent-paper-ops` 與一份 IAM managed policy（參數 `AgentUserName`，預設 `ai-quant-lab-codex-development`）。Agent 經 AWS 連接器只能對這台主機送這份 Document，`action` 限 `status`、`recovery-status`、`timeline`、`verify-runtime`、`run-tool`、`deactivate`、`safe-close`、`heal`、`acknowledge-alerts`、`prepare-daily`、`migrate-daily`、`release`、`update-selector`，`argument` 只接受 `[A-Za-z0-9_.:/=-]`；以 root 執行 `/usr/local/bin/aiql-agent-paper <action> [argument]`。同一 policy 拒絕這台主機的 Session Manager 與 EC2 Instance Connect、拒絕修改 Document 與改自己的權限。執行紀錄在 Systems Manager → Run Command。方案見 `workspace/plans/2026-10-28-agent-host-commands.md`。
 
-Agent 的呼叫方式（連接器 `run_script`）：`ssm` `SendCommand`，`DocumentName=ai-quant-lab-agent-paper-ops`、`InstanceIds=[<InstanceId>]`、`Parameters={"action":[…],"argument":[…]}`；再以 `GetCommandInvocation` 讀 `Status` 與 `StandardOutputContent`（上限約 24,000 字元，結果 JSON 在最後一行）。同一時間只送一個指令，另一個工作串正在主機操作時先協調。
+Agent 的呼叫方式（連接器 `run_script`）：`ssm` `SendCommand`，`DocumentName=ai-quant-lab-agent-paper-ops`、`InstanceIds=[<InstanceId>]`、`Parameters={"action":[…],"argument":[…]}`；再以 `GetCommandInvocation` 讀 `Status` 與 `StandardOutputContent`（上限約 24,000 字元，結果 JSON 在最後一行）。同一時間只送一個指令，另一個工作串正在主機操作時先協調。`prepare-daily`、`migrate-daily`、`release`、`update-selector` 仍要先有 Owner 對該次換版的核准；Agent 只是代替 Owner 在主機執行。
 
 ### 建立
 
