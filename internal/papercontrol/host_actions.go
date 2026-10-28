@@ -32,6 +32,9 @@ const (
 	hostToolWorker       = "/usr/local/bin/historical_market.py"
 	hostToolContainer    = "aiql-host-tool"
 	hostToolRequestBound = 65536
+
+	developmentToolTimeout = 30 * time.Minute
+	hostToolTimeout        = 30 * time.Minute
 )
 
 var logLinesPattern = regexp.MustCompile(`^[1-9][0-9]{0,3}$`)
@@ -288,7 +291,7 @@ func (c *Controller) RunTool(ctx context.Context, request string) (map[string]an
 		defer cancel()
 		_, _ = hostRun(stopCtx, c.cfg, "paper_container_stop_failed", 60*time.Second, "docker", "stop", "-t", "20", developmentContainer)
 	}()
-	result, err := c.cfg.Runner.Run(ctx, Command{Name: "docker", Args: []string{"exec", developmentContainer, containerRepository + "/bin/entrypoint", "quant-cloud-tool", "--request", request}, Timeout: 30 * time.Minute, ExtraFiles: []*os.File{}})
+	result, err := c.cfg.Runner.Run(ctx, Command{Name: "docker", Args: []string{"exec", developmentContainer, containerRepository + "/bin/entrypoint", "quant-cloud-tool", "--request", request}, Timeout: developmentToolTimeout, ExtraFiles: []*os.File{}})
 	if err != nil {
 		return nil, fail("development_tool_failed")
 	}
@@ -901,7 +904,7 @@ func (c *Controller) legacyHostTool(ctx context.Context, request string) (map[st
 	args = append(args, "--mount", "type=bind,source="+filepath.Join(paper, "exports")+",target="+containerWorkspace+"/exports",
 		"--tmpfs", "/tmp:rw,noexec,nosuid,size=16m", "--tmpfs", "/home/aiql:rw,noexec,nosuid,size=16m",
 		image, "quant-host-tool", "--request", request)
-	result, err := c.cfg.Runner.Run(ctx, Command{Name: "docker", Args: args, Timeout: 30 * time.Minute, ExtraFiles: []*os.File{}})
+	result, err := c.cfg.Runner.Run(ctx, Command{Name: "docker", Args: args, Timeout: hostToolTimeout, ExtraFiles: []*os.File{}})
 	if err != nil {
 		return nil, fail("host_tool_failed")
 	}
