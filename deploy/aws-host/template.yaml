@@ -31,11 +31,6 @@ Parameters:
     Default: ""
     AllowedPattern: "^$|^snap-[0-9a-f]+$"
     Description: Restore /srv/aiql from this snapshot instead of creating an empty volume; DataVolumeGiB must be at least the snapshot size.
-  AgentUserName:
-    Type: String
-    Default: ai-quant-lab-codex-development
-    AllowedPattern: "^$|^[A-Za-z0-9+=,.@_-]{1,64}$"
-    Description: IAM user of the agent's AWS connector; it may run only the allowlisted host commands. Empty attaches nothing.
   LatestAmiId:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id
@@ -49,7 +44,6 @@ Rules:
 
 Conditions:
   HasDataSnapshot: !Not [!Equals [!Ref DataSnapshotId, ""]]
-  HasAgentUser: !Not [!Equals [!Ref AgentUserName, ""]]
 
 Resources:
   HostVpc:
@@ -305,6 +299,8 @@ Resources:
 
   # The agent's only way onto the host: one aiql-agent-paper action from a fixed
   # list, argument restricted to characters that cannot leave the quoted word.
+  # The agent's IAM boundary (deploy/aws-access/codex-development-access.yaml)
+  # denies ssm:SendCommand for every other document and instance.
   # No shell, no secrets, no installation, no secret refresh and no Live staging.
   AgentPaperOpsDocument:
     Type: AWS::SSM::Document
@@ -355,68 +351,6 @@ Resources:
       Tags:
         - Key: Project
           Value: !Ref ProjectName
-
-  AgentPaperOpsPolicy:
-    Type: AWS::IAM::ManagedPolicy
-    Condition: HasAgentUser
-    Properties:
-      ManagedPolicyName: !Sub ${ProjectName}-agent-paper-ops
-      Description: The agent may run only the allowlisted host commands on the Paper host and read their results.
-      Users:
-        - !Ref AgentUserName
-      PolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Sid: RunAllowlistOnPaperHost
-            Effect: Allow
-            Action: ssm:SendCommand
-            Resource:
-              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${AgentPaperOpsDocument}
-              - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${PaperHost}
-          - Sid: ReadCommandResults
-            Effect: Allow
-            Action:
-              - ssm:GetCommandInvocation
-              - ssm:ListCommands
-              - ssm:ListCommandInvocations
-              - ssm:DescribeInstanceInformation
-            Resource: "*"
-          - Sid: NoInteractiveShellOnPaperHost
-            Effect: Deny
-            Action:
-              - ssm:StartSession
-              - ssm:ResumeSession
-              - ec2-instance-connect:SendSSHPublicKey
-              - ec2-instance-connect:SendSerialConsoleSSHPublicKey
-            Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${PaperHost}
-          - Sid: NoChangeToAllowlist
-            Effect: Deny
-            Action:
-              - ssm:UpdateDocument
-              - ssm:UpdateDocumentDefaultVersion
-              - ssm:UpdateDocumentMetadata
-              - ssm:DeleteDocument
-              - ssm:ModifyDocumentPermission
-            Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${AgentPaperOpsDocument}
-          - Sid: NoSelfEscalation
-            Effect: Deny
-            Action:
-              - iam:PutUserPolicy
-              - iam:AttachUserPolicy
-              - iam:DetachUserPolicy
-              - iam:DeleteUserPolicy
-              - iam:AddUserToGroup
-              - iam:PutUserPermissionsBoundary
-              - iam:DeleteUserPermissionsBoundary
-            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:user/${AgentUserName}
-          - Sid: NoChangeToThisPolicy
-            Effect: Deny
-            Action:
-              - iam:CreatePolicyVersion
-              - iam:SetDefaultPolicyVersion
-              - iam:DeletePolicyVersion
-              - iam:DeletePolicy
-            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${ProjectName}-agent-paper-ops
 
 Outputs:
   InstanceId:

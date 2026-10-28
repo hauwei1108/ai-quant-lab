@@ -23,7 +23,8 @@ live_effect: none
    - 降低風險：`deactivate`、`safe-close`。
    - 日常維運與換版：`heal`、`acknowledge-alerts <告警檔名>`、`prepare-daily`、`migrate-daily`、`release`、`update-selector`。
    參數只接受 `[A-Za-z0-9_.:/=-]`，無法跳出引號或接其他指令。
-3. 同一範本的 IAM managed policy 掛在該使用者：只允許對這台主機送這份 Document 並讀結果；拒絕這台主機的 Session Manager 與 EC2 Instance Connect、修改這份 Document、改自己的 IAM 權限。
+3. 權限由該使用者既有的 permissions boundary（stack `ai-quant-lab-codex-development-access`，2026-10-18 決定的四道底線）控制：Floor 1 原本對所有主機拒絕 `ssm:SendCommand`，改為只放行「這份 Document＋這台主機」，其他 Document（含 `AWS-RunShellScript`）與其他主機（含 crypto 主機、研究機）照舊拒絕；Session Manager、Instance Connect、Automation、Association、修改 Document 與 IAM 寫入維持拒絕。該 stack 的範本以 `deploy/aws-access/codex-development-access.yaml` 回到 Repo（取代 10/27 方案「不恢復 `codex-development-access.yaml`」），內容與 AWS 上部署的版本相同，只改這一處。
+   - 這道邊界只約束該 IAM 使用者。AWS 連接器必須以該 IAM 使用者登入；以 root 或其他管理員身分登入時，白名單之外的事都擋不住，Agent 發現時停用連接器上的主機指令並請 Owner 改登入。
 4. 換版類指令（`prepare-daily`、`migrate-daily`、`release`、`update-selector`）只執行 Owner 已核准的那次換版（Paper 切換仍走 `plan-change`／`paper-ops`）；Agent 是代替 Owner 在主機按下指令，不取得新的 Paper 權限。Owner 知道一般 `migrate-daily <release-id>` 會啟用完整交易 timer set（不看先前是否暫停），也就是 Agent 能恢復暫停中的 Paper 交易；決定卡的選項說明即「你核准換版後我自己在主機執行」。這項核准只由對話約束，主機與 Document 不檢查，所以 Agent 只在 Owner 於對話中核准該次換版後才送，並在回報第一句寫明。
 5. `acknowledge-alerts` 只能帶單一告警檔名，不能一次確認全部；Agent 回報時列出確認了哪一筆、為什麼。
 6. `deactivate` 會留下 Recovery Gate；清除 Gate 的 `complete-recovery` 只由 Owner 在主機執行。
@@ -38,10 +39,11 @@ live_effect: none
 
 ## 已知風險（未在本變更解決）
 
-- 若連接器的 IAM 使用者本來就有廣泛的 SSM、EC2 或 IAM 權限，這份 policy 不是排他的：其他 Document、Automation、快照掛載或另建身分都能繞過白名單。Stack 更新前先以 IAM 模擬核對；有缺口時另由 Owner 選「改用專屬 IAM 身分」或「全帳號拒絕其他 Document」。
+- 2026-10-28 核對：AWS 連接器當時以帳號 root 登入（`GetCallerIdentity` 為 `arn:aws:iam::681311246911:root`），不是該 IAM 使用者。改登入前，任何 IAM 邊界都不約束連接器。
+- 既有缺口（不是本變更造成）：邊界允許 `ec2:CreateVolume`、`AttachVolume` 與 `RunInstances`，理論上能把每日快照掛到另一台機器讀到秘密檔。追蹤於 issue #168。
 - `run-tool` 的 Development container 環境有 FinMind token；目前沒找到會回顯它的工具路徑，但輸出會留在 Run Command 紀錄。追蹤於 issue #167。
 - `argument` 上限 8,192 字元；更長的 `update-selector` 請求送不出去，改由 Owner 在主機執行。
 
 ## 狀態
 
-Stack 更新、IAM 生效與第一次經 Document 執行 `status` 都是 `not_observed`。連接器身分是否就是該 IAM 使用者、它現有的 SSM 權限是否已能用 `AWS-RunShellScript` 碰到這台主機：`UNKNOWN`，連接器重新登入後以唯讀 IAM 模擬核對。
+兩個 stack 的更新、連接器改以 IAM 使用者登入、第一次經 Document 執行 `status` 都是 `not_observed`。新邊界以 `iam:SimulateCustomPolicy` 模擬：這份 Document＋這台主機 allowed；`AWS-RunShellScript`＋這台主機、這份 Document＋crypto 主機都是 explicitDeny。

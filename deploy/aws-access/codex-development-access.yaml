@@ -1,0 +1,310 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Broad long-term AWS development identity for AI Quant Lab (default allow, four explicit-deny floors).
+
+# Owner decision 2026-10-18 (workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md):
+# allow by default and enforce four floors with explicit deny, which no allow can override:
+#   1 secrets, 2 permanent identities and privilege escalation, 3 Live, 4 irreversible deletion or exposure.
+# The same managed policy is both the grant and the permissions boundary. The main stack has no
+# CloudFormation service role and iam:PassRole is denied, so the floors also hold for changes
+# executed through CloudFormation.
+# 2026-10-28 (workspace/decisions/2026-10-28-agent-host-commands.md): ssm:SendCommand is allowed
+# only for the Paper host's allowlist document on the Paper host; every other host command stays denied.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: ai-quant-lab
+    AllowedPattern: "[a-z][a-z0-9-]{2,30}"
+  ArtifactBucketName:
+    Type: String
+    Default: ai-quant-lab-artifactbucket-rmywyeyqr838
+    AllowedPattern: "[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]"
+  PaperHostInstanceId:
+    Type: String
+    Default: i-07dbc937878f3c26a
+    AllowedPattern: "i-[0-9a-f]{8,17}"
+    Description: The Paper host of stack ai-quant-lab-paper-host (its InstanceId output).
+
+Resources:
+  CodexDevelopmentBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      # Description and ManagedPolicyName changes force replacement, which this stack cannot do
+      # (disable-rollback, fixed policy name), so both keep their original values.
+      Description: Hard boundary and grants for bounded AI Quant Lab Codex development.
+      ManagedPolicyName: !Sub ${ProjectName}-codex-development-boundary
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowByDefault
+            Effect: Allow
+            Action: "*"
+            Resource: "*"
+          # Floor 1: secrets, including host control that could read secrets.
+          - Sid: Floor1DenySecretValues
+            Effect: Deny
+            Action:
+              - secretsmanager:*GetSecretValue
+              - secretsmanager:*ResourcePolicy
+              - secretsmanager:DeleteSecret
+              - secretsmanager:PutSecretValue
+              - secretsmanager:RotateSecret
+              - secretsmanager:UpdateSecret*
+              - ssm:DeleteParameter*
+              - ssm:GetParameter*
+              - ssm:PutParameter
+              - kms:DisableKey
+              - kms:PutKeyPolicy
+              - kms:ScheduleKeyDeletion
+            Resource: "*"
+          # Encrypted EBS needs these KMS calls through EC2; direct use stays denied.
+          - Sid: Floor1DenyDirectKeyUse
+            Effect: Deny
+            Action:
+              - kms:CreateGrant
+              - kms:Decrypt
+              - kms:GenerateDataKey*
+              - kms:ReEncrypt*
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                kms:ViaService: !Sub ec2.${AWS::Region}.amazonaws.com
+          - Sid: Floor1DenyHostControl
+            Effect: Deny
+            Action:
+              - ec2-instance-connect:*
+              - ec2:*IamInstanceProfile*
+              - ec2:CreateReplaceRootVolumeTask
+              - ec2:EnableSerialConsoleAccess
+              - ec2:ModifyInstance*
+              - ssm:*Session
+              - ssm:CreateAssociation*
+              - ssm:DeleteAssociation
+              - ssm:DeleteDocument
+              - ssm:ModifyDocumentPermission
+              - ssm:RegisterTaskWithMaintenanceWindow
+              - ssm:Start*
+              - ssm:UpdateAssociation*
+              - ssm:UpdateDocument*
+              - ssm:UpdateMaintenanceWindowTask
+            Resource: "*"
+          # The only host command: the allowlist document of deploy/aws-host/template.yaml on the Paper
+          # host. Both the document and the instance must match; any other document or instance is denied.
+          - Sid: Floor1DenyHostCommandsOutsideAllowlist
+            Effect: Deny
+            Action: ssm:SendCommand
+            NotResource:
+              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-agent-paper-ops
+              - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${PaperHostInstanceId}
+          # Floor 2: permanent identities, privilege escalation, account and audit.
+          - Sid: Floor2DenyIdentityAndEscalation
+            Effect: Deny
+            Action:
+              - account:*
+              - aws-portal:Modify*
+              - billing:Put*
+              - billing:Update*
+              - cloudtrail:DeleteTrail
+              - cloudtrail:PutEventSelectors
+              - cloudtrail:StopLogging
+              - cloudtrail:UpdateTrail
+              - batch:SubmitJob
+              - codebuild:*
+              - datapipeline:*
+              - ecs:*Service
+              - ecs:*Task
+              - glue:StartJobRun
+              - glue:Update*
+              - lambda:UpdateFunction*
+              - states:Start*
+              - states:UpdateStateMachine
+              - iam:Add*
+              - iam:Attach*
+              - iam:Change*
+              - iam:Create*
+              - iam:Deactivate*
+              - iam:Delete*
+              - iam:Detach*
+              - iam:Disable*
+              - iam:Enable*
+              - iam:PassRole
+              - iam:Put*
+              - iam:Remove*
+              - iam:Reset*
+              - iam:Resync*
+              - iam:Set*
+              - iam:Tag*
+              - iam:Untag*
+              - iam:Update*
+              - iam:Upload*
+              - identitystore:*
+              - organizations:*
+              - payments:*
+              - ram:*
+              - sso-directory:*
+              - sso:*
+              - sts:AssumeRole
+              - sts:GetFederationToken
+              - sts:GetSessionToken
+            Resource: "*"
+          # Any stack with a CloudFormation service role lends that role to whoever can operate it.
+          # Protect the stack that holds this policy; only reads stay allowed.
+          - Sid: Floor2DenyAccessStackChanges
+            Effect: Deny
+            NotAction:
+              - cloudformation:Describe*
+              - cloudformation:Get*
+              - cloudformation:List*
+            Resource:
+              - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*
+          # Floor 3: Live. Live is staged on the Paper host only through the
+          # stage-live SSM document, which needs ssm:SendCommand (denied above)
+          # and the GitHub live-release OIDC role (sts:AssumeRole* denied above).
+          - Sid: Floor3DenyLiveStaging
+            Effect: Deny
+            Action: ssm:*
+            Resource:
+              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-stage-live-runtime
+          # Floor 4: irreversible deletion, silencing safety signals, external exposure.
+          - Sid: Floor4DenyIrreversibleDeletion
+            Effect: Deny
+            Action:
+              - backup:Delete*
+              - cloudformation:ContinueUpdateRollback
+              - cloudformation:DeleteStack
+              - cloudformation:SetStackPolicy
+              - cloudformation:UpdateTerminationProtection
+              - cloudwatch:DeleteAlarms
+              - cloudwatch:DisableAlarmActions
+              - cloudwatch:Put*Alarm
+              - dlm:DeleteLifecyclePolicy
+              - dlm:UpdateLifecyclePolicy
+              - ecr:BatchDeleteImage
+              - ecr:DeleteRepository
+              - ecr:PutImageTagMutability
+              - ecr:PutLifecyclePolicy
+              - logs:DeleteLogGroup
+              - logs:DeleteLogStream
+              - logs:PutRetentionPolicy
+              - sns:DeleteTopic
+              - sns:SetSubscriptionAttributes
+              - sns:Unsubscribe
+            Resource: "*"
+          - Sid: Floor4DenyBucketLifecycleOutsideScratch
+            Effect: Deny
+            Action:
+              - s3:DeleteBucket
+              - s3:DeleteObjectVersion
+              - s3:PutBucketVersioning
+              - s3:PutLifecycleConfiguration
+            NotResource:
+              - !Sub arn:${AWS::Partition}:s3:::aiql-agent-scratch-*
+              - !Sub arn:${AWS::Partition}:s3:::aiql-agent-scratch-*/*
+          - Sid: Floor4DenyObjectDeletionOutsideDevelopment
+            Effect: Deny
+            Action: s3:DeleteObject
+            NotResource:
+              - !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/development/*
+              - !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/transfers/*
+              - !Sub arn:${AWS::Partition}:s3:::aiql-agent-scratch-*/*
+          - Sid: Floor4DenyExternalExposure
+            Effect: Deny
+            Action:
+              - ec2:ModifyImageAttribute
+              - ec2:ModifySnapshotAttribute
+              - ecr:*RegistryPolicy
+              - ecr:DeleteRepositoryPolicy
+              - ecr:PutReplicationConfiguration
+              - ecr:SetRepositoryPolicy
+              - ecr-public:*
+              - events:PutPermission
+              - lambda:AddPermission
+              - lambda:CreateFunctionUrlConfig
+              - s3:*MultiRegionAccessPoint*
+              - s3:CreateAccessPoint*
+              - s3:DeleteBucketPolicy
+              - s3:PutAccessPoint*
+              - s3:PutAccountPublicAccessBlock
+              - s3:PutBucketAcl
+              - s3:PutBucketPolicy
+              - s3:PutBucketPublicAccessBlock
+              - s3:PutObjectAcl
+              - s3:PutReplicationConfiguration
+              - sns:AddPermission
+              - sns:SetTopicAttributes
+              - sqs:AddPermission
+              - sqs:SetQueueAttributes
+            Resource: "*"
+          - Sid: Floor4DenyCrossAccountObjectWrites
+            Effect: Deny
+            Action:
+              - s3:PutObject
+              - s3:ReplicateObject
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                aws:ResourceAccount: !Ref AWS::AccountId
+          - Sid: Floor4DenyProductionComputeChanges
+            Effect: Deny
+            Action:
+              - ec2:AuthorizeSecurityGroupIngress
+              - ec2:CreateImage
+              - ec2:Delete*
+              - ec2:DeregisterImage
+              - ec2:Detach*
+              - ec2:Disassociate*
+              - ec2:ModifySecurityGroupRules
+              - ec2:RebootInstances
+              - ec2:RevokeSecurityGroupEgress
+              - ec2:StopInstances
+              - ec2:TerminateInstances
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                aws:ResourceTag/aiql-agent-scratch: "true"
+          - Sid: Floor4DenyScratchTagForgery
+            Effect: Deny
+            Action:
+              - ec2:CreateTags
+              - ec2:DeleteTags
+            Resource: "*"
+            # Tag keys in aws:ResourceTag match without case, so the forgery check must ignore case too.
+            Condition:
+              ForAnyValue:StringEqualsIgnoreCase:
+                aws:TagKeys:
+                  - aiql-agent-scratch
+              StringNotEquals:
+                ec2:CreateAction:
+                  - AllocateAddress
+                  - CopySnapshot
+                  - CreateKeyPair
+                  - CreateLaunchTemplate
+                  - CreateNetworkInterface
+                  - CreateSecurityGroup
+                  - CreateSnapshot
+                  - CreateSnapshots
+                  - CreateVolume
+                  - ImportKeyPair
+                  - RunInstances
+
+  CodexDevelopmentUser:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: ai-quant-lab-codex-development
+      PermissionsBoundary:
+        Ref: CodexDevelopmentBoundary
+      ManagedPolicyArns:
+        - Ref: CodexDevelopmentBoundary
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Purpose
+          Value: development-credential
+
+Outputs:
+  CodexDevelopmentUserArn:
+    Value: !GetAtt CodexDevelopmentUser.Arn
+  CodexDevelopmentUserName:
+    Value: !Ref CodexDevelopmentUser
+  CodexDevelopmentBoundaryArn:
+    Value: !Ref CodexDevelopmentBoundary
