@@ -34,14 +34,14 @@ def build(now, **overrides):
 
 
 class LastCompletedTradingDateTests(unittest.TestCase):
-    def test_takeover_weekend_and_holiday_slots_use_friday(self):
+    def test_takeover_weekend_and_holiday_slots_use_the_last_trading_day(self):
         for now in (taipei(2026, 10, 24, 5, 30), taipei(2026, 10, 24, 14, 30), taipei(2026, 10, 25, 14, 30), taipei(2026, 10, 26, 7, 0)):
             with self.subTest(now=now):
-                self.assertEqual(MODULE.last_completed_trading_date(now).isoformat(), "2026-10-23")
+                self.assertEqual(MODULE.last_completed_trading_date(now).isoformat(), "2026-10-22")
 
     def test_trading_date_completes_only_after_the_day_session_close(self):
-        self.assertEqual(MODULE.last_completed_trading_date(taipei(2026, 10, 27, 6, 0)).isoformat(), "2026-10-23")
-        self.assertEqual(MODULE.last_completed_trading_date(taipei(2026, 10, 27, 13, 44, 59)).isoformat(), "2026-10-23")
+        self.assertEqual(MODULE.last_completed_trading_date(taipei(2026, 10, 27, 6, 0)).isoformat(), "2026-10-22")
+        self.assertEqual(MODULE.last_completed_trading_date(taipei(2026, 10, 27, 13, 44, 59)).isoformat(), "2026-10-22")
         self.assertEqual(MODULE.last_completed_trading_date(taipei(2026, 10, 27, 13, 45)).isoformat(), "2026-10-27")
         # The clock is read in Asia/Taipei even when the caller passes UTC.
         self.assertEqual(MODULE.last_completed_trading_date(datetime(2026, 10, 27, 6, 30, tzinfo=timezone.utc)).isoformat(), "2026-10-27")
@@ -81,7 +81,7 @@ class BuildRequestTests(unittest.TestCase):
         self.assertEqual(body["paper_upgrade_schema_version"], 1)
         self.assertEqual(body["expected_before"], BEFORE)
         self.assertEqual(body["target"], {"release_id": "paper-2026-10-24", "image_digest": IMAGE_NEW})
-        self.assertEqual(body["night_input_date"], "2026-10-23")
+        self.assertEqual(body["night_input_date"], "2026-10-22")
         self.assertEqual(body["issued_at"], "2026-10-24T14:30:12+08:00")
         issued, expires = datetime.fromisoformat(body["issued_at"]), datetime.fromisoformat(body["expires_at"])
         self.assertEqual(expires - issued, timedelta(minutes=30))
@@ -133,7 +133,7 @@ class CommandLineTests(unittest.TestCase):
             summary = json.loads(stdout.getvalue())
             raw = output.read_bytes()
             self.assertEqual(summary["request_sha256"], hashlib.sha256(raw).hexdigest())
-            self.assertEqual(summary["night_input_date"], "2026-10-23")
+            self.assertEqual(summary["night_input_date"], "2026-10-22")
             self.assertIs(summary["offsession_replay"], True)
             self.assertIs(summary["uploaded"], False)
             self.assertIs(summary["transaction_authority"], False)
