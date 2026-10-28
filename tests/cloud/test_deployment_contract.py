@@ -257,6 +257,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
                                    "migrate-daily", "release", "update-selector"])
         self.assertIn('allowedPattern: "^[A-Za-z0-9_.:/=-]{0,8192}$"', template)
         self.assertIn("exec /usr/local/bin/aiql-agent-paper", template)
+        # Acknowledging every pending alert at once would hide anomalies from the Owner: one named file only.
+        self.assertIn("|update-selector|acknowledge-alerts) test -n \"$argument\" || { echo argument_required", template)
         for never in ("stage-live", "refresh-secrets", "install-host-broker", "bootstrap", "complete-recovery",
                       "portfolio-recover", "recover-release", "switch-paper", "run-host-tool", "start paper",
                       "validate-shioaji"):
