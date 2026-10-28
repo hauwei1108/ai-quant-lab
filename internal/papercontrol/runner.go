@@ -36,8 +36,12 @@ type ExecRunner struct{ Files func() []*os.File }
 // inherits; a command's Env is appended to it.
 func processEnvironment() []string { return os.Environ() }
 
+// commandTimeoutCap bounds every command except the one-day Trial session.
+// The Development Tool, Host Tool and Trial QA runs are the longest under it.
+const commandTimeoutCap = 30 * time.Minute
+
 func (r ExecRunner) Run(parent context.Context, c Command) (CommandResult, error) {
-	maximum := 25 * time.Minute
+	maximum := commandTimeoutCap
 	// The retained one-day Trial owns its existing bounded session loop. It
 	// is the sole long-running capability; arbitrary tools keep the short cap.
 	if c.Name == "docker" && len(c.Args) >= 6 && c.Args[0] == "exec" && (c.Args[1] == "aiql-operational" || recoverySHA.MatchString(c.Args[1])) && strings.Join(c.Args[2:6], " ") == "/opt/aiql/bin/entrypoint quant-cloud-runtime paper-day session" {

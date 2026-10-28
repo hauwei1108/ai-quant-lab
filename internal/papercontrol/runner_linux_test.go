@@ -343,3 +343,13 @@ func TestPaperControlLinuxProcessHelper(t *testing.T) {
 		t.Fatal("unknown helper action")
 	}
 }
+
+func TestExecRunnerAcceptsEveryBoundedLongCommandAndNothingLonger(t *testing.T) {
+	for _, timeout := range []time.Duration{developmentToolTimeout, hostToolTimeout, trialQATimeout} {
+		if _, err := (ExecRunner{}).Run(context.Background(), Command{Name: "true", Timeout: timeout}); err != nil {
+			t.Fatalf("timeout %s refused: %v", timeout, err)
+		}
+	}
+	_, err := (ExecRunner{}).Run(context.Background(), Command{Name: "true", Timeout: commandTimeoutCap + time.Second})
+	runnerControlTestWantFailure(t, err, "control_command_invalid")
+}
