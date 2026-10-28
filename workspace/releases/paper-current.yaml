@@ -1,20 +1,19 @@
-# 本機 Paper Release 指標（Owner 2026-10-22 決定「B8 本機版」選擇 10）。每次本機
-# release／migrate 成功後由 Agent 更新並 commit；主機側 workspace/automation/
+# Paper Release 指標。Paper 主機是 AWS 台北的專用 EC2（Owner 2026-10-27 決定，
+# workspace/decisions/2026-10-27-aws-paper-host.md），照本機安裝流程由 Owner 操作。
+# 每次 release／migrate 成功後由 Agent 更新並 commit；主機側 workspace/automation/
 # runtime-control/ 是工作副本，不進 Git。本檔不授予任何權限，也不證明 Paper 正在
 # 執行：實際狀態以主機上 `aiql-agent-paper status` 的結果為準
 # （verification: owner_status_required）。
 #
-# 映像身分是本機建置的 Docker image ID（docker image inspect --format '{{.Id}}'），
-# 不再是 registry digest。installed 為 false 時其餘欄位為 null：AWS 上最後一個
-# Release（paper-go-takeover-20261020-07175ab0，2026-10-20）隨 2026-10-22 的撤除
-# 成為歷史，見 workspace/decisions/2026-10-22-aws-decommission-and-local-paper.md。
+# 映像身分是主機建置的 Docker image ID（docker image inspect --format '{{.Id}}'），
+# 不是 registry digest。installed 為 false 時其餘欄位為 null。
 paper_current_schema_version: 2
-installed: false
-release_id: null
-source_sha: null
+installed: true
+release_id: paper-aws-20261028-7f5d5a57
+source_sha: 7f5d5a57f98ca1d2f8a67893b3ed408380110b66
 runtime_image:
-  image_id: null
-  platform: null
-host_bundle_sha256: null
-installed_at: null
+  image_id: sha256:cc8fd38cd4a01d16aafa3509ff6e1b76e8249bf74d96c940d1bf9ac0cfb08ad1
+  platform: linux/arm64
+host_bundle_sha256: 4914d8ec0649de11e06621cba57cb8f243848facd90a53ccdab4629cde0b7502
+installed_at: "2026-10-28T14:06:52+08:00"
 verification: owner_status_required
