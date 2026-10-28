@@ -1,6 +1,6 @@
 {
   "calendar_id": "taifex-futures-market-calendar",
-  "version": "2026.2",
+  "version": "2026.3",
   "year": 2026,
   "market": "TAIFEX",
   "known_through": "2026-12-31",
@@ -29,6 +29,11 @@
       "date": "2026-07-10",
       "reason": "颱風休市",
       "announced_at": "2026-07-09"
+    },
+    {
+      "date": "2026-10-23",
+      "reason": "颱風休市",
+      "announced_at": "2026-10-22"
     }
   ],
   "sources": [
@@ -41,6 +46,11 @@
       "title": "臺灣期貨交易所－115年7月10日因颱風休市公告",
       "url": "https://www.taifex.com.tw/cht/11/announcement%20?show=m4",
       "published_at": "2026-07-09"
+    },
+    {
+      "title": "臺灣期貨交易所－115年10月23日因薔琵颱風休市公告",
+      "url": "https://www.taifex.com.tw/cht/11/newsDetail?newsType=1&idx=17441",
+      "published_at": "2026-10-22"
     }
   ],
   "runtime_policy": {
