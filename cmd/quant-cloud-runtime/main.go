@@ -82,7 +82,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 		arguments = append([]string{command}, arguments[2:]...)
 	} else if command == "paper-portfolio" {
-		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "flat-proof": true, "ledger": true, "close-session": true, "status": true, "observe-night-session": true, "invalidate-review-source": true, "daily-review": true, "record-night-diagnostic": true}
+		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "flat-proof": true, "ledger": true, "close-session": true, "status": true, "observe-night-session": true, "invalidate-review-source": true, "daily-review": true, "shadow-ledger": true, "resume-strategy": true, "record-night-diagnostic": true}
 		if len(arguments) < 2 || !actions[arguments[1]] {
 			fmt.Fprintln(stderr, "Paper portfolio action is invalid")
 			return 2
@@ -151,7 +151,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	var operationSQLite *operationlog.SQLiteRecorder
 	var operationFailure error
 	operationRecorder := operationlog.Recorder(operationlog.NewJSONRecorder(stderr))
-	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "flat-proof" && dispatchCommand != "ledger" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open" && dispatchCommand != "record-night-diagnostic"
+	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "flat-proof" && dispatchCommand != "ledger" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open" && dispatchCommand != "record-night-diagnostic" && dispatchCommand != "shadow-ledger" && dispatchCommand != "resume-strategy"
 	if (command == "paper-day" && dispatchCommand != "timeline" || logPortfolio) && *environment == cloudruntime.EnvironmentPaper {
 		path := *operationLogPath
 		if path == "" {
@@ -811,12 +811,12 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: receipt.TradingDate, CycleID: decision.CycleID, Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: runtimeNow().In(paperday.Taipei()), Details: map[string]any{"phase": receipt.Phase, "action": receipt.Action, "side": decision.Side, "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version, "rationale": decision.Rationale, "model": "gpt-5.6-sol", "prompt_version": prompt.Version, "prompt_sha256": promptSHA, "decision_sha256": decisionSHA, "input_sha256": receipt.InputSHA256}})
 		}
 		return encode(stdout, stderr, map[string]any{"status": "accepted", "receipt": receipt, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
-	case "observe-night-session", "invalidate-review-source", "daily-review":
-		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *repositoryRoot == "" || *taskContextPath == "" && dispatchCommand != "daily-review" && dispatchCommand != "invalidate-review-source" {
+	case "observe-night-session", "invalidate-review-source", "daily-review", "shadow-ledger", "resume-strategy":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *repositoryRoot == "" || *taskContextPath == "" && dispatchCommand != "daily-review" && dispatchCommand != "invalidate-review-source" && dispatchCommand != "shadow-ledger" && dispatchCommand != "resume-strategy" || dispatchCommand == "shadow-ledger" && *tradingDateValue == "" || dispatchCommand == "resume-strategy" && (*selectionStrategy == "" || *selectionVersion == "") {
 			fmt.Fprintln(stderr, "Portfolio review observation requires active Paper Program and SQLite")
 			return 2
 		}
-		result, reviewErr := runPortfolioReviewCommand(ctx, portfolioReviewCommandConfig{Action: dispatchCommand, RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramPath: *taskContextPath, TradingDate: *tradingDateValue, ResultSHA: *portfolioResultSHA, TargetEventHash: *portfolioSourceEventHash, CorrectionReason: *portfolioCorrectionReason, Now: runtimeNow})
+		result, reviewErr := runPortfolioReviewCommand(ctx, portfolioReviewCommandConfig{Action: dispatchCommand, RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramPath: *taskContextPath, TradingDate: *tradingDateValue, ResultSHA: *portfolioResultSHA, TargetEventHash: *portfolioSourceEventHash, CorrectionReason: *portfolioCorrectionReason, StrategyID: *selectionStrategy, StrategyVersion: *selectionVersion, Now: runtimeNow})
 		if reviewErr != nil {
 			fmt.Fprintln(stderr, "Portfolio review observation failed:", reviewErr)
 			return 1

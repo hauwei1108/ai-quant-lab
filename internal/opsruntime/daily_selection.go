@@ -230,6 +230,13 @@ func (s *Store) VerifyDailyStrategyEligibility(ctx context.Context, root string,
 	if day, err := time.Parse(time.DateOnly, tradingDate); err != nil || day.Format(time.DateOnly) != tradingDate {
 		return ErrConflict
 	}
+	// An auto-suspended strategy version is never eligible, whatever the
+	// snapshot claims; only the Owner's resume record lifts this.
+	if _, suspended, err := s.ActiveStrategySuspension(ctx, profile.Strategy.ID, profile.Strategy.Version); err != nil {
+		return err
+	} else if suspended {
+		return ErrStrategySuspended
+	}
 	if profile.PaperObservation == (agentpaper.PaperObservation{}) {
 		if agentpaper.ValidateProvisionalDailyAdmission(root, profile) != nil {
 			return ErrPaperObservationRequired

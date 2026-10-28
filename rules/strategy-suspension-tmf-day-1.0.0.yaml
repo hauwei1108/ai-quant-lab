@@ -1,0 +1,32 @@
+# Per-strategy auto-disable for the TMF day-session Paper roster.
+# Frozen policy data read by the Runtime daily review; the baseline of each
+# strategy comes from `backtest suspension-baseline --run <admission run>` on
+# the same frozen Development rerun its admission used. Bound by SHA-256 from
+# rules/active-strategy-suspension-policy.yaml; change it only with a new
+# version and a new Paper Release.
+strategy_suspension_policy_schema_version: 1
+policy_id: tmf-day-strategy-suspension
+version: 1.0.0
+status: frozen
+plan: workspace/plans/2026-10-28-paper-portfolio-program.md
+product: TMF
+session: day
+ledger: actual_result_on_entered_days_else_shadow_fill_net_pnl_twd
+rules:
+  max_drawdown:
+    description: suspend when the ledger's peak-to-trough drawdown reaches the backtest maximum drawdown times the multiplier
+    baseline_multiplier: 2.0
+  losing_streak:
+    description: suspend when the trailing run of losing days reaches the backtest's longest losing streak plus the extra losses
+    extra_losses: 3
+suspension_effect: roster_ineligible
+shadow_ledger_continues: true
+resume: owner_only_via_aiql-agent-paper_resume-strategy_or_new_strategy_version
+# One entry per roster strategy version. A strategy without an entry is never
+# suspended automatically; the daily review reports it as baseline_unavailable.
+baselines: []
+selector_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

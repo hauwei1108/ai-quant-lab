@@ -341,7 +341,7 @@ from tools.backtest.lib.full_session_trend_stop import (
     evaluate_tmf_bull_trend_paper,
     validate_tmf_bull_paper_subject,
 )
-from tools.backtest.lib import tmf_paper_candidates
+from tools.backtest.lib import shadow_fill, suspension_baseline, tmf_paper_candidates
 
 SUPPORTED_STRATEGIES.extend(sorted(tmf_paper_candidates.ENGINES))
 RESEARCH_HYPOTHESIS_ENGINES.update(tmf_paper_candidates.ENGINES)
@@ -603,6 +603,7 @@ TAIWAN_LARGE_HOLDER_SHARE_ROOT = (
     / "TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE"
 )
 SESSION_EVIDENCE_ROOT = ROOT / "workspace" / "data" / "market" / "session-evidence"
+SIGNAL_ARTIFACT_ROOT = ROOT / "workspace" / "signals"
 RUN_ROOT = ROOT / "workspace" / "backtests" / "runs"
 VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
 READINESS_ROOT = ROOT / "workspace" / "validation" / "readiness"
@@ -24104,6 +24105,97 @@ def command_signal(args: argparse.Namespace):
     ), 0
 
 
+SHADOW_FILL_STATUSES = ("no_entry", "filled", "blocked", "not_observed", "not_supported")
+
+
+def load_paper_signal_artifact(path_value: str, strategy_id: str, version: str) -> tuple[dict[str, Any], Path, str]:
+    """Read one existing purpose=paper Signal Artifact; it is evidence, never rewritten."""
+    path = Path(path_value)
+    if not path.is_absolute():
+        path = ROOT / path
+    path = path.resolve()
+    try:
+        path.relative_to(SIGNAL_ARTIFACT_ROOT.resolve())
+    except ValueError as exc:
+        raise CliError(4, "shadow_signal_artifact_path_invalid", "Signal Artifact 必須位於 workspace/signals") from exc
+    if not path.is_file():
+        raise CliError(4, "shadow_signal_artifact_missing", "找不到 Signal Artifact")
+    try:
+        artifact = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "shadow_signal_artifact_invalid", "Signal Artifact 格式無效") from exc
+    detail = artifact.get("signal_detail") if isinstance(artifact, dict) else None
+    if (
+        not isinstance(artifact, dict)
+        or artifact.get("schema_version") != "1"
+        or artifact.get("strategy_id") != strategy_id
+        or artifact.get("strategy_version") != version
+        or artifact.get("purpose") != "paper"
+        or artifact.get("data_product") != "TMF"
+        or artifact.get("raw_signal") not in ("long", "short", "flat")
+        or artifact.get("effective_signal") not in ("long", "short", "flat")
+        or artifact.get("portfolio_decision") is not False
+        or artifact.get("risk_approved") is not False
+        or artifact.get("execution_authorized") is not False
+        or not isinstance(detail, dict)
+        or detail.get("as_of") != artifact.get("as_of")
+    ):
+        raise CliError(4, "shadow_signal_artifact_invalid", "Signal Artifact 身分、用途或權限欄位無效")
+    parse_day(artifact.get("as_of"), "Signal Artifact as-of")
+    return artifact, path, file_hash(path)
+
+
+def command_shadow_fill(args: argparse.Namespace):
+    strategy, strategy_path, strategy_hash = load_strategy(args.strategy, args.version)
+    engine_id = strategy_engine_id(strategy, args.strategy)
+    artifact, artifact_path, artifact_hash = load_paper_signal_artifact(args.signal_artifact, args.strategy, args.version)
+    as_of = parse_day(artifact["as_of"], "Signal Artifact as-of")
+    detail = artifact["signal_detail"]
+    side = str(artifact["effective_signal"])
+    evidence = [
+        {"type": "strategy", "path": str(strategy_path), "sha256": strategy_hash},
+        {"type": "paper_signal_artifact", "path": str(artifact_path), "sha256": artifact_hash},
+    ]
+    if side == "flat":
+        reason = str(detail.get("decision_reason") or "signal_not_triggered")
+        gate = artifact.get("regime_gate") if isinstance(artifact.get("regime_gate"), dict) else {}
+        if artifact["raw_signal"] != "flat" and gate.get("passed") is False:
+            reason = "regime_gate:" + str(gate.get("reason") or "unknown")
+        fill = {**shadow_fill.base_record(engine_id), "status": "no_entry", "reason": reason}
+    else:
+        envelope, session_path, session_hash = load_operational_session_evidence(args.session_evidence, product="TMF", as_of=as_of)
+        near = envelope["data"]["contracts"][0]
+        evidence.append({"type": "operational_session_evidence", "path": str(session_path), "sha256": session_hash})
+        binding = detail.get("execution_binding")
+        bound_contract = str(binding.get("contract")) if isinstance(binding, dict) else None
+        if bound_contract is not None and bound_contract != str(near.get("delivery_month")):
+            fill = {**shadow_fill.base_record(engine_id), "status": "not_observed", "reason": "session_contract_mismatch"}
+        else:
+            guard = detail.get("opening_gap_guard")
+            try:
+                fill = shadow_fill.shadow_fill(engine_id=engine_id, day=as_of.isoformat(), side=side, bars=near["bars"], opening_gap_guard=guard if isinstance(guard, dict) else None)
+            except shadow_fill.ShadowFillError as exc:
+                raise CliError(4, "shadow_fill_" + exc.code, exc.message) from exc
+        fill["session_evidence_sha256"] = session_hash
+        fill["near_contract"] = near.get("code")
+        fill["near_contract_delivery_month"] = near.get("delivery_month")
+        fill["execution_contract"] = bound_contract
+    return output(
+        "shadow-fill",
+        data={
+            "engine_version": ENGINE_VERSION, "engine_id": engine_id, "strategy_id": args.strategy, "strategy_version": args.version,
+            "as_of": as_of.isoformat(), "signal_id": artifact.get("signal_id"), "signal_artifact_sha256": artifact_hash,
+            "raw_signal": artifact["raw_signal"], "effective_signal": side, "fill": fill,
+            "portfolio_decision": False, "risk_approved": False, "execution_authorized": False, "order_effect": "none", "lifecycle_effect": "none",
+        },
+        evidence=evidence,
+        warnings=[
+            "影子成交只是回測成交程式在營運 Session Evidence 上的事後模擬，不是 Paper 或 Live 成交",
+            "本命令不選策略、不配置資金、不下單，也不改變任何 Signal Artifact",
+        ],
+    ), 0
+
+
 def command_run(args: argparse.Namespace):
     (
         strategy,
@@ -25608,6 +25700,34 @@ def command_result(args: argparse.Namespace):
     return output(
         "result",
         data=value,
+        evidence=[{"type": "backtest_run", "path": str(path), "sha256": file_hash(path)}],
+    ), 0
+
+
+def command_suspension_baseline(args: argparse.Namespace):
+    if not re.fullmatch(r"bt-[a-f0-9]{20}", args.run):
+        raise CliError(2, "artifact_id_invalid", "Backtest Run ID 格式無效")
+    value, path = load_run(args.run)
+    try:
+        baseline = suspension_baseline.summarize(value)
+    except suspension_baseline.SuspensionBaselineError as exc:
+        raise CliError(4, exc.code, exc.message) from exc
+    return output(
+        "suspension-baseline",
+        data={
+            "run_id": args.run,
+            "strategy_id": value.get("strategy_id"),
+            "strategy_version": value.get("strategy_version"),
+            "engine_id": value.get("engine_id"),
+            "data_product": value.get("data_product"),
+            "artifact_sha256": file_hash(path),
+            "baseline": baseline,
+            "selector_effect": "none",
+            "paper_effect": "none",
+            "risk_effect": "none",
+            "broker_effect": "none",
+            "live_effect": "none",
+        },
         evidence=[{"type": "backtest_run", "path": str(path), "sha256": file_hash(path)}],
     ), 0
 
@@ -28283,12 +28403,21 @@ def build_parser():
     signal.add_argument("--allow-prospective-as-of", action="store_true")
     signal.add_argument("--session-evidence")
     signal.set_defaults(handler=command_signal, label="signal")
+    shadow = commands.add_parser("shadow-fill")
+    shadow.add_argument("--strategy", required=True)
+    shadow.add_argument("--version", required=True)
+    shadow.add_argument("--signal-artifact", required=True)
+    shadow.add_argument("--session-evidence", required=True)
+    shadow.set_defaults(handler=command_shadow_fill, label="shadow-fill")
     result = commands.add_parser("result")
     result.add_argument("--run", required=True)
     result.set_defaults(handler=command_result, label="result")
     exit_reasons = commands.add_parser("exit-reasons")
     exit_reasons.add_argument("--run", required=True)
     exit_reasons.set_defaults(handler=command_exit_reasons, label="exit-reasons")
+    suspension = commands.add_parser("suspension-baseline")
+    suspension.add_argument("--run", required=True)
+    suspension.set_defaults(handler=command_suspension_baseline, label="suspension-baseline")
     export = commands.add_parser("export")
     export.add_argument("--run", required=True)
     export.add_argument("--chunk", required=True, type=int)

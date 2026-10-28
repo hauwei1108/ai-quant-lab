@@ -215,10 +215,17 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 		for _, profile := range contextValue.DailyStrategies() {
 			candidate := agentpaper.DailyCandidate{DailyStrategy: profile, Eligible: true}
 			if proofErr := store.VerifyDailyStrategyEligibility(ctx, config.RepositoryRoot, profile, snapshot.TradingDate); proofErr != nil {
-				if !errors.Is(proofErr, opsruntime.ErrPaperObservationRequired) {
+				switch {
+				case errors.Is(proofErr, opsruntime.ErrStrategySuspended):
+					// A strategy the daily review auto-suspended stays on the
+					// roster for its shadow ledger but cannot be selected
+					// until the Owner resumes it.
+					candidate.Eligible, candidate.Reason = false, "auto_suspended"
+				case errors.Is(proofErr, opsruntime.ErrPaperObservationRequired):
+					candidate.Eligible, candidate.Reason = false, "paper_observation_missing"
+				default:
 					return agentpaper.InputSnapshot{}, "", proofErr
 				}
-				candidate.Eligible, candidate.Reason = false, "paper_observation_missing"
 			}
 			if !agentpaper.CandidateMarketDataAvailable(profile, failed) {
 				candidate.Eligible, candidate.Reason = false, "market_data_unavailable"
