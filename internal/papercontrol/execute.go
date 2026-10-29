@@ -546,8 +546,16 @@ func (c *Controller) Safety(ctx context.Context) (Outcome, error) {
 		_ = c.markRuntimeUnknown(intent, "service_killed")
 		gateErr = fail("runtime_command_terminal_unknown")
 	}
+	// Without a readable daily Context, the program that owns the stored
+	// ledger still flattens every held lot; the Gate then stays and trading
+	// stays paused because nothing can reopen the schedule.
+	ledgerOwned := false
 	if _, err := c.programPath(); err != nil {
-		return c.safetyWithoutActiveProgram(ctx, gateErr)
+		path, _, found, ledgerErr := c.ledgerProgram(ctx)
+		if ledgerErr != nil || !found {
+			return c.safetyWithoutActiveProgram(ctx, gateErr)
+		}
+		c.recovery.program, ledgerOwned = path, true
 	}
 	session := "day"
 	clock := c.now().Format("15:04")
@@ -573,6 +581,20 @@ func (c *Controller) Safety(ctx context.Context) (Outcome, error) {
 	}
 	if err == nil {
 		err = reconcileErr
+	}
+	if err == nil && ledgerOwned {
+		out.Session, out.TradingDate = session, day
+		if pauseErr := c.Pause(context.WithoutCancel(ctx), false); pauseErr != nil {
+			_ = c.markUnsafe()
+			out.Status, out.Reason = "safety_pending", safeReason(pauseErr, "safety_failed")
+			return out, pauseErr
+		}
+		if gateErr != nil {
+			out.Status, out.Reason = "safety_pending", safeReason(gateErr, "safety_failed")
+			return out, gateErr
+		}
+		out.Status, out.Reason = "safety_verified_paused", "active_program_unavailable"
+		return out, nil
 	}
 	if err == nil {
 		err = gateErr

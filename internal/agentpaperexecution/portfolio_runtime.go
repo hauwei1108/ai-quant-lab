@@ -70,6 +70,10 @@ type PortfolioRiskPoll struct {
 	Calendar        *tradingcalendar.Calendar
 	LastCheckAt     time.Time
 	CloseByPosition map[string]PortfolioLaneClose
+	// OffsetExitByOrder lets a stopped offset day lot leave by its own order
+	// while its partners keep their exposure. The caller sets it only with the
+	// active (not risk-reducing) program; otherwise the pair closes together.
+	OffsetExitByOrder bool
 }
 
 // PortfolioDayLeg is one strategy's day-lane intent: its program slot names
@@ -421,7 +425,7 @@ func (r *PortfolioRuntime) CloseDay(ctx context.Context, input PortfolioDayClose
 		if attempts > 2*multidaypaper.MaximumDayPositions {
 			return runtimeResult("close_pending", ledger, false), ErrBrokerStateUnknown
 		}
-		ledger, err = r.retireOneDayStep(ctx, ledger, input.Closes, nil, input.Reason)
+		ledger, err = r.retireOneDayStep(ctx, ledger, input.Closes, nil, input.Reason, false)
 		if err != nil {
 			return runtimeResult("close_pending", ledger, false), err
 		}
@@ -431,9 +435,13 @@ func (r *PortfolioRuntime) CloseDay(ctx context.Context, input PortfolioDayClose
 
 // retireOneDayStep removes at least one day lot. When target is nil it picks
 // any lot; otherwise it retires that lot. A lot on the account's net side
-// closes by its own order; an offset lot closes virtually with the first
-// partner on the other side, which is then recorded as offset_partner_exit.
-func (r *PortfolioRuntime) retireOneDayStep(ctx context.Context, ledger opsruntime.PortfolioLedger, closes map[string]PortfolioLaneClose, target *multidaypaper.Position, reason string) (opsruntime.PortfolioLedger, error) {
+// closes by its own order. A targeted offset lot (its own stop or limit)
+// leaves alone by its own order when offsetByOrder is set and Risk accepts
+// the extra account contract, so its partners keep holding under their own
+// rules. Otherwise, and always when flattening, an offset lot closes
+// virtually with the first partner on the other side; a partner released by
+// a targeted lot is recorded as offset_partner_exit.
+func (r *PortfolioRuntime) retireOneDayStep(ctx context.Context, ledger opsruntime.PortfolioLedger, closes map[string]PortfolioLaneClose, target *multidaypaper.Position, reason string, offsetByOrder bool) (opsruntime.PortfolioLedger, error) {
 	book := ledger.State.Book()
 	net := book.NetByContract()
 	candidate := target
@@ -468,6 +476,33 @@ func (r *PortfolioRuntime) retireOneDayStep(ctx context.Context, ledger opsrunti
 	partner := offsetPartner(book, *candidate)
 	if partner == nil || candidate.Lane != multidaypaper.DayLane {
 		return ledger, ErrInvalidRequest
+	}
+	if target != nil && offsetByOrder {
+		close, ok := closes[candidate.PositionID]
+		if !ok || close.ClientOrderID == "" || close.Risk.ClosePositionID != candidate.PositionID || close.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectClose {
+			return ledger, ErrInvalidRequest
+		}
+		close.Risk.OffsetExit = true
+		executed, err := r.caller.Execute(ctx, close.ClientOrderID, reason, close.Risk)
+		switch {
+		case err != nil:
+			return executed.Ledger, err
+		case executed.State == "filled" && executed.Ledger.Pending == nil:
+			return executed.Ledger, nil
+		case executed.State != "rejected":
+			return executed.Ledger, ErrBrokerStateUnknown
+		}
+		// Risk refused the extra account contract: the stopped lot still
+		// leaves now, together with a partner, with no Broker order.
+		ledger = executed.Ledger
+		book = ledger.State.Book()
+		if _, held := book.Position(candidate.PositionID); !held {
+			return ledger, ErrBrokerStateUnknown
+		}
+		partner = offsetPartner(book, *candidate)
+		if partner == nil {
+			return ledger, ErrBrokerStateUnknown
+		}
 	}
 	partnerReason := reason
 	if target != nil {
@@ -644,7 +679,7 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 		if stops[positionID] || losses[positionID] >= held.PlannedLossTWD {
 			reason = "protective_stop"
 		}
-		updated, retireErr := r.retireOneDayOrMultiDay(ctx, ledger, input.CloseByPosition, held, reason)
+		updated, retireErr := r.retireOneDayOrMultiDay(ctx, ledger, input.CloseByPosition, held, reason, input.OffsetExitByOrder)
 		if retireErr != nil {
 			return PortfolioPollResult{Decision: decision, Runtime: runtimeResult("close_required", updated, false)}, retireErr
 		}
@@ -653,9 +688,9 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 	return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, nil
 }
 
-func (r *PortfolioRuntime) retireOneDayOrMultiDay(ctx context.Context, ledger opsruntime.PortfolioLedger, closes map[string]PortfolioLaneClose, held multidaypaper.Position, reason string) (opsruntime.PortfolioLedger, error) {
+func (r *PortfolioRuntime) retireOneDayOrMultiDay(ctx context.Context, ledger opsruntime.PortfolioLedger, closes map[string]PortfolioLaneClose, held multidaypaper.Position, reason string, offsetByOrder bool) (opsruntime.PortfolioLedger, error) {
 	if held.Lane == multidaypaper.DayLane {
-		return r.retireOneDayStep(ctx, ledger, closes, &held, reason)
+		return r.retireOneDayStep(ctx, ledger, closes, &held, reason, offsetByOrder)
 	}
 	close, ok := closes[held.PositionID]
 	if !ok || close.ClientOrderID == "" || close.Risk.ClosePositionID != held.PositionID || close.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectClose {

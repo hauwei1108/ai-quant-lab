@@ -244,6 +244,9 @@ func (f *recoveryFixture) run(ctx context.Context, c Command) (CommandResult, er
 		}
 		return recoveryTestObject(recoveryObject{"status": "reconciled", "day_lane_flat": true, "multi_day_held": false, "pending_order": false, "simulation": true, "live_effect": "none"}), nil
 	}
+	if strings.Contains(text, "paper-portfolio ledger-program") {
+		return recoveryTestObject(recoveryObject{"status": "not_initialized", "transaction_authority": false, "simulation": true, "live_effect": "none"}), nil
+	}
 	f.t.Fatalf("unexpected command %s", text)
 	return CommandResult{}, nil
 }

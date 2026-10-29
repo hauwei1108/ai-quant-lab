@@ -174,3 +174,35 @@ func manualCloseAllCLILateFill(t *testing.T) {
 		t.Fatal("late fill was resubmitted or not fully reconciled")
 	}
 }
+
+func TestPortfolioLedgerProgramFindsTheExactOwner(t *testing.T) {
+	f := newLifecycleFixture(t, agentpaperexecution.Buy)
+	t.Setenv("AIQL_IMAGE_DIGEST", f.config.RunningImageDigest)
+	now := func() time.Time { return f.at }
+	if value, err := portfolioLedgerProgram(f.ctx, f.root, f.config.DBPath, now); err != nil || value["status"] != "not_initialized" {
+		t.Fatal(value, err)
+	}
+	f.cli(t, "open", 0)
+	raw, err := os.ReadFile(f.config.ProgramContextPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned := filepath.Join(f.root, "workspace/automation/runtime-control/contexts/portfolio-rehearsal-batch-portfolio-program.json")
+	if _, err = portfolioLedgerProgram(f.ctx, f.root, f.config.DBPath, now); err == nil {
+		t.Fatal("a missing owner program was accepted")
+	}
+	if err = os.WriteFile(owned, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	value, err := portfolioLedgerProgram(f.ctx, f.root, f.config.DBPath, now)
+	sha := sha256.Sum256(raw)
+	if err != nil || value["status"] != "observed" || value["release_id"] != "portfolio-rehearsal-batch" || value["program_sha256"] != hex.EncodeToString(sha[:]) || value["risk_reducing_only"] != true || value["transaction_authority"] != false {
+		t.Fatal(value, err)
+	}
+	if err = os.WriteFile(owned, append(raw, ' '), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = portfolioLedgerProgram(f.ctx, f.root, f.config.DBPath, now); err == nil {
+		t.Fatal("a changed program was accepted as the ledger owner")
+	}
+}

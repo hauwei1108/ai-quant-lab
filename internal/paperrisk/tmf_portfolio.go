@@ -25,6 +25,11 @@ type TMFPortfolioRequest struct {
 	Limits          multidaypaper.PortfolioLimits
 	Opening         multidaypaper.OpenRequest
 	ClosePositionID string
+	// OffsetExit lets a Close order retire a day lot that another strategy
+	// offsets. The order then adds one contract to the account, so Risk
+	// checks it like new exposure; the runtime sets it only outside the
+	// risk-reducing scope.
+	OffsetExit bool
 }
 
 func EvaluateTMFPortfolio(ctx context.Context, request TMFPortfolioRequest) (Decision, error) {
@@ -35,12 +40,24 @@ func EvaluateTMFPortfolio(ctx context.Context, request TMFPortfolioRequest) (Dec
 	}
 	if base.Order.PositionEffect == PositionEffectClose {
 		owned, held := request.Book.Position(request.ClosePositionID)
-		// A Close order only retires a lot on the account's net side. A lot that
-		// another strategy offsets is closed virtually with its partner instead.
-		if !held || request.ClosePositionID == "" || base.Order.ContractID != owned.ContractID || string(base.Proposal.StrategyID) != owned.StrategyID || string(base.Proposal.StrategyVersion) != owned.StrategyVersion || base.Order.Quantity != 1 || bookNet[owned.ContractID]*owned.Exposure() <= 0 || (owned.Side == multidaypaper.Long && base.Order.Side != OrderSideSell) || (owned.Side == multidaypaper.Short && base.Order.Side != OrderSideBuy) {
+		if !held || request.ClosePositionID == "" || base.Order.ContractID != owned.ContractID || string(base.Proposal.StrategyID) != owned.StrategyID || string(base.Proposal.StrategyVersion) != owned.StrategyVersion || base.Order.Quantity != 1 || (owned.Side == multidaypaper.Long && base.Order.Side != OrderSideSell) || (owned.Side == multidaypaper.Short && base.Order.Side != OrderSideBuy) {
 			return decision(ReasonCloseExposureMissing, base.Evidence), nil
 		}
-		return evaluateTMFPolicy(ctx, base, limits.MaximumAccountContracts, 0)
+		if bookNet[owned.ContractID]*owned.Exposure() > 0 {
+			return evaluateTMFPolicy(ctx, base, limits.MaximumAccountContracts, 0)
+		}
+		// An offset lot leaving by its own order moves the account to the
+		// remaining strategies' net, one contract further from flat. It is
+		// allowed only as an explicit offset exit of a day lot, and only when
+		// the account could take that contract as new exposure; otherwise the
+		// pair closes virtually together.
+		if !request.OffsetExit || owned.Lane != multidaypaper.DayLane {
+			return decision(ReasonCloseExposureMissing, base.Evidence), nil
+		}
+		return evaluateTMFOffsetExit(ctx, base, limits.MaximumAccountContracts)
+	}
+	if request.OffsetExit {
+		return decision(ReasonInvalidPositionEffect, base.Evidence), nil
 	}
 	opening := request.Opening
 	if !validPortfolioOpening(request) {

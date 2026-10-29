@@ -201,3 +201,47 @@ func TestVirtualOpenPassesPolicyAndCountsEveryLotsPlannedLoss(t *testing.T) {
 		t.Fatalf("virtual lots bypassed the daily new-risk stop: %+v", denied)
 	}
 }
+
+// Owner decision 2026-10-29: a stopped offset lot may leave by its own order
+// while its partner keeps holding. That order adds one account contract, so
+// Risk allows it only as an explicit day-lot offset exit that the account
+// could take as new exposure.
+func TestOffsetExitIsExplicitDayOnlyAndCheckedLikeNewExposure(t *testing.T) {
+	at := portfolioRequest().Risk.EvaluatedAt
+	pair := multidaypaper.Book{Day: []multidaypaper.Position{dayLot("a", multidaypaper.Long, at), dayLot("b", multidaypaper.Short, at)}}
+	exit := func(book multidaypaper.Book) TMFPortfolioRequest {
+		request := fourLotRequest("b", multidaypaper.Short, book)
+		request.Risk.Order.PositionEffect, request.Risk.Order.Side, request.ClosePositionID, request.OffsetExit = PositionEffectClose, OrderSideBuy, "pos-b", true
+		return request
+	}
+	if allowed, err := EvaluateTMFPortfolio(context.Background(), exit(pair)); err != nil || !allowed.Allowed() {
+		t.Fatalf("explicit offset exit was rejected: %+v %v", allowed, err)
+	}
+	for name, mutate := range map[string]func(*TMFPortfolioRequest){
+		"not_explicit":       func(r *TMFPortfolioRequest) { r.OffsetExit = false },
+		"wrong_side":         func(r *TMFPortfolioRequest) { r.Risk.Order.Side = OrderSideSell },
+		"two_contracts":      func(r *TMFPortfolioRequest) { r.Risk.Order.Quantity = 2 },
+		"new_risk_blocked":   func(r *TMFPortfolioRequest) { r.Risk.Snapshot.DailyRealizedPNLTWD = -10_000 },
+		"forced_pause":       func(r *TMFPortfolioRequest) { r.Risk.Snapshot.DailyRealizedPNLTWD = -15_000 },
+		"account_limit":      func(r *TMFPortfolioRequest) { r.Risk.Snapshot.CurrentTotalContracts = 5 },
+		"margin":             func(r *TMFPortfolioRequest) { r.Risk.Snapshot.AvailableMarginTWD = r.Risk.Snapshot.EquityTWD * 0.55 },
+		"night_session":      func(r *TMFPortfolioRequest) { r.Risk.Order.Session = TMFTradingSessionNight },
+		"other_strategy_lot": func(r *TMFPortfolioRequest) { r.ClosePositionID = "pos-a" },
+	} {
+		request := exit(pair)
+		mutate(&request)
+		if denied, _ := EvaluateTMFPortfolio(context.Background(), request); denied.Allowed() {
+			t.Errorf("%s: offset exit was authorized", name)
+		}
+	}
+	multi := dayLot("b", multidaypaper.Short, at)
+	multi.Lane, multi.MaximumHoldingDays = multidaypaper.MultiDayLane, 5
+	if denied, _ := EvaluateTMFPortfolio(context.Background(), exit(multidaypaper.Book{Day: []multidaypaper.Position{dayLot("a", multidaypaper.Long, at)}, MultiDay: &multi})); denied.Allowed() {
+		t.Fatal("a multi-day lot left by an account-increasing order")
+	}
+	opening := fourLotRequest("c", multidaypaper.Long, pair)
+	opening.OffsetExit = true
+	if denied, _ := EvaluateTMFPortfolio(context.Background(), opening); denied.Allowed() {
+		t.Fatal("an opening order carried the offset exit flag")
+	}
+}

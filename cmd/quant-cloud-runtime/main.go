@@ -82,7 +82,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 		arguments = append([]string{command}, arguments[2:]...)
 	} else if command == "paper-portfolio" {
-		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "flat-proof": true, "ledger": true, "close-session": true, "status": true, "observe-night-session": true, "invalidate-review-source": true, "daily-review": true, "shadow-ledger": true, "resume-strategy": true, "record-night-diagnostic": true}
+		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "flat-proof": true, "ledger": true, "ledger-program": true, "close-session": true, "status": true, "observe-night-session": true, "invalidate-review-source": true, "daily-review": true, "shadow-ledger": true, "resume-strategy": true, "record-night-diagnostic": true}
 		if len(arguments) < 2 || !actions[arguments[1]] {
 			fmt.Fprintln(stderr, "Paper portfolio action is invalid")
 			return 2
@@ -151,7 +151,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	var operationSQLite *operationlog.SQLiteRecorder
 	var operationFailure error
 	operationRecorder := operationlog.Recorder(operationlog.NewJSONRecorder(stderr))
-	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "flat-proof" && dispatchCommand != "ledger" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open" && dispatchCommand != "record-night-diagnostic" && dispatchCommand != "shadow-ledger" && dispatchCommand != "resume-strategy"
+	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "flat-proof" && dispatchCommand != "ledger" && dispatchCommand != "ledger-program" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open" && dispatchCommand != "record-night-diagnostic" && dispatchCommand != "shadow-ledger" && dispatchCommand != "resume-strategy"
 	if (command == "paper-day" && dispatchCommand != "timeline" || logPortfolio) && *environment == cloudruntime.EnvironmentPaper {
 		path := *operationLogPath
 		if path == "" {
@@ -359,6 +359,17 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		if err != nil {
 			operationFailure = err
 			fmt.Fprintln(stderr, "Portfolio ledger unavailable")
+			return 1
+		}
+		return encode(stdout, stderr, result)
+	case "ledger-program":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *dbPath == "" || *taskContextPath != "" || *initializeIfMissing {
+			return 2
+		}
+		result, err := portfolioLedgerProgram(ctx, *repositoryRoot, *dbPath, runtimeNow)
+		if err != nil {
+			operationFailure = err
+			fmt.Fprintln(stderr, "Portfolio ledger program unavailable")
 			return 1
 		}
 		return encode(stdout, stderr, result)

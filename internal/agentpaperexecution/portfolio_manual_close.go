@@ -73,9 +73,9 @@ func (r *PortfolioRuntime) CloseAll(ctx context.Context, input PortfolioManualCl
 			return runtimeResult("close_pending", ledger, false), ErrBrokerStateUnknown
 		}
 		if len(book.Day) > 0 {
-			updated, retireErr = r.retireOneDayStep(ctx, ledger, closes, nil, "safety_flatten")
+			updated, retireErr = r.retireOneDayStep(ctx, ledger, closes, nil, "safety_flatten", false)
 		} else {
-			updated, retireErr = r.retireOneDayOrMultiDay(ctx, ledger, closes, *book.MultiDay, "safety_flatten")
+			updated, retireErr = r.retireOneDayOrMultiDay(ctx, ledger, closes, *book.MultiDay, "safety_flatten", false)
 		}
 		if retireErr != nil {
 			// Preserve the last known exposure on a failed Broker observation;

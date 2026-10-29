@@ -145,6 +145,30 @@ func (s *Store) PortfolioLedger(ctx context.Context) (PortfolioLedger, bool, err
 	return readPortfolioLedger(ctx, s.db)
 }
 
+// PortfolioLedgerOwner names the Release and the program SHA that wrote the
+// latest ledger revision. Safety uses it to find the risk-reducing program
+// that owns held lots when the Host's daily Context cannot be read.
+func (s *Store) PortfolioLedgerOwner(ctx context.Context) (releaseID, programSHA256 string, found bool, err error) {
+	if s == nil {
+		return "", "", false, ErrConflict
+	}
+	var raw string
+	err = s.db.QueryRowContext(ctx, "SELECT release_id, payload_json FROM runtime_events WHERE event_type=? AND schedule_id=? ORDER BY event_sequence DESC LIMIT 1", portfolioLedgerEvent, portfolioLedgerKey).Scan(&releaseID, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, err
+	}
+	var payload struct {
+		SourceSHA256 string `json:"source_sha256"`
+	}
+	if json.Unmarshal([]byte(raw), &payload) != nil || !validIdentifier(releaseID) || !sha256Pattern.MatchString(payload.SourceSHA256) {
+		return "", "", false, ErrConflict
+	}
+	return releaseID, payload.SourceSHA256, true, nil
+}
+
 // VerifyPortfolioRelease prevents a command from creating Broker capability
 // before the canonical control plane has activated the exact release ID.
 func (s *Store) VerifyPortfolioRelease(ctx context.Context, releaseID string) error {
@@ -268,11 +292,12 @@ func validPortfolioIntent(state multidaypaper.Ledger, intent PortfolioOrderInten
 		if intent.StopPricePoints != 0 || intent.Opening.PositionID != "" || intent.CloseReason == "" {
 			return false
 		}
-		// A Close order retires one lot on the account's net side; an offset
-		// lot is closed virtually with its partner instead.
+		// A Close order retires one lot. A multi-day lot must be on the
+		// account's net side; a day lot may also be an offset lot leaving by
+		// its own order (a Risk-authorized offset exit).
 		book := state.Book()
 		held, ok := book.Position(intent.PositionID)
-		return ok && held.Lane == intent.Lane && book.NetByContract()[held.ContractID]*held.Exposure() > 0
+		return ok && held.Lane == intent.Lane && (held.Lane == multidaypaper.DayLane || book.NetByContract()[held.ContractID]*held.Exposure() > 0)
 	default:
 		return false
 	}

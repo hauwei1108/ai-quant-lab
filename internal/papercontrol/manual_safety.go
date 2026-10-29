@@ -276,8 +276,17 @@ func (c *Controller) ManualSafeClose(ctx context.Context) (out ManualSafeCloseRe
 	}
 	_ = c.ensureSafetyBroker(ctx)
 	var closeErr error
+	programSHA := ""
 	if scopeErr == nil && scope.programContainer != "" {
-		c.recovery.program = scope.programContainer
+		c.recovery.program, programSHA = scope.programContainer, recoveryHash(scope.program.raw)
+	} else if !scope.trial {
+		// An unreadable daily Context still leaves the ledger's own program
+		// to flatten every held lot; scopeErr keeps the result unsafe.
+		if path, sha, found, err := c.ledgerProgram(ctx); err == nil && found {
+			c.recovery.program, programSHA = path, sha
+		}
+	}
+	if programSHA != "" {
 		session := "day"
 		if clock := c.now().Format("15:04"); clock >= "15:00" || clock < "05:00" {
 			session = "night"
@@ -288,7 +297,7 @@ func (c *Controller) ManualSafeClose(ctx context.Context) (out ManualSafeCloseRe
 		}
 		var closed recoveryObject
 		closed, closeErr = c.recovery.runtime(ctx, "close-all", "--session", session, "--trading-date", day)
-		if closeErr == nil && (closed["status"] != "portfolio_flat" || closed["all_lanes_flat"] != true || closed["day_lane_flat"] != true || closed["multi_day_held"] != false || closed["pending_order"] != false || closed["risk_reducing_only"] != true || closed["simulation"] != true || closed["live_effect"] != "none" || closed["program_sha256"] != recoveryHash(scope.program.raw)) {
+		if closeErr == nil && (closed["status"] != "portfolio_flat" || closed["all_lanes_flat"] != true || closed["day_lane_flat"] != true || closed["multi_day_held"] != false || closed["pending_order"] != false || closed["risk_reducing_only"] != true || closed["simulation"] != true || closed["live_effect"] != "none" || closed["program_sha256"] != programSHA) {
 			closeErr = fail("manual_close_terminal_unverified")
 		}
 	} else {
