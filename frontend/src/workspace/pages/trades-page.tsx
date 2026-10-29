@@ -17,10 +17,11 @@ const tradesPerPage = 20;
 // missing. The newest trade is selected first. Both end at the bottom of the window.
 // The selected trade's day is read again every minute only when it is today; an
 // earlier day is read again on ↻.
-export function TradesPage({ today, refreshNonce, manualNonce }: { today: string; refreshNonce: number; manualNonce: number }) {
+// A strategy in the address (#/trades/<id>, from the Dashboard page) starts the filter on it.
+export function TradesPage({ initialStrategy = "", today, refreshNonce, manualNonce }: { initialStrategy?: string; today: string; refreshNonce: number; manualNonce: number }) {
   const [range, setRange] = useState<HistoryRange>("all");
-  const [strategy, setStrategy] = useState("");
-  const [applied, setApplied] = useState<{ range: HistoryRange; strategy: string }>({ range: "all", strategy: "" });
+  const [strategy, setStrategy] = useState(initialStrategy);
+  const [applied, setApplied] = useState<{ range: HistoryRange; strategy: string }>({ range: "all", strategy: initialStrategy });
   const state = useTradesData(applied.range, applied.strategy, refreshNonce);
   const data = state.data;
   const trades = data?.trades ?? [];

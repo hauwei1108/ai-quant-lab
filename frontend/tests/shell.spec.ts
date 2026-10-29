@@ -32,9 +32,9 @@ test("only the active route's page is mounted", async ({ page }) => {
   await page.goto("/?scenario=completed");
   await expect(page.locator("[data-page]")).toHaveCount(1);
   await expect(page.locator('[data-page="home"]')).toBeVisible();
-  // The navbar has exactly the five FreqUI-style text links.
-  await expect(nav(page).getByRole("link")).toHaveText(["交易", "績效", "交易紀錄", "策略", "日誌"], { useInnerText: true });
-  for (const [name, route] of [["績效", "performance"], ["交易紀錄", "trades"], ["策略", "strategies"], ["日誌", "logs"], ["交易", "home"]]) {
+  // The navbar has exactly the six FreqUI-style text links.
+  await expect(nav(page).getByRole("link")).toHaveText(["交易", "儀表板", "績效", "交易紀錄", "策略", "日誌"], { useInnerText: true });
+  for (const [name, route] of [["儀表板", "dashboard"], ["績效", "performance"], ["交易紀錄", "trades"], ["策略", "strategies"], ["日誌", "logs"], ["交易", "home"]]) {
     await navLink(page, name).click();
     await expect(page.locator("[data-page]")).toHaveCount(1);
     await expect(page.locator(`[data-page="${route}"]`)).toBeVisible();
@@ -345,7 +345,7 @@ test("the navbar pill keeps event time and read time apart, and its Runtime part
   await expect(page).toHaveTitle("AI Quant Lab");
 });
 
-test("phones get a short top bar and a fixed bottom bar for the five routes", async ({ page }) => {
+test("phones get a short top bar and a fixed bottom bar for the six routes", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?scenario=holding");
   await expect(page.getByText("PAPER · SIMULATION")).toBeVisible();
@@ -358,8 +358,8 @@ test("phones get a short top bar and a fixed bottom bar for the five routes", as
   expect(await bar.evaluate(element => getComputedStyle(element).position)).toBe("fixed");
   const box = await bar.boundingBox();
   expect(Math.round(box!.y + box!.height)).toBe(844);
-  // Phones show the short label of 交易紀錄 under its icon.
-  await expect(bar.getByRole("link")).toHaveText(["交易", "績效", "紀錄", "策略", "日誌"], { useInnerText: true });
+  // Phones show the short labels of 儀表板 and 交易紀錄 under their icons.
+  await expect(bar.getByRole("link")).toHaveText(["交易", "儀表", "績效", "紀錄", "策略", "日誌"], { useInnerText: true });
   await bar.getByRole("link", { name: "紀錄", exact: true }).click();
   await expect(page.locator('[data-page="trades"]')).toBeVisible();
   // ≡ holds the full status, settings and logout.
@@ -417,7 +417,7 @@ test("on laptop widths the navbar keeps one row; what does not fit moves into th
     await expect(page.locator("#page-home #notice")).toContainText("頁面讀取");
     expect(Math.round((await page.locator(".navbar").boundingBox())!.height), String(width)).toBe(50);
     expect(await noHorizontalScroll(page), String(width)).toBe(true);
-    // The badge, the five links, the pill's state and read time, ↻ and AQ are always in the row.
+    // The badge, the six links, the pill's state and read time, ↻ and AQ are always in the row.
     for (const locator of [page.locator(".mode-badge"), nav(page), pill(page).locator(".pill-label"), pill(page).locator(".pill-read"), page.locator("#refresh"), page.locator("#account-menu-button")]) {
       await expect(locator).toBeInViewport();
     }

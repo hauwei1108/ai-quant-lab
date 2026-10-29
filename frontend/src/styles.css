@@ -42,6 +42,13 @@
   --chart-band-night: rgba(255, 255, 255, .07);
   --chart-holding: rgba(43, 179, 200, .075);
   --chart-zoom: rgba(43, 179, 200, .18);
+  /* One colour per strategy on the Dashboard page (FreqUI's per-bot colours); never red or green, which are P&L. */
+  --series-1: #4d8dff;
+  --series-2: #e0a526;
+  --series-3: #c05cff;
+  --series-4: #2bb3c8;
+  --series-5: #9aa5ff;
+  --series-6: #c9b458;
   --font-sans: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
   /* Layout: the sticky navbar, the phone and tablet bottom bar, and the page margin. */
@@ -76,6 +83,12 @@
   --chart-band-night: rgba(0, 0, 0, .06);
   --chart-holding: rgba(0, 120, 140, .06);
   --chart-zoom: rgba(0, 120, 140, .14);
+  --series-1: #0066ff;
+  --series-2: #9a6700;
+  --series-3: #9b00e8;
+  --series-4: #00788c;
+  --series-5: #4b55c8;
+  --series-6: #6f6420;
 }
 
 * { box-sizing: border-box; }
@@ -536,7 +549,7 @@ input:hover, select:hover { border-color: var(--accent); }
   .wide-only { display: none !important; }
   body { padding-bottom: calc(var(--bottom-bar-h) + env(safe-area-inset-bottom)); }
   .navbar { gap: 8px; padding: 0 10px; }
-  .navbar-nav { position: fixed; z-index: 25; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; padding: 2px 0 env(safe-area-inset-bottom); border-top: 1px solid rgba(255, 255, 255, .25); background: var(--nav-bg); }
+  .navbar-nav { position: fixed; z-index: 25; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; padding: 2px 0 env(safe-area-inset-bottom); border-top: 1px solid rgba(255, 255, 255, .25); background: var(--nav-bg); }
   .nav-link { flex-direction: column; justify-content: center; gap: 1px; min-height: 54px; padding: 2px 0; border-top: 2px solid transparent; font-size: .86rem; }
   .nav-link.is-active { border-top-color: var(--nav-ink); }
   .nav-icon { display: block; }
@@ -659,3 +672,20 @@ input:hover, select:hover { border-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+/* Dashboard (FreqUI's multi-bot view): the strategy comparison table. */
+.bot-table td, .bot-table th { white-space: nowrap; }
+.bot-table .bot-name { text-align: left; font-weight: 600; }
+.bot-version, .bot-note { color: var(--muted); font-weight: 400; }
+.bot-note { margin-left: 6px; font-size: .9rem; }
+.bot-lot { display: block; }
+.bot-total td, .bot-total th { border-top: 1px solid var(--line-strong); border-bottom: 0; background: var(--surface-raised); }
+.series-swatch { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 2px; vertical-align: baseline; }
+.series-1 { background: var(--series-1); }
+.series-2 { background: var(--series-2); }
+.series-3 { background: var(--series-3); }
+.series-4 { background: var(--series-4); }
+.series-5 { background: var(--series-5); }
+.series-6 { background: var(--series-6); }
+.bot-link { color: inherit; text-decoration: none; }
+.bot-link:hover { color: var(--accent); text-decoration: underline; }
