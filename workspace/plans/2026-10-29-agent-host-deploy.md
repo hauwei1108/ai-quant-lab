@@ -32,14 +32,16 @@
 
 | action | 參數 | 做什麼 | 什麼時候可以用 |
 | --- | --- | --- | --- |
-| `build-release` | 40 字元 commit SHA | 在 `/opt/ai-quant-lab` `git fetch`，**要求該 commit 在 `origin/main` 上**，否則拒絕。在新的 `/opt/aiql-paper-build-<sha12>` 建乾淨 worktree，執行 `build-runtime-image.sh` 與 `build-host-control.py`，把控制包解到 `/opt/aiql-host-control-<sha8>`，用主機現有的 `/etc/aiql/host-control.conf` 寫新的 conf（只換 `CONTROL_BUNDLE_SHA256`），最後印出 `image_id`、`source_sha` 與控制包 `sha256` | 只在台北時間 14:00 到隔天 08:00，或非交易日（腳本檢查，避免盤中吃光記憶體） |
+| `build-release` | 40 字元 commit SHA | 在 `/opt/ai-quant-lab` `git fetch`，**要求該 commit 在 `origin/main` 上**，否則拒絕。在新的 `/opt/aiql-paper-build-<sha12>` 建乾淨 worktree，執行 `build-runtime-image.sh` 與 `build-host-control.py`，把控制包解到 `/opt/aiql-host-control-<sha8>`，用主機現有的 `/etc/aiql/host-control.conf` 寫新的 conf（只換 `CONTROL_BUNDLE_SHA256`），最後印出 `image_id`、`source_sha` 與控制包 `sha256` | 平日只在台北時間 14:30 到隔天 05:59 開始，週末不限（腳本檢查；建置要 20–40 分鐘，避開 07:45 覆盤、08:15 盤前決策與 14:05 的失敗保護期限） |
 | `install-control` | 控制包 sha256 | 核對解包目錄的 sha256 後執行 `install-control host-control.conf`（Paper 要已暫停、空手，安裝程式本身就會檢查） | Owner 核准該次換版後 |
 | `upgrade-paired` | `<目標 release-id>/<目標 image>/<控制包 sha256>` | 用 `status` 讀出目前 release、Context、Program 與 image，以 build 目錄的 `paper-upgrade-request.py` 寫七欄位請求檔（存在 `/var/lib/aiql-host/agent-requests/`），再執行成對升級 | Owner 核准該次換版後 |
 | `upgrade-paired-recover` | 同一組參數 | 用上次存下的同一份請求檔做 `recover`，不產生新請求 | 成對升級終態不明時 |
 | `review-enable` | release-id | `aiql-agent-paper review-enable` | 換版完成後 |
 | `resume-strategy` | `<策略>/<版本>` | `aiql-agent-paper resume-strategy <策略> <版本>` | **每次都要 Owner 在對話中點名哪個策略** |
 
-- 建置時會以 root 執行 Repo 裡的腳本與 Dockerfile。限制只建已合併進 `main` 的 commit，信任程度和 Owner 現在手動做的一樣。
+- 建置時會以 root 執行 Repo 裡的腳本與 Dockerfile。限制只建已合併進 `main` 的 commit，而且不能比上一次建置的 commit 舊（不准降版）。
+- 建置與安裝一次只跑一個（主機上的鎖）；建置的完整輸出只寫在主機的 `/var/log/aiql-agent-build-<sha12>.log`（root 0600），Run Command 只回傳結果 JSON。
+- 只安裝 `build-release` 自己建出、而且壓縮檔與設定檔 sha256 都對得上的控制包。
 - 主機用來 fetch 私有 Repo 的既有唯讀權限不變；腳本不讀、不印任何憑證或秘密。
 - IAM 邊界不用改：還是同一份 Document、同一台主機。
 - 仍然不進白名單：`stage-live`、`refresh-secrets`、`install-host-broker`、`bootstrap*`、`complete-recovery`、`portfolio-recover`、`recover-release`、`validate-shioaji`、`start`、`switch-paper`、`release-dashboard`。
@@ -55,6 +57,9 @@
 - 建置約 20–40 分鐘，Run Command 上限設 3600 秒；超過時腳本留下狀態檔，Agent 用 `status` 查，不重送。
 - 腳本有錯時，可能留下半套 build 目錄；它只動 `/opt/aiql-paper-build-*` 與 `/opt/aiql-host-control-*`，不碰正在跑的 Paper。真正改主機的是 `install-control`，它本身失敗會復原。
 - 第一次要靠 Owner 安裝含新腳本的控制包，之後才由 Agent 接手。
+
+- **誰能合併到 `main`，就等於能在主機以 root 執行程式。** 目前所有 PR 都由 Owner 合併；Agent 有 GitHub 合併權限但不會自行合併。建議 Owner 在 GitHub 為 `main` 開分支保護（需要 Owner 審核才能合併），讓這一點由機制保證，不只靠對話。
+- `.claude/rules/deploy-ci.md` 仍寫「Agent 碰不到主機」，Agent 不能改 `.claude/` 規則，需 Owner 更新那一行。
 
 ## 6. Owner 要做的事
 

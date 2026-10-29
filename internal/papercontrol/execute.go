@@ -207,7 +207,8 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 			return c.timeline(ctx, values[0])
 		}
 	case "resume-strategy":
-		// Owner-only lift of a per-strategy auto-suspension; the Runtime
+		// Owner-approved lift of a per-strategy auto-suspension (the Owner names
+		// the strategy each time; the agent may send it through the allowlist); the Runtime
 		// appends the resume record and the next roster can select the
 		// strategy again. No Program is needed and nothing else changes.
 		if count(2) {

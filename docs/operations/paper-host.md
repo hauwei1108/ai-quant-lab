@@ -207,7 +207,7 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 - `timeline <YYYY-MM-DD>`：去敏的一日時間線；依 `next_offset` 用 `YYYY-MM-DD/OFFSET` 續讀到 null。`event_count` 是全日事件數，單頁不能代表整日。單筆超過 12KB 的事件只保留身分、階段、結果與完整事件的雜湊與大小。`YYYY-MM-DD/signal` 以唯讀方式讀已接受盤前決策的原始訊號與未進場原因。`YYYY-MM-DD/shadow` 以唯讀方式讀那一天每個名單策略的影子紀錄（Regime、凍結訊號、回測成交程式的虛擬成交與損益，被選中的策略並列實際結果）、截至那天的各策略累計摘要（筆數、勝率、淨損益、最大回撤、連續虧損）與每個曾被自動停用策略的最新停用／恢復紀錄（`suspensions`）；影子紀錄由隔日 07:45 的 `daily-review` 產生。`YYYY-MM-DD/report` 會查券商並追加 SQLite，不是唯讀。
 - `recovery-status`：所有 Paper 交易 timers 安全暫停時，以獨立的唯讀 Simulation Context 讀取去識別的部位與委託總數後立即移除；不送委託、不清除 Gate。
 - `daily-review`：前一交易日的研究覆盤（平日 07:45 由 `aiql-daily-review.timer` 執行），並為前一交易日名單上的每個日盤策略寫一筆影子紀錄（`paper.strategy_shadow.recorded`）；缺 Regime 影子、訊號或 Session Evidence 時寫 `not_observed` 與原因，不補造。影子寫完後依 `rules/active-strategy-suspension-policy.yaml` 指向的凍結政策檢查每個名單策略的「實際（被選且有進場的日子）或影子」合併帳本：最大回撤達回測最大回撤的 2 倍，或連續虧損天數達回測最長連虧加 3，就只把那一個策略記成自動停用（`paper.strategy_suspension.recorded`），隔天起名單把它標成 `eligible=false, reason=auto_suspended`，影子帳本照算；政策檔沒有該策略的回測基準時不停用，摘要寫 `baseline_unavailable`。有新停用時 review 通知標成 attention。
-- `resume-strategy <strategy_id> <version>`：Owner 親自解除一個自動停用（寫 `resumed` 紀錄，之後的帳本從解除日之後重新累計）；沒有停用中的策略時回 `rejected`。不碰 Risk、Broker、部位。
+- `resume-strategy <strategy_id> <version>`：解除一個自動停用，每次由 Owner 點名哪個策略（Owner 親自執行，或核准後由 Agent 經指令單以 `<策略>/<版本>` 送出）（寫 `resumed` 紀錄，之後的帳本從解除日之後重新累計）；沒有停用中的策略時回 `rejected`。不碰 Risk、Broker、部位。
 
 ### 降低風險與恢復
 
