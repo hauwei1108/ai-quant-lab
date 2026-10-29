@@ -14,10 +14,15 @@ import (
 func newUpgradeFixture(t *testing.T) (*deploymentFixture, *installFixture, []byte) {
 	return newUpgradeFixtureAt(t, time.Time{}, "")
 }
+func newUpgradeFixtureAt(t *testing.T, now time.Time, night string) (*deploymentFixture, *installFixture, []byte) {
+	return newUpgradeFixtureScope(t, now, night, false)
+}
 
 // newUpgradeFixtureAt rebuilds the time-bound Contexts around now when a
 // clock is given, so a weekend or holiday Upgrade runs against valid bindings.
-func newUpgradeFixtureAt(t *testing.T, now time.Time, night string) (*deploymentFixture, *installFixture, []byte) {
+// changedScope gives the target a new day plan, strategy version and entry
+// authority, as a Release that changes its bindings does.
+func newUpgradeFixtureScope(t *testing.T, now time.Time, night string, changedScope bool) (*deploymentFixture, *installFixture, []byte) {
 	p := newDeploymentFixture(t)
 	if !now.IsZero() {
 		p.f.now = now
@@ -29,7 +34,7 @@ func newUpgradeFixtureAt(t *testing.T, now time.Time, night string) (*deployment
 		p.f.write("paper/runtime/agent-paper-runtime-context.json", recoveryCanonical(current))
 		p.prepareDaily()
 	}
-	upgradeScopeFixture(t, p)
+	upgradeScopeFixture(t, p, changedScope)
 	host := newInstallFixture(t)
 	root := p.f.r.cfg.Root
 	p.d.systemd = filepath.Join(root, "etc/systemd/system")
@@ -154,7 +159,7 @@ func newUpgradeFixtureAt(t *testing.T, now time.Time, night string) (*deployment
 func upgradeDerivedTarget(p *deploymentFixture) recoveryObject {
 	return recoveryObject{"release_id": p.metadata["release_id"], "image_digest": p.metadata["image_digest"], "context_sha256": recoveryMap(p.metadata["context_reference"])["sha256"], "program_sha256": recoveryMap(p.metadata["portfolio_program_reference"])["sha256"]}
 }
-func upgradeScopeFixture(t *testing.T, p *deploymentFixture) {
+func upgradeScopeFixture(t *testing.T, p *deploymentFixture, changed bool) {
 	t.Helper()
 	refs := []any{}
 	publish := func(relative string, value any, candidate bool) recoveryObject {
@@ -182,10 +187,16 @@ func upgradeScopeFixture(t *testing.T, p *deploymentFixture) {
 	p.f.write("paper/runtime/agent-paper-runtime-context.json", recoveryCanonical(oldContext))
 	newContext := repairWithout(oldContext)
 	newContext["operational_release_id"], newContext["exact_image_digest"], newContext["roster_reference"] = "daily-test", p.metadata["image_digest"], newRoster
+	if changed {
+		newContext["plan_reference"] = recoveryObject{"path": "workspace/automation/definitions/paper-day-plan-9.0.0.yaml", "sha256": strings.Repeat("d", 64)}
+	}
 	contextRef := publish("contexts/daily-test.json", newContext, true)
 	strategy := recoveryObject{"strategy_id": "fixed", "strategy_version": "1.0.0", "operational_release_id": "fixture-release", "maximum_total_contracts": 1}
 	oldStrategy := publish("contexts/fixture-strategy.json", strategy, false)
 	strategy["operational_release_id"] = "daily-test"
+	if changed {
+		strategy["strategy_version"] = "2.0.0"
+	}
 	newStrategy := publish("contexts/daily-strategy.json", strategy, true)
 	program := recoveryObject{"task_id": "fixture-portfolio", "operational_release_id": "fixture-release", "exact_image_digest": recoveryTestImage, "strategy_contexts": []any{oldStrategy}, "expires_at": oldContext["expires_at"]}
 	publish("contexts/fixture-release-portfolio-program.json", program, false)
@@ -193,6 +204,9 @@ func upgradeScopeFixture(t *testing.T, p *deploymentFixture) {
 	programRef := publish("contexts/daily-test-portfolio-program.json", program, true)
 	entry := recoveryObject{"authority": recoveryObject{"maximum_total_contracts": 2, "simulation": true, "live_effect": "none"}}
 	publish("experimental-paper-entries/fixture-release.json", entry, false)
+	if changed {
+		entry = recoveryObject{"authority": recoveryObject{"maximum_total_contracts": 4, "simulation": true, "live_effect": "none"}}
+	}
 	entryRef := publish("experimental-paper-entries/daily-test.json", entry, true)
 	manifest := publish("releases/daily-test.yaml", recoveryObject{"release_id": "daily-test"}, true)
 	p.metadata["context_reference"], p.metadata["portfolio_program_reference"], p.metadata["portfolio_program"], p.metadata["entry_path"], p.metadata["manifest_path"], p.metadata["artifacts"] = contextRef, programRef, program, entryRef["path"], manifest["path"], refs
@@ -225,6 +239,20 @@ func TestPairedUpgradePreservesOldActiveStateAndReplayDoesNotResumeOwnerPause(t 
 		if c.Name == "systemctl" && recoveryHas([]string{"enable", "disable", "start", "stop", "daemon-reload"}, c.Args[0]) {
 			t.Fatal("replay mutated Owner pause", c.Args)
 		}
+	}
+}
+
+// A paired upgrade takes the prepared Release as migrate-daily does, so a new
+// day plan, strategy version or entry authority does not refuse it.
+func TestPairedUpgradeAcceptsATargetWithChangedBindings(t *testing.T) {
+	p, host, raw := newUpgradeFixtureScope(t, time.Time{}, "", true)
+	result, err := p.d.Upgrade(context.Background(), host.bundle, host.config, raw)
+	if err != nil || result["status"] != "paper_upgrade_applied" || !recoveryEqual(result["target"], upgradeDerivedTarget(p)) {
+		t.Fatal(result, err)
+	}
+	binding, _, err := p.d.recovery.bindings(context.Background())
+	if err != nil || !upgradeBindingMatches(upgradeDerivedTarget(p), binding) {
+		t.Fatal(binding, err)
 	}
 }
 func TestPairedUpgradeKnownFailureRestoresHostAndExactOldThreeTimers(t *testing.T) {
