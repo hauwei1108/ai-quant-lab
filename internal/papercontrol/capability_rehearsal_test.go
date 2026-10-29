@@ -29,7 +29,7 @@ func newRehearsalFake(t *testing.T) (*rehearsalFake, *Controller) {
 	f.marketDir(marketRootTMF)
 	f.secret("OPENAI_API_KEY", "PRIVATE_OPENAI_KEY_VALUE\n")
 	r := &rehearsalFake{f: f, snapshot: recoveryObject{"schema_version": 3, "cash_only_reason": "", "market_roots": []any{recoveryObject{"path": marketRootTMF, "file_count": 1}}}}
-	r.acceptance = recoveryObject{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "selector_version": "2.0.0", "regime_spec_version": "2.1.0", "proposal_action": "cash", "decision_action": "cash", "active_regime_verified": false, "strategy_eligibility_verified": false, "cash_path_verified": true, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
+	r.acceptance = recoveryObject{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "selector_version": "2.0.0", "regime_spec_version": "3.0.0", "proposal_action": "cash", "decision_action": "cash", "active_regime_verified": false, "strategy_eligibility_verified": false, "cash_path_verified": true, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
 	r.intradayAcceptance = recoveryObject{"status": "passed", "execution_scope": "isolated_intraday_selection_and_acceptance", "decision_action": "hold", "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
 	r.regime = recoveryObject{"status": "not_observed", "observation": recoveryObject{"regime_shadow_observation_schema_version": 1, "status": "not_observed", "reason": "shadow_indicators_unavailable", "trading_date": "2026-10-23", "source_product": "TX", "active_regime_observed": false, "spec_id": "", "spec_version": "", "spec_sha256": "", "selector_effect": "none", "paper_effect": "none", "live_effect": "none"}, "transaction_authority": false, "live_effect": "none"}
 	f.exec = func(cmd Command) (CommandResult, bool) {
@@ -67,7 +67,7 @@ func newRehearsalFake(t *testing.T) (*rehearsalFake, *Controller) {
 		r.trace = append(r.trace, text)
 		switch {
 		case strings.Contains(text, " --label aiql.paper.component=decision "):
-			if r.failure == "model" && strings.Contains(text, "--proposal-mode codex") {
+			if r.failure == "model" && (strings.Contains(text, "--proposal-mode runtime") || strings.Contains(text, "--proposal-mode codex")) {
 				return CommandResult{ExitCode: 1, Stderr: []byte("PRIVATE_MODEL_TRACE")}, true
 			}
 			if r.failure == "worker" {
@@ -134,7 +134,7 @@ func (r *rehearsalFake) qaRoot(id string) string {
 func TestRehearseSelectorRunsProducersCaptureWorkerAndIsolatedAcceptance(t *testing.T) {
 	r, c := newRehearsalFake(t)
 	report, err := c.rehearseDecision(context.Background(), "premarket", decisionContextPath, filepath.Join(r.f.paper(), "runtime", deploymentContexts[0]), "release-r5", false, "release-r5")
-	if err != nil || report.mode != "codex" || report.active == nil || report.regime == nil || report.stage != "cleanup" {
+	if err != nil || report.mode != "runtime" || report.active == nil || report.regime == nil || report.stage != "cleanup" {
 		t.Fatalf("report=%+v err=%v", report, err)
 	}
 	// Producer, archive, capture, worker, acceptance, shadow in that order.
@@ -187,7 +187,7 @@ func TestRehearseSelectorFailuresStopBeforeTheWorkerAndKeepOnlyFixedCodes(t *tes
 	} {
 		r, c := newRehearsalFake(t)
 		r.failure = tc.failure
-		r.acceptanceStderr = "active daily selection rehearsal failed: fresh selector proposal differs from deterministic v2.1 Regime"
+		r.acceptanceStderr = "active daily selection rehearsal failed: fresh proposal differs from the deterministic v3 Regime"
 		report, err := c.rehearseDecision(context.Background(), "premarket", decisionContextPath, filepath.Join(r.f.paper(), "runtime", deploymentContexts[0]), "release-r5", true, "validation-abcdefghijkl")
 		if err == nil || report.failureStage != tc.stage || report.errorCode != tc.code {
 			t.Fatalf("%s: report=%+v err=%v", tc.failure, report, err)
@@ -372,7 +372,7 @@ func TestReadonlyRehearsalDatabaseClosesTheWalOnlyForTheOwnedQADatabase(t *testi
 func TestRehearseOffsessionHasNoNetworkBrokerOrTradingCapability(t *testing.T) {
 	f, c := capabilityHost(t)
 	f.marketDir(marketRootTMF)
-	replay := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "selector_version": "2.0.0", "regime_binding_version": "2.1.0", "strategy_eligibility_verified": true, "decision_action": "cash", "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "trading_date": "2026-10-21", "replay_anchor": "2026-10-22", "replay_age_days": 1, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
+	replay := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "selector_version": "2.0.0", "regime_binding_version": "3.0.0", "strategy_eligibility_verified": true, "decision_action": "cash", "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "trading_date": "2026-10-21", "replay_anchor": "2026-10-22", "replay_age_days": 1, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
 	seen, snapshot := "", ""
 	f.runs = func(cmd Command) (CommandResult, bool) {
 		seen = execText(cmd)
@@ -440,7 +440,7 @@ func TestLostContainerCommandsHoldTheActivationInsteadOfFailingKnown(t *testing.
 	for _, tc := range []struct{ name, lost, absent string }{
 		{"producer", "--dataset institutional-derivatives", "capture-input"},
 		{"acceptance", " rehearse-active-selection ", "regime-shadow"},
-		{"codex worker", "--proposal-mode codex", "--proposal-mode fallback"},
+		{"runtime worker", "--proposal-mode runtime", "--proposal-mode fallback"},
 	} {
 		r, c := newRehearsalFake(t)
 		contextHost := filepath.Join(r.f.paper(), "runtime", deploymentContexts[0])

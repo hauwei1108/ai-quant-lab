@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -193,17 +192,8 @@ func TestDailyManualSelectionRunsACashBThroughOneExecutionPath(t *testing.T) {
 	}
 }
 
-func TestDailyAIWorkerUsesTheSameProposalAndIndependentSelectorData(t *testing.T) {
+func TestDailyRuntimeWorkerLetsEveryStrategyJudgeTheDayThroughOneProposal(t *testing.T) {
 	root, path, image, profiles := dailyRuntimeFixture(t)
-	defaultConfig, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(paperday.SelectorDefaultPath)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	configPath := filepath.Join(root, filepath.FromSlash(paperday.SelectorDefaultPath))
-	_ = os.MkdirAll(filepath.Dir(configPath), 0o750)
-	if err = os.WriteFile(configPath, defaultConfig, 0o640); err != nil {
-		t.Fatal(err)
-	}
 	now := time.Date(2026, 9, 10, 8, 20, 0, 0, paperday.Taipei())
 	execution, contextSHA, err := agentpaper.LoadExecutionContext(path, root, image, now)
 	if err != nil {
@@ -213,11 +203,7 @@ func TestDailyAIWorkerUsesTheSameProposalAndIndependentSelectorData(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, selectorSHA, err := paperday.LoadSelectorConfig(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	input := agentpaper.InputSnapshot{SchemaVersion: 3, TradingDate: "2026-09-10", Phase: agentpaper.PhasePremarket, IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(15 * time.Minute), OperationalReleaseID: execution.ReleaseID(), ExactImageDigest: image, TaskContextSHA256: contextSHA, MarketRoots: []agentpaper.MarketEvidenceRoot{market}, MarketBundleSHA256: agentTestSHA, Position: agentpaper.PaperPosition{Verified: true, AsOf: now.Add(-time.Minute), IdentifiersRedacted: true}, NewRiskPermitted: true, Simulation: true, LiveEffect: "none", Selection: agentpaper.DailySelectionSource{Mode: "ai"}, SelectorSHA256: selectorSHA}
+	input := agentpaper.InputSnapshot{SchemaVersion: 3, TradingDate: "2026-09-10", Phase: agentpaper.PhasePremarket, IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(15 * time.Minute), OperationalReleaseID: execution.ReleaseID(), ExactImageDigest: image, TaskContextSHA256: contextSHA, MarketRoots: []agentpaper.MarketEvidenceRoot{market}, MarketBundleSHA256: agentTestSHA, Position: agentpaper.PaperPosition{Verified: true, AsOf: now.Add(-time.Minute), IdentifiersRedacted: true}, NewRiskPermitted: true, Simulation: true, LiveEffect: "none", Selection: agentpaper.DailySelectionSource{Mode: "ai"}}
 	for _, profile := range profiles {
 		input.Candidates = append(input.Candidates, agentpaper.DailyCandidate{DailyStrategy: profile, Eligible: true})
 	}
@@ -225,96 +211,105 @@ func TestDailyAIWorkerUsesTheSameProposalAndIndependentSelectorData(t *testing.T
 	raw, _ := json.Marshal(input)
 	_ = os.WriteFile(inputPath, raw, 0o640)
 	inputSHA, _ := fileSHA(inputPath)
-	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: input.TradingDate, Phase: input.Phase, Action: "select", StrategyID: profiles[1].Strategy.ID, StrategyVersion: profiles[1].Strategy.Version, Rationale: "isolated AI choice", InputSHA256: inputSHA, Regime: &papercontract.MarketRegime{SchemaVersion: 1, RegimeID: agentpaper.ActiveDailyRegimeID, AsOf: input.TradingDate, Product: "TMF", Session: "day", Direction: "Sideway", Volatility: "Normal", Confidence: agentpaper.ActiveDailyRegimeConfidence, FinalDecider: "Market Agent", Evidence: []papercontract.Evidence{{Type: "market_root", Path: market.Path, SHA256: market.SHA256}}}}
+	regime := paperday.RegimeShadowObservation{SchemaVersion: 1, Status: "observed", TradingDate: input.TradingDate, SourceProduct: "TX", SpecID: agentpaper.ActiveDailyRegimeID, SpecVersion: paperday.RegimeSpecVersion, SpecSHA256: regimeSpecSHA(t), Direction: "Sideway", Volatility: "Normal", EvidenceSHA256: agentTestSHA, SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
+	evaluator := &dailySignalFixture{root: root}
 	output := filepath.Join(root, "output", "proposal.json")
-	worker := paperday.WorkerConfig{RepositoryRoot: root, TaskContextPath: path, RunningImageDigest: image, InputPath: inputPath, OutputPath: output, Phase: input.Phase, Mode: paperday.ProposalModeCodex, Now: func() time.Time { return now }, RunCodex: func(_ context.Context, request paperday.CodexRequest) error {
-		if request.Model != "gpt-5.6-sol" || request.Reasoning != "high" || request.ImageDigest != image || len(request.PromptContent) == 0 {
-			t.Fatal("selector data or explicit nonsecret image identity lost")
-		}
-		raw, _ := json.Marshal(proposal)
-		return os.WriteFile(request.LastMessage, raw, 0o640)
-	}}
-	if _, err = paperday.RunDecisionWorker(context.Background(), worker); err != nil {
+	worker := paperday.WorkerConfig{RepositoryRoot: root, TaskContextPath: path, RunningImageDigest: image, InputPath: inputPath, OutputPath: output, Phase: input.Phase, Mode: paperday.ProposalModeRuntime, Now: func() time.Time { return now }, Evaluate: evaluator, ObserveRegime: func(context.Context, string, string) paperday.RegimeShadowObservation { return regime }}
+	result, err := paperday.RunDecisionWorker(context.Background(), worker)
+	if err != nil {
 		t.Fatal(err)
 	}
-	selected, _, err := agentpaper.LoadDailyProposal(output)
-	if err != nil || selected.StrategyID != "daily-b" {
-		t.Fatalf("AI selection: %v", err)
+	// daily-a is long and daily-b is short: they offset, so the day is cash
+	// while both intents stay on record.
+	proposal, _, err := agentpaper.LoadDailyProposal(output)
+	if err != nil || proposal.Action != "cash" || proposal.NetTarget != 0 || len(proposal.Intents) != 2 || proposal.Intents[0].Side != "long" || proposal.Intents[1].Side != "short" || evaluator.calls != 2 || result.IntentCount != 2 {
+		t.Fatalf("offsetting intents: %+v err=%v result=%+v", proposal, err, result)
 	}
 	if _, err = agentpaper.LoadDecision(output); err == nil {
-		t.Fatal("AI output was mistaken for executable trading instructions")
+		t.Fatal("Runtime proposal was mistaken for executable trading instructions")
 	}
-	// Changing selector data never rewrites the execution Context/image. A
-	// previously captured snapshot must detect the config change, not mix versions.
-	var config paperday.SelectorConfig
-	_ = json.Unmarshal(defaultConfig, &config)
-	config.Version = "1.0.1"
-	config.PremarketPrompt += "\nClarify the choice rationale."
-	changed, _ := json.Marshal(config)
-	_ = os.WriteFile(configPath, changed, 0o640)
-	if _, err = paperday.RunDecisionWorker(context.Background(), worker); err == nil {
-		t.Fatal("mixed selector versions were accepted")
-	}
-	_, input.SelectorSHA256, _ = paperday.LoadSelectorConfig(root)
+	// The Owner's manual choice narrows the roster to one strategy, whose own
+	// signal then carries the bounded contract through the shared receiver.
+	input.Selection = agentpaper.DailySelectionSource{Mode: "manual", StrategyID: "daily-b", StrategyVersion: "1.0.0"}
 	raw, _ = json.Marshal(input)
 	_ = os.WriteFile(inputPath, raw, 0o640)
-	proposal.InputSHA256, _ = fileSHA(inputPath)
+	inputSHA, _ = fileSHA(inputPath)
 	if _, err = paperday.RunDecisionWorker(context.Background(), worker); err != nil {
 		t.Fatal(err)
 	}
-	// A failed AI call and deterministic cash share the exact same input.
-	worker.RunCodex = func(context.Context, paperday.CodexRequest) error { return errors.New("isolated timeout") }
-	if _, err = paperday.RunDecisionWorker(context.Background(), worker); err == nil {
-		t.Fatal("AI timeout hidden")
+	proposal, _, err = agentpaper.LoadDailyProposal(output)
+	if err != nil || proposal.Action != "select" || proposal.StrategyID != "daily-b" || proposal.NetTarget != -1 || proposal.Intents[0].Reason != "manual_selection_excluded" || proposal.Regime == nil || proposal.Regime.FinalDecider != paperday.RuntimeRegimeDecider {
+		t.Fatalf("manual scope: %+v err=%v", proposal, err)
 	}
+	builder := paperday.DailySelection{Root: root, Evaluate: evaluator, Now: worker.Now}
+	decision, err := builder.Build(context.Background(), execution, contextSHA, input, inputSHA, proposal, nil)
+	if err != nil || decision.Action != agentpaper.ActionEnter || decision.Side != agentpaper.SideSell || decision.Strategy.ID != "daily-b" || decision.Limits.MaximumContracts != 1 {
+		t.Fatalf("receiver did not derive the bounded decision: %+v err=%v", decision, err)
+	}
+	// An unobservable regime is explicit cash, never an evaluation.
+	evaluator.calls = 0
+	worker.ObserveRegime = func(context.Context, string, string) paperday.RegimeShadowObservation {
+		return paperday.RegimeShadowObservation{Status: "not_observed", Reason: "shadow_summary_unavailable"}
+	}
+	if _, err = paperday.RunDecisionWorker(context.Background(), worker); err != nil {
+		t.Fatal(err)
+	}
+	proposal, _, err = agentpaper.LoadDailyProposal(output)
+	if err != nil || proposal.Action != "cash" || proposal.FallbackReason != "regime_unavailable" || evaluator.calls != 0 {
+		t.Fatalf("regime unavailable: %+v err=%v calls=%d", proposal, err, evaluator.calls)
+	}
+	// The deterministic fallback shares the exact same input and proposal shape.
 	worker.Mode = paperday.ProposalModeFallback
 	if _, err = paperday.RunDecisionWorker(context.Background(), worker); err != nil {
 		t.Fatal(err)
 	}
-	selected, _, err = agentpaper.LoadDailyProposal(output)
-	if err != nil || selected.Action != "cash" {
-		t.Fatal("timeout did not produce bounded cash")
-	}
-	if _, sha, err := agentpaper.LoadExecutionContext(path, root, image, now); err != nil || sha != contextSHA {
-		t.Fatal("selector edit changed deployment authority")
-	}
-	_ = os.Remove(configPath)
-	if _, err = paperday.RunDecisionWorker(context.Background(), worker); err != nil {
-		t.Fatalf("cash depended on selector config: %v", err)
+	proposal, _, err = agentpaper.LoadDailyProposal(output)
+	if err != nil || proposal.Action != "cash" || proposal.FallbackReason != "chooser_unavailable" {
+		t.Fatal("fallback did not produce bounded cash")
 	}
 	worker.FallbackReason = "selection_rejected"
 	if _, err = paperday.RunDecisionWorker(context.Background(), worker); err != nil {
 		t.Fatal(err)
 	}
-	selected, _, err = agentpaper.LoadDailyProposal(output)
-	if err != nil || selected.FallbackReason != "selection_rejected" {
-		t.Fatal("receiver failure was mislabeled as an AI timeout")
+	proposal, _, err = agentpaper.LoadDailyProposal(output)
+	if err != nil || proposal.FallbackReason != "selection_rejected" {
+		t.Fatal("receiver failure was mislabeled")
 	}
-	inputSHA, _ = fileSHA(inputPath)
-	builder := paperday.DailySelection{Root: root, Now: worker.Now}
-	fallbackDecision, err := builder.Build(context.Background(), execution, contextSHA, input, inputSHA, selected, nil)
+	fallbackDecision, err := builder.Build(context.Background(), execution, contextSHA, input, inputSHA, proposal, nil)
 	if err != nil || fallbackDecision.Origin != "fallback" {
 		t.Fatalf("fallback provenance lost: %v", err)
 	}
 	worker.FallbackReason = ""
-	// Owner cash enters through the persisted source shape. Even with Codex
-	// requested and no selector available, the worker must not invoke the AI.
+	// Owner cash enters through the persisted source shape: runtime mode must
+	// not evaluate anything.
 	input.Selection = agentpaper.DailySelectionSource{Mode: "manual", StrategyID: "cash"}
 	input.CashOnlyReason, input.NewRiskPermitted = "manual_cash", false
 	raw, _ = json.Marshal(input)
 	_ = os.WriteFile(inputPath, raw, 0o640)
-	worker.Mode = paperday.ProposalModeCodex
-	worker.RunCodex = func(context.Context, paperday.CodexRequest) error {
-		t.Fatal("manual cash invoked AI")
-		return nil
-	}
+	worker.Mode = paperday.ProposalModeRuntime
+	evaluator.calls = 0
 	if _, err = paperday.RunDecisionWorker(context.Background(), worker); err != nil {
 		t.Fatalf("manual cash source: %v", err)
 	}
-	selected, _, err = agentpaper.LoadDailyProposal(output)
-	if err != nil || selected.Action != "cash" {
+	proposal, _, err = agentpaper.LoadDailyProposal(output)
+	if err != nil || proposal.Action != "cash" || evaluator.calls != 0 {
 		t.Fatal("manual cash failed to use the common proposal")
 	}
+	// The daily roster has no AI chooser any more.
+	worker.Mode = paperday.ProposalModeCodex
+	if _, err = paperday.RunDecisionWorker(context.Background(), worker); err == nil {
+		t.Fatal("Codex mode was accepted for the daily roster")
+	}
+}
+
+func regimeSpecSHA(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "rules", "market-regime", "tmf-daily-"+paperday.RegimeSpecVersion+".yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:])
 }
 
 func TestDailySessionRejectsValidButUnacceptedTransportBeforeBroker(t *testing.T) {

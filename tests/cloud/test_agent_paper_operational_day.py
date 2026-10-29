@@ -117,8 +117,9 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         ):
             self.assertIn(mount, model)
         rehearsal = (ROOT / "internal/papercontrol/capability_rehearsal.go").read_text(encoding="utf-8")
-        for mode in ("codex", "fallback"):
-            self.assertIn('c.runModelAs(ctx, invocation, 8*time.Minute, phase, "' + mode + '", inputHost, outputRoot, premarketHost, contextHost)', rehearsal)
+        self.assertIn('c.runModelAs(ctx, invocation, 8*time.Minute, phase, report.mode, inputHost, outputRoot, premarketHost, contextHost)', rehearsal)
+        self.assertIn('report.stage, report.mode = "worker", "runtime"', rehearsal)
+        self.assertIn('c.runModelAs(ctx, invocation, 8*time.Minute, phase, "fallback", inputHost, outputRoot, premarketHost, contextHost)', rehearsal)
 
     def test_intraday_adapter_preserves_premarket_and_position_snapshot(self):
         source = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")

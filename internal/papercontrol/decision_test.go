@@ -31,7 +31,7 @@ type decisionFixture struct {
 	outputs                                                                                          []string
 	sleeps                                                                                           []time.Duration
 	events                                                                                           []Event
-	codexFailures                                                                                    int
+	runtimeFailures                                                                                  int
 	fallbackFailure, captureFailure, finishFailure, claimRace, acceptCommitsButFails, cleanupFailure bool
 	acceptFailures, accepts, finishes, shadow                                                        int
 	cashReason                                                                                       string
@@ -158,8 +158,8 @@ func (f *decisionFixture) run(ctx context.Context, command Command) (CommandResu
 			if f.modelHook != nil {
 				f.modelHook(ctx)
 			}
-			if mode == "codex" && f.codexFailures > 0 {
-				f.codexFailures--
+			if mode == "runtime" && f.runtimeFailures > 0 {
+				f.runtimeFailures--
 				return CommandResult{ExitCode: 1, Stdout: []byte("PRIVATE_SECRET_TRACE"), Stderr: []byte("PRIVATE_SECRET_TRACE")}, nil
 			}
 			if mode == "fallback" && f.fallbackFailure {
@@ -309,10 +309,10 @@ func TestDecisionRetriesAndFallbackStayInPrivateInvocation(t *testing.T) {
 		cash, manual bool
 		wantModels   int
 		wantReason   string
-	}{"codex": {wantModels: 1, wantReason: "codex"}, "retry": {failures: 1, wantModels: 2, wantReason: "codex"}, "fallback": {failures: 2, wantModels: 3, wantReason: "chooser_unavailable"}, "data_cash": {cash: true, wantModels: 1, wantReason: "input_unavailable"}, "owner_cash": {manual: true, wantModels: 1, wantReason: "owner_cash"}} {
+	}{"runtime": {wantModels: 1, wantReason: "runtime"}, "retry": {failures: 1, wantModels: 2, wantReason: "runtime"}, "fallback": {failures: 2, wantModels: 3, wantReason: "chooser_unavailable"}, "data_cash": {cash: true, wantModels: 1, wantReason: "input_unavailable"}, "owner_cash": {manual: true, wantModels: 1, wantReason: "owner_cash"}} {
 		t.Run(name, func(t *testing.T) {
 			f := newDecisionFixture(t)
-			f.codexFailures = tc.failures
+			f.runtimeFailures = tc.failures
 			if tc.cash {
 				f.cashReason = "market_data_unavailable"
 			}
@@ -413,7 +413,7 @@ func TestDecisionCaptureFallbackAndReceiptFailuresRemainVisible(t *testing.T) {
 			case "capture":
 				f.captureFailure = true
 			case "fallback":
-				f.codexFailures = 2
+				f.runtimeFailures = 2
 				f.fallbackFailure = true
 			case "finish":
 				f.finishFailure = true

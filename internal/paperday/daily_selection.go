@@ -1,14 +1,9 @@
 package paperday
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -19,8 +14,9 @@ import (
 )
 
 // DailySelection builds a trading Decision from the same bounded proposal,
-// whether a person or an AI chose the strategy. Its only external dependency
-// calculates the frozen Strategy signal; it has no Broker or Risk capability.
+// whether the Runtime's strategy intents or the Owner chose the strategy. Its
+// only external dependency calculates the frozen Strategy signal; it has no
+// Broker or Risk capability.
 type DailySelection struct {
 	Root     string
 	Evaluate runtimeintegration.PaperEvaluationSource
@@ -79,32 +75,11 @@ func (s *DailySelection) Build(ctx context.Context, execution agentpaper.Executi
 		if selected.Strategy.ID == "" {
 			return agentpaper.Decision{}, agentpaper.ErrInvalidDecision
 		}
-		regimeRaw, err := json.Marshal(proposal.Regime)
+		regimeRelative, err := writeRegimeArtifact(s.Root, snapshot.TradingDate, proposal.Regime)
 		if err != nil {
 			return agentpaper.Decision{}, err
 		}
-		directory := filepath.Join(s.Root, "workspace", "automation", "agent-paper-inbox", snapshot.TradingDate, "calculations")
-		if err = os.MkdirAll(directory, 0o750); err != nil {
-			return agentpaper.Decision{}, err
-		}
-		regimeDigest := sha256.Sum256(regimeRaw)
-		regimePath := filepath.Join(directory, "regime-"+hex.EncodeToString(regimeDigest[:])+".json")
-		if existing, readErr := os.ReadFile(regimePath); readErr == nil {
-			if !bytes.Equal(existing, regimeRaw) {
-				return agentpaper.Decision{}, agentpaper.ErrInvalidDecision
-			}
-		} else if !os.IsNotExist(readErr) {
-			return agentpaper.Decision{}, readErr
-		} else {
-			if err = os.WriteFile(regimePath, regimeRaw, 0o440); err != nil {
-				return agentpaper.Decision{}, err
-			}
-		}
-		regimeRelative, err := filepath.Rel(s.Root, regimePath)
-		if err != nil {
-			return agentpaper.Decision{}, err
-		}
-		result, err := s.Evaluate.EvaluatePaper(ctx, runtimeintegration.PaperEvaluationRequest{EvaluationRequest: runtimeintegration.EvaluationRequest{Identity: runtimeintegration.StrategyIdentity{ID: selected.Strategy.ID, Version: selected.Strategy.Version, DefinitionPath: filepath.ToSlash(filepath.Join("strategies", "library", selected.Strategy.ID, selected.Strategy.Version+".yaml"))}, Product: "TMF", Session: "day", AsOf: snapshot.TradingDate, ConfigPath: selected.SignalConfig.Path}, MarketRegimePath: filepath.ToSlash(regimeRelative)})
+		result, err := s.Evaluate.EvaluatePaper(ctx, runtimeintegration.PaperEvaluationRequest{EvaluationRequest: runtimeintegration.EvaluationRequest{Identity: runtimeintegration.StrategyIdentity{ID: selected.Strategy.ID, Version: selected.Strategy.Version, DefinitionPath: filepath.ToSlash(filepath.Join("strategies", "library", selected.Strategy.ID, selected.Strategy.Version+".yaml"))}, Product: "TMF", Session: "day", AsOf: snapshot.TradingDate, ConfigPath: selected.SignalConfig.Path}, MarketRegimePath: regimeRelative})
 		if err != nil {
 			return agentpaper.Decision{}, err
 		}

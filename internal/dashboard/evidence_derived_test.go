@@ -213,7 +213,7 @@ func TestDerivedAggregatesMatchReferenceAcrossAppends(t *testing.T) {
 	w.operation("2026-09-24", "agent-paper-20260923", "paper-portfolio.close-session", "succeeded", equivalenceAt(24, 5, 0), map[string]any{"strategy_id": "tmf-agent-swing"})
 	w.operation("2026-09-25", "agent-paper-20260923", "order.intent", "succeeded", equivalenceAt(25, 9, 0), map[string]any{"strategy_id": "tmf-agent-swing", "strategy_version": "1.0.0", "side": "Buy", "quantity": 1})
 	w.operation("2026-09-25", "agent-paper-20260925", "agent.decision", "succeeded", equivalenceAt(25, 8, 26), map[string]any{"strategy_id": "tmf-other", "strategy_version": "2.0.0"})
-	w.operation("2026-09-26", "agent-paper-20260925", "agent.decision", "succeeded", equivalenceAt(26, 8, 26), map[string]any{"strategy_id": "tmf-other", "strategy_version": "2.1.0"})
+	w.operation("2026-09-26", "agent-paper-20260925", "agent.decision", "succeeded", equivalenceAt(26, 8, 26), map[string]any{"strategy_id": "tmf-other", "strategy_version": "3.0.0"})
 	store.flush()
 	store.rawOperation(t, "empty-date-entry", "paper", "", "entry.result", equivalenceAt(25, 9, 30).Format(time.RFC3339Nano), 0, `{"state":"filled","position":1}`)
 	assertCacheMatchesUncached(t, "superseding report and multi-date cycle", store, handler, true)

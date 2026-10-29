@@ -27,7 +27,7 @@ func upgradeWeekendFixture(t *testing.T, night string) (*deploymentFixture, *ins
 				return CommandResult{ExitCode: 1, Stderr: []byte("input capture calendar: official trading date required")}, true
 			case "rehearse-offsession":
 				// aiql-paper-tools anchors the isolated replay to the requested date.
-				v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": c.Args[3], "replay_anchor": c.Args[3], "replay_age_days": 0, "selector_version": "2.0.0", "regime_binding_version": "2.1.0", "decision_action": "cash", "strategy_eligibility_verified": true, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
+				v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": c.Args[3], "replay_anchor": c.Args[3], "replay_age_days": 0, "selector_version": "2.0.0", "regime_binding_version": "3.0.0", "decision_action": "cash", "strategy_eligibility_verified": true, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
 				return recoveryTestObject(v), true
 			case "rehearse-night":
 				// 2026-10-26 is a TAIFEX holiday, so the Friday night belongs to Tuesday.
@@ -72,7 +72,7 @@ func TestPairedUpgradeWeekendRefusesAReplayAnchoredToAnotherDay(t *testing.T) {
 	base := p.f.override
 	p.f.override = func(c Command) (CommandResult, bool) {
 		if c.Name == adapterTool && len(c.Args) > 0 && c.Args[0] == "rehearse-offsession" {
-			v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": "2026-10-22", "replay_anchor": "2026-10-22", "replay_age_days": 0, "selector_version": "2.0.0", "regime_binding_version": "2.1.0", "decision_action": "cash", "strategy_eligibility_verified": true, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
+			v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": "2026-10-22", "replay_anchor": "2026-10-22", "replay_age_days": 0, "selector_version": "2.0.0", "regime_binding_version": "3.0.0", "decision_action": "cash", "strategy_eligibility_verified": true, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
 			return recoveryTestObject(v), true
 		}
 		return base(c)

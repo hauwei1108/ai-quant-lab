@@ -16,11 +16,17 @@ import (
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/runtimeintegration"
 )
 
 type ProposalMode string
 
 const (
+	// ProposalModeRuntime lets the Runtime judge the day itself: the
+	// deterministic regime plus every frozen roster strategy's own signal.
+	// It exists only for the daily roster Context.
+	ProposalModeRuntime ProposalMode = "runtime"
+	// ProposalModeCodex remains for the single-strategy Trial worker only.
 	ProposalModeCodex    ProposalMode = "codex"
 	ProposalModeFallback ProposalMode = "fallback"
 )
@@ -39,6 +45,10 @@ type WorkerConfig struct {
 	Log                io.Writer
 	RunCodex           func(context.Context, CodexRequest) error
 	ObserveUsage       func(ProviderUsage)
+	// Evaluate and ObserveRegime are the runtime mode's two read-only seams;
+	// nil selects the production Strategy and Market Tool adapters.
+	Evaluate      runtimeintegration.PaperEvaluationSource
+	ObserveRegime func(context.Context, string, string) RegimeShadowObservation
 }
 
 type CodexRequest struct {
@@ -56,12 +66,14 @@ type CodexRequest struct {
 }
 
 type ProposalResult struct {
-	Phase      agentpaper.Phase  `json:"phase"`
-	Action     agentpaper.Action `json:"action"`
-	Mode       ProposalMode      `json:"mode"`
-	SHA256     string            `json:"sha256"`
-	Simulation bool              `json:"simulation"`
-	LiveEffect string            `json:"live_effect"`
+	Phase       agentpaper.Phase  `json:"phase"`
+	Action      agentpaper.Action `json:"action"`
+	Mode        ProposalMode      `json:"mode"`
+	SHA256      string            `json:"sha256"`
+	Simulation  bool              `json:"simulation"`
+	LiveEffect  string            `json:"live_effect"`
+	IntentCount int               `json:"intent_count,omitempty"`
+	NetTarget   int               `json:"net_target,omitempty"`
 }
 
 func removeWorkerOutput(path string) error {
@@ -90,7 +102,7 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 	if config.Log == nil {
 		config.Log = io.Discard
 	}
-	if config.RepositoryRoot == "" || config.TaskContextPath == "" || config.RunningImageDigest == "" || config.InputPath == "" || config.OutputPath == "" || config.Phase != agentpaper.PhasePremarket && config.Phase != agentpaper.PhaseIntraday || config.Mode != ProposalModeCodex && config.Mode != ProposalModeFallback {
+	if config.RepositoryRoot == "" || config.TaskContextPath == "" || config.RunningImageDigest == "" || config.InputPath == "" || config.OutputPath == "" || config.Phase != agentpaper.PhasePremarket && config.Phase != agentpaper.PhaseIntraday || config.Mode != ProposalModeRuntime && config.Mode != ProposalModeCodex && config.Mode != ProposalModeFallback {
 		return ProposalResult{}, fmt.Errorf("%w: decision worker configuration", ErrPlanInvalid)
 	}
 	now := config.Now()
@@ -106,6 +118,9 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 	snapshot, inputSHA, err := agentpaper.LoadInputSnapshot(config.InputPath)
 	if err != nil || snapshot.Phase != config.Phase || agentpaper.ValidateInputSnapshotForContext(config.RepositoryRoot, snapshot, runtimeContext, now) != nil {
 		return ProposalResult{}, agentpaper.ErrInvalidDecision
+	}
+	if runtimeContext.IsDailySelection() && config.Mode == ProposalModeCodex {
+		return ProposalResult{}, fmt.Errorf("%w: the daily roster has no AI chooser", ErrPlanInvalid)
 	}
 	if snapshot.CashOnlyReason != "" {
 		config.Mode = ProposalModeFallback
@@ -123,6 +138,9 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 	}
 	if runtimeContext.IsDailySelection() {
 		return runDailySelectionWorker(ctx, config, snapshot, inputSHA)
+	}
+	if config.Mode == ProposalModeRuntime {
+		return ProposalResult{}, fmt.Errorf("%w: runtime intents require the daily roster Context", ErrPlanInvalid)
 	}
 	if err = os.MkdirAll(filepath.Dir(config.OutputPath), 0o700); err != nil {
 		return ProposalResult{}, err

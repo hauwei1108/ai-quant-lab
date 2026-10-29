@@ -119,7 +119,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	preserveBrokerContext := flags.Bool("preserve-broker-context", false, "preserve the active daily Broker context for the running Paper session")
 	cashOnlyReason := flags.String("cash-only-reason", "", "market_data_unavailable for a bounded no-entry daily input")
 	failedMarketRoots := flags.String("failed-market-roots", "", "comma-separated failed frozen market roots; daily premarket capture only")
-	proposalMode := flags.String("proposal-mode", "", "codex or fallback")
+	proposalMode := flags.String("proposal-mode", "", "runtime, codex or fallback")
 	fallbackReason := flags.String("fallback-reason", "", "bounded reason for a deterministic fallback")
 	selectionMode := flags.String("selection-mode", "", "manual or ai daily strategy selection")
 	selectionStrategy := flags.String("strategy-id", "", "manual daily strategy ID")
@@ -739,16 +739,19 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		if !replayed {
 			path := filepath.Join(*repositoryRoot, "workspace", "automation", "agent-paper-inbox", receipt.TradingDate, string(receipt.Phase)+".json")
 			decision, loadErr := agentpaper.LoadDecision(path)
-			selector, selectorSHA, selectorErr := paperday.LoadSelectorConfig(*repositoryRoot)
+			proposal, _, proposalErr := agentpaper.LoadDailyProposal(*proposalPath)
 			if loadErr == nil {
 				details := map[string]any{"phase": receipt.Phase, "action": decision.Action, "side": decision.Side, "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version, "rationale": decision.Rationale, "origin": decision.Origin, "decision_sha256": receipt.DecisionSHA256, "input_sha256": receipt.InputSHA256}
 				if receipt.SignalEvaluation != nil {
 					details["signal_evaluation"] = receipt.SignalEvaluation
 				}
-				if selectorErr == nil {
-					details["model"] = selector.Model
-					details["prompt_version"] = selector.Version
-					details["prompt_sha256"] = selectorSHA
+				if proposalErr == nil && len(proposal.Intents) > 0 {
+					intents := make([]map[string]any, 0, len(proposal.Intents))
+					for _, intent := range proposal.Intents {
+						intents = append(intents, map[string]any{"strategy_id": intent.Strategy.ID, "strategy_version": intent.Strategy.Version, "side": intent.Side, "contracts": intent.Contracts, "reason": intent.Reason})
+					}
+					details["intents"] = intents
+					details["net_target"] = proposal.NetTarget
 				}
 				operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: receipt.TradingDate, CycleID: decision.CycleID, Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: runtimeNow().In(paperday.Taipei()), Details: details})
 			}
@@ -824,7 +827,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		return encode(stdout, stderr, result)
 	case "notification":
 		components := map[string]bool{"premarket": true, "intraday": true, "session": true, "eod": true, "market-closed": true, "review": true}
-		statuses := map[string]bool{"ready": true, "codex": true, "fallback": true, "safe": true, "failed": true, "closed": true, "attention": true}
+		statuses := map[string]bool{"ready": true, "runtime": true, "fallback": true, "safe": true, "failed": true, "closed": true, "attention": true}
 		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || !components[*notificationComponent] || !statuses[*notificationStatus] || *notificationOperation != "check" && *notificationOperation != "mark" {
 			fmt.Fprintln(stderr, "Paper day notification configuration is invalid")
 			return 2

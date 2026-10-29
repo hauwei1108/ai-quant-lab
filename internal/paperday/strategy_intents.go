@@ -1,0 +1,193 @@
+package paperday
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/papercontract"
+	"github.com/hauwei1108/ai-quant-lab/internal/runtimeintegration"
+)
+
+// RuntimeRegimeDecider names the deterministic Runtime as the Market Regime
+// authority in every artifact the premarket worker writes.
+const RuntimeRegimeDecider = "Runtime"
+
+// intentToolTimeout bounds one strategy's read-only signal calculation so a
+// slow candidate cannot consume the whole premarket window; the others still
+// get their own budget.
+const intentToolTimeout = 90 * time.Second
+
+// StrategyIntentInputs is what the Runtime needs to let every frozen roster
+// strategy judge the day on its own: the snapshot the Owner's selection and
+// eligibility came from, the observed deterministic regime and the read-only
+// signal seam. Nothing here can place an order or touch Risk.
+type StrategyIntentInputs struct {
+	Root     string
+	Snapshot agentpaper.InputSnapshot
+	Regime   RegimeShadowObservation
+	Evaluate runtimeintegration.PaperEvaluationSource
+}
+
+// RegimeArtifact turns the observed deterministic regime into the Market
+// Regime artifact bound to the TX market root the snapshot fingerprinted.
+func RegimeArtifact(snapshot agentpaper.InputSnapshot, regime RegimeShadowObservation) (*papercontract.MarketRegime, bool) {
+	if regime.Status != "observed" || regime.SpecVersion != RegimeSpecVersion || regime.SpecSHA256 != regimeShadowSpecSHA256 {
+		return nil, false
+	}
+	for _, root := range snapshot.MarketRoots {
+		if root.Path == agentpaper.ActiveDailyRegimeMarketRoot {
+			return &papercontract.MarketRegime{SchemaVersion: 1, RegimeID: agentpaper.ActiveDailyRegimeID, AsOf: snapshot.TradingDate, Product: "TMF", Session: "day", Direction: regime.Direction, Volatility: regime.Volatility, Confidence: agentpaper.ActiveDailyRegimeConfidence, FinalDecider: RuntimeRegimeDecider, Evidence: []papercontract.Evidence{{Type: "market_root", Path: root.Path, SHA256: root.SHA256}}}, true
+		}
+	}
+	return nil, false
+}
+
+// writeRegimeArtifact stores the regime under the day's calculations directory
+// keyed by its own hash, so the worker, the receiver and the ledger all hand
+// `strategy evaluate` byte-identical input. A different artifact under the same
+// hash name is a conflict, never overwritten.
+func writeRegimeArtifact(root, tradingDate string, regime *papercontract.MarketRegime) (string, error) {
+	raw, err := json.Marshal(regime)
+	if err != nil {
+		return "", err
+	}
+	directory := filepath.Join(root, "workspace", "automation", "agent-paper-inbox", tradingDate, "calculations")
+	if err = os.MkdirAll(directory, 0o750); err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(raw)
+	path := filepath.Join(directory, "regime-"+hex.EncodeToString(digest[:])+".json")
+	if existing, readErr := os.ReadFile(path); readErr == nil {
+		if !bytes.Equal(existing, raw) {
+			return "", agentpaper.ErrInvalidDecision
+		}
+	} else if !os.IsNotExist(readErr) {
+		return "", readErr
+	} else if err = os.WriteFile(path, raw, 0o440); err != nil {
+		return "", err
+	}
+	relative, err := filepath.Rel(root, path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.ToSlash(relative), nil
+}
+
+// ComputeStrategyIntents evaluates every roster candidate the snapshot allows
+// against the deterministic regime. Each candidate yields exactly one intent:
+// an ineligible or excluded one is flat with its reason, a failed calculation
+// is flat with `evaluation_failed`, and only a Paper-eligible long or short
+// signal with a positive protective stop carries one contract. The order is
+// the roster order, which is also the order the representative is chosen in.
+func ComputeStrategyIntents(ctx context.Context, in StrategyIntentInputs) ([]agentpaper.StrategyIntent, error) {
+	regime, ok := RegimeArtifact(in.Snapshot, in.Regime)
+	if !ok {
+		return nil, agentpaper.ErrInvalidDecision
+	}
+	regimePath, err := writeRegimeArtifact(in.Root, in.Snapshot.TradingDate, regime)
+	if err != nil {
+		return nil, err
+	}
+	selection := in.Snapshot.Selection
+	intents := make([]agentpaper.StrategyIntent, 0, len(in.Snapshot.Candidates))
+	for _, candidate := range in.Snapshot.Candidates {
+		intent := agentpaper.StrategyIntent{Strategy: candidate.Strategy, Side: "flat"}
+		switch {
+		case !candidate.Eligible:
+			intent.Reason = firstReason(candidate.Reason, "candidate_ineligible")
+		case selection.Mode == "manual" && (selection.StrategyID != candidate.Strategy.ID || selection.StrategyVersion != candidate.Strategy.Version):
+			intent.Reason = "manual_selection_excluded"
+		case in.Evaluate == nil || strings.TrimSpace(candidate.SignalConfig.Path) == "":
+			intent.Reason = "evaluation_unavailable"
+		default:
+			intent = evaluateIntent(ctx, in, candidate, regimePath)
+		}
+		intents = append(intents, intent)
+	}
+	return intents, nil
+}
+
+func evaluateIntent(ctx context.Context, in StrategyIntentInputs, candidate agentpaper.DailyCandidate, regimePath string) agentpaper.StrategyIntent {
+	intent := agentpaper.StrategyIntent{Strategy: candidate.Strategy, Side: "flat"}
+	if ctx.Err() != nil {
+		intent.Reason = "evaluation_budget_exhausted"
+		return intent
+	}
+	identity := runtimeintegration.StrategyIdentity{ID: candidate.Strategy.ID, Version: candidate.Strategy.Version, DefinitionPath: filepath.ToSlash(filepath.Join("strategies", "library", candidate.Strategy.ID, candidate.Strategy.Version+".yaml"))}
+	evaluateCtx, cancel := context.WithTimeout(ctx, intentToolTimeout)
+	result, err := in.Evaluate.EvaluatePaper(evaluateCtx, runtimeintegration.PaperEvaluationRequest{EvaluationRequest: runtimeintegration.EvaluationRequest{Identity: identity, Product: "TMF", Session: "day", AsOf: in.Snapshot.TradingDate, ConfigPath: candidate.SignalConfig.Path}, MarketRegimePath: regimePath})
+	cancel()
+	if err != nil || result.Authority != runtimeintegration.PaperReadOnlyAuthority() || result.Identity != identity || result.AsOf != in.Snapshot.TradingDate {
+		intent.Reason = "evaluation_failed"
+		return intent
+	}
+	signal := result.Signal
+	intent.SignalID, intent.ArtifactSHA256, intent.RawSignal = signal.ID, signal.ArtifactSHA256, signal.Raw
+	if !result.PortfolioEligible {
+		intent.Reason = "portfolio_ineligible"
+		return intent
+	}
+	if signal.Effective != "long" && signal.Effective != "short" {
+		intent.Reason = "signal_not_triggered"
+		return intent
+	}
+	if signal.OpeningGapGuard == nil && signal.Execution == nil || signal.ProtectiveStopDistancePoints <= 0 {
+		intent.Reason = "signal_binding_incomplete"
+		return intent
+	}
+	intent.Side, intent.Contracts = signal.Effective, 1
+	intent.ProtectiveStopDistancePoints = math.Min(signal.ProtectiveStopDistancePoints, (candidate.MaximumPlannedLossTWD-candidate.RoundTripCostsTWD)/10)
+	return intent
+}
+
+func firstReason(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+// IntentProposal derives the one-contract bridge proposal from the intents:
+// the net side's first strategy is selected so the existing Decision receiver
+// recalculates its frozen signal, and a zero net target is cash. Execution of
+// every intent at its own contract follows in the next release.
+func IntentProposal(snapshot agentpaper.InputSnapshot, inputSHA string, regime *papercontract.MarketRegime, intents []agentpaper.StrategyIntent) agentpaper.DailyProposal {
+	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: snapshot.TradingDate, Phase: agentpaper.PhasePremarket, Action: "cash", Intents: intents, NetTarget: agentpaper.NetIntentTarget(intents), InputSHA256: inputSHA}
+	longs, shorts := 0, 0
+	var representative *agentpaper.StrategyIntent
+	for index := range intents {
+		switch intents[index].Side {
+		case "long":
+			longs++
+		case "short":
+			shorts++
+		}
+		if representative == nil && (proposal.NetTarget > 0 && intents[index].Side == "long" || proposal.NetTarget < 0 && intents[index].Side == "short") {
+			representative = &intents[index]
+		}
+	}
+	summary := intentSummary(longs, shorts, len(intents))
+	if representative == nil {
+		proposal.Rationale = "Independent strategies produced no net exposure; remain cash. " + summary
+		return proposal
+	}
+	proposal.Action, proposal.StrategyID, proposal.StrategyVersion, proposal.Regime = "select", representative.Strategy.ID, representative.Strategy.Version, regime
+	proposal.Rationale = "Independent strategies net " + representative.Side + "; " + representative.Strategy.ID + "@" + representative.Strategy.Version + " carries the single bounded contract. " + summary
+	return proposal
+}
+
+func intentSummary(longs, shorts, total int) string {
+	return "Intents: " + strconv.Itoa(longs) + " long, " + strconv.Itoa(shorts) + " short, " + strconv.Itoa(total-longs-shorts) + " flat of " + strconv.Itoa(total) + " roster strategies."
+}

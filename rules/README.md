@@ -34,7 +34,7 @@
 ## 市場與商品
 
 - `calendars/taifex-<年>.json`：交易日曆，目前只有 2026；缺少下一年的檔案時，依日曆的 Paper 路徑會 fail closed。
-- `market-regime/`：`tmf-daily-1.0.0.yaml`、`tmf-daily-2.1.0.yaml`、`tx-daily-1.0.0.yaml`，由 Strategy Version 與 Runtime 綁定。
+- `market-regime/`：`tmf-daily-1.0.0.yaml`、`tmf-daily-3.0.0.yaml`、`tx-daily-1.0.0.yaml`，由 Strategy Version 與 Runtime 綁定。
 - `product-specs/`：`tmf-1.0.0.json`、`tx-1.0.0.json` 商品規格。
 - `execution-profiles/`：`tmf-night-direct-1.1.0.yaml`，經 Readiness Plan 以路徑加 SHA 載入。
 

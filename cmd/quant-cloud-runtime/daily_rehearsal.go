@@ -169,7 +169,7 @@ func rehearseOffsessionDailySelection(ctx context.Context, root, db, contextPath
 		return nil, fmt.Errorf("canonical replay trading date changed")
 	}
 	result["selector_version"] = "2.0.0"
-	result["regime_binding_version"] = "2.1.0"
+	result["regime_binding_version"] = paperday.RegimeSpecVersion
 	result["replay_anchor"] = tradingDate
 	result["replay_age_days"] = replayAgeDays
 	result["historical_regime_binding_verified"] = true
@@ -279,7 +279,7 @@ func rehearseActiveDailySelectionWithState(ctx context.Context, root, db, contex
 	if proposal.Action == "select" {
 		observation := paperday.ObserveRegimeShadow(ctx, root, input.TradingDate, proposal.Regime, nil)
 		if !observation.ValidatesActiveSelector() {
-			return nil, fmt.Errorf("fresh selector proposal differs from deterministic v2.1 Regime")
+			return nil, fmt.Errorf("fresh proposal differs from the deterministic v3 Regime")
 		}
 		regimeVerified = true
 	}
@@ -374,7 +374,7 @@ func rehearseActiveDailySelectionWithState(ctx context.Context, root, db, contex
 			unavailableCandidates++
 		}
 	}
-	return map[string]any{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "selector_version": "2.0.0", "regime_spec_version": "2.1.0", "proposal_action": proposal.Action, "active_regime_verified": regimeVerified, "strategy_eligibility_verified": eligible, "cash_path_verified": cashPathVerified, "decision_action": decision.Action, "proposal_sha256": hex.EncodeToString(proposalHash[:]), "receipt": receipt, "available_candidate_count": availableCandidates, "data_unavailable_candidate_count": unavailableCandidates, "failed_market_root_count": len(input.FailedMarketRoots), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}, nil
+	return map[string]any{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "selector_version": "2.0.0", "regime_spec_version": paperday.RegimeSpecVersion, "proposal_action": proposal.Action, "active_regime_verified": regimeVerified, "strategy_eligibility_verified": eligible, "cash_path_verified": cashPathVerified, "decision_action": decision.Action, "proposal_sha256": hex.EncodeToString(proposalHash[:]), "receipt": receipt, "available_candidate_count": availableCandidates, "data_unavailable_candidate_count": unavailableCandidates, "failed_market_root_count": len(input.FailedMarketRoots), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}, nil
 }
 
 func rehearseIntradayDailySelection(ctx context.Context, root, db, contextPath, inputPath, proposalPath, premarketPath string) (map[string]any, error) {

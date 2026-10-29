@@ -437,7 +437,7 @@ func TestReaderExposesDailySelectorSeparateFromExecutionDecision(t *testing.T) {
 			"proposal_sha256": hex.EncodeToString(proposalDigest[:]),
 			"observation": map[string]any{
 				"regime_shadow_observation_schema_version": 1, "status": "observed", "trading_date": "2026-09-23",
-				"source_product": "TX", "source_as_of": "2026-09-22", "spec_id": "tmf-daily-tx-source-two-dimensional", "spec_version": "2.1.0",
+				"source_product": "TX", "source_as_of": "2026-09-22", "spec_id": "tmf-daily-tx-source-two-dimensional", "spec_version": "3.0.0",
 				"spec_sha256": strings.Repeat("f", 64), "direction": "Sideway", "volatility": "Normal", "evidence_sha256": strings.Repeat("b", 64),
 				"active_regime_observed": true, "active_direction": "Sideway", "active_volatility": "Normal",
 				"direction_match": directionMatch, "volatility_match": volatilityMatch, "selector_effect": "none", "paper_effect": "none", "live_effect": "none",
@@ -455,7 +455,7 @@ func TestReaderExposesDailySelectorSeparateFromExecutionDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw := string(encodeJSONWithoutHTML(day.Today))
-	for _, expected := range []string{`"selection"`, `"selector_version":"2.0.0"`, `"proposal_action":"select"`, `"direction":"Sideway"`, `"volatility":"Normal"`, `"candidate_strategy_id":"tmf-sector-relative-sideway-reversal-provisional"`, `"spec_version":"2.1.0"`, `"direction_match":true`} {
+	for _, expected := range []string{`"selection"`, `"selector_version":"2.0.0"`, `"proposal_action":"select"`, `"direction":"Sideway"`, `"volatility":"Normal"`, `"candidate_strategy_id":"tmf-sector-relative-sideway-reversal-provisional"`, `"spec_version":"3.0.0"`, `"direction_match":true`} {
 		if !strings.Contains(raw, expected) {
 			t.Fatalf("daily selector summary missing %s: %s", expected, raw)
 		}
