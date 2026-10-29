@@ -309,3 +309,37 @@ export function strategyStats(selection: TradeSelection, performance: Historical
   }
   return result;
 }
+
+/** One strategy's counted net per proven day of the known prefix (0 on a day it did not exit a trade). */
+export interface StrategyDailySeries {
+  key: string;
+  daily: number[];
+  cumulative: number[];
+}
+
+/**
+ * The strategies' daily and cumulative nets over the known prefix's proven days, from
+ * the same counted trades as strategyStats, so each line ends at the strategy's net and
+ * the lines add up to the account's known-prefix net. Days after the prefix are not
+ * listed: they are unknown, never 0. Empty when there is no proven prefix.
+ */
+export function strategyDailySeries(selection: TradeSelection, performance: HistoricalPerformanceResponse, keys: string[]): { days: string[]; series: StrategyDailySeries[] } {
+  const knownThrough = selection.knownThrough;
+  if (knownThrough === null) return { days: [], series: [] };
+  const days = performance.daily
+    .filter(point => dayKind(point) === "known" && point.trading_date <= knownThrough)
+    .map(point => point.trading_date).sort();
+  const index = new Map(days.map((day, position) => [day, position]));
+  const series = keys.map(key => ({ key, daily: days.map(() => 0), cumulative: days.map(() => 0) }));
+  const byKey = new Map(series.map(item => [item.key, item]));
+  for (const trade of selection.counted) {
+    const item = byKey.get(strategyKey(trade.strategy_id, trade.strategy_version));
+    const position = index.get(trade.exit_trading_date!);
+    if (item && position !== undefined) item.daily[position] += trade.net_pnl_twd!;
+  }
+  for (const item of series) {
+    let running = 0;
+    item.cumulative = item.daily.map(value => (running += value));
+  }
+  return { days, series };
+}

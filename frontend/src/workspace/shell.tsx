@@ -17,6 +17,7 @@ const toneNames: Record<StatusTone, string> = { ok: "正常", warn: "注意", er
 // Simple line icons for the phone bottom bar (presentation attributes only; CSP has no inline styles).
 const icons: Record<NavRoute, ReactNode> = {
   home: <><path d="M7 3v18M17 3v18" /><rect x="5" y="7" width="4" height="8" /><rect x="15" y="6" width="4" height="6" /></>,
+  dashboard: <><rect x="4" y="4" width="7" height="7" /><rect x="13" y="4" width="7" height="4" /><rect x="13" y="10" width="7" height="10" /><rect x="4" y="13" width="7" height="7" /></>,
   performance: <><path d="M4 20h16" /><path d="M5 16l4.5-5 3.5 3.5L19 7" /></>,
   trades: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></>,
   strategies: <><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 13l9 5 9-5" /></>,

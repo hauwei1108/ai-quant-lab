@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { afterFirstUnknown, binLabel, binRange, binWidth, bucketKey, countedTrades, dayKind, histogramBins, pnlBuckets, strategyKey, strategyStats, weekStart, type BucketContext } from "../src/charts/aggregate";
+import { afterFirstUnknown, binLabel, binRange, binWidth, bucketKey, countedTrades, dayKind, histogramBins, pnlBuckets, strategyDailySeries, strategyKey, strategyStats, weekStart, type BucketContext } from "../src/charts/aggregate";
 import { recordedDays } from "../src/charts/options/pnl-trend";
 import { assertHistoricalPerformanceResponse, assertHistoricalTradesResponse } from "../src/contract";
 import { codeLabel, dataStatusLabel, dayEvidenceLabel, dayEvidenceNote, formatDigest, formatDuration, formatPercent, formatPercentValue, formatTime, laneLabel } from "../src/format";
@@ -216,6 +216,22 @@ test("strategy statistics are null without a known prefix, partial when capped o
   const unknownStart = performanceOf(exclusionDays, null, "2026-08-03");
   const empty = strategyStats(countedTrades(tradesOf(rows), unknownStart), unknownStart).get(strategyKey("s-one", "1.0.0"))!;
   for (const key of ["trades", "wins", "losses", "flats", "netPnlTwd", "winRate", "profitFactor", "averageWinTwd", "averageLossTwd", "maxRealizedDrawdownTwd", "lastExitDate"] as const) expect(empty[key], key).toBeNull();
+});
+
+test("strategyDailySeries: each strategy's net per proven prefix day adds up to its figures, and later days are not listed", () => {
+  const performance = performanceOf([point("2026-08-03", "closed", 500), point("2026-08-04", "idle_flat", 0), point("2026-08-05", "closed", -100), point("2026-08-06", "unknown"), point("2026-08-07", "closed", -1000, { data_status: "partial" })], "2026-08-05", "2026-08-06");
+  const rows = [trade("a-up", "2026-08-03", { net_pnl_twd: 300 }), trade("b-up", "2026-08-03", { strategy_id: "s-two", net_pnl_twd: 200 }), trade("a-down", "2026-08-05", { net_pnl_twd: -100 }),
+    trade("a-later", "2026-08-07", { net_pnl_twd: -1000 })];
+  const selection = countedTrades(tradesOf(rows), performance);
+  const one = strategyKey("s-one", "1.0.0"), two = strategyKey("s-two", "1.0.0"), none = strategyKey("s-none", "1.0.0");
+  const { days, series } = strategyDailySeries(selection, performance, [one, two, none]);
+  expect(days).toEqual(["2026-08-03", "2026-08-04", "2026-08-05"]);
+  expect(series.map(item => item.daily)).toEqual([[300, 0, -100], [200, 0, 0], [0, 0, 0]]);
+  expect(series.map(item => item.cumulative.at(-1))).toEqual([200, 200, 0]);
+  const stats = strategyStats(selection, performance);
+  expect(series[0].cumulative.at(-1)).toBe(stats.get(one)!.netPnlTwd);
+  // Without a proven prefix nothing is drawn.
+  expect(strategyDailySeries(countedTrades(tradesOf(rows), performanceOf(exclusionDays, null, "2026-08-03")), performanceOf(exclusionDays, null, "2026-08-03"), [one])).toEqual({ days: [], series: [] });
 });
 
 test("a strategy with a closed trip the figures miss is partial and proves no 0, also when the trip exits on the first unknown day", () => {

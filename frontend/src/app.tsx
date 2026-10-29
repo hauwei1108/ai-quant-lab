@@ -4,6 +4,7 @@ import { Panel } from "./components";
 import { useRoute, type RouteName } from "./router";
 import { useSettings } from "./settings";
 import { PageFrame } from "./workspace/page-primitives";
+import { DashboardPage } from "./workspace/pages/dashboard-page";
 import { HomePage } from "./workspace/pages/home-page";
 import { LogsPage } from "./workspace/pages/logs-page";
 import { PerformancePage } from "./workspace/pages/performance-page";
@@ -109,10 +110,12 @@ function App() {
         <HomePage date={route.date} today={knownToday} refreshNonce={refreshNonce} />
       ) : route.name === "home" ? (
         today === null ? <TradingDayUnconfirmed clock={clock} /> : <HomePage date={today} today={today} refreshNonce={refreshNonce} />
+      ) : route.name === "dashboard" ? (
+        <DashboardPage refreshNonce={refreshNonce} />
       ) : route.name === "performance" ? (
         <PerformancePage today={knownToday} refreshNonce={refreshNonce} />
       ) : route.name === "trades" ? (
-        <TradesPage today={knownToday} refreshNonce={refreshNonce} manualNonce={manualNonce} />
+        <TradesPage key={route.strategy ?? ""} initialStrategy={route.strategy ?? ""} today={knownToday} refreshNonce={refreshNonce} manualNonce={manualNonce} />
       ) : route.name === "strategies" ? (
         <StrategiesPage refreshNonce={refreshNonce} />
       ) : route.name === "logs" ? (

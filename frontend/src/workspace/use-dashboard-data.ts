@@ -150,6 +150,27 @@ export function useStrategiesData(range: HistoryRange, refreshNonce: number): As
   return useRemote((signal) => loadStrategiesPage(range, signal), [range, refreshNonce]);
 }
 
+export interface BotsData extends StrategiesData {
+  /** The model ledger's book now (Paper only; "not_read" in Live); null when the read failed. */
+  positions: PortfolioPositionsResponse | null | "not_read";
+}
+
+// The Dashboard page: the strategies page's reads plus the book now, which degrades to
+// "持倉 UNKNOWN" on its own.
+async function loadBotsPage(range: HistoryRange, signal: AbortSignal): Promise<BotsData> {
+  const paper = document.body.dataset.mode === "paper";
+  const [page, positions] = await Promise.allSettled([
+    loadStrategiesPage(range, signal),
+    paper ? loadPortfolioPositions(signal) : Promise.resolve("not_read" as const),
+  ]);
+  if (page.status === "rejected") throw page.reason;
+  return { ...page.value, positions: positions.status === "fulfilled" ? positions.value : null };
+}
+
+export function useBotsData(range: HistoryRange, refreshNonce: number): AsyncState<BotsData> {
+  return useRemote((signal) => loadBotsPage(range, signal), [range, refreshNonce]);
+}
+
 export const logPageRows = 200;
 
 export interface LogsFeed {

@@ -16,7 +16,7 @@ test("charts are redrawn with the new palette when the theme changes", async ({ 
 });
 
 test("ECharts charts expose a label and a name for assistive technology and tests", async ({ page }) => {
-  for (const [route, name] of [["", "session-price"], ["#/performance", "cumulative-pnl"], ["#/performance", "pnl-trend"], ["#/performance", "model-equity"],
+  for (const [route, name] of [["#/dashboard", "strategy-cumulative"], ["#/dashboard", "strategy-daily"], ["", "session-price"], ["#/performance", "cumulative-pnl"], ["#/performance", "pnl-trend"], ["#/performance", "model-equity"],
     ["#/performance", "pnl-distribution"], ["#/performance", "trade-scatter"]]) {
     await page.goto("/?scenario=holding" + route);
     const chart = page.locator(`[data-chart="${name}"]`);
@@ -230,4 +230,33 @@ test.describe("on a phone", () => {
     await expect(title).toHaveText("回測紀錄");
     expect(await title.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   });
+});
+
+test("dashboard: one row per Paper strategy like FreqUI's bots, the account's sum last; the checkboxes pick the charted strategies", async ({ page }) => {
+  await page.goto("/?scenario=holding#/dashboard");
+  const table = page.getByRole("table", { name: "策略比較" });
+  const rows = table.locator("tbody tr");
+  await expect(rows).toHaveCount(3);
+  // Research-only versions are not bots.
+  await expect(table).not.toContainText("fixture-alternative");
+  // The held multi-day lot is one strategy's; the other two are flat.
+  await expect(rows.filter({ hasText: "1 口 @" })).toHaveCount(1);
+  await expect(rows.filter({ hasText: "空手" })).toHaveCount(2);
+  await expect(table.locator("tfoot")).toContainText("帳戶合計");
+  await expect(table.locator("tfoot")).toContainText("淨多 1 口");
+  // The strategies' realized nets add up to the account's.
+  const amount = (text: string) => Number(text.replace(/[^0-9+−-]/g, "").replace("−", "-"));
+  const nets = await rows.locator('td[data-label="已實現淨損益"] .pnl-tag').allInnerTexts();
+  const total = await table.locator('tfoot td[data-label="已實現淨損益"] .pnl-tag').innerText();
+  expect(nets.length).toBe(3);
+  expect(nets.map(amount).reduce((sum, value) => sum + value, 0)).toBe(amount(total));
+  const cumulative = page.locator('[data-chart="strategy-cumulative"]');
+  await expect(cumulative).toHaveAttribute("aria-label", /3 個策略與帳戶合計/);
+  await rows.nth(2).getByRole("checkbox").uncheck();
+  await expect(cumulative).toHaveAttribute("aria-label", /2 個策略與帳戶合計/);
+  // A strategy's name opens its trades, FreqUI's bot switch.
+  await rows.nth(1).getByRole("link").click();
+  await expect(page).toHaveURL(/#\/trades\/fixture-strategy-night$/);
+  await expect(page.locator("#trades-strategy")).toHaveValue("fixture-strategy-night");
+  await expect(navLink(page, "交易紀錄")).toHaveAttribute("aria-current", "page");
 });

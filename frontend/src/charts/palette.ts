@@ -94,3 +94,15 @@ export function pnlColor(palette: ChartPalette, value: number | null | undefined
   if (value === null || value === undefined || Number.isNaN(value) || value === 0) return palette.muted;
   return value > 0 ? palette.pnlUp : palette.pnlDown;
 }
+
+/** The per-strategy series colours (--series-1…6); a seventh strategy reuses the first. */
+export const seriesColorCount = 6;
+const seriesFallback = ["#4d8dff", "#e0a526", "#c05cff", "#2bb3c8", "#9aa5ff", "#c9b458"];
+
+export function useSeriesColors(): string[] {
+  const { resolvedTheme } = useSettings();
+  return useMemo(() => {
+    const style = getComputedStyle(document.documentElement);
+    return seriesFallback.map((fallbackColor, index) => style.getPropertyValue("--series-" + (index + 1)).trim() || fallbackColor);
+  }, [resolvedTheme]);
+}
