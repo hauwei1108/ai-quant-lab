@@ -288,9 +288,6 @@ func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 				return CommandResult{ExitCode: 1}, true
 			}
 			return str(deploymentValidSelectorEvidence())
-		case "rehearse-offsession":
-			v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": deploymentDayBefore(c.Args[3]), "replay_anchor": c.Args[3], "replay_age_days": 1, "regime_binding_version": "3.0.0", "decision_action": "cash", "strategy_eligibility_verified": true, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
-			return recoveryTestObject(v), true
 		case "rehearse-night":
 			return recoveryTestObject(recoveryObject{"status": "night_input_rehearsal_passed", "image_digest": f.image, "signal_date": c.Args[1], "trading_date": "2026-10-01", "strategy_id": "tmf-day-price-shock-night-reversal", "strategy_version": "0.2.0", "signal": "flat", "evidence_mode": "historical-rehearsal", "regime_direction": "Bull", "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}), true
 		}

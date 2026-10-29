@@ -25,10 +25,6 @@ func upgradeWeekendFixture(t *testing.T, night string) (*deploymentFixture, *ins
 				// A new input capture on a non-trading date fails closed exactly
 				// as internal/agentpaperexecution/input_snapshot.go does.
 				return CommandResult{ExitCode: 1, Stderr: []byte("input capture calendar: official trading date required")}, true
-			case "rehearse-offsession":
-				// aiql-paper-tools anchors the isolated replay to the requested date.
-				v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": c.Args[3], "replay_anchor": c.Args[3], "replay_age_days": 0, "regime_binding_version": "3.0.0", "decision_action": "cash", "strategy_eligibility_verified": true, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
-				return recoveryTestObject(v), true
 			case "rehearse-night":
 				// 2026-10-26 is a TAIFEX holiday, so the Friday night belongs to Tuesday.
 				return recoveryTestObject(recoveryObject{"status": "night_input_rehearsal_passed", "image_digest": p.f.image, "signal_date": c.Args[1], "trading_date": "2026-10-27", "strategy_id": "tmf-day-price-shock-night-reversal", "strategy_version": "0.2.0", "signal": "flat", "evidence_mode": "historical-rehearsal", "regime_direction": "Sideway", "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}), true
@@ -65,40 +61,18 @@ func upgradeOldTimersExact(t *testing.T, p *deploymentFixture) {
 	}
 }
 
-// An off-session receipt anchored to another day than the accepted input's
-// date is not this Upgrade's evidence: the activation refuses it.
-func TestPairedUpgradeWeekendRefusesAReplayAnchoredToAnotherDay(t *testing.T) {
-	p, host, raw, _ := upgradeWeekendFixture(t, "2026-10-23")
-	base := p.f.override
-	p.f.override = func(c Command) (CommandResult, bool) {
-		if c.Name == adapterTool && len(c.Args) > 0 && c.Args[0] == "rehearse-offsession" {
-			v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": "2026-10-22", "replay_anchor": "2026-10-22", "replay_age_days": 0, "regime_binding_version": "3.0.0", "decision_action": "cash", "strategy_eligibility_verified": true, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
-			return recoveryTestObject(v), true
-		}
-		return base(c)
-	}
-	if _, err := p.d.Upgrade(context.Background(), host.bundle, host.config, raw); err == nil || PublicError(err, nil).Code != "paper_offsession_rehearsal_invalid" {
-		t.Fatalf("foreign anchor accepted: %v", err)
-	}
-	if len(upgradeEvidence(p, "offsession_selector_replay")) != 0 || len(upgradeEvidence(p, "night_input_rehearsal")) != 0 {
-		t.Fatal("foreign replay recorded as evidence")
-	}
-}
-
-func TestPairedUpgradeWeekendReplaysAcceptedInputAndResumesOnlyAfterNightRehearsal(t *testing.T) {
+// Off-session the Upgrade replays no past decision; it resumes only after the
+// night input rehearsal.
+func TestPairedUpgradeWeekendResumesOnlyAfterNightRehearsal(t *testing.T) {
 	p, host, raw, order := upgradeWeekendFixture(t, "2026-10-23")
 	result, err := p.d.Upgrade(context.Background(), host.bundle, host.config, raw)
 	if err != nil || result["status"] != "paper_upgrade_applied" || result["paper_was_active"] != true || result["timers_enabled_active"] != true || !recoveryEqual(result["target"], upgradeDerivedTarget(p)) {
 		t.Fatal(result, err)
 	}
-	if strings.Join(*order, ",") != "rehearse-offsession,rehearse-night" {
-		t.Fatal("weekend Upgrade must replay accepted input, never capture a new trading day", *order)
+	if strings.Join(*order, ",") != "rehearse-night" {
+		t.Fatal("weekend Upgrade must not capture a new trading day or replay a past one", *order)
 	}
-	offsession := upgradeEvidence(p, "offsession_selector_replay")
 	night := upgradeEvidence(p, "night_input_rehearsal")
-	if len(offsession) != 1 || offsession[0].Details["status"] != "offsession_selector_replay_recorded" || offsession[0].Details["replay_anchor"] != "2026-10-23" || offsession[0].Details["orders_submitted"] != 0 || offsession[0].Details["broker_access"] != false || offsession[0].Details["live_effect"] != "none" {
-		t.Fatal("missing off-session replay evidence", offsession)
-	}
 	if len(night) != 1 || night[0].Details["signal_date"] != "2026-10-23" || night[0].Details["image_digest"] != p.metadata["image_digest"] || night[0].Details["live_effect"] != "none" {
 		t.Fatal("missing night input rehearsal evidence", night)
 	}
@@ -149,7 +123,7 @@ func TestPairedUpgradeWeekendExpiryAtFinalCheckRestoresOriginalWithoutResume(t *
 	if result["status"] != "paper_upgrade_failed" || result["original_restored"] != true || result["recovery_required"] != false {
 		t.Fatal(result)
 	}
-	if len(upgradeEvidence(p, "offsession_selector_replay")) != 1 || len(upgradeEvidence(p, "night_input_rehearsal")) != 1 {
+	if len(upgradeEvidence(p, "night_input_rehearsal")) != 1 {
 		t.Fatal("rehearsals before the final check were not observed")
 	}
 	if enabledTarget {

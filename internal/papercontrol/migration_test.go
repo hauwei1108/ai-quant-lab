@@ -315,10 +315,11 @@ func TestDeploymentActivationPassesToolsThePaperAlias(t *testing.T) {
 						t.Skipf("directory symlinks unavailable: %v", err)
 					}
 				}
-				action, index := "rehearse-selector", 2
+				// A night repair outside the session replays no past decision.
+				action, index, expected := "rehearse-selector", 2, 1
 				if strings.Contains(request, "paused-night-repair") {
 					p.paused()
-					action, index = "rehearse-offsession", 1
+					expected = 0
 				}
 				want := filepath.Join(root, "paper", "runtime", "agent-paper-control-context.pending.json")
 				contextRaw, err := os.ReadFile(filepath.Join(p.d.dailyCandidates, "daily-test", "runtime-control", "contexts", "daily-test.json"))
@@ -338,7 +339,7 @@ func TestDeploymentActivationPassesToolsThePaperAlias(t *testing.T) {
 					return previous(c)
 				}
 				result, err := p.d.Migrate(context.Background(), request)
-				if err != nil || seen != 1 {
+				if err != nil || seen != expected {
 					t.Fatal(result, err, seen)
 				}
 				if alias && p.d.runtime != filepath.Join(root, "operational", "runtime") {
