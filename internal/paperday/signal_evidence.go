@@ -10,14 +10,17 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/runtimeintegration"
 )
 
+// capturePaperEvaluation keeps the proposal's representative strategy's
+// evaluation; the receiver now evaluates one leg per strategy.
 type capturePaperEvaluation struct {
-	source runtimeintegration.PaperEvaluationSource
-	result *runtimeintegration.EvaluationResult
+	source   runtimeintegration.PaperEvaluationSource
+	identity runtimeintegration.StrategyIdentity
+	result   *runtimeintegration.EvaluationResult
 }
 
 func (c *capturePaperEvaluation) EvaluatePaper(ctx context.Context, request runtimeintegration.PaperEvaluationRequest) (runtimeintegration.EvaluationResult, error) {
 	r, err := c.source.EvaluatePaper(ctx, request)
-	if err == nil {
+	if err == nil && request.Identity.ID == c.identity.ID && request.Identity.Version == c.identity.Version {
 		c.result = &r
 	}
 	return r, err
@@ -30,7 +33,7 @@ func (s *DailySelection) BuildWithEvidence(ctx context.Context, execution agentp
 		return agentpaper.Decision{}, nil, agentpaper.ErrInvalidDecision
 	}
 	copy := *s
-	capture := &capturePaperEvaluation{source: s.Evaluate}
+	capture := &capturePaperEvaluation{source: s.Evaluate, identity: runtimeintegration.StrategyIdentity{ID: proposal.StrategyID, Version: proposal.StrategyVersion}}
 	if s.Evaluate != nil {
 		copy.Evaluate = capture
 	}

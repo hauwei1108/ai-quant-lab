@@ -31,17 +31,17 @@ type NightSafetySchedule struct {
 }
 
 type PortfolioSessionClose struct {
-	Session       multidaypaper.Session
-	TradingDate   string
-	ClosedAt      time.Time
-	ClientOrderID string
-	Risk          paperrisk.TMFPortfolioRequest
-	Calendar      *tradingcalendar.Calendar
+	Session     multidaypaper.Session
+	TradingDate string
+	ClosedAt    time.Time
+	Closes      map[string]PortfolioLaneClose
+	Calendar    *tradingcalendar.Calendar
 }
 
 type PortfolioRuntimeResult struct {
 	State          string
 	Revision       uint64
+	DayLots        int
 	DayLaneFlat    bool
 	MultiDayHeld   bool
 	PendingOrder   bool
@@ -55,18 +55,54 @@ type PortfolioLaneClose struct {
 	Risk          paperrisk.TMFPortfolioRequest
 }
 
+// PortfolioDayClose flattens every day lot. Closes names, for each held lot
+// by position id, the order identity and Risk request its own strategy would
+// use; lots on the account's net side close by those orders, offset lots close
+// virtually in pairs.
 type PortfolioDayClose struct {
-	ClientOrderID string
-	Reason        string
-	Risk          paperrisk.TMFPortfolioRequest
+	Reason string
+	Closes map[string]PortfolioLaneClose
 }
 
 type PortfolioRiskPoll struct {
-	Session     multidaypaper.Session
-	TradingDate string
-	Calendar    *tradingcalendar.Calendar
-	LastCheckAt time.Time
-	CloseByLane map[multidaypaper.Lane]PortfolioLaneClose
+	Session         multidaypaper.Session
+	TradingDate     string
+	Calendar        *tradingcalendar.Calendar
+	LastCheckAt     time.Time
+	CloseByPosition map[string]PortfolioLaneClose
+}
+
+// PortfolioDayLeg is one strategy's day-lane intent: its program slot names
+// its order identities and its Risk request carries the Context limits.
+type PortfolioDayLeg struct {
+	Slot int
+	Risk paperrisk.TMFPortfolioRequest
+}
+
+type PortfolioDayOpen struct {
+	TradingDate         string
+	Calendar            *tradingcalendar.Calendar
+	Legs                []PortfolioDayLeg
+	ObservationSHA256   string
+	MaximumDayContracts int
+}
+
+// PortfolioLegResult is one strategy's outcome. State is virtual, filled,
+// submitted, cancelled, rejected, held, closed_today, already_attempted or
+// not_attempted.
+type PortfolioLegResult struct {
+	Slot            int
+	StrategyID      string
+	StrategyVersion string
+	Side            multidaypaper.Side
+	State           string
+	ClientOrderID   string
+	RiskDecision    *paperrisk.Decision
+}
+
+type PortfolioDayOpenResult struct {
+	Runtime PortfolioRuntimeResult
+	Legs    []PortfolioLegResult
 }
 
 type PortfolioPollResult struct {
@@ -98,6 +134,174 @@ func (r *PortfolioRuntime) Open(ctx context.Context, input PortfolioOpenCommand)
 
 // RehearseOpen stops at the immutable Broker authorization boundary. It proves
 // account, Risk, ledger, and restart bindings without creating an order.
+// OpenDay opens every strategy's day lot with the fewest Broker orders: lots
+// whose sides offset are recorded virtually at the bound opening observation,
+// and only the net remainder is sent, one one-contract order at a time. A
+// retried open never re-enters a strategy that holds, closed, or already sent
+// an order today, and resumes only its own pending order.
+func (r *PortfolioRuntime) OpenDay(ctx context.Context, input PortfolioDayOpen) (PortfolioDayOpenResult, error) {
+	if r == nil {
+		return PortfolioDayOpenResult{}, ErrInvalidRequest
+	}
+	if err := validatePortfolioDayOpen(input, r.caller.config.Now()); err != nil {
+		return PortfolioDayOpenResult{}, err
+	}
+	results := make([]PortfolioLegResult, len(input.Legs))
+	for index, leg := range input.Legs {
+		results[index] = PortfolioLegResult{Slot: leg.Slot, StrategyID: leg.Risk.Opening.StrategyID, StrategyVersion: leg.Risk.Opening.StrategyVersion, Side: leg.Risk.Opening.Side, State: "not_attempted"}
+	}
+	ledger, found, err := r.caller.config.Store.PortfolioLedger(ctx)
+	if err != nil {
+		return PortfolioDayOpenResult{Legs: results}, err
+	}
+	if !found {
+		if ledger, err = r.caller.ReconcileAccount(ctx); err != nil {
+			return PortfolioDayOpenResult{Legs: results}, err
+		}
+	}
+	finish := func(ledger opsruntime.PortfolioLedger, err error) (PortfolioDayOpenResult, error) {
+		return PortfolioDayOpenResult{Runtime: runtimeResult(dayOpenState(results, ledger), ledger, false), Legs: results}, err
+	}
+	if ledger.Pending != nil {
+		resumed := -1
+		for index, leg := range input.Legs {
+			if ledger.Pending.PositionEffect == "Open" && ledger.Pending.ClientOrderID == PortfolioDayEntryID(r.caller.config.CycleID, leg.Slot) {
+				resumed = index
+			}
+		}
+		if resumed < 0 {
+			return finish(ledger, fmt.Errorf("%w: another portfolio order is pending", opsruntime.ErrConflict))
+		}
+		executed, executeErr := r.caller.Execute(ctx, ledger.Pending.ClientOrderID, "", input.Legs[resumed].Risk)
+		results[resumed].State, results[resumed].ClientOrderID = executed.State, ledger.Pending.ClientOrderID
+		if executeErr != nil || executed.State == "submitted" || executed.State == "unknown" {
+			return finish(executed.Ledger, errorsOrNil(executeErr, executed.State))
+		}
+		ledger = executed.Ledger
+	}
+	longs, shorts := []int{}, []int{}
+	book := ledger.State.Book()
+	for index, leg := range input.Legs {
+		opening := leg.Risk.Opening
+		switch {
+		case results[index].State != "not_attempted":
+		case hasDayLot(book, opening.StrategyID, opening.StrategyVersion):
+			results[index].State = "held"
+		case ledger.State.ClosedToday(opening.StrategyID, opening.StrategyVersion, input.TradingDate):
+			results[index].State = "closed_today"
+		case r.caller.config.Broker.KnownOrder(PortfolioDayEntryID(r.caller.config.CycleID, leg.Slot)):
+			// An earlier attempt reached the Broker and ended without a lot;
+			// the identity is never reused for a second order.
+			results[index].State = "already_attempted"
+		case opening.Side == multidaypaper.Long:
+			longs = append(longs, index)
+		default:
+			shorts = append(shorts, index)
+		}
+	}
+	// Pairs beyond the free day capacity are not opened virtually; they fall
+	// through to single orders, where Risk rejects them one by one.
+	pairs := min(len(longs), len(shorts), max(0, input.MaximumDayContracts-len(book.Day))/2)
+	if pairs > 0 {
+		batch, indexes := []paperrisk.TMFPortfolioRequest{}, []int{}
+		for pair := 0; pair < pairs; pair++ {
+			for _, index := range []int{longs[pair], shorts[pair]} {
+				batch, indexes = append(batch, input.Legs[index].Risk), append(indexes, index)
+			}
+		}
+		virtual, virtualErr := r.caller.VirtualOpen(ctx, batch, input.ObservationSHA256)
+		for _, index := range indexes {
+			results[index].State = virtual.State
+			if virtual.Decision.ReasonCode() != "" {
+				decision := virtual.Decision
+				results[index].RiskDecision = &decision
+			}
+		}
+		if virtualErr != nil {
+			for _, index := range indexes {
+				results[index].State = "not_attempted"
+			}
+			return finish(virtual.Ledger, virtualErr)
+		}
+		ledger = virtual.Ledger
+	}
+	remaining := append(longs[pairs:], shorts[pairs:]...)
+	for _, index := range remaining {
+		leg := input.Legs[index]
+		clientOrderID := PortfolioDayEntryID(r.caller.config.CycleID, leg.Slot)
+		executed, executeErr := r.caller.Execute(ctx, clientOrderID, "", leg.Risk)
+		results[index].State, results[index].ClientOrderID = executed.State, clientOrderID
+		if executed.Decision.ReasonCode() != "" {
+			decision := executed.Decision
+			results[index].RiskDecision = &decision
+		}
+		if executed.Ledger.Revision != 0 {
+			ledger = executed.Ledger
+		}
+		if executeErr != nil || executed.State == "submitted" || executed.State == "unknown" {
+			// A resting or unknown order keeps the single pending slot; later
+			// strategies wait rather than risk a second unreconciled order.
+			return finish(ledger, errorsOrNil(executeErr, executed.State))
+		}
+	}
+	return finish(ledger, nil)
+}
+
+func validatePortfolioDayOpen(input PortfolioDayOpen, now time.Time) error {
+	if len(input.Legs) == 0 || len(input.Legs) > multidaypaper.MaximumDayPositions || input.MaximumDayContracts < 1 || !sha256Pattern.MatchString(input.ObservationSHA256) {
+		return ErrInvalidRequest
+	}
+	slots, strategies := map[int]bool{}, map[string]bool{}
+	first := input.Legs[0].Risk
+	for _, leg := range input.Legs {
+		opening := leg.Risk.Opening
+		key := opening.StrategyID + "@" + opening.StrategyVersion
+		if leg.Slot < 1 || leg.Slot > multidaypaper.MaximumDayPositions || slots[leg.Slot] || strategies[key] || opening.Lane != multidaypaper.DayLane || leg.Risk.Risk.Order.Session != paperrisk.TMFTradingSessionDay || opening.ContractID != first.Opening.ContractID || leg.Risk.Limits != first.Limits || leg.Risk.Limits.MaximumDayContracts != input.MaximumDayContracts {
+			return ErrInvalidRequest
+		}
+		slots[leg.Slot], strategies[key] = true, true
+		if err := validatePortfolioOpenAt(PortfolioOpenCommand{ClientOrderID: "day-leg", TradingDate: input.TradingDate, Calendar: input.Calendar, Risk: leg.Risk}, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func hasDayLot(book multidaypaper.Book, strategyID, strategyVersion string) bool {
+	_, held := book.DayPositionFor(strategyID, strategyVersion)
+	return held
+}
+
+func dayOpenState(results []PortfolioLegResult, ledger opsruntime.PortfolioLedger) string {
+	if ledger.Pending != nil {
+		return "submitted"
+	}
+	opened, rejected := false, 0
+	for _, result := range results {
+		switch result.State {
+		case "virtual", "filled", "held":
+			opened = true
+		case "rejected":
+			rejected++
+		}
+	}
+	switch {
+	case opened:
+		return "opened"
+	case rejected == len(results):
+		return "rejected"
+	default:
+		return "not_opened"
+	}
+}
+
+func errorsOrNil(err error, state string) error {
+	if err != nil || state != "unknown" {
+		return err
+	}
+	return ErrBrokerStateUnknown
+}
+
 func (r *PortfolioRuntime) RehearseOpen(ctx context.Context, input PortfolioOpenCommand) (PortfolioRuntimeResult, error) {
 	if r == nil {
 		return PortfolioRuntimeResult{}, ErrInvalidRequest
@@ -194,34 +398,93 @@ func (r *PortfolioRuntime) Reconcile(ctx context.Context) (opsruntime.PortfolioL
 	return r.caller.ReconcileAccount(ctx)
 }
 
-// CloseDayLane cancels or reconciles a pending order first, then flattens only
-// the short-horizon lane. It is the shared primary, retry, and failure-safety
-// operation; the multi-day lane is never flattened as collateral damage.
-func (r *PortfolioRuntime) CloseDayLane(ctx context.Context, input PortfolioDayClose) (PortfolioRuntimeResult, error) {
-	if r == nil || input.ClientOrderID == "" || input.Reason != "strategy_exit" && input.Reason != "session_end" && input.Reason != "safety_flatten" || input.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectClose || input.Risk.CloseLane != multidaypaper.DayLane {
+// CloseDay cancels or reconciles a pending order first, then flattens every
+// day lot: lots on the account's net side close by their own one-contract
+// orders, then offset pairs close virtually at the Broker mark. It is the
+// shared primary, retry, and failure-safety operation; the multi-day lane is
+// never flattened as collateral damage.
+func (r *PortfolioRuntime) CloseDay(ctx context.Context, input PortfolioDayClose) (PortfolioRuntimeResult, error) {
+	if r == nil || input.Reason != "strategy_exit" && input.Reason != "session_end" && input.Reason != "safety_flatten" {
 		return PortfolioRuntimeResult{}, ErrInvalidRequest
 	}
 	ledger, err := r.caller.CancelPending(ctx)
 	if err != nil {
 		return runtimeResult("recovery_required", ledger, false), err
 	}
-	if ledger.State.Book().Day == nil {
+	if len(ledger.State.Book().Day) == 0 {
 		ledger, err = r.caller.ReconcileAccount(ctx)
 		if err != nil {
 			return runtimeResult("recovery_required", ledger, false), err
 		}
-		if ledger.State.Book().Day == nil {
-			return runtimeResult("day_lane_flat", ledger, false), nil
+	}
+	for attempts := 0; len(ledger.State.Book().Day) > 0; attempts++ {
+		if attempts > 2*multidaypaper.MaximumDayPositions {
+			return runtimeResult("close_pending", ledger, false), ErrBrokerStateUnknown
+		}
+		ledger, err = r.retireOneDayStep(ctx, ledger, input.Closes, nil, input.Reason)
+		if err != nil {
+			return runtimeResult("close_pending", ledger, false), err
 		}
 	}
-	executed, err := r.caller.Execute(ctx, input.ClientOrderID, input.Reason, input.Risk)
-	if err != nil {
-		return runtimeResult(executed.State, executed.Ledger, false), err
+	return runtimeResult("day_lane_flat", ledger, false), nil
+}
+
+// retireOneDayStep removes at least one day lot. When target is nil it picks
+// any lot; otherwise it retires that lot. A lot on the account's net side
+// closes by its own order; an offset lot closes virtually with the first
+// partner on the other side, which is then recorded as offset_partner_exit.
+func (r *PortfolioRuntime) retireOneDayStep(ctx context.Context, ledger opsruntime.PortfolioLedger, closes map[string]PortfolioLaneClose, target *multidaypaper.Position, reason string) (opsruntime.PortfolioLedger, error) {
+	book := ledger.State.Book()
+	net := book.NetByContract()
+	candidate := target
+	if candidate == nil {
+		for index := range book.Day {
+			if net[book.Day[index].ContractID]*book.Day[index].Exposure() > 0 {
+				candidate = &book.Day[index]
+				break
+			}
+		}
 	}
-	if executed.State != "filled" || executed.Ledger.Pending != nil || executed.Ledger.State.Book().Day != nil {
-		return runtimeResult("close_pending", executed.Ledger, false), ErrBrokerStateUnknown
+	if candidate == nil && len(book.Day) > 0 {
+		candidate = &book.Day[0]
 	}
-	return runtimeResult("day_lane_flat", executed.Ledger, false), nil
+	if candidate == nil {
+		return ledger, nil
+	}
+	if net[candidate.ContractID]*candidate.Exposure() > 0 {
+		close, ok := closes[candidate.PositionID]
+		if !ok || close.ClientOrderID == "" || close.Risk.ClosePositionID != candidate.PositionID || close.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectClose {
+			return ledger, ErrInvalidRequest
+		}
+		executed, err := r.caller.Execute(ctx, close.ClientOrderID, reason, close.Risk)
+		if err != nil {
+			return executed.Ledger, err
+		}
+		if executed.State != "filled" || executed.Ledger.Pending != nil {
+			return executed.Ledger, ErrBrokerStateUnknown
+		}
+		return executed.Ledger, nil
+	}
+	partner := offsetPartner(book, *candidate)
+	if partner == nil || candidate.Lane != multidaypaper.DayLane {
+		return ledger, ErrInvalidRequest
+	}
+	partnerReason := reason
+	if target != nil {
+		partnerReason = "offset_partner_exit"
+	}
+	return r.caller.VirtualClose(ctx, []string{candidate.PositionID, partner.PositionID}, []string{reason, partnerReason})
+}
+
+// offsetPartner returns the first opposite day lot in the same contract.
+func offsetPartner(book multidaypaper.Book, lot multidaypaper.Position) *multidaypaper.Position {
+	for index := range book.Day {
+		other := book.Day[index]
+		if other.PositionID != lot.PositionID && other.ContractID == lot.ContractID && other.Side != lot.Side {
+			return &book.Day[index]
+		}
+	}
+	return nil
 }
 
 // EndSession cancels any unfinished order, closes only the intraday lane, and
@@ -242,17 +505,17 @@ func (r *PortfolioRuntime) EndSession(ctx context.Context, input PortfolioSessio
 	if err != nil {
 		return runtimeResult("recovery_required", ledger, false), err
 	}
-	if ledger.State.Book().Day == nil {
+	if len(ledger.State.Book().Day) == 0 {
 		ledger, err = r.caller.ReconcileAccount(ctx)
 		if err != nil {
 			return runtimeResult("recovery_required", ledger, false), err
 		}
 	}
-	if ledger.State.Book().Day != nil {
-		if input.ClientOrderID == "" || input.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectClose || input.Risk.CloseLane != multidaypaper.DayLane {
+	if len(ledger.State.Book().Day) > 0 {
+		if len(input.Closes) == 0 {
 			return runtimeResult("close_required", ledger, false), ErrInvalidRequest
 		}
-		closed, closeErr := r.CloseDayLane(ctx, PortfolioDayClose{ClientOrderID: input.ClientOrderID, Reason: "session_end", Risk: input.Risk})
+		closed, closeErr := r.CloseDay(ctx, PortfolioDayClose{Reason: "session_end", Closes: input.Closes})
 		if closeErr != nil {
 			return closed, closeErr
 		}
@@ -289,7 +552,7 @@ func (r *PortfolioRuntime) EndSession(ctx context.Context, input PortfolioSessio
 // close's evidence, so it is never "already closed" here. Invalid input is
 // never "already closed" either.
 func SessionAlreadyClosed(ledger opsruntime.PortfolioLedger, input PortfolioSessionClose, now time.Time) bool {
-	if input.Session != multidaypaper.DaySession || !validPortfolioSessionClose(input) || ledger.Revision == 0 || ledger.Pending != nil || ledger.State.Book().Day != nil {
+	if input.Session != multidaypaper.DaySession || !validPortfolioSessionClose(input) || ledger.Revision == 0 || ledger.Pending != nil || len(ledger.State.Book().Day) > 0 {
 		return false
 	}
 	if ledger.State.LastCountedTradingDate == "" || ledger.State.LastCountedTradingDate < input.TradingDate {
@@ -358,7 +621,7 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 	decision = multidaypaper.EvaluateRiskPoll(ledger.State.Book(), input.LastCheckAt, multidaypaper.PollInput{
 		Now: observedNow, Session: input.Session, SessionOpen: true, BrokerSnapshotID: account.SnapshotID, BrokerCapturedAt: account.CapturedAt,
 		LossSnapshotID: broker.SnapshotID, Reconciled: account.Reconciled, BrokerNetByContract: account.NetByContract,
-		LossByLaneTWD: losses, ProtectiveStopByLane: stops,
+		LossByPositionTWD: losses, ProtectiveStopByPosition: stops,
 	})
 	if decision.Action == "reconcile_required" {
 		// The observation that demands a reconciliation is evidence even when
@@ -371,29 +634,38 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 		}
 		return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, ErrBrokerStateUnknown
 	}
-	for _, lane := range decision.ExitLanes {
-		close, ok := input.CloseByLane[lane]
-		if !ok || close.ClientOrderID == "" || close.Risk.CloseLane != lane || close.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectClose {
-			return PortfolioPollResult{Decision: decision, Runtime: runtimeResult("close_required", ledger, false)}, ErrInvalidRequest
+	for _, positionID := range decision.ExitPositions {
+		held, ok := ledger.State.Book().Position(positionID)
+		if !ok {
+			// A partner already retired this lot virtually in this poll.
+			continue
 		}
 		reason := "holding_limit"
-		if stops[lane] || losses[lane] >= lanePosition(ledger.State.Book(), lane).PlannedLossTWD {
+		if stops[positionID] || losses[positionID] >= held.PlannedLossTWD {
 			reason = "protective_stop"
 		}
-		executed, executeErr := r.caller.Execute(ctx, close.ClientOrderID, reason, close.Risk)
-		if executeErr != nil || executed.State != "filled" {
-			return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(executed.State, executed.Ledger, false)}, errorsOrState(executeErr)
+		updated, retireErr := r.retireOneDayOrMultiDay(ctx, ledger, input.CloseByPosition, held, reason)
+		if retireErr != nil {
+			return PortfolioPollResult{Decision: decision, Runtime: runtimeResult("close_required", updated, false)}, retireErr
 		}
-		ledger = executed.Ledger
+		ledger = updated
 	}
 	return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, nil
 }
 
-func lanePosition(book multidaypaper.Book, lane multidaypaper.Lane) *multidaypaper.Position {
-	if lane == multidaypaper.DayLane {
-		return book.Day
+func (r *PortfolioRuntime) retireOneDayOrMultiDay(ctx context.Context, ledger opsruntime.PortfolioLedger, closes map[string]PortfolioLaneClose, held multidaypaper.Position, reason string) (opsruntime.PortfolioLedger, error) {
+	if held.Lane == multidaypaper.DayLane {
+		return r.retireOneDayStep(ctx, ledger, closes, &held, reason)
 	}
-	return book.MultiDay
+	close, ok := closes[held.PositionID]
+	if !ok || close.ClientOrderID == "" || close.Risk.ClosePositionID != held.PositionID || close.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectClose {
+		return ledger, ErrInvalidRequest
+	}
+	executed, err := r.caller.Execute(ctx, close.ClientOrderID, reason, close.Risk)
+	if err != nil || executed.State != "filled" {
+		return executed.Ledger, errorsOrState(err)
+	}
+	return executed.Ledger, nil
 }
 
 func errorsOrState(err error) error {
@@ -431,7 +703,7 @@ func validPortfolioSessionClose(input PortfolioSessionClose) bool {
 func runtimeResult(state string, ledger opsruntime.PortfolioLedger, aged bool) PortfolioRuntimeResult {
 	book := ledger.State.Book()
 	return PortfolioRuntimeResult{
-		State: state, Revision: ledger.Revision, DayLaneFlat: book.Day == nil, MultiDayHeld: book.MultiDay != nil,
+		State: state, Revision: ledger.Revision, DayLots: len(book.Day), DayLaneFlat: len(book.Day) == 0, MultiDayHeld: book.MultiDay != nil,
 		PendingOrder: ledger.Pending != nil, TradingDayAged: aged, LiveEffect: "none",
 	}
 }

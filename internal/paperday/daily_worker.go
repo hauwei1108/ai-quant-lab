@@ -3,7 +3,6 @@ package paperday
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"time"
@@ -124,9 +123,6 @@ func runtimeIntentProposal(ctx context.Context, config WorkerConfig, snapshot ag
 		evaluate = strategypapereval.NewAdapter(runner)
 	}
 	intents, err := ComputeStrategyIntents(ctx, StrategyIntentInputs{Root: config.RepositoryRoot, Snapshot: snapshot, Regime: regime, Evaluate: evaluate})
-	if errors.Is(err, ErrIntentEvaluationUnavailable) {
-		return agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: snapshot.TradingDate, Phase: agentpaper.PhasePremarket, Action: "cash", Rationale: "A roster strategy's frozen signal could not be calculated; the day fails closed to cash.", InputSHA256: inputSHA, FallbackReason: "evaluation_unavailable"}, nil
-	}
 	if err != nil {
 		return agentpaper.DailyProposal{}, err
 	}

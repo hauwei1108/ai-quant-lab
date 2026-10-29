@@ -17,8 +17,8 @@ func dayRiskObservationFixture(t *testing.T) (*Store, PortfolioSessionQuery, Por
 	t.Helper()
 	store, at := dailyStoreFixture(t)
 	decision, accepted := dailyAcceptedFixture(t, at)
-	decision.Action, decision.Side = agentpaper.ActionEnter, agentpaper.SideBuy
-	decision.Strategy = agentpaper.StrategyBinding{ID: "day", Version: "1"}
+	decision.Action = agentpaper.ActionEnter
+	decision.Legs = []agentpaper.DecisionLeg{{Strategy: agentpaper.StrategyBinding{ID: "day", Version: "1"}, Side: agentpaper.SideBuy}}
 	accepted.DecisionBytes, _ = json.Marshal(decision)
 	accepted.ProposalBytes = []byte(`{"action":"select","strategy_id":"day","strategy_version":"1"}`)
 	if _, err := store.AcceptDailyDecision(context.Background(), "daily-release", decision, accepted, at); err != nil {

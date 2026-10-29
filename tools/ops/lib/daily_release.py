@@ -15,7 +15,8 @@ DAILY_BINDINGS = {
 }
 BINDINGS = {
     **DAILY_BINDINGS,
-    "portfolio_policy": "rules/tmf-multi-day-paper-1.0.0.yaml",
+    "portfolio_policy": "rules/tmf-multi-day-paper-1.1.0.yaml",
+    "limits_decision": "workspace/decisions/2026-10-29-independent-strategy-contract-cap.md",
     "night_qualification": "workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.2.0-20260815.yaml",
 }
 
@@ -26,6 +27,16 @@ DAILY_REGIMES = {
     "tmf-securities-lending-fee-sideway-rebound-provisional": ["Sideway"],
 }
 NIGHT_STRATEGY = ("tmf-day-price-shock-night-reversal", "0.2.0")
+# The Owner's contract-cap Decision: one day lot per roster strategy, the
+# account holds only their net, and every Broker order is one contract.
+PORTFOLIO_LIMITS = {"maximum_day_contracts": 4, "maximum_account_contracts": 5, "maximum_total_planned_loss_twd": 16000}
+PORTFOLIO_AUTHORITY = {
+    "simulation": True, "live_effect": "none", "maximum_total_contracts": 5,
+    "day_lane_maximum_contracts": 4, "day_lane_maximum_contracts_per_strategy": 1, "day_lane_maximum_planned_loss_twd": 4000,
+    "day_lane_maximum_total_planned_loss_twd": 16000, "maximum_contracts_per_order": 1,
+    "multi_day_lane_maximum_contracts": 1, "multi_day_lane_maximum_planned_loss_twd": 6000,
+    "aggregate_planned_loss_policy": "min(verified_equity_twd*0.05,16000)", "maximum_switches_per_day": 0,
+}
 
 
 def encode(value):
@@ -100,7 +111,8 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
     }
     strategy_context_refs.append(publish(f"workspace/automation/runtime-control/contexts/{release_id}-{night_id}-{night_version}.json", night_context))
     program = {
-        "portfolio_program_context_schema_version": 1, "context_id": "tmf-portfolio-program", "version": "1.0.0",
+        "portfolio_program_context_schema_version": 1, "context_id": "tmf-portfolio-program", "version": "1.1.0",
+        **PORTFOLIO_LIMITS, "limits_decision": refs["limits_decision"],
         "task_id": "paper-portfolio-runtime", "mode": "paper", "status": "active", "product": "TMF",
         "operational_release_id": release_id, "exact_image_digest": image, "not_before": original["not_before"],
         "expires_at": original["expires_at"], "strategy_contexts": strategy_context_refs, "simulation": True,
@@ -109,6 +121,6 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
     program_ref = publish(f"workspace/automation/runtime-control/contexts/{release_id}-portfolio-program.json", program)
     manifest = {"operational_release_manifest_schema_version": 2, "release_id": release_id, "version": "1.0.0", "semantic_cross_binding_validation": {"schema_version": 1, "required": True}, "control_plane": {"kind": "portfolio_paper"}, "runtime": {"simulation": True, "live_effect": "none", "exact_image_digest": image}, "portfolio": {"program_context": program_ref, "daily_context": context_ref, "strategy_contexts": strategy_context_refs}, "bindings": [{"name": name, **ref} for name, ref in refs.items()]}
     manifest_ref = publish("workspace/automation/runtime-control/releases/" + release_id + ".yaml", manifest)
-    entry = {"experimental_paper_entry_schema_version": 4, "entry_id": "portfolio-" + release_id, "starts_on": starts_on, "authorized_at": at.isoformat(), "expires_at": original["expires_at"], "release": {"release_id": release_id, "manifest_path": manifest_ref["path"], "manifest_sha256": manifest_ref["sha256"]}, "strategy": {"selection_mode": "daily_roster_plus_night_signal", "roster_reference": roster_ref, "portfolio_program_reference": program_ref}, "authority": {"simulation": True, "live_effect": "none", "maximum_total_contracts": 2, "day_lane_maximum_contracts": 1, "day_lane_maximum_planned_loss_twd": 4000, "multi_day_lane_maximum_contracts": 1, "multi_day_lane_maximum_planned_loss_twd": 6000, "aggregate_planned_loss_policy": "min(verified_equity_twd*0.05,12000)", "maximum_switches_per_day": 0}, "safety_boundaries": {name: True for name in ("live_and_real_funds_disabled", "hard_contract_and_loss_limits_enforced", "stop_flatten_and_reconcile_available", "active_context_and_portfolio_verified", "sqlite_and_runtime_logs_traceable", "core_safety_tests_passed")}, "operation": {"agent_decision_times": ["08:15", "11:00"], "continuous_agent_market_redecision": False, "aws_protective_poll_seconds": 60, "day_primary_flat_time": "13:43", "day_independent_safety_time": "13:44", "night_primary_flat_time": "04:50", "night_independent_safety_time": "04:55"}, "performance_eligible": False, "daily_operation": {"duration": "until_human_pause_or_safety_failure", "cash_only_day_counts_as_completion": True, "cash_only_day_execution_path_verified": False, "safe_day_keeps_future_schedules_active": True, "minor_transport_failure_retries_next_trading_day": True, "safety_failure_pauses_future_schedules": True}, "references": refs}
+    entry = {"experimental_paper_entry_schema_version": 4, "entry_id": "portfolio-" + release_id, "starts_on": starts_on, "authorized_at": at.isoformat(), "expires_at": original["expires_at"], "release": {"release_id": release_id, "manifest_path": manifest_ref["path"], "manifest_sha256": manifest_ref["sha256"]}, "strategy": {"selection_mode": "daily_roster_plus_night_signal", "roster_reference": roster_ref, "portfolio_program_reference": program_ref}, "authority": dict(PORTFOLIO_AUTHORITY), "safety_boundaries": {name: True for name in ("live_and_real_funds_disabled", "hard_contract_and_loss_limits_enforced", "stop_flatten_and_reconcile_available", "active_context_and_portfolio_verified", "sqlite_and_runtime_logs_traceable", "core_safety_tests_passed")}, "operation": {"agent_decision_times": ["08:15", "11:00"], "continuous_agent_market_redecision": False, "aws_protective_poll_seconds": 60, "day_primary_flat_time": "13:43", "day_independent_safety_time": "13:44", "night_primary_flat_time": "04:50", "night_independent_safety_time": "04:55"}, "performance_eligible": False, "daily_operation": {"duration": "until_human_pause_or_safety_failure", "cash_only_day_counts_as_completion": True, "cash_only_day_execution_path_verified": False, "safe_day_keeps_future_schedules_active": True, "minor_transport_failure_retries_next_trading_day": True, "safety_failure_pauses_future_schedules": True}, "references": refs}
     entry_ref = publish("workspace/automation/runtime-control/experimental-paper-entries/" + release_id + ".json", entry)
     return artifacts, {"control_schema_version": 3, "purpose": "activate", "release_id": release_id, "runtime_context": context, "portfolio_program": program, "entry_path": entry_ref["path"], "entry": entry, "manifest_path": manifest_ref["path"], "manifest": manifest, "context_reference": context_ref, "portfolio_program_reference": program_ref, "strategy_context_references": strategy_context_refs}

@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	TMFCapitalTWD                = 200_000.0
+	TMFCapitalTWD                = 320_000.0
 	TMFMaxContracts              = 1
 	TMFMaxPlannedLossPerTradeTWD = 4_000.0
 	TMFDailyNewRiskStopTWD       = 10_000.0

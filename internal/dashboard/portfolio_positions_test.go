@@ -65,7 +65,7 @@ func TestPortfolioPositionsStatuses(t *testing.T) {
 		if valueOrEmpty(lot.EntryTradingDate) != "2026-09-14" || lot.EntryRecordedAt == nil || lot.EntryAuthorizedAt == nil || !contains(lot.UnknownFields, "entry_at") {
 			t.Fatalf("lot dates %+v", lot)
 		}
-		if value.Account.UnrealizedStatus != string(markKnown) || value.Account.UnrealizedReason != nil || *value.Account.UnrealizedPNLTWD != 500 || *value.Account.VerifiedEquityTWD != 200500 || *value.Account.SnapshotAgeSeconds != 61 || *value.Account.GrossContracts != 1 {
+		if value.Account.UnrealizedStatus != string(markKnown) || value.Account.UnrealizedReason != nil || *value.Account.UnrealizedPNLTWD != 500 || *value.Account.VerifiedEquityTWD != 320500 || *value.Account.SnapshotAgeSeconds != 61 || *value.Account.GrossContracts != 1 {
 			t.Fatalf("account %+v", value.Account)
 		}
 	})

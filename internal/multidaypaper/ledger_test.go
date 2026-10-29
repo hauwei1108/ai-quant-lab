@@ -33,12 +33,12 @@ func TestLedgerUsesEachStrategyFillInsteadOfBrokerAverage(t *testing.T) {
 		t.Fatalf("per-lot unrealized=%v err=%v", unrealized, unrealizedErr)
 	}
 	losses, stops, err := ledger.Losses(map[string]float64{"TMF202610": 900})
-	if err != nil || losses[DayLane] != 1160 || losses[MultiDayLane] != 2160 || stops[DayLane] || stops[MultiDayLane] {
+	if err != nil || losses["day"] != 1160 || losses["multi"] != 2160 || stops["day"] || stops["multi"] {
 		t.Fatalf("lot-specific loss attribution failed: %v %v %v", losses, stops, err)
 	}
 	after := snapshot(200000, map[string]int{"TMF202610": 1})
 	closed, err := ledger.WithConfirmedClose(ledgerClose(DayLane, after, 1200, "end_of_day"))
-	if err != nil || closed.Book().Day != nil || closed.Book().MultiDay == nil || closed.RealizedPNLTWD != 1840 || closed.Positions[0].EntryPricePoints != 1100 {
+	if err != nil || len(closed.Book().Day) != 0 || closed.Book().MultiDay == nil || closed.RealizedPNLTWD != 1840 || closed.Positions[0].EntryPricePoints != 1100 {
 		t.Fatalf("day flatten changed the multi-day lot: %+v %v", closed, err)
 	}
 	if len(ledger.Positions) != 2 || ledger.RealizedPNLTWD != 0 {
@@ -53,7 +53,7 @@ func TestLedgerStopKeepsGapLossAndRequiresActualReset(t *testing.T) {
 	ledger := twoLotLedger()
 	after := snapshot(190000, map[string]int{"TMF202610": 1})
 	closed, err := ledger.WithConfirmedClose(ledgerClose(MultiDayLane, after, 400, "protective_stop"))
-	if err != nil || closed.RealizedPNLTWD != -7160 || !closed.StoppedAtByStrategy["multi@1"].Equal(testNow) || closed.Book().Day == nil {
+	if err != nil || closed.RealizedPNLTWD != -7160 || !closed.StoppedAtByStrategy["multi@1"].Equal(testNow) || len(closed.Book().Day) != 1 {
 		t.Fatalf("stop loss or rearm state was lost: %+v %v", closed, err)
 	}
 	if closed.ObserveTrendReset("multi", "1", testNow.Add(time.Hour), false).StoppedAtByStrategy["multi@1"].IsZero() || !closed.ObserveTrendReset("multi", "1", testNow.Add(time.Hour), true).StoppedAtByStrategy["multi@1"].IsZero() {

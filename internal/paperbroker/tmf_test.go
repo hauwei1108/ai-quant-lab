@@ -31,7 +31,7 @@ func TestLocalLedgerTMFDayLimitLifecycleAndSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SnapshotTMF() error = %v", err)
 	}
-	if !snapshot.Verified() || !snapshot.Current() || snapshot.Position() != 1 || snapshot.ReservedMarginTWD() != 31_800 || snapshot.CumulativeFeesTWD() != 40 || snapshot.EquityTWD() != 199_960 || snapshot.AccountHighWaterTWD() != 200_000 || snapshot.DrawdownTWD() != 40 {
+	if !snapshot.Verified() || !snapshot.Current() || snapshot.Position() != 1 || snapshot.ReservedMarginTWD() != 31_800 || snapshot.CumulativeFeesTWD() != 40 || snapshot.EquityTWD() != 319_960 || snapshot.AccountHighWaterTWD() != 320_000 || snapshot.DrawdownTWD() != 40 {
 		t.Fatalf("snapshot = %+v, want verified TMF account values", snapshot)
 	}
 	if snapshot.AsOf() != at.Add(2*time.Hour) || snapshot.RiskSnapshot().AsOf != snapshot.AsOf() {
@@ -107,7 +107,7 @@ func tmfAuthorization(t *testing.T) paperrisk.Decision {
 	identity := paperrisk.TMFProposalIdentity{TaskID: "tmf-paper-day", Mode: "paper", Product: "TMF", StrategyID: "price-shock", StrategyVersion: "1.0.0", StrategyStatus: "experimental_paper"}
 	decision, err := paperrisk.EvaluateTMFPolicy13(context.Background(), paperrisk.TMFPolicy13Request{
 		Context: identity, Proposal: identity,
-		Snapshot:    paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: true, AsOf: at.Add(-time.Minute), EquityTWD: 200_000, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 200_000},
+		Snapshot:    paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: true, AsOf: at.Add(-time.Minute), EquityTWD: 320_000, AccountHighWaterTWD: 320_000, AvailableMarginTWD: 320_000},
 		Order:       paperrisk.TMFOrder{Session: paperrisk.TMFTradingSessionDay, Quantity: 1, Side: paperrisk.OrderSideBuy, PositionEffect: paperrisk.PositionEffectOpen, PlannedLossTWD: 4_000, EntryPriceTWD: 45_000, ProtectiveStopTWD: 44_608, PointValueTWD: 10, CostsTWD: 80, EstimatedMarginTWD: 31_800},
 		EvaluatedAt: at, Evidence: evidence,
 	})

@@ -19,14 +19,14 @@ func advancedMulti() *Position {
 
 func hedgedBook() Book {
 	multi := advancedMulti()
-	day := &Position{
+	day := Position{
 		PositionID: "day-position", Lane: DayLane, StrategyID: "day", StrategyVersion: "1",
 		ContractID: multi.ContractID, Side: Short, Contracts: 1, PlannedLossTWD: 3_000,
 		OpenedAt: testNow, MaximumHoldingDays: 1, EntryRegime: "Bull",
 		RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70,
 		HedgeOfPositionID: multi.PositionID, JointBacktestEvidenceID: "joint-backtest",
 	}
-	return Book{Day: day, MultiDay: multi}
+	return Book{Day: []Position{day}, MultiDay: multi}
 }
 
 func TestHeldRegimeUsesFrozenStrategySpecificRule(t *testing.T) {
@@ -140,7 +140,7 @@ func TestHedgeRestoreWaitsUntilNightOpenAndCannotChangeDirectionOrSize(t *testin
 	input.Now = time.Date(2026, 8, 31, 15, 0, 0, 0, testNow.Location())
 	input.CurrentAccountSnapshot.CapturedAt = input.Now
 	plan := ReviewCrossHorizonHedge(book, input)
-	if !plan.Allowed || plan.OrderSide != Long || plan.OrderContracts != 1 || plan.ExpectedBook.Day != nil || plan.ExpectedBook.MultiDay == nil {
+	if !plan.Allowed || plan.OrderSide != Long || plan.OrderContracts != 1 || len(plan.ExpectedBook.Day) != 0 || plan.ExpectedBook.MultiDay == nil {
 		t.Fatalf("restore plan = %+v", plan)
 	}
 	input.StopTriggered = true

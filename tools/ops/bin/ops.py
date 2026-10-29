@@ -3138,7 +3138,7 @@ def validate_release_semantic_cross_bindings(
         return {"passed":True,"required":True,"schema_version":1,"control_plane":"daily_paper_roster","checks":[{"rule":"fixed_platform_bindings","passed":True}]}
 
     if manifest.get("control_plane") == {"kind": "portfolio_paper"}:
-        from tools.ops.lib.daily_release import BINDINGS
+        from tools.ops.lib.daily_release import BINDINGS, PORTFOLIO_LIMITS
         rows = {row["binding_name"]: dict(row) for row in connection.execute("SELECT * FROM release_bindings WHERE release_id=?", (release_id,))}
         if set(rows) != set(BINDINGS):
             raise CliError(4,"portfolio_release_bindings_invalid","Portfolio Paper release differs from its fixed policies")
@@ -3165,7 +3165,9 @@ def validate_release_semantic_cross_bindings(
                 or program.get("operational_release_id")!=release_id or program.get("exact_image_digest")!=runtime.get("exact_image_digest")
                 or program.get("mode")!="paper" or program.get("status")!="active" or program.get("broker_orders") is not True
                 or program.get("automation_initial_state")!="ACTIVE" or program.get("live_effect")!="none"
-                or not isinstance(strategy_refs,list) or not 1<=len(strategy_refs)<=7 or program.get("strategy_contexts")!=strategy_refs):
+                or not isinstance(strategy_refs,list) or not 1<=len(strategy_refs)<=7 or program.get("strategy_contexts")!=strategy_refs
+                or program.get("version")!="1.1.0" or any(program.get(name)!=value for name,value in PORTFOLIO_LIMITS.items())
+                or program.get("limits_decision")!={"path":BINDINGS["limits_decision"],"sha256":digest(ROOT/BINDINGS["limits_decision"])}):
             raise CliError(4,"portfolio_release_scope_invalid","Portfolio program Context is invalid")
         for reference in strategy_refs:
             parsed=parse_artifact_reference(reference)
@@ -4719,12 +4721,8 @@ def validate_experimental_paper_entry(
         "maximum_switches_per_day": 0,
     }
     if portfolio_paper:
-        expected_authority = {
-            "simulation": True, "live_effect": "none", "maximum_total_contracts": 2,
-            "day_lane_maximum_contracts": 1, "day_lane_maximum_planned_loss_twd": 4000,
-            "multi_day_lane_maximum_contracts": 1, "multi_day_lane_maximum_planned_loss_twd": 6000,
-            "aggregate_planned_loss_policy": "min(verified_equity_twd*0.05,12000)", "maximum_switches_per_day": 0,
-        }
+        from tools.ops.lib.daily_release import PORTFOLIO_AUTHORITY
+        expected_authority = dict(PORTFOLIO_AUTHORITY)
     valid = (
         (daily_roster or portfolio_paper)
         and isinstance(entry.get("entry_id"), str)

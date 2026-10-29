@@ -16,7 +16,7 @@ import (
 // heartbeat appends. Every poll still reads the Broker.
 func TestPollRiskAppendsSnapshotOnlyWhenAccountChangesOrHeartbeatElapses(t *testing.T) {
 	now := time.Date(2026, 10, 21, 10, 0, 0, 0, taipei())
-	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{AccountHighWaterTWD: 250_000}}}
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{AccountHighWaterTWD: 370_000}}}
 	broker := &portfolioBrokerFixture{}
 	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "agent-paper-20261021", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return now }})
 	if err != nil {
@@ -31,7 +31,7 @@ func TestPollRiskAppendsSnapshotOnlyWhenAccountChangesOrHeartbeatElapses(t *test
 	// that can change while flat are the Broker's active stop conditions.
 	poll := func(stops []string, wantRevision uint64, why string) {
 		t.Helper()
-		snapshot := portfolioSnapshot(now, 250_000, nil)
+		snapshot := portfolioSnapshot(now, 370_000, nil)
 		snapshot.ActiveStopConditions = stops
 		broker.snapshots = []AccountSnapshot{snapshot}
 		result, err := runtime.PollRisk(context.Background(), PortfolioRiskPoll{Session: multidaypaper.DaySession, TradingDate: "2026-10-21", Calendar: &calendar})
@@ -64,8 +64,8 @@ func TestPollRiskAppendsSnapshotOnlyWhenAccountChangesOrHeartbeatElapses(t *test
 func TestEndSessionDayRepeatAnswersFromTheLedgerWithoutTheBroker(t *testing.T) {
 	calendar := loadAgentCalendar(t)
 	at := time.Date(2026, 9, 23, 13, 45, 0, 0, taipei())
-	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 4, State: multidaypaper.Ledger{AccountHighWaterTWD: 250_000}}}
-	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{portfolioSnapshot(at, 250_000, nil)}}
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 4, State: multidaypaper.Ledger{AccountHighWaterTWD: 370_000}}}
+	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{portfolioSnapshot(at, 370_000, nil)}}
 	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "portfolio-cycle", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return at }})
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestEndSessionDayRepeatAnswersFromTheLedgerWithoutTheBroker(t *testing.T) {
 	if _, err = runtime.EndSession(context.Background(), input); !errors.Is(err, ErrBrokerStateUnknown) {
 		t.Fatalf("repeat after the heartbeat without a Broker read must fail closed: %v", err)
 	}
-	broker.snapshots = []AccountSnapshot{portfolioSnapshot(at, 250_000, nil)}
+	broker.snapshots = []AccountSnapshot{portfolioSnapshot(at, 370_000, nil)}
 	late, err := runtime.EndSession(context.Background(), input)
 	if err != nil || late.State != "session_closed" || store.ledger.Revision <= recorded || !store.ledger.State.LastVerifiedAt.Equal(at) {
 		t.Fatalf("repeat after the heartbeat must reconcile again: %+v err=%v revision=%d", late, err, store.ledger.Revision)
@@ -133,8 +133,8 @@ func TestPollRiskAppendsTheSnapshotThatDemandsAReconciliation(t *testing.T) {
 		// The evaluation time: the reading is now older than the poll interval.
 		return captured.Add(75 * time.Second)
 	}
-	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{AccountHighWaterTWD: 250_000}}}
-	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{portfolioSnapshot(start, 250_000, nil)}}
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{AccountHighWaterTWD: 370_000}}}
+	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{portfolioSnapshot(start, 370_000, nil)}}
 	broker.onSnapshot = func() {
 		reads++
 		if reads == 2 {
@@ -151,7 +151,7 @@ func TestPollRiskAppendsTheSnapshotThatDemandsAReconciliation(t *testing.T) {
 	if result, err := runtime.PollRisk(context.Background(), poll); err != nil || result.Decision.Action != "flat" || store.ledger.Revision != 8 {
 		t.Fatalf("first poll result=%+v err=%v revision=%d", result, err, store.ledger.Revision)
 	}
-	broker.snapshots = []AccountSnapshot{portfolioSnapshot(captured, 250_000, nil)}
+	broker.snapshots = []AccountSnapshot{portfolioSnapshot(captured, 370_000, nil)}
 	result, err := runtime.PollRisk(context.Background(), poll)
 	if !errors.Is(err, ErrBrokerStateUnknown) || result.Decision.Action != "reconcile_required" {
 		t.Fatalf("result=%+v err=%v", result, err)
@@ -171,8 +171,8 @@ func TestEndSessionNightRepeatStillReconcilesFreshly(t *testing.T) {
 		t.Fatal(err)
 	}
 	closedAt := window.CloseAt.Add(-5 * time.Minute)
-	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 4, State: multidaypaper.Ledger{AccountHighWaterTWD: 250_000}}}
-	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{portfolioSnapshot(closedAt, 250_000, nil)}}
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 4, State: multidaypaper.Ledger{AccountHighWaterTWD: 370_000}}}
+	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{portfolioSnapshot(closedAt, 370_000, nil)}}
 	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "portfolio-cycle", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return closedAt }})
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestEndSessionNightRepeatStillReconcilesFreshly(t *testing.T) {
 	if _, err = runtime.EndSession(context.Background(), input); !errors.Is(err, ErrBrokerStateUnknown) {
 		t.Fatalf("night retry without a Broker read must fail closed: %v", err)
 	}
-	broker.snapshots = []AccountSnapshot{portfolioSnapshot(closedAt, 250_000, nil)}
+	broker.snapshots = []AccountSnapshot{portfolioSnapshot(closedAt, 370_000, nil)}
 	if _, err = runtime.EndSession(context.Background(), input); err != nil || store.ledger.Revision != 6 {
 		t.Fatalf("night retry must append a fresh reconciliation: err=%v revision=%d", err, store.ledger.Revision)
 	}

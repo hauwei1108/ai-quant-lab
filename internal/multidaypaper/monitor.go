@@ -13,22 +13,24 @@ const (
 )
 
 type PollInput struct {
-	Now                  time.Time
-	Session              Session
-	SessionOpen          bool
-	BrokerSnapshotID     string
-	BrokerCapturedAt     time.Time
-	LossSnapshotID       string
-	Reconciled           bool
-	BrokerNetByContract  map[string]int
-	LossByLaneTWD        map[Lane]int64
-	ProtectiveStopByLane map[Lane]bool
+	Now                 time.Time
+	Session             Session
+	SessionOpen         bool
+	BrokerSnapshotID    string
+	BrokerCapturedAt    time.Time
+	LossSnapshotID      string
+	Reconciled          bool
+	BrokerNetByContract map[string]int
+	// LossByPositionTWD and ProtectiveStopByPosition value each strategy lot
+	// from its own entry, keyed by position id.
+	LossByPositionTWD        map[string]int64
+	ProtectiveStopByPosition map[string]bool
 }
 
 type PollDecision struct {
 	Due                  bool
 	Action               string
-	ExitLanes            []Lane
+	ExitPositions        []string
 	Reasons              []string
 	NextCheckAt          time.Time
 	BlockNewRisk         bool
@@ -78,45 +80,28 @@ func EvaluateRiskPoll(book Book, lastCheckAt time.Time, input PollInput) PollDec
 		return decision
 	}
 	for _, position := range positions {
-		loss, exists := input.LossByLaneTWD[position.Lane]
+		loss, exists := input.LossByPositionTWD[position.PositionID]
 		if !exists || loss < 0 {
 			decision.Action = "reconcile_required"
 			decision.Reasons = append(decision.Reasons, string(position.Lane)+"_loss_unknown")
 			continue
 		}
-		if input.ProtectiveStopByLane[position.Lane] || loss >= position.PlannedLossTWD {
-			decision.ExitLanes = append(decision.ExitLanes, position.Lane)
-		}
-		if position.Lane == MultiDayLane && position.HoldingTradingDays >= position.MaximumHoldingDays {
-			decision.ExitLanes = append(decision.ExitLanes, position.Lane)
+		if input.ProtectiveStopByPosition[position.PositionID] || loss >= position.PlannedLossTWD || position.Lane == MultiDayLane && position.HoldingTradingDays >= position.MaximumHoldingDays {
+			decision.ExitPositions = append(decision.ExitPositions, position.PositionID)
 		}
 	}
 	if len(decision.Reasons) > 0 {
 		sort.Strings(decision.Reasons)
 		decision.Action = "reconcile_required"
-		decision.ExitLanes = nil
+		decision.Reasons = uniqueStrings(decision.Reasons)
+		decision.ExitPositions = nil
 		return decision
 	}
-	if len(decision.ExitLanes) > 0 {
-		sort.Slice(decision.ExitLanes, func(i, j int) bool { return decision.ExitLanes[i] < decision.ExitLanes[j] })
-		decision.ExitLanes = uniqueLanes(decision.ExitLanes)
+	if len(decision.ExitPositions) > 0 {
 		decision.Action = "exit_required"
 		return decision
 	}
 	decision.Action = "hold"
 	decision.BlockNewRisk = false
 	return decision
-}
-
-func uniqueLanes(lanes []Lane) []Lane {
-	if len(lanes) < 2 {
-		return lanes
-	}
-	unique := lanes[:1]
-	for _, lane := range lanes[1:] {
-		if lane != unique[len(unique)-1] {
-			unique = append(unique, lane)
-		}
-	}
-	return unique
 }

@@ -76,7 +76,7 @@ func TestTMFProtectiveStopUsesConservativeGapAndChargesCloseFee(t *testing.T) {
 		t.Fatalf("stop=%+v err=%v", receipt, err)
 	}
 	snapshot, err := ledger.SnapshotTMF(context.Background(), TMFSnapshotRequest{CycleID: "cycle-stop-gap", Market: stopMarket, EventAt: tmfAt(13, 1)})
-	if err != nil || snapshot.Position() != 0 || snapshot.CumulativeFeesTWD() != 80 || snapshot.EquityTWD() != 197_420 {
+	if err != nil || snapshot.Position() != 0 || snapshot.CumulativeFeesTWD() != 80 || snapshot.EquityTWD() != 317_420 {
 		t.Fatalf("snapshot=%+v err=%v", snapshot, err)
 	}
 }
@@ -125,9 +125,9 @@ func TestTMFNightForceFlatAcceptsFresh0455QuoteAsRiskReducingException(t *testin
 
 func TestAggregateTMFAccountEnforcesSharedRiskAndHighWater(t *testing.T) {
 	evaluatedAt := tmfAt(12, 0)
-	request := TMFAggregateRequest{ExpectedTaskIDs: []string{"day", "night"}, PriorHighWaterTWD: 200_000, EvaluatedAt: evaluatedAt, Snapshots: []TMFTaskSnapshot{{TaskID: "day", Session: TMFSessionDay, TradingDate: "2026-07-27", Verified: true, AsOf: evaluatedAt.Add(-time.Minute), InitialEquityTWD: 200_000, EquityTWD: 198_000, RealizedPNLTWD: -2_000}, {TaskID: "night", Session: TMFSessionNight, TradingDate: "2026-07-27", Verified: true, AsOf: evaluatedAt.Add(-time.Minute), InitialEquityTWD: 200_000, EquityTWD: 199_000, RealizedPNLTWD: -1_000, UnrealizedPNLTWD: 100, Contracts: 1, ReservedMarginTWD: 31_800, FeesTWD: 40}}}
+	request := TMFAggregateRequest{ExpectedTaskIDs: []string{"day", "night"}, PriorHighWaterTWD: 320_000, EvaluatedAt: evaluatedAt, Snapshots: []TMFTaskSnapshot{{TaskID: "day", Session: TMFSessionDay, TradingDate: "2026-07-27", Verified: true, AsOf: evaluatedAt.Add(-time.Minute), InitialEquityTWD: 320_000, EquityTWD: 318_000, RealizedPNLTWD: -2_000}, {TaskID: "night", Session: TMFSessionNight, TradingDate: "2026-07-27", Verified: true, AsOf: evaluatedAt.Add(-time.Minute), InitialEquityTWD: 320_000, EquityTWD: 319_000, RealizedPNLTWD: -1_000, UnrealizedPNLTWD: 100, Contracts: 1, ReservedMarginTWD: 31_800, FeesTWD: 40}}}
 	aggregate, err := AggregateTMFAccount(request)
-	if err != nil || aggregate.EquityTWD() != 197_000 || aggregate.Contracts() != 1 || aggregate.AccountHighWaterTWD() != 200_000 || aggregate.DrawdownTWD() != 3_000 {
+	if err != nil || aggregate.EquityTWD() != 317_000 || aggregate.Contracts() != 1 || aggregate.AccountHighWaterTWD() != 320_000 || aggregate.DrawdownTWD() != 3_000 {
 		t.Fatalf("aggregate=%+v err=%v", aggregate, err)
 	}
 	request.Snapshots[0].Session, request.Snapshots[0].Contracts = TMFSessionNight, 1
@@ -135,7 +135,7 @@ func TestAggregateTMFAccountEnforcesSharedRiskAndHighWater(t *testing.T) {
 		t.Fatalf("contract cap=%v", err)
 	}
 	request.Snapshots[0].Contracts = 0
-	request.Snapshots[1].ReservedMarginTWD = 80_000
+	request.Snapshots[1].ReservedMarginTWD = 160_000
 	if _, err := AggregateTMFAccount(request); !errors.Is(err, ErrInvalidLifecycleRequest) {
 		t.Fatalf("margin cap=%v", err)
 	}

@@ -19,6 +19,30 @@ type FilledPosition struct {
 	EntryPricePoints float64  `json:"entry_price_points"`
 	StopPricePoints  float64  `json:"stop_price_points"`
 	CostsTWD         float64  `json:"costs_twd"`
+	// VirtualEntry marks a lot whose exposure was offset by another strategy's
+	// opposite lot at entry, so no Broker order carried it. Its entry price is
+	// the bound opening observation and FillEvidenceSHA names that observation.
+	VirtualEntry bool `json:"virtual_entry,omitempty"`
+}
+
+// ClosedLot is one strategy lot's realized result. It is kept for the latest
+// trading date only, so each strategy's own record survives the account's
+// net execution without growing the ledger without bound.
+type ClosedLot struct {
+	PositionID       string    `json:"position_id"`
+	StrategyID       string    `json:"strategy_id"`
+	StrategyVersion  string    `json:"strategy_version"`
+	Lane             Lane      `json:"lane"`
+	Side             Side      `json:"side"`
+	EntryPricePoints float64   `json:"entry_price_points"`
+	ExitPricePoints  float64   `json:"exit_price_points"`
+	CostsTWD         float64   `json:"costs_twd"`
+	NetPNLTWD        float64   `json:"net_pnl_twd"`
+	OpenedAt         time.Time `json:"opened_at"`
+	ClosedAt         time.Time `json:"closed_at"`
+	Reason           string    `json:"reason"`
+	VirtualEntry     bool      `json:"virtual_entry,omitempty"`
+	VirtualExit      bool      `json:"virtual_exit,omitempty"`
 }
 
 // Ledger is an append-only store's projection, not a second broker account.
@@ -35,6 +59,8 @@ type Ledger struct {
 	// before these fields existed decode as "never recorded".
 	LastVerifiedAccount *AccountSnapshot `json:"last_verified_account,omitempty"`
 	LastVerifiedAt      time.Time        `json:"last_verified_at,omitzero"`
+	// ClosedLots are the last week's per-strategy results, newest last.
+	ClosedLots []ClosedLot `json:"closed_lots,omitempty"`
 }
 
 // CloseConfirmation binds a broker-confirmed close to the original strategy
@@ -58,7 +84,7 @@ func (l Ledger) Book() Book {
 		position := held.Risk
 		position.HeldRegimes = append([]string(nil), held.Risk.HeldRegimes...)
 		if position.Lane == DayLane {
-			book.Day = &position
+			book.Day = append(book.Day, position)
 		} else if position.Lane == MultiDayLane {
 			book.MultiDay = &position
 		}
@@ -78,13 +104,25 @@ func (l Ledger) Validate() error {
 	seen := map[string]bool{}
 	orders := map[string]bool{}
 	for _, held := range l.Positions {
-		if seen[held.Risk.PositionID] || orders[held.EntryOrderID] || held.OwnerTaskID == "" || held.EntryCycleID == "" || held.EntryOrderID == "" || !proofSHA(held.FillEvidenceSHA) || !proofSHA(held.RuleSHA) || !positivePrice(held.EntryPricePoints) || !positivePrice(held.StopPricePoints) || !positivePrice(held.CostsTWD) || held.CostsTWD < 80 {
+		virtualIdentity := held.VirtualEntry && held.EntryOrderID == "" && held.Risk.Lane == DayLane
+		brokerIdentity := !held.VirtualEntry && held.EntryOrderID != "" && !orders[held.EntryOrderID]
+		if seen[held.Risk.PositionID] || !virtualIdentity && !brokerIdentity || held.OwnerTaskID == "" || held.EntryCycleID == "" || !proofSHA(held.FillEvidenceSHA) || !proofSHA(held.RuleSHA) || !positivePrice(held.EntryPricePoints) || !positivePrice(held.StopPricePoints) || !positivePrice(held.CostsTWD) || held.CostsTWD < 80 {
 			return errors.New("portfolio lot lacks confirmed identity or prices")
 		}
 		seen[held.Risk.PositionID] = true
-		orders[held.EntryOrderID] = true
+		if held.EntryOrderID != "" {
+			orders[held.EntryOrderID] = true
+		}
 		if held.Risk.Side == Long && held.StopPricePoints >= held.EntryPricePoints || held.Risk.Side == Short && held.StopPricePoints <= held.EntryPricePoints || math.Abs(held.EntryPricePoints-held.StopPricePoints)*10+held.CostsTWD > float64(held.Risk.PlannedLossTWD)+0.000001 {
 			return errors.New("portfolio lot stop exceeds frozen planned loss")
+		}
+	}
+	if len(l.ClosedLots) > maximumClosedLots {
+		return errors.New("portfolio closed lots exceed retention")
+	}
+	for _, closed := range l.ClosedLots {
+		if closed.PositionID == "" || closed.StrategyID == "" || closed.StrategyVersion == "" || closed.Reason == "" || closed.ClosedAt.IsZero() || !positivePrice(closed.EntryPricePoints) || !positivePrice(closed.ExitPricePoints) || math.IsNaN(closed.NetPNLTWD) || math.IsInf(closed.NetPNLTWD, 0) {
+			return errors.New("portfolio closed lot is invalid")
 		}
 	}
 	if l.LastCountedTradingDate != "" {
@@ -99,6 +137,9 @@ func (l Ledger) WithConfirmedOpen(before AccountSnapshot, request OpenRequest, a
 	if err := l.Validate(); err != nil {
 		return l, err
 	}
+	if fill.VirtualEntry {
+		return l, errors.New("a Broker-confirmed open cannot be virtual")
+	}
 	if after.CapturedAt.Before(request.OpenedAt) {
 		return l, errors.New("open confirmation predates the entry")
 	}
@@ -109,11 +150,7 @@ func (l Ledger) WithConfirmedOpen(before AccountSnapshot, request OpenRequest, a
 	if err != nil {
 		return l, err
 	}
-	for _, position := range book.Positions() {
-		if position.PositionID == request.PositionID {
-			fill.Risk = position
-		}
-	}
+	fill.Risk, _ = book.Position(request.PositionID)
 	updated := l.clone()
 	updated.Positions = append(updated.Positions, fill)
 	updated.observeEquity(before)
@@ -124,28 +161,137 @@ func (l Ledger) WithConfirmedOpen(before AccountSnapshot, request OpenRequest, a
 	return updated, nil
 }
 
-func (l Ledger) WithConfirmedClose(close CloseConfirmation) (Ledger, error) {
-	lane, after, exitPricePoints, reason := close.Lane, close.After, close.ExitPricePoints, close.Reason
-	if err := l.Validate(); err != nil || !positivePrice(exitPricePoints) || reason == "" || close.CloseOrderID == "" || close.CloseOrderID == close.EntryOrderID || !proofSHA(close.FillEvidenceSHA) || close.FilledQuantity != 1 || close.FilledAt.IsZero() || after.CapturedAt.Before(close.FilledAt) {
-		return l, errors.New("confirmed portfolio close is invalid")
+// WithVirtualOpen records offsetting day lots that no Broker order carries.
+// Each fill must be virtual, priced at the bound opening observation, and
+// match its request one to one in order.
+func (l Ledger) WithVirtualOpen(account AccountSnapshot, requests []OpenRequest, fills []FilledPosition) (Ledger, error) {
+	if err := l.Validate(); err != nil {
+		return l, err
 	}
-	matched := false
-	for _, held := range l.Positions {
-		if held.Risk.Lane == lane {
-			matched = held.Risk.PositionID == close.PositionID && held.EntryOrderID == close.EntryOrderID && !close.FilledAt.Before(held.Risk.OpenedAt)
+	if len(requests) == 0 || len(requests) != len(fills) {
+		return l, errors.New("virtual open requires one fill per request")
+	}
+	for index, request := range requests {
+		if !fills[index].VirtualEntry || fills[index].EntryOrderID != "" {
+			return l, errors.New("virtual open fill must not name a Broker order")
+		}
+		if !l.StoppedAtByStrategy[request.StrategyID+"@"+request.StrategyVersion].IsZero() {
+			return l, errors.New("strategy requires a completed trend reset")
 		}
 	}
-	if !matched {
-		return l, errors.New("confirmed close does not identify the current lot")
-	}
-	if _, err := RecordConfirmedClose(l.Book(), lane, after); err != nil {
+	book, err := RecordVirtualOpen(l.Book(), account, requests)
+	if err != nil {
 		return l, err
 	}
 	updated := l.clone()
+	for index, request := range requests {
+		fill := fills[index]
+		fill.Risk, _ = book.Position(request.PositionID)
+		updated.Positions = append(updated.Positions, fill)
+	}
+	updated.observeEquity(account)
+	if err := updated.Validate(); err != nil {
+		return l, err
+	}
+	return updated, nil
+}
+
+func (l Ledger) WithConfirmedClose(close CloseConfirmation) (Ledger, error) {
+	after, exitPricePoints, reason := close.After, close.ExitPricePoints, close.Reason
+	if err := l.Validate(); err != nil || !positivePrice(exitPricePoints) || reason == "" || close.CloseOrderID == "" || close.CloseOrderID == close.EntryOrderID || !proofSHA(close.FillEvidenceSHA) || close.FilledQuantity != 1 || close.FilledAt.IsZero() || after.CapturedAt.Before(close.FilledAt) {
+		return l, errors.New("confirmed portfolio close is invalid")
+	}
+	held, ok := l.held(close.PositionID)
+	if !ok || held.Risk.Lane != close.Lane || held.EntryOrderID != close.EntryOrderID || close.FilledAt.Before(held.Risk.OpenedAt) {
+		return l, errors.New("confirmed close does not identify the current lot")
+	}
+	// A Broker close only retires a lot on the account's net side; it never
+	// adds account exposure. Offset lots close virtually with a partner.
+	if l.Book().NetByContract()[held.Risk.ContractID]*held.Risk.Exposure() <= 0 {
+		return l, errors.New("confirmed close would increase account exposure")
+	}
+	if _, err := RecordConfirmedClose(l.Book(), close.PositionID, after); err != nil {
+		return l, err
+	}
+	updated := l.withoutLots(map[string]float64{close.PositionID: exitPricePoints}, close.FilledAt, map[string]string{close.PositionID: reason}, false)
 	updated.observeEquity(after)
-	updated.Positions = nil
+	return updated, updated.Validate()
+}
+
+// VirtualCloseConfirmation removes offsetting day lots without a Broker order.
+// Each lot exits at the same bound mark observation, so the pair's combined
+// result is exactly its two frozen cost reserves. Reasons are per lot, in the
+// same order as PositionIDs, so a stopped lot and the partner it releases keep
+// their own record.
+type VirtualCloseConfirmation struct {
+	PositionIDs         []string        `json:"position_ids"`
+	Reasons             []string        `json:"reasons"`
+	ObservedAt          time.Time       `json:"observed_at"`
+	MarkPricePoints     float64         `json:"mark_price_points"`
+	ObservationEvidence string          `json:"observation_evidence_sha256"`
+	After               AccountSnapshot `json:"after"`
+}
+
+func (l Ledger) WithVirtualClose(close VirtualCloseConfirmation) (Ledger, error) {
+	if err := l.Validate(); err != nil || !positivePrice(close.MarkPricePoints) || !proofSHA(close.ObservationEvidence) || close.ObservedAt.IsZero() || len(close.PositionIDs) == 0 || len(close.Reasons) != len(close.PositionIDs) {
+		return l, errors.New("virtual portfolio close is invalid")
+	}
+	exits := map[string]float64{}
+	reasons := map[string]string{}
+	for index, positionID := range close.PositionIDs {
+		held, ok := l.held(positionID)
+		if !ok || exits[positionID] != 0 || close.Reasons[index] == "" || close.ObservedAt.Before(held.Risk.OpenedAt) {
+			return l, errors.New("virtual close does not identify current lots")
+		}
+		exits[positionID] = close.MarkPricePoints
+		reasons[positionID] = close.Reasons[index]
+	}
+	if _, err := RecordVirtualClose(l.Book(), close.PositionIDs, close.After); err != nil {
+		return l, err
+	}
+	updated := l.withoutLots(exits, close.ObservedAt, reasons, true)
+	return updated, updated.Validate()
+}
+
+// ClosedToday reports whether a strategy version already closed a day lot on
+// the trading date, so a retried open cannot re-enter it.
+func (l Ledger) ClosedToday(strategyID, strategyVersion, tradingDate string) bool {
+	for _, closed := range l.ClosedLots {
+		if closed.Lane == DayLane && closed.StrategyID == strategyID && closed.StrategyVersion == strategyVersion && taipeiDate(closed.OpenedAt) == tradingDate {
+			return true
+		}
+	}
+	return false
+}
+
+func (l Ledger) held(positionID string) (FilledPosition, bool) {
 	for _, held := range l.Positions {
-		if held.Risk.Lane != lane {
+		if held.Risk.PositionID == positionID {
+			return held, true
+		}
+	}
+	return FilledPosition{}, false
+}
+
+// withoutLots realizes the named lots at their exit prices and records each
+// strategy's own result. A multi-day protective stop still waits for a trend
+// reset before that strategy may enter again.
+func (l Ledger) withoutLots(exits map[string]float64, closedAt time.Time, reasons map[string]string, virtual bool) Ledger {
+	updated := l.clone()
+	updated.Positions = nil
+	// The next morning's review reads the finished day's lots after the night
+	// lane has closed, so a bounded week of results is retained.
+	retainFrom := taipeiDate(closedAt.AddDate(0, 0, -closedLotRetentionDays))
+	kept := updated.ClosedLots[:0]
+	for _, closed := range updated.ClosedLots {
+		if taipeiDate(closed.ClosedAt) > retainFrom {
+			kept = append(kept, closed)
+		}
+	}
+	updated.ClosedLots = kept
+	for _, held := range l.Positions {
+		exit, closing := exits[held.Risk.PositionID]
+		if !closing {
 			updated.Positions = append(updated.Positions, held)
 			continue
 		}
@@ -153,12 +299,25 @@ func (l Ledger) WithConfirmedClose(close CloseConfirmation) (Ledger, error) {
 		if held.Risk.Side == Short {
 			sign = -1
 		}
-		updated.RealizedPNLTWD += sign*(exitPricePoints-held.EntryPricePoints)*10 - held.CostsTWD
-		if lane == MultiDayLane && reason == "protective_stop" {
-			updated.StoppedAtByStrategy[held.Risk.StrategyID+"@"+held.Risk.StrategyVersion] = close.FilledAt
+		net := sign*(exit-held.EntryPricePoints)*10 - held.CostsTWD
+		updated.RealizedPNLTWD += net
+		reason := reasons[held.Risk.PositionID]
+		updated.ClosedLots = append(updated.ClosedLots, ClosedLot{PositionID: held.Risk.PositionID, StrategyID: held.Risk.StrategyID, StrategyVersion: held.Risk.StrategyVersion, Lane: held.Risk.Lane, Side: held.Risk.Side, EntryPricePoints: held.EntryPricePoints, ExitPricePoints: exit, CostsTWD: held.CostsTWD, NetPNLTWD: net, OpenedAt: held.Risk.OpenedAt, ClosedAt: closedAt, Reason: reason, VirtualEntry: held.VirtualEntry, VirtualExit: virtual})
+		if held.Risk.Lane == MultiDayLane && reason == "protective_stop" {
+			updated.StoppedAtByStrategy[held.Risk.StrategyID+"@"+held.Risk.StrategyVersion] = closedAt
 		}
 	}
-	return updated, updated.Validate()
+	return updated
+}
+
+const (
+	closedLotRetentionDays = 7
+	// A week of at most seven day lots plus night and multi-day lots per day.
+	maximumClosedLots = 128
+)
+
+func taipeiDate(at time.Time) string {
+	return at.In(time.FixedZone("Asia/Taipei", 8*60*60)).Format(time.DateOnly)
 }
 
 // ObserveVerifiedAccount preserves the historical equity peak in the same
@@ -262,8 +421,9 @@ func (l Ledger) ObserveTrendReset(strategyID, version string, observedAt time.Ti
 	return updated
 }
 
-func (l Ledger) Losses(markByContract map[string]float64) (map[Lane]int64, map[Lane]bool, error) {
-	losses, stops := map[Lane]int64{}, map[Lane]bool{}
+// Losses values every strategy lot from its own entry, keyed by position id.
+func (l Ledger) Losses(markByContract map[string]float64) (map[string]int64, map[string]bool, error) {
+	losses, stops := map[string]int64{}, map[string]bool{}
 	if err := l.Validate(); err != nil {
 		return losses, stops, err
 	}
@@ -280,8 +440,8 @@ func (l Ledger) Losses(markByContract map[string]float64) (map[Lane]int64, map[L
 		if math.IsInf(loss, 0) || math.IsNaN(loss) || loss >= float64(math.MaxInt64) {
 			return nil, nil, errors.New("portfolio lot loss is outside supported range")
 		}
-		losses[held.Risk.Lane] = int64(loss)
-		stops[held.Risk.Lane] = sign*(mark-held.StopPricePoints) <= 0
+		losses[held.Risk.PositionID] = int64(loss)
+		stops[held.Risk.PositionID] = sign*(mark-held.StopPricePoints) <= 0
 	}
 	return losses, stops, nil
 }
@@ -317,6 +477,7 @@ func (l Ledger) clone() Ledger {
 	for i := range updated.Positions {
 		updated.Positions[i].Risk.HeldRegimes = append([]string(nil), l.Positions[i].Risk.HeldRegimes...)
 	}
+	updated.ClosedLots = append([]ClosedLot(nil), l.ClosedLots...)
 	updated.StoppedAtByStrategy = map[string]time.Time{}
 	for key, value := range l.StoppedAtByStrategy {
 		updated.StoppedAtByStrategy[key] = value

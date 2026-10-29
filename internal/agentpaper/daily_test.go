@@ -96,18 +96,24 @@ func TestDailyContextAllowsDifferentDaysWithoutChangingReleaseOrContext(t *testi
 		decision := validStrategyDecision(t, root, now, PhasePremarket, ActionEnter, profile.Strategy.ID, profile.Strategy.Version)
 		decision.TradingDate, decision.CycleID = now.Format(time.DateOnly), "agent-paper-"+now.Format("20060102")
 		decision.Signal.OpeningGapGuard.ExecutionDate = decision.TradingDate
-		decision.Limits.MaximumPlannedLossTWD = profile.MaximumPlannedLossTWD
 		decision.Binding = InputBinding{OperationalReleaseID: value.OperationalReleaseID, TaskContextSHA256: sha, InputSnapshotSHA256: testSHA}
+		leg := DecisionLeg{Strategy: decision.Strategy, Side: decision.Side, Signal: decision.Signal}
+		decision.SchemaVersion, decision.Strategy, decision.Side, decision.Signal, decision.Legs = 3, StrategyBinding{}, "", SignalBinding{}, []DecisionLeg{leg}
 		if err = loaded.ValidateDecision(root, sha, decision, now); err != nil {
 			t.Fatal(err)
 		}
-		selected, err := loaded.ForDecision(decision)
+		selected, err := loaded.ForLeg(leg)
 		if err != nil || selected.RoundTripCostsTWD() != profile.RoundTripCostsTWD || selected.MaximumPlannedLossTWD() != profile.MaximumPlannedLossTWD || loaded.ReleaseID() != value.OperationalReleaseID {
 			t.Fatalf("selected profile lost its frozen risk/cost: %v", err)
 		}
 		decision.Limits.MaximumPlannedLossTWD++
-		if selected.ValidateDecision(root, sha, decision, now) == nil {
+		if loaded.ValidateDecision(root, sha, decision, now) == nil {
 			t.Fatal("chooser changed frozen loss")
+		}
+		decision.Limits.MaximumPlannedLossTWD--
+		decision.Legs = append(decision.Legs, leg)
+		if loaded.ValidateDecision(root, sha, decision, now) == nil {
+			t.Fatal("one strategy traded two lots")
 		}
 	}
 	after, _ := os.ReadFile(path)

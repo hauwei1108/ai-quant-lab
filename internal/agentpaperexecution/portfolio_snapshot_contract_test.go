@@ -183,7 +183,7 @@ func TestPortfolioConfirmsSDKPositionThroughPythonSnapshotAndGoReader(t *testing
 			request.Risk.Order.Side = paperrisk.OrderSideSell
 			request.Risk.Order.EntryPriceTWD, request.Risk.Order.ProtectiveStopTWD = 49066, 49458
 			request.Opening.Side = multidaypaper.Short
-			id := "agent-paper-20261012-day-entry"
+			id := "agent-paper-20261012-day-entry-1"
 			if _, err = caller.Authorize(context.Background(), id, "", request); err != nil {
 				t.Fatal(err)
 			}
@@ -197,7 +197,7 @@ func TestPortfolioConfirmsSDKPositionThroughPythonSnapshotAndGoReader(t *testing
 			if err != nil {
 				t.Fatalf("broker-confirmed SDK position did not enter the ledger: %v", err)
 			}
-			if store.ledger.Pending != nil || store.ledger.State.Book().Day == nil || store.ledger.State.Book().NetByContract()["TMF202610"] != -1 {
+			if store.ledger.Pending != nil || len(store.ledger.State.Book().Day) == 0 || store.ledger.State.Book().NetByContract()["TMF202610"] != -1 {
 				t.Fatalf("filled short position was not recovered: %+v", store.ledger)
 			}
 		})

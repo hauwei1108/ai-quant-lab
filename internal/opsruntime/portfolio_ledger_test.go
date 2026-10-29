@@ -144,7 +144,7 @@ func TestPortfolioLedgerPersistsAuthorizedIntentUntilConfirmedFill(t *testing.T)
 	after := multidaypaper.AccountSnapshot{SnapshotID: "after", CapturedAt: now.Add(time.Second), VerifiedEquityTWD: 249920, EquityVerified: true, Reconciled: true, NetByContract: map[string]int{"TMF202610": 1}}
 	fill := multidaypaper.FilledPosition{OwnerTaskID: "task", EntryCycleID: "cycle", EntryOrderID: "cycle-entry", FillEvidenceSHA: testSHA256, RuleSHA: testSHA256, EntryPricePoints: 45000, StopPricePoints: 44608, CostsTWD: 80}
 	ledger, err = store.RecordPortfolioLedger(ctx, PortfolioLedgerUpdate{ReleaseID: "daily-release", CycleID: "agent-paper-20260910", ExpectedRevision: loaded.Revision, Reason: "confirmed_open", SourceSHA256: testSHA256, At: after.CapturedAt, Open: &PortfolioOpenConfirmation{Before: before, Request: opening, After: after, Fill: fill}})
-	if err != nil || ledger.Pending != nil || ledger.State.Book().Day == nil {
+	if err != nil || ledger.Pending != nil || len(ledger.State.Book().Day) == 0 {
 		t.Fatalf("confirmed fill did not replace intent with ownership: %+v err=%v", ledger, err)
 	}
 }

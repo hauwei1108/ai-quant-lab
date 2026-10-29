@@ -402,7 +402,7 @@ func measureHomeLoadAppend(t *testing.T, root string, fixture homeLoadFixture, r
 		for _, held := range ledger.State.Positions {
 			net[held.Risk.ContractID] += held.Risk.Contracts
 		}
-		account := multidaypaper.AccountSnapshot{SnapshotID: fmt.Sprintf("append-snapshot-%d", minute), CapturedAt: at.Add(-1500 * time.Millisecond), VerifiedEquityTWD: 200_000 + int64(ledger.State.RealizedPNLTWD), EquityVerified: true, Reconciled: true, NetByContract: net, ActiveStopConditions: []string{}}
+		account := multidaypaper.AccountSnapshot{SnapshotID: fmt.Sprintf("append-snapshot-%d", minute), CapturedAt: at.Add(-1500 * time.Millisecond), VerifiedEquityTWD: 320_000 + int64(ledger.State.RealizedPNLTWD), EquityVerified: true, Reconciled: true, NetByContract: net, ActiveStopConditions: []string{}}
 		if _, err = store.RecordPortfolioLedger(context.Background(), opsruntime.PortfolioLedgerUpdate{ReleaseID: homeLoadRelease, CycleID: cycleID, ExpectedRevision: ledger.Revision, Reason: "verified_account_snapshot", SourceSHA256: strings.Repeat("a", 64), At: at, Account: &account}); err != nil {
 			t.Fatalf("append: RecordPortfolioLedger: %v", err)
 		}
@@ -918,7 +918,7 @@ func (l *homeLoadLedger) record(w *homeLoadWriter, cycleID, reason string, at ti
 }
 
 func (l *homeLoadLedger) account(w *homeLoadWriter, at time.Time) multidaypaper.AccountSnapshot {
-	equity := 200_000 + l.state.RealizedPNLTWD
+	equity := 320_000 + l.state.RealizedPNLTWD
 	net := map[string]int{}
 	for _, held := range l.state.Positions {
 		sign := 1.0

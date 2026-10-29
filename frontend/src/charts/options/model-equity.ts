@@ -4,7 +4,7 @@ import type { ChartOption } from "../echarts";
 import type { ChartPalette } from "../palette";
 import { axisValueOf, compactMedia, legendFrame, markersOf, plotLeft, plotRight, rightValueAxis, timeTopAxis, tooltipFrame, tooltipRow } from "./frame";
 
-// The model account's equity on 200,000 TWD of model capital (/api/portfolio/equity):
+// The model account's equity on 320,000 TWD of model capital (/api/portfolio/equity):
 // the equity line over the dashed capital line, and the drawdown from the ledger's high
 // water as a green area below zero on a strip under it, on one time axis. A missed
 // observation is a gap point: both lines break there and nothing is drawn across it.

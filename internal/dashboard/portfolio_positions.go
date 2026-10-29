@@ -36,7 +36,7 @@ const (
 	reasonNonPortfolioSource  = "non_portfolio_position_source"
 	unrealizedSingleLot       = "single_lot_account_residual"
 	unrealizedSharedMark      = "shared_mark_solved"
-	accountBasisModel         = "model_200k"
+	accountBasisModel         = "model_320k"
 	modelCapitalTWD           = int64(portfolioPaperCapitalTWD)
 	unknownPerLotMarkNotSaved = "per_lot_mark_not_persisted"
 )

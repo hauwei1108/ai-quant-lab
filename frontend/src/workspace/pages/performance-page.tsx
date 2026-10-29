@@ -136,7 +136,7 @@ function SummaryPanel({ performance, equity, today }: { performance: HistoricalP
   const knownPrefix = metrics.first_unknown_trading_date ? "至 " + (metrics.known_through_trading_date ?? "—") + "（之後有無法確認的交易日）" : null;
   return (
     <Panel title="績效摘要" height={8} section="performance-summary"
-      info="已實現數字只用已保存且可驗證的 Paper 紀錄，算到第一個無法確認的交易日之前；部分紀錄另列。模型權益以 200,000 TWD 模型資金計算，不含入出金；本區間最大回撤只看區間內的點，高點從帳本開始起算，區間前更深的回撤不在內。已實現回撤只看已實現損益，不是帳戶回撤。這些數字不代表策略已證明有效。">
+      info="已實現數字只用已保存且可驗證的 Paper 紀錄，算到第一個無法確認的交易日之前；部分紀錄另列。模型權益以 320,000 TWD 模型資金計算，不含入出金；本區間最大回撤只看區間內的點，高點從帳本開始起算，區間前更深的回撤不在內。已實現回撤只看已實現損益，不是帳戶回撤。這些數字不代表策略已證明有效。">
       <Facts className="facts-table facts-columns" rows={[
         ...equityFacts(equity, today),
         { name: "區間淨損益", value: <PnlTag value={metrics.net_realized_pnl_twd} />, note: knownPrefix ?? "已實現損益 − 已知費用" },
@@ -250,7 +250,7 @@ function PnlTrendPanel({ performance, period, setPeriod }: { performance: Histor
 function EquityPanel({ equity }: { equity: PortfolioEquityResponse | null }) {
   return (
     <Panel title="模型權益與回撤" height={8} flush section="equity" className="panel-stretch"
-      info="以 200,000 TWD 模型資金計算的權益：持倉時用帳戶快照，空手時用帳本已實現損益。漏觀測的時段斷線、不補線；回撤從帳本開始以來的最高點起算，下方綠色面積是回撤。伺服器降採樣保留每段的高低點，不平均。不含入出金。">
+      info="以 320,000 TWD 模型資金計算的權益：持倉時用帳戶快照，空手時用帳本已實現損益。漏觀測的時段斷線、不補線；回撤從帳本開始以來的最高點起算，下方綠色面積是回撤。伺服器降採樣保留每段的高低點，不平均。不含入出金。">
       {equity === null ? <p className="chart-empty">模型權益讀取失敗：帳戶報酬與回撤未知，不是 0</p>
         : equity.data_status === "unavailable" ? <p className="chart-empty">{unavailableEquity(equity.unknown_fields)}</p>
         : equity.data_status === "unknown" && equity.unknown_fields.includes("portfolio.ledger_integrity") && equity.points.length === 0

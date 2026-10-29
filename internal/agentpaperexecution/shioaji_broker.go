@@ -18,6 +18,8 @@ import (
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/hosttool"
+	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/paperrisk"
 )
 
 type ShioajiBrokerConfig struct {
@@ -212,7 +214,7 @@ func (b *ShioajiBroker) snapshot(ctx context.Context, cycleID string, checkOrder
 }
 
 func simulationPaperAccountFacts(dailyRealizedPNLTWD, unrealizedPNLTWD float64, totalContracts int) (float64, float64, error) {
-	if math.IsNaN(dailyRealizedPNLTWD) || math.IsInf(dailyRealizedPNLTWD, 0) || math.IsNaN(unrealizedPNLTWD) || math.IsInf(unrealizedPNLTWD, 0) || totalContracts < 0 || totalContracts > 2 {
+	if math.IsNaN(dailyRealizedPNLTWD) || math.IsInf(dailyRealizedPNLTWD, 0) || math.IsNaN(unrealizedPNLTWD) || math.IsInf(unrealizedPNLTWD, 0) || totalContracts < 0 || totalContracts > multidaypaper.MaximumObservedContracts {
 		return 0, 0, ErrBrokerStateUnknown
 	}
 	equity := paperriskCapitalTWD + dailyRealizedPNLTWD + unrealizedPNLTWD
@@ -278,7 +280,7 @@ func (b *ShioajiBroker) IntradayQuote(ctx context.Context) (agentpaper.MarketQuo
 	return agentpaper.MarketQuote{Verified: true, Contract: contract, DeliveryMonth: deliveryMonth, ObservedAt: observedAt, Open: open, High: high, Low: low, Last: last}, nil
 }
 
-const paperriskCapitalTWD = 200_000.0
+const paperriskCapitalTWD = paperrisk.TMFCapitalTWD
 
 func (b *ShioajiBroker) Submit(ctx context.Context, order AuthorizedOrder) (OrderStatus, error) {
 	if b.rehearsalOnly || b.readOnly {
@@ -842,7 +844,7 @@ func simulationTMFAccount(positions []simulationPosition) (simulationTMFAccountS
 	for _, item := range positions {
 		quantity := int(item.Quantity)
 		month, monthErr := time.Parse("200601", strings.TrimPrefix(strings.ToUpper(item.Code), "TMF"))
-		if !strings.HasPrefix(strings.ToUpper(item.Code), "TMF") || len(item.Code) != 9 || monthErr != nil || month.Format("200601") != item.Code[3:] || item.Quantity != float64(quantity) || quantity < 1 || quantity > 2 || (item.Direction != "Buy" && item.Direction != "Sell") || math.IsNaN(item.PNL) || math.IsInf(item.PNL, 0) || item.Price <= 0 || item.LastPrice <= 0 || math.IsNaN(item.Price) || math.IsInf(item.Price, 0) || math.IsNaN(item.LastPrice) || math.IsInf(item.LastPrice, 0) {
+		if !strings.HasPrefix(strings.ToUpper(item.Code), "TMF") || len(item.Code) != 9 || monthErr != nil || month.Format("200601") != item.Code[3:] || item.Quantity != float64(quantity) || quantity < 1 || quantity > multidaypaper.MaximumObservedContracts || (item.Direction != "Buy" && item.Direction != "Sell") || math.IsNaN(item.PNL) || math.IsInf(item.PNL, 0) || item.Price <= 0 || item.LastPrice <= 0 || math.IsNaN(item.Price) || math.IsInf(item.Price, 0) || math.IsNaN(item.LastPrice) || math.IsInf(item.LastPrice, 0) {
 			return simulationTMFAccountSummary{}, ErrBrokerStateUnknown
 		}
 		delta := quantity
@@ -861,7 +863,7 @@ func simulationTMFAccount(positions []simulationPosition) (simulationTMFAccountS
 		result.PNL += item.PNL
 		byContract[item.Code] = item
 	}
-	if result.TotalContracts > 2 {
+	if result.TotalContracts > multidaypaper.MaximumObservedContracts {
 		return simulationTMFAccountSummary{}, ErrBrokerStateUnknown
 	}
 	for contract, count := range result.NetByContract {
@@ -1072,7 +1074,15 @@ func numberValue(data map[string]any, key string) (float64, bool) {
 	}
 }
 
-var paperExecutionOrderSuffixes = []string{"entry", "exit", "recovery-exit", "day-entry", "day-exit", "multi-day-entry", "multi-day-exit"}
+// paperExecutionOrderSuffixes are every order identity a cycle may own. Day
+// lots carry their strategy's program slot, 1 through 7.
+var paperExecutionOrderSuffixes = func() []string {
+	suffixes := []string{"entry", "exit", "recovery-exit", "multi-day-entry", "multi-day-exit"}
+	for slot := 1; slot <= multidaypaper.MaximumDayPositions; slot++ {
+		suffixes = append(suffixes, fmt.Sprintf("day-entry-%d", slot), fmt.Sprintf("day-exit-%d", slot), fmt.Sprintf("recovery-exit-%d", slot))
+	}
+	return suffixes
+}()
 
 func validClientOrderID(value, cycleID string) bool {
 	for _, suffix := range paperExecutionOrderSuffixes {

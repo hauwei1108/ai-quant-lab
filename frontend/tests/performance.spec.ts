@@ -194,15 +194,15 @@ test("holding: the model equity chart and the four equity facts from /api/portfo
   await page.goto("/?scenario=holding#/performance");
   const chart = page.locator('[data-chart="model-equity"]');
   await expect(chart.locator("canvas").first()).toBeVisible();
-  await expect(chart).toHaveAttribute("aria-label", /期末 215,290 TWD（目前），本區間最大回撤 4,140 TWD（完整觀測），漏觀測 0 段$/);
+  await expect(chart).toHaveAttribute("aria-label", /期末 335,290 TWD（目前），本區間最大回撤 4,140 TWD（完整觀測），漏觀測 0 段$/);
   await expect(page.getByTestId("equity-note")).toHaveText("帳本自 2026-07-06 起，之前不列入");
-  await expect(factValue(page, "模型權益（期末）")).toHaveText("215,290 TWD");
+  await expect(factValue(page, "模型權益（期末）")).toHaveText("335,290 TWD");
   await expect(factNote(page, "模型權益（期末）")).toHaveText(/^截至 (2026\/08\/26 )?12:36$/);
   await expect(factValue(page, "區間模型報酬").locator(".pnl-tag.pnl-up")).toHaveText("+15,290 TWD");
-  await expect(factValue(page, "區間模型報酬").locator(".pnl-up").last()).toHaveText("+7.65%");
+  await expect(factValue(page, "區間模型報酬").locator(".pnl-up").last()).toHaveText("+4.78%");
   // The change runs from the window's first observation to its last, and the note names both.
   await expect(factNote(page, "區間模型報酬")).toHaveText(/^自 2026\/07\/0\d \d\d:\d\d 至 (2026\/08\/26 )?12:36$/);
-  await expect(factValue(page, "本區間最大回撤")).toHaveText("4,140 TWD · 1.95%");
+  await expect(factValue(page, "本區間最大回撤")).toHaveText("4,140 TWD · 1.25%");
   await expect(factNote(page, "本區間最大回撤")).toHaveText("高點自帳本開始起算 · 自本區間高點起算 4,140 TWD");
   await expect(factValue(page, "目前回撤")).toHaveText("0 TWD");
 });
@@ -258,7 +258,7 @@ test("a window with one observation has no model return: its 0 is withheld, not 
   await expect(factValue(page, "區間模型報酬")).toHaveText("—");
   await expect(factNote(page, "區間模型報酬")).toHaveText("區間內只有一筆觀測");
   // The end equity itself is still the observation's.
-  await expect(factValue(page, "模型權益（期末）")).toHaveText("215,290 TWD");
+  await expect(factValue(page, "模型權益（期末）")).toHaveText("335,290 TWD");
 });
 
 test("a past custom window that ends current shows 期末回撤 at its end, never a current drawdown", async ({ page }) => {
@@ -279,7 +279,7 @@ test("while the trading day is unconfirmed a current end shows 期末回撤 at i
     await route.fulfill({ response, json: body });
   });
   await page.goto("/?scenario=holding#/performance");
-  await expect(factValue(page, "模型權益（期末）")).toHaveText("215,290 TWD");
+  await expect(factValue(page, "模型權益（期末）")).toHaveText("335,290 TWD");
   await expect(fact(page, "目前回撤")).toHaveCount(0);
   const end = section(page, "performance-summary").locator(".fact").filter({ has: page.locator("dt", { hasText: /^期末回撤（截至 .+）$/ }) });
   await expect(end.locator(".fact-value")).toHaveText("0 TWD");
@@ -347,7 +347,7 @@ test("an untrusted ledger, an unknown series or only gaps is one line, never a c
 test("an end at the last session close shows its value as of that close and no current drawdown", async ({ page }) => {
   await changeEquity(page, equity => { equity.summary.end_status = "last_session_mark"; });
   await page.goto("/?scenario=holding#/performance");
-  await expect(factValue(page, "模型權益（期末）")).toHaveText("215,290 TWD");
+  await expect(factValue(page, "模型權益（期末）")).toHaveText("335,290 TWD");
   await expect(factNote(page, "模型權益（期末）")).toHaveText(/^上個時段收盤 (2026\/08\/26 )?12:36$/);
   await expect(factValue(page, "目前回撤")).toHaveText("—");
   await expect(factNote(page, "目前回撤")).toHaveText(/^上個時段收盤 (2026\/08\/26 )?12:36$/);

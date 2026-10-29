@@ -346,7 +346,7 @@ func portfolioObservationRoundTrip(t *testing.T, short bool) {
 	}
 	q.Now = time.Date(2026, 9, 11, 4, 50, 0, 0, q.Now.Location())
 	after.CapturedAt = q.Now
-	intent = PortfolioOrderIntent{ClientOrderID: "night-exit", CycleID: "cycle", TaskID: "task", PositionEffect: "Close", Lane: multidaypaper.DayLane, AuthorizedAt: q.Now, Before: after, RuleSHA256: testSHA256, AuthorizationSHA256: testSHA256, CloseReason: "session_end", CostsTWD: 80}
+	intent = PortfolioOrderIntent{ClientOrderID: "night-exit", CycleID: "cycle", TaskID: "task", PositionEffect: "Close", Lane: multidaypaper.DayLane, PositionID: "night-position", AuthorizedAt: q.Now, Before: after, RuleSHA256: testSHA256, AuthorizationSHA256: testSHA256, CloseReason: "session_end", CostsTWD: 80}
 	record(PortfolioLedgerUpdate{Reason: "authorized_order_intent", Intent: &intent})
 	flat := multidaypaper.AccountSnapshot{SnapshotID: "closed", CapturedAt: q.Now, VerifiedEquityTWD: 250000, EquityVerified: true, Reconciled: true, NetByContract: map[string]int{}}
 	close := multidaypaper.CloseConfirmation{Lane: multidaypaper.DayLane, PositionID: "night-position", EntryOrderID: "night-entry", CloseOrderID: "night-exit", FillEvidenceSHA: testSHA256, FilledQuantity: 1, FilledAt: q.Now, ExitPricePoints: 45000, Reason: "session_end", After: flat}

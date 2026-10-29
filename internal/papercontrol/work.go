@@ -176,6 +176,14 @@ func entryRiskReason(result recoveryObject, fallback string) string {
 	if result["status"] == "rejected" && result["risk_allowed"] == false && opsruntime.ValidPortfolioRiskRejection(recoveryString(result, "risk_reason_code"), recoveryString(result, "risk_state")) {
 		return recoveryString(result, "risk_reason_code")
 	}
+	if legs, ok := result["legs"].([]any); ok && (result["status"] == "rejected" || result["status"] == "not_opened") {
+		for _, raw := range legs {
+			leg := recoveryMap(raw)
+			if leg["state"] == "rejected" && opsruntime.ValidPortfolioRiskRejection(recoveryString(leg, "risk_reason_code"), recoveryString(leg, "risk_state")) {
+				return recoveryString(leg, "risk_reason_code")
+			}
+		}
+	}
 	return fallback
 }
 

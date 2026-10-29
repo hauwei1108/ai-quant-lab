@@ -78,7 +78,7 @@ func (f *lifecycleFixture) cancelledCloseRecovery(t *testing.T, blocked string) 
 		f.step(t, "repeat_recovery_blocked", func() (map[string]any, error) {
 			return closePortfolioDayWithBroker(context.Background(), f.config, f.factory)
 		}, true)
-		if f.submissions() != want || f.ledger(t).State.Book().Day == nil {
+		if f.submissions() != want || len(f.ledger(t).State.Book().Day) == 0 {
 			t.Fatal("unsafe recovery resent or lost ownership")
 		}
 		return
@@ -109,7 +109,7 @@ func (f *lifecycleFixture) contradictoryFillRecovery(t *testing.T) {
 	f.step(t, "consistent_original_fill_recovered", func() (map[string]any, error) {
 		return recoverPortfolioWithBroker(context.Background(), f.config, f.factory)
 	}, false)
-	if f.submissions() != 1 || f.ledger(t).Pending != nil || f.ledger(t).State.Book().Day == nil {
+	if f.submissions() != 1 || f.ledger(t).Pending != nil || len(f.ledger(t).State.Book().Day) == 0 {
 		t.Fatal("recovery resent or lost original fill")
 	}
 	f.finish(t)

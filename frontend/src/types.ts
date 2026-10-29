@@ -524,7 +524,7 @@ export interface PortfolioPositionsResponse extends APIMeta {
   last_verified_state: Nullable<{ as_of_sequence: number; revision: number; recorded_at: string; lot_count: number; pending_order: boolean }>;
   pending_order: Nullable<{ client_order_id: string; position_effect: "Open" | "Close"; lane: "day" | "multi_day"; authorized_at: string; close_reason: Nullable<string> }>;
   account: {
-    basis: "model_200k";
+    basis: "model_320k";
     model_capital_twd: number;
     verified_equity_twd: Nullable<number>;
     captured_at: Nullable<string>;
@@ -578,7 +578,7 @@ export interface EquitySummary {
 }
 
 export interface PortfolioEquityResponse extends APIMeta {
-  basis: "model_200k";
+  basis: "model_320k";
   model_capital_twd: number;
   window: { range: string; from: Nullable<string>; to: Nullable<string>; ledger_start_trading_date: Nullable<string>; date_basis: "cycle_trading_day" };
   summary: EquitySummary;

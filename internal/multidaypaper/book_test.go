@@ -51,7 +51,7 @@ func TestIntradayCeilingDoesNotReplaceTheApprovedMultiDayAggregateRule(t *testin
 	if GateNewRisk(Book{}, snapshot(199_999, nil), request(MultiDayLane, Long, 10_000)).Allowed {
 		t.Fatal("multi-day plan exceeded five percent of verified equity")
 	}
-	book := Book{Day: &Position{PositionID: "day", Lane: DayLane, StrategyID: "day-strategy", StrategyVersion: "1", ContractID: "TMF202609", Side: Long, Contracts: 1, PlannedLossTWD: 4_001, OpenedAt: testNow, MaximumHoldingDays: 1, EntryRegime: "Bull", RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70}}
+	book := Book{Day: []Position{{PositionID: "day", Lane: DayLane, StrategyID: "day-strategy", StrategyVersion: "1", ContractID: "TMF202609", Side: Long, Contracts: 1, PlannedLossTWD: 4_001, OpenedAt: testNow, MaximumHoldingDays: 1, EntryRegime: "Bull", RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70}}}
 	if book.Validate() == nil {
 		t.Fatal("restored intraday position exceeded its frozen lane ceiling")
 	}
@@ -59,7 +59,7 @@ func TestIntradayCeilingDoesNotReplaceTheApprovedMultiDayAggregateRule(t *testin
 
 func TestOppositeLanesRemainSeparateWhileBrokerNetIsFlat(t *testing.T) {
 	book := Book{
-		Day:      &Position{PositionID: "day-position", Lane: DayLane, StrategyID: "day", StrategyVersion: "1", ContractID: "TMF202609", Side: Short, Contracts: 1, PlannedLossTWD: 3_000, OpenedAt: testNow, MaximumHoldingDays: 1, EntryRegime: "Bull", RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70},
+		Day:      []Position{{PositionID: "day-position", Lane: DayLane, StrategyID: "day", StrategyVersion: "1", ContractID: "TMF202609", Side: Short, Contracts: 1, PlannedLossTWD: 3_000, OpenedAt: testNow, MaximumHoldingDays: 1, EntryRegime: "Bull", RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70}},
 		MultiDay: &Position{PositionID: "multi-position", Lane: MultiDayLane, StrategyID: "multi", StrategyVersion: "1", ContractID: "TMF202609", Side: Long, Contracts: 1, PlannedLossTWD: 5_000, OpenedAt: testNow, HoldingTradingDays: 3, MaximumHoldingDays: 10, EntryRegime: "Bull", RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70},
 	}
 	if err := book.Validate(); err != nil {
@@ -104,7 +104,7 @@ func TestNewRiskAllowsOnePositionPerLaneWithinAggregateLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(updated.Positions()) != 2 || updated.Day == nil || updated.MultiDay == nil {
+	if len(updated.Positions()) != 2 || len(updated.Day) != 1 || updated.MultiDay == nil {
 		t.Fatalf("updated book = %+v", updated)
 	}
 }
@@ -118,7 +118,7 @@ func TestNewRiskRejectsAnAccountLevelStop(t *testing.T) {
 }
 
 func TestNewMultiDayPositionCannotSilentlyNetAnExistingIntradayPosition(t *testing.T) {
-	book := Book{Day: &Position{PositionID: "day-position", Lane: DayLane, StrategyID: "day", StrategyVersion: "1", ContractID: "TMF202609", Side: Short, Contracts: 1, PlannedLossTWD: 4000, OpenedAt: testNow, MaximumHoldingDays: 1, EntryRegime: "Bull", RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70}}
+	book := Book{Day: []Position{{PositionID: "day-position", Lane: DayLane, StrategyID: "day", StrategyVersion: "1", ContractID: "TMF202609", Side: Short, Contracts: 1, PlannedLossTWD: 4000, OpenedAt: testNow, MaximumHoldingDays: 1, EntryRegime: "Bull", RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70}}}
 	account := snapshot(200_000, map[string]int{"TMF202609": -1})
 	if GateNewRisk(book, account, request(MultiDayLane, Long, 6000)).Allowed {
 		t.Fatal("opening the multi-day lane second bypassed the joint-strategy requirement")
@@ -143,10 +143,10 @@ func TestUnimplementedWeekendAndRollCannotSlipIntoPhaseThree(t *testing.T) {
 
 func TestConfirmedCloseMutatesOnlyAfterReconciliation(t *testing.T) {
 	book := Book{MultiDay: &Position{PositionID: "multi-position", Lane: MultiDayLane, StrategyID: "multi", StrategyVersion: "1", ContractID: "TMF202609", Side: Long, Contracts: 1, PlannedLossTWD: 5_000, OpenedAt: testNow, MaximumHoldingDays: 20, EntryRegime: "Bull", RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70}}
-	if _, err := RecordConfirmedClose(book, MultiDayLane, snapshot(1_000_000, map[string]int{"TMF202609": 1})); err == nil {
+	if _, err := RecordConfirmedClose(book, "multi-position", snapshot(1_000_000, map[string]int{"TMF202609": 1})); err == nil {
 		t.Fatal("unreconciled close must fail")
 	}
-	updated, err := RecordConfirmedClose(book, MultiDayLane, snapshot(1_000_000, nil))
+	updated, err := RecordConfirmedClose(book, "multi-position", snapshot(1_000_000, nil))
 	if err != nil || updated.MultiDay != nil {
 		t.Fatalf("confirmed close = %+v, %v", updated, err)
 	}
@@ -163,7 +163,7 @@ func TestStaleSnapshotCannotAuthorizeOpen(t *testing.T) {
 func TestStrategySpecificHoldingLimitRequestsExit(t *testing.T) {
 	book := Book{MultiDay: &Position{PositionID: "multi-position", Lane: MultiDayLane, StrategyID: "multi", StrategyVersion: "1", ContractID: "TMF202609", Side: Long, Contracts: 1, PlannedLossTWD: 5_000, OpenedAt: testNow, HoldingTradingDays: 2, MaximumHoldingDays: 3, EntryRegime: "Bull", RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70}}
 	updated, exits, err := AdvanceTradingDay(book)
-	if err != nil || updated.MultiDay.HoldingTradingDays != 3 || len(exits) != 1 || exits[0] != MultiDayLane {
+	if err != nil || updated.MultiDay.HoldingTradingDays != 3 || len(exits) != 1 || exits[0] != "multi-position" {
 		t.Fatalf("advance = %+v, %+v, %v", updated, exits, err)
 	}
 }

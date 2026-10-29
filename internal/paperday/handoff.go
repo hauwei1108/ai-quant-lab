@@ -71,11 +71,17 @@ func (h *Handoff) Accept(inputPath, decisionPath, contextPath, premarketPath str
 	if decision.Phase == agentpaper.PhaseIntraday && validatePremarketBinding(h.repositoryRoot, premarketPath, snapshot, runtimeContext, h.contextSHA) != nil {
 		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
 	}
-	selectedContext, err := runtimeContext.ForDecision(decision)
-	if err != nil {
-		return DecisionReceipt{}, err
+	// A schema 3 Decision carries one leg per strategy and names none on its
+	// envelope; ValidateDecision already bound every leg to the Context, and
+	// the envelope limit is the unselected Context's.
+	expectedLoss := runtimeContext.MaximumPlannedLossTWD()
+	if decision.SchemaVersion != 3 {
+		selectedContext, err := runtimeContext.ForDecision(decision)
+		if err != nil {
+			return DecisionReceipt{}, err
+		}
+		expectedLoss = selectedContext.MaximumPlannedLossTWD()
 	}
-	expectedLoss := selectedContext.MaximumPlannedLossTWD()
 	if decision.Limits.MaximumContracts != h.plan.Limits.MaximumTotalContracts || decision.Limits.MaximumPlannedLossTWD != expectedLoss {
 		return DecisionReceipt{}, fmt.Errorf("%w: decision authority", ErrAuthorityExceeded)
 	}

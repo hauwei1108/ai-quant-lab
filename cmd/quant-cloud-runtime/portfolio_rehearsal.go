@@ -81,7 +81,9 @@ func rehearsePortfolioOpenWithBroker(ctx context.Context, config portfolioRehear
 	if err != nil {
 		return nil, err
 	}
-	request, err := contextValue.OpenRequest(signal, entry.PricePoints)
+	// A rehearsal binds one strategy Context without a program; it proves the
+	// single-lot path under the legacy one-lot limits and never submits.
+	request, err := contextValue.OpenRequest(signal, entry.PricePoints, multidaypaper.PortfolioLimits{})
 	if err != nil {
 		return nil, err
 	}
@@ -93,11 +95,11 @@ func rehearsePortfolioOpenWithBroker(ctx context.Context, config portfolioRehear
 	if err != nil {
 		return nil, err
 	}
-	suffix := "day-entry"
+	clientOrderID := agentpaperexecution.PortfolioDayEntryID(cycleID, 1)
 	if contextValue.Lane == multidaypaper.MultiDayLane {
-		suffix = "multi-day-entry"
+		clientOrderID = cycleID + "-multi-day-entry"
 	}
-	result, err := runtime.RehearseOpen(ctx, agentpaperexecution.PortfolioOpenCommand{ClientOrderID: cycleID + "-" + suffix, TradingDate: signal.TradingDate, Calendar: &calendar, Risk: request})
+	result, err := runtime.RehearseOpen(ctx, agentpaperexecution.PortfolioOpenCommand{ClientOrderID: clientOrderID, TradingDate: signal.TradingDate, Calendar: &calendar, Risk: request})
 	if err != nil {
 		return nil, err
 	}

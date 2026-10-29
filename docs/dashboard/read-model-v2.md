@@ -277,7 +277,7 @@ non_portfolio_position_source (confirmed lots listed) or ledger_untrusted
 (positions null, `last_verified_state` the last trusted book). No ledger rows on
 a verified chain, and Live, are `unavailable`. Lots come only from the ledger
 state. The account's unrealized P&L is the latest verified snapshot recorded
-after the last change of the book: model equity − 200,000 − realized, with
+after the last change of the book: model equity − 320,000 − realized, with
 `unrealized_status` known (at most 180 seconds old, in a session), zero_flat,
 last_session_mark (outside every session, when the inner poll windows from the
 snapshot to now miss at most 180 seconds: the equity route's trailing-gap rule),
@@ -295,7 +295,7 @@ the solved mark, any other book is null (`per_lot_mark_not_persisted`).
 /portfolio/equity (`range` as history, `from`/`to` for custom, `max_points` 50
 to 2000, default 500) is the model account's equity: `verified_snapshot` points
 (each verified, reconciled snapshot a trusted row records, once) and
-`flat_realized` points (floor(200,000 + realized) after a row that leaves the
+`flat_realized` points (floor(320,000 + realized) after a row that leaves the
 book flat), unexposed runs of equal value kept as their two ends. The window is
 the time of its cycles (from the night open before its first trading day to
 15:00 of its last); `all` runs from the ledger start. While exposed, points more

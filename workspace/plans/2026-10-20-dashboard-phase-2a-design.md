@@ -116,7 +116,7 @@ ledger:{revision:int|null, event_sequence:int|null, recorded_at:string|null,
         integrity:"verified"|"untrusted"|"unavailable", untrusted_from_sequence:int|null, untrusted_reason:string|null},
 last_verified_state: null | {as_of_sequence:int, revision:int, recorded_at:string, lot_count:int, pending_order:bool},
 pending_order: null | {client_order_id, position_effect:"Open"|"Close", lane:"day"|"multi_day", authorized_at, close_reason:string|null},
-account:{basis:"model_200k", model_capital_twd:200000, verified_equity_twd:int|null, captured_at:string|null,
+account:{basis:"model_320k", model_capital_twd:200000, verified_equity_twd:int|null, captured_at:string|null,
          snapshot_age_seconds:int|null, realized_pnl_twd:number|null, unrealized_pnl_twd:number|null,
          unrealized_status:"known"|"zero_flat"|"stale"|"last_session_mark"|"unknown", gross_contracts:int|null},
 positions: null | [{lane, position_id, entry_order_id, strategy_id, strategy_version, product:"TMF", contract,
@@ -175,7 +175,7 @@ If `integrity.chain` is `unverified`, the status is still computed, but `data_st
 **Response**
 
 ```
-basis:"model_200k", model_capital_twd:200000,
+basis:"model_320k", model_capital_twd:200000,
 window:{range, from:string|null, to:string|null, ledger_start_trading_date:string|null, date_basis:"cycle_trading_day"},
 summary:{start_equity_twd, start_at, end_equity_twd, end_at, end_status:"current"|"stale"|"last_session_mark"|"unknown",
          change_twd, return_pct, peak_equity_twd, peak_at, trough_equity_twd, trough_at, high_water_twd,

@@ -33,9 +33,11 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
 
         for boundary in (
             "身分相符的 AWS Development 研究准入",
-            "每個交易日開盤前最多選一個",
-            "盤中不得換策略",
-            "當日一律 cash",
+            "每個策略最多一口",
+            "帳戶只持各策略的淨部位，每張委託 1 口",
+            "2026-10-29-independent-strategy-contract-cap.md",
+            "盤中不得新增部位或改變方向",
+            "只有該策略當日空手",
             "下一個交易日照常再試",
             "最多一口",
             "最大計畫損失 TWD 4,000",

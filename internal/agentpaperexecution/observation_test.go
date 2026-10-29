@@ -117,7 +117,7 @@ func TestBrokerSnapshotPreservesVerifiedAccountEquityAcrossTradingDates(t *testi
 	source := simulationSnapshot{
 		SourceTool: "broker", Verified: true, Simulation: true, AsOf: at.Format(time.RFC3339Nano),
 		SchemaVersion: 1, SnapshotID: "broker-account-across-days", Environment: "simulation",
-		Equity: 0, EquityAmount: 213_500, AvailableMargin: 181_700, CurrentTotalContracts: 1,
+		Equity: 0, EquityAmount: 333_500, AvailableMargin: 301_700, CurrentTotalContracts: 1,
 		OrdersVerified: true, OrderCount: 1, ActiveOrderCount: 0, UnknownOrderCount: 0,
 		DailyRealizedPNL: 1_250, DailyUnrealizedPNL: 50, IdentifiersRedacted: true,
 		ActiveStopConditions: []string{}, Positions: []simulationPosition{{Code: "TMF202609", Direction: "Buy", Quantity: 1, Price: 1_000, LastPrice: 1_005, PNL: 50}},
@@ -152,15 +152,15 @@ func TestBrokerSnapshotPreservesVerifiedAccountEquityAcrossTradingDates(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.SnapshotID != source.SnapshotID || snapshot.EquityTWD != 201_300 || snapshot.AvailableMarginTWD != 169_500 || snapshot.AccountHighWaterTWD != 201_300 || snapshot.BrokerEquityTWD != 213_500 || snapshot.BrokerAvailableTWD != 181_700 || snapshot.Position != 1 || snapshot.DailyRealizedPNLTWD != 1_250 || snapshot.DailyUnrealizedPNLTWD != 50 || snapshot.ActiveStopConditions == nil {
+	if snapshot.SnapshotID != source.SnapshotID || snapshot.EquityTWD != 321_300 || snapshot.AvailableMarginTWD != 289_500 || snapshot.AccountHighWaterTWD != 321_300 || snapshot.BrokerEquityTWD != 333_500 || snapshot.BrokerAvailableTWD != 301_700 || snapshot.Position != 1 || snapshot.DailyRealizedPNLTWD != 1_250 || snapshot.DailyUnrealizedPNLTWD != 50 || snapshot.ActiveStopConditions == nil {
 		t.Fatalf("mandate and Broker account facts were mixed or lost: %+v", snapshot)
 	}
 }
 
 func TestSimulationMarginKeepsBrokerFactsObservationOnly(t *testing.T) {
-	valid := simulationSnapshot{Equity: 250_000, EquityAmount: 213_500, AvailableMargin: 181_700}
+	valid := simulationSnapshot{Equity: 370_000, EquityAmount: 333_500, AvailableMargin: 301_700}
 	equity, available, err := simulationMarginFacts(valid)
-	if err != nil || equity != 213_500 || available != 181_700 {
+	if err != nil || equity != 333_500 || available != 301_700 {
 		t.Fatalf("margin facts equity=%v available=%v err=%v", equity, available, err)
 	}
 	zero := valid
@@ -180,7 +180,7 @@ func TestSimulationMarginKeepsBrokerFactsObservationOnly(t *testing.T) {
 }
 
 func TestSimulationPaperAccountFactsPreserveDepletedEquityForCloseOnly(t *testing.T) {
-	equity, available, err := simulationPaperAccountFacts(-210_000, 0, 0)
+	equity, available, err := simulationPaperAccountFacts(-330_000, 0, 0)
 	if err != nil || equity != -10_000 || available != 0 {
 		t.Fatalf("depleted simulation facts equity=%v available=%v err=%v", equity, available, err)
 	}
@@ -200,8 +200,11 @@ func TestBrokerSnapshotPreservesTwoContractAccountNetForPortfolioReconciliation(
 	if err != nil || summary.Position != 2 || summary.TotalContracts != 2 || len(summary.NetByContract) != 2 || summary.Contract != "" {
 		t.Fatalf("cross-contract two-lane summary=%+v err=%v", summary, err)
 	}
-	if _, err = simulationTMFAccount([]simulationPosition{{Code: "TMF202609", Direction: "Buy", Quantity: 3}}); err == nil {
-		t.Fatal("account snapshot accepted more than the approved two contracts")
+	if _, err = simulationTMFAccount([]simulationPosition{{Code: "TMF202609", Direction: "Buy", Quantity: 9, Price: 1_000, LastPrice: 1_005}}); err == nil {
+		t.Fatal("account snapshot accepted more than every day lot plus the multi-day lot")
+	}
+	if summary, err := simulationTMFAccount([]simulationPosition{{Code: "TMF202609", Direction: "Sell", Quantity: 5, Price: 1_000, LastPrice: 1_005}}); err != nil || summary.Position != -5 || summary.TotalContracts != 5 {
+		t.Fatalf("four day lots plus a multi-day lot were unreadable: %+v %v", summary, err)
 	}
 	if _, err = simulationTMFAccount([]simulationPosition{
 		{Code: "TMF202609", Direction: "Buy", Quantity: 1, Price: 1_000, LastPrice: 1_005},
@@ -213,13 +216,13 @@ func TestBrokerSnapshotPreservesTwoContractAccountNetForPortfolioReconciliation(
 
 func TestPortfolioAccountSnapshotRequiresExplicitReconciliation(t *testing.T) {
 	at := time.Date(2026, 9, 21, 15, 1, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
-	source := AccountSnapshot{SnapshotID: "broker-account", Verified: true, AsOf: at, EquityTWD: 200_000.75, AvailableMarginTWD: 136_400, BrokerEquityTWD: 0, BrokerAvailableTWD: 0, Position: 2, CurrentTotalContracts: 2, NetByContract: map[string]int{"TMF202609": 2}, ActiveStopConditions: []string{}}
+	source := AccountSnapshot{SnapshotID: "broker-account", Verified: true, AsOf: at, EquityTWD: 320_000, AvailableMarginTWD: 136_400, BrokerEquityTWD: 0, BrokerAvailableTWD: 0, Position: 2, CurrentTotalContracts: 2, NetByContract: map[string]int{"TMF202609": 2}, ActiveStopConditions: []string{}}
 	if _, err := portfolioAccountSnapshot(source, at); err == nil {
 		t.Fatal("an unreconciled Broker snapshot became portfolio authority")
 	}
 	source.OrdersVerified = true
 	converted, err := portfolioAccountSnapshot(source, at)
-	if err != nil || converted.VerifiedEquityTWD != 200000 || converted.NetByContract["TMF202609"] != 2 || !converted.Reconciled {
+	if err != nil || converted.VerifiedEquityTWD != 320000 || converted.NetByContract["TMF202609"] != 2 || !converted.Reconciled {
 		t.Fatalf("portfolio snapshot=%+v err=%v", converted, err)
 	}
 	source.Position = 0

@@ -64,7 +64,7 @@ func TestOpenRefusesNewRiskWhileTheEvidenceIsRecordedInvalid(t *testing.T) {
 		f.step(t, "reconcile_with_invalid_evidence", func() (map[string]any, error) {
 			return reconcilePortfolioWithBroker(context.Background(), f.config, f.factory)
 		}, false)
-		if f.ledger(t).State.Book().Day != nil {
+		if len(f.ledger(t).State.Book().Day) > 0 {
 			t.Fatal("the close must flatten the day lane with the record present")
 		}
 	})

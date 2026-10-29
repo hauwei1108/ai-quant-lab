@@ -11,7 +11,7 @@
 
 - `experimental-paper-entry.md`：唯一可阻止上 Paper 的五條安全線與最小進場檢查（綁定 SHA）。
 - `experimental-paper-fast-path.md`：固定策略、有界 Paper 策略名單與既有範圍內有界修復的最短流程（綁定 SHA）。
-- `tmf-multi-day-paper-1.0.0.yaml`：TMF 多日 Portfolio 政策（綁定 SHA）。
+- `tmf-multi-day-paper-1.1.0.yaml`：TMF 多日 Portfolio 政策（綁定 SHA）。
 - `provisional-paper-admission-1.0.0.yaml`：暫定 Paper 候選的准入條件，由 `ops provisional-paper-assess` 使用。
 - `active-strategy-suspension-policy.yaml` → `strategy-suspension-tmf-day-1.0.0.yaml`：每策略自動停用政策（綁定 SHA）。Runtime 日審讀取：各策略的實際或影子合併帳本達回測最大回撤 2 倍或回測最長連虧加 3 就只停用那一個策略；`baselines` 的回測基準由 `backtest suspension-baseline --run <准入重跑的 Run>` 產生。恢復只能由 Owner 執行 `aiql-agent-paper resume-strategy` 或釋出新策略版本。
 

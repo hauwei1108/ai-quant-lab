@@ -32,7 +32,7 @@ func (b *manualCloseBroker) Snapshot(context.Context, string) (AccountSnapshot, 
 		net["TMF202610"] = b.net
 	}
 	b.snapshotCount++
-	value := portfolioSnapshot(b.at, 250000, net)
+	value := portfolioSnapshot(b.at, 370000, net)
 	value.SnapshotID = fmt.Sprintf("manual-snapshot-%d", b.snapshotCount)
 	return value, nil
 }
@@ -93,7 +93,7 @@ func (b *manualCloseBroker) DiscardPrepared(PreparedOrder) error { return nil }
 func newManualCloseFixture(t *testing.T, lanes ...multidaypaper.Lane) (*PortfolioRuntime, *portfolioStoreFixture, *manualCloseBroker, PortfolioManualClose) {
 	t.Helper()
 	at := time.Date(2026, 10, 13, 12, 0, 0, 0, taipei())
-	state := multidaypaper.Ledger{AccountHighWaterTWD: 250000}
+	state := multidaypaper.Ledger{AccountHighWaterTWD: 370000}
 	for _, lane := range lanes {
 		loss, days := int64(4000), 1
 		if lane == multidaypaper.MultiDayLane {
@@ -119,7 +119,7 @@ func newManualCloseFixture(t *testing.T, lanes ...multidaypaper.Lane) (*Portfoli
 			request.Risk.Context.TaskID = "portfolio-task"
 			request.Risk.Proposal.TaskID = "portfolio-task"
 		}
-		return PortfolioLaneClose{ClientOrderID: "agent-paper-20261013-" + map[multidaypaper.Lane]string{multidaypaper.DayLane: "day-exit", multidaypaper.MultiDayLane: "multi-day-exit"}[held.Lane], Risk: request}, nil
+		return PortfolioLaneClose{ClientOrderID: "agent-paper-20261013-" + map[multidaypaper.Lane]string{multidaypaper.DayLane: "day-exit-1", multidaypaper.MultiDayLane: "multi-day-exit"}[held.Lane], Risk: request}, nil
 	}}
 	return runtime, store, broker, input
 }
@@ -144,7 +144,7 @@ func TestPortfolioManualCloseReconcilesPendingEntryFillBeforeClosing(t *testing.
 	r, store, broker, input := newManualCloseFixture(t)
 	store.ledger.State.AccountHighWaterTWD = 0
 	broker.delay = true
-	opened, err := r.caller.Execute(context.Background(), "agent-paper-20261013-day-entry", "", portfolioOpenRequest(t, "TMF202610"))
+	opened, err := r.caller.Execute(context.Background(), "agent-paper-20261013-day-entry-1", "", portfolioOpenRequest(t, "TMF202610"))
 	if err != nil || opened.Ledger.Pending == nil {
 		t.Fatal("pending fixture", opened, err)
 	}

@@ -17,9 +17,9 @@ func pollInput(now time.Time) PollInput {
 	return PollInput{
 		Now: now, Session: DaySession, SessionOpen: true, Reconciled: true,
 		BrokerSnapshotID: "broker-snapshot", BrokerCapturedAt: now, LossSnapshotID: "loss-snapshot",
-		BrokerNetByContract:  map[string]int{"TMF202609": 1},
-		LossByLaneTWD:        map[Lane]int64{MultiDayLane: 1_000},
-		ProtectiveStopByLane: map[Lane]bool{},
+		BrokerNetByContract:      map[string]int{"TMF202609": 1},
+		LossByPositionTWD:        map[string]int64{"multi-position": 1_000},
+		ProtectiveStopByPosition: map[string]bool{},
 	}
 }
 
@@ -39,13 +39,13 @@ func TestOpenSessionPollRunsAtSixtySecondIntervalsWithoutAI(t *testing.T) {
 func TestPollRequiresExitAtFrozenLossOrProtectiveStop(t *testing.T) {
 	book := monitoringBook()
 	input := pollInput(testNow)
-	input.LossByLaneTWD[MultiDayLane] = 4_000
+	input.LossByPositionTWD["multi-position"] = 4_000
 	decision := EvaluateRiskPoll(book, time.Time{}, input)
-	if decision.Action != "exit_required" || len(decision.ExitLanes) != 1 || decision.ExitLanes[0] != MultiDayLane {
+	if decision.Action != "exit_required" || len(decision.ExitPositions) != 1 || decision.ExitPositions[0] != "multi-position" {
 		t.Fatalf("loss exit = %+v", decision)
 	}
-	input.LossByLaneTWD[MultiDayLane] = 0
-	input.ProtectiveStopByLane[MultiDayLane] = true
+	input.LossByPositionTWD["multi-position"] = 0
+	input.ProtectiveStopByPosition["multi-position"] = true
 	decision = EvaluateRiskPoll(book, time.Time{}, input)
 	if decision.Action != "exit_required" {
 		t.Fatalf("stop exit = %+v", decision)
@@ -55,15 +55,15 @@ func TestPollRequiresExitAtFrozenLossOrProtectiveStop(t *testing.T) {
 func TestUnknownLossOrBrokerMismatchRequiresReconciliationAndNoBlindExit(t *testing.T) {
 	book := monitoringBook()
 	input := pollInput(testNow)
-	delete(input.LossByLaneTWD, MultiDayLane)
+	delete(input.LossByPositionTWD, "multi-position")
 	decision := EvaluateRiskPoll(book, time.Time{}, input)
-	if decision.Action != "reconcile_required" || len(decision.ExitLanes) != 0 || !decision.BlockNewRisk {
+	if decision.Action != "reconcile_required" || len(decision.ExitPositions) != 0 || !decision.BlockNewRisk {
 		t.Fatalf("unknown loss = %+v", decision)
 	}
 	input = pollInput(testNow)
 	input.BrokerNetByContract = nil
 	decision = EvaluateRiskPoll(book, time.Time{}, input)
-	if decision.Action != "reconcile_required" || len(decision.ExitLanes) != 0 {
+	if decision.Action != "reconcile_required" || len(decision.ExitPositions) != 0 {
 		t.Fatalf("position mismatch = %+v", decision)
 	}
 }

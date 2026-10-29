@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	TMFInitialEquityTWD   = 200_000.0
+	TMFInitialEquityTWD   = paperrisk.TMFCapitalTWD
 	TMFContractMultiplier = 10.0
 	TMFFeePerContractSide = 40.0
 	TMFEstimatedMarginTWD = 31_800.0

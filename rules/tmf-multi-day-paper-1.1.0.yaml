@@ -1,20 +1,27 @@
 policy_id: tmf-multi-day-paper
-version: 1.0.0
+version: 1.1.0
 status: implementation_complete_operational_release_pending
 decision: workspace/decisions/2026-09-23-portfolio-runtime-paper-activation.md
+limits_decision: workspace/decisions/2026-10-29-independent-strategy-contract-cap.md
 scope:
   product: TMF
   sessions: [day, night, cross_midnight]
   simulation: true
   live_effect: none
 lanes:
-  maximum_day_contracts: 1
+  # Each roster strategy holds at most one day lot of its own; the account
+  # holds only their net and every Broker order is one contract.
+  maximum_day_contracts: 4
+  maximum_day_contracts_per_strategy: 1
   maximum_multi_day_contracts: 1
-  maximum_account_contracts: 2
+  maximum_account_contracts: 5
+  maximum_contracts_per_order: 1
+  offsetting_day_lots: recorded_without_order_at_bound_opening_observation
 aggregate_risk:
-  calculation: min(verified_account_equity_twd * 0.05, 12000)
+  calculation: min(verified_account_equity_twd * 0.05, 16000)
   equity_fraction: 0.05
-  absolute_cap_twd: 12000
+  absolute_cap_twd: 16000
+  paper_model_capital_twd: 320000
   unknown_equity_effect: block_new_risk
   strategy_planned_loss: frozen_per_strategy_version
 holding:

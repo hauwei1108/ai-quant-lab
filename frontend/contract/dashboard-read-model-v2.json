@@ -1029,8 +1029,8 @@
     "last_verified_state": null,
     "pending_order": null,
     "account": {
-      "basis": "model_200k",
-      "model_capital_twd": 200000,
+      "basis": "model_320k",
+      "model_capital_twd": 320000,
       "verified_equity_twd": 200350,
       "captured_at": "2026-09-15T08:59:59+08:00",
       "snapshot_age_seconds": 61,
@@ -1109,9 +1109,9 @@
         "close_reason": "protective_stop"
       },
       "account": {
-        "basis": "model_200k",
-        "model_capital_twd": 200000,
-        "verified_equity_twd": 200000,
+        "basis": "model_320k",
+        "model_capital_twd": 320000,
+        "verified_equity_twd": 320000,
         "captured_at": "2026-09-15T09:00:29+08:00",
         "snapshot_age_seconds": 31,
         "realized_pnl_twd": 0,
@@ -1194,8 +1194,8 @@
       },
       "pending_order": null,
       "account": {
-        "basis": "model_200k",
-        "model_capital_twd": 200000,
+        "basis": "model_320k",
+        "model_capital_twd": 320000,
         "verified_equity_twd": null,
         "captured_at": null,
         "snapshot_age_seconds": null,
@@ -1225,8 +1225,8 @@
       "untrusted_from_sequence": null,
       "reason": null
     },
-    "basis": "model_200k",
-    "model_capital_twd": 200000,
+    "basis": "model_320k",
+    "model_capital_twd": 320000,
     "window": {
       "range": "today",
       "from": "2026-09-14",
@@ -1235,7 +1235,7 @@
       "date_basis": "cycle_trading_day"
     },
     "summary": {
-      "start_equity_twd": 200000,
+      "start_equity_twd": 320000,
       "start_at": "2026-09-14T08:40:00+08:00",
       "end_equity_twd": 200100,
       "end_at": "2026-09-14T09:30:59+08:00",
@@ -1266,7 +1266,7 @@
         "trading_date": "2026-09-14",
         "kind": "observation",
         "basis": "flat_realized",
-        "equity_twd": 200000,
+        "equity_twd": 320000,
         "drawdown_twd": 0,
         "drawdown_pct": 0
       },
@@ -1275,7 +1275,7 @@
         "trading_date": "2026-09-14",
         "kind": "observation",
         "basis": "flat_realized",
-        "equity_twd": 200000,
+        "equity_twd": 320000,
         "drawdown_twd": 0,
         "drawdown_pct": 0
       },

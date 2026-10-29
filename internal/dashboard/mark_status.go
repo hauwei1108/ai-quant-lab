@@ -8,7 +8,7 @@ import (
 
 // markState says how far an account-level unrealized P&L can be trusted. Per
 // lot marks are not persisted; the only mark is the latest verified account
-// snapshot, whose model equity is floor(200000 + realized + unrealized).
+// snapshot, whose model equity is floor(320000 + realized + unrealized).
 type markState string
 
 const (

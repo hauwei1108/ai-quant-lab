@@ -92,12 +92,13 @@ func TestEveryStrategyJudgesTheDayAndTheNetSideSelectsTheRepresentative(t *testi
 	if err := proposal.Validate(snapshot, intentTestSHA); err != nil {
 		t.Fatalf("runtime proposal rejected by the shared validator: %v", err)
 	}
-	// Offsetting strategies leave nothing to execute: cash, but every intent
+	// Offsetting strategies still each hold their own lot: the account nets to
+	// zero, the first non-flat strategy represents the day, and every intent
 	// stays on record.
 	evaluator.results["gamma"] = runtimeintegration.EvaluationResult{PortfolioEligible: false, Authority: runtimeintegration.PaperReadOnlyAuthority(), Signal: runtimeintegration.EvaluatedSignal{ID: "sig-gated", ArtifactSHA256: intentTestSHA, Raw: "long", Effective: "long"}}
 	intents, _ = ComputeStrategyIntents(context.Background(), StrategyIntentInputs{Root: root, Snapshot: snapshot, Regime: observedRegime(), Evaluate: evaluator})
 	proposal = IntentProposal(snapshot, intentTestSHA, regime, intents)
-	if proposal.Action != "cash" || proposal.NetTarget != 0 || proposal.Regime != nil || len(proposal.Intents) != 5 || proposal.Intents[2].Reason != "portfolio_ineligible" {
+	if proposal.Action != "select" || proposal.StrategyID != "alpha" || proposal.NetTarget != 0 || proposal.Regime == nil || len(proposal.Intents) != 5 || proposal.Intents[2].Reason != "portfolio_ineligible" {
 		t.Fatalf("offset proposal: %+v", proposal)
 	}
 	if err := proposal.Validate(snapshot, intentTestSHA); err != nil {
@@ -152,11 +153,11 @@ func TestUnobservedRegimeOrFailedToolFailsTheDayClosed(t *testing.T) {
 	if _, err := ComputeStrategyIntents(context.Background(), StrategyIntentInputs{Root: root, Snapshot: snapshot, Regime: RegimeShadowObservation{Status: "not_observed", Reason: "shadow_summary_unavailable"}, Evaluate: &intentEvaluator{}}); err == nil {
 		t.Fatal("strategies were evaluated without an observed regime")
 	}
-	// One failed evaluation fails the whole day closed: a partial roster could
-	// otherwise take exposure that an unseen strategy was meant to offset.
+	// One failed evaluation keeps only that strategy flat: every strategy
+	// trades and stops its own lot, so the others keep their intents.
 	evaluator := &intentEvaluator{results: map[string]runtimeintegration.EvaluationResult{"beta": signalResult("long", 300)}, failures: map[string]bool{"alpha": true}}
 	intents, err := ComputeStrategyIntents(context.Background(), StrategyIntentInputs{Root: root, Snapshot: snapshot, Regime: observedRegime(), Evaluate: evaluator})
-	if !errors.Is(err, ErrIntentEvaluationUnavailable) || intents != nil {
+	if err != nil || len(intents) != 2 || intents[0].Side != "flat" || intents[0].Reason != "evaluation_unavailable" || intents[0].Contracts != 0 || intents[1].Side != "long" {
 		t.Fatalf("tool failure handling: %+v %v", intents, err)
 	}
 	evaluator.failures = nil

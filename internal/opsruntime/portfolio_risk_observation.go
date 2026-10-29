@@ -49,7 +49,7 @@ func ValidPortfolioRiskRejection(reason, state string) bool {
 		return false
 	}
 	for _, code := range strings.Fields(`snapshot_unverified active_stop invalid_identity invalid_strategy invalid_session invalid_overnight_stress invalid_position_effect invalid_quantity close_exposure_missing order_limit_exceeded planned_loss_exceeded margin_exceeded daily_new_risk_blocked daily_forced_pause major_anomaly drawdown_de_risk human_restart_required
-	portfolio_opposite_contract_unsupported portfolio_new_risk_rejected portfolio_book_invalid portfolio_verified_equity_unknown portfolio_account_state_unknown_or_unreconciled portfolio_account_stop_active portfolio_account_snapshot_not_current_for_open portfolio_broker_position_mismatch portfolio_lane_invalid portfolio_lane_already_occupied portfolio_multi_day_entry_would_net_existing_intraday_position portfolio_request_identity_incomplete portfolio_request_side_invalid portfolio_request_must_be_exactly_one_contract portfolio_request_risk_or_open_time_invalid portfolio_intraday_planned_loss_over_limit portfolio_day_lane_must_flatten_same_trading_day portfolio_multi_day_holding_limit_invalid portfolio_day_lane_cannot_declare_weekend_or_roll portfolio_regime_contract_invalid portfolio_held_regimes_missing portfolio_weekend_stress_contract_invalid portfolio_undeclared_weekend_contract_present portfolio_roll_contract_invalid portfolio_undeclared_roll_contract_present portfolio_cross_horizon_joint_backtest_missing portfolio_cross_horizon_contract_without_opposite_held_position portfolio_aggregate_planned_loss_over_limit portfolio_account_contract_limit_exceeded`) {
+	portfolio_opposite_contract_unsupported portfolio_new_risk_rejected portfolio_book_invalid portfolio_verified_equity_unknown portfolio_account_state_unknown_or_unreconciled portfolio_account_stop_active portfolio_account_snapshot_not_current_for_open portfolio_broker_position_mismatch portfolio_lane_invalid portfolio_lane_already_occupied portfolio_multi_day_entry_would_net_existing_intraday_position portfolio_request_identity_incomplete portfolio_request_side_invalid portfolio_request_must_be_exactly_one_contract portfolio_request_risk_or_open_time_invalid portfolio_intraday_planned_loss_over_limit portfolio_day_lane_must_flatten_same_trading_day portfolio_multi_day_holding_limit_invalid portfolio_day_lane_cannot_declare_weekend_or_roll portfolio_regime_contract_invalid portfolio_held_regimes_missing portfolio_weekend_stress_contract_invalid portfolio_undeclared_weekend_contract_present portfolio_roll_contract_invalid portfolio_undeclared_roll_contract_present portfolio_cross_horizon_joint_backtest_missing portfolio_cross_horizon_contract_without_opposite_held_position portfolio_aggregate_planned_loss_over_limit portfolio_account_contract_limit_exceeded portfolio_day_lane_full portfolio_position_identity_duplicated portfolio_strategy_already_holds_day_lot portfolio_limits_invalid portfolio_virtual_open_batch_inconsistent portfolio_virtual_open_must_net_to_zero portfolio_virtual_open_requires_day_lane`) {
 		if reason == code {
 			return true
 		}
@@ -116,6 +116,11 @@ func (s *Store) observePortfolioRisk(ctx context.Context, q PortfolioSessionQuer
 			continue
 		}
 		if v.Session != q.Session || v.Lane != "day" || at.After(q.Now) || at.Before(window.OpenAt) || !at.Before(window.CloseAt) {
+			continue
+		}
+		// Every leg records its own rejection; this summary names only the
+		// representative leg, so another leg's record is not this one's.
+		if q.Session == "day" && (v.StrategyID != e.StrategyID || v.StrategyVersion != e.StrategyVersion) && e.dayLegs[v.StrategyID+"@"+v.StrategyVersion] {
 			continue
 		}
 		if v.ReleaseID != q.Binding.ReleaseID || v.CycleID != "agent-paper-"+timeDateCompact(q.TradingDate) || v.TradingDate != q.TradingDate || v.ProgramSHA256 != q.Binding.ProgramSHA256 || !q.Binding.Strategies[v.StrategyID+"@"+v.StrategyVersion] || v.StrategyID != e.StrategyID || v.StrategyVersion != e.StrategyVersion || v.LedgerRevision > e.LedgerRevision {

@@ -109,7 +109,7 @@ func runPortfolioReviewCommand(ctx context.Context, config portfolioReviewComman
 			return nil, fmt.Errorf("night session date is outside the active exchange session")
 		}
 		ledger, found, err := store.PortfolioLedger(ctx)
-		if err != nil || !found || ledger.Revision == 0 || ledger.Pending != nil || ledger.State.Book().Day != nil || config.TradingDate == "" {
+		if err != nil || !found || ledger.Revision == 0 || ledger.Pending != nil || len(ledger.State.Book().Day) > 0 || config.TradingDate == "" {
 			return nil, fmt.Errorf("night session ledger is not safely flat: %w", err)
 		}
 		value := opsruntime.PortfolioNightSessionObservation{TradingDate: config.TradingDate, ReleaseID: program.OperationalReleaseID, ProgramSHA256: program.SHA256(), LedgerRevision: ledger.Revision, ResultSHA256: config.ResultSHA, CompletedAt: now}

@@ -196,8 +196,10 @@ func newLifecycleFixture(t *testing.T, side agentpaperexecution.Side, syntheticI
 		}
 		image = syntheticImage[0]
 	}
+	limits := ref("workspace/decisions/contract-cap.md", "Owner contract-cap Decision fixture")
 	program := ref("workspace/automation/runtime-control/contexts/program.json", agentpaperexecution.PortfolioProgramContext{
-		SchemaVersion: 1, ContextID: "tmf-portfolio-program", Version: "1.0.0", TaskID: "portfolio-active", Mode: "paper", Status: "active", Product: "TMF", OperationalReleaseID: release, ExactImageDigest: image, NotBefore: f.at.Add(-time.Hour), ExpiresAt: f.at.Add(48 * time.Hour), StrategyContexts: []agentpaperexecution.PortfolioEvidenceRef{strategy}, Simulation: true, BrokerOrders: true, AutomationInitialState: "ACTIVE", LiveEffect: "none",
+		MaximumDayContracts: 4, MaximumAccountContracts: 5, MaximumTotalPlannedLossTWD: 16000, LimitsDecision: limits,
+		SchemaVersion: 1, ContextID: "tmf-portfolio-program", Version: "1.1.0", TaskID: "portfolio-active", Mode: "paper", Status: "active", Product: "TMF", OperationalReleaseID: release, ExactImageDigest: image, NotBefore: f.at.Add(-time.Hour), ExpiresAt: f.at.Add(48 * time.Hour), StrategyContexts: []agentpaperexecution.PortfolioEvidenceRef{strategy}, Simulation: true, BrokerOrders: true, AutomationInitialState: "ACTIVE", LiveEffect: "none",
 	})
 	signalPath := filepath.Join(f.root, "signal.json")
 	writeCommandJSON(t, signalPath, agentpaperexecution.PortfolioSignal{SchemaVersion: 1, StrategyID: "fixture", StrategyVersion: "1.0.0", TradingDate: "2026-10-13", ContractID: "TMF202610", Side: side, ObservedAt: f.at.Add(-time.Minute), Regime: "Sideway", RegimeConfidence: .8, Simulation: true, LiveEffect: "none"})
@@ -407,7 +409,7 @@ func TestPortfolioValidationBatch(t *testing.T) {
 			f.open(t, false)
 			f.update(map[string]any{"snapshot_failures": 2})
 			f.poll(t, true)
-			if f.submissions() != 1 || f.ledger(t).State.Book().Day == nil {
+			if f.submissions() != 1 || len(f.ledger(t).State.Book().Day) == 0 {
 				t.Fatal("failed read changed position ownership")
 			}
 			f.finish(t)
@@ -425,7 +427,7 @@ func TestPortfolioValidationBatch(t *testing.T) {
 			f.step(t, "restart_recover", func() (map[string]any, error) {
 				return recoverPortfolioWithBroker(context.Background(), f.config, f.factory)
 			}, false)
-			if f.submissions() != 1 || f.ledger(t).State.Book().Day == nil {
+			if f.submissions() != 1 || len(f.ledger(t).State.Book().Day) == 0 {
 				t.Fatal("recovery resent entry or lost fill")
 			}
 			f.finish(t)
@@ -498,7 +500,7 @@ func TestPortfolioValidationBatch(t *testing.T) {
 				}, false)
 			}
 			ledger := f.ledger(t)
-			if f.submissions() != 2 || f.state()["net"] != float64(0) || ledger.Pending != nil || ledger.State.Book().Day != nil || ledger.State.LastCountedTradingDate != f.config.TradingDate {
+			if f.submissions() != 2 || f.state()["net"] != float64(0) || ledger.Pending != nil || len(ledger.State.Book().Day) > 0 || ledger.State.LastCountedTradingDate != f.config.TradingDate {
 				t.Fatal("late completion did not preserve a single close and completed ledger")
 			}
 		}},
@@ -510,7 +512,7 @@ func TestPortfolioValidationBatch(t *testing.T) {
 				return closePortfolioSessionWithBroker(context.Background(), f.config, f.factory)
 			}, true)
 			ledger := f.ledger(t)
-			if f.submissions() != 1 || f.state()["snapshot_failures"] != float64(0) || ledger.State.Book().Day == nil || ledger.State.LastCountedTradingDate != "" {
+			if f.submissions() != 1 || f.state()["snapshot_failures"] != float64(0) || len(ledger.State.Book().Day) == 0 || ledger.State.LastCountedTradingDate != "" {
 				t.Fatal("failed late close lost exposure or falsely completed the day")
 			}
 		}},
@@ -518,7 +520,7 @@ func TestPortfolioValidationBatch(t *testing.T) {
 			f.open(t, false)
 			f.update(map[string]any{"mark": 44600})
 			f.poll(t, false)
-			if f.ledger(t).State.Book().Day != nil {
+			if len(f.ledger(t).State.Book().Day) > 0 {
 				t.Fatal("protective stop did not close the lane")
 			}
 			f.finish(t)

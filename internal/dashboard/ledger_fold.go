@@ -260,12 +260,12 @@ func (b *ledgerFoldBuilder) apply(prev *trustedLedger, event *runtimeEvent, payl
 	day, created := b.day(date)
 	if created {
 		day.firstSeq = event.sequence
-		day.beforeFirstDayLot = previous.State.Book().Day != nil
+		day.beforeFirstDayLot = len(previous.State.Book().Day) > 0
 		day.beforeFirstPending = previous.Pending != nil
 	}
 	day.rows++
 	day.lastSeq = event.sequence
-	day.endDayLot = recorded.State.Book().Day != nil
+	day.endDayLot = len(recorded.State.Book().Day) > 0
 	day.endPending = recorded.Pending != nil
 	day.endLots = len(recorded.State.Positions)
 	switch payload.Reason {
