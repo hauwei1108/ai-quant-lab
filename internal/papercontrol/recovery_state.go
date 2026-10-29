@@ -173,9 +173,6 @@ func (r *Recovery) staticSame(ctx context.Context, before recoveryObject) error 
 	if e1 != nil || e2 != nil || r.now().Before(nb) || !r.now().Before(ex) {
 		return fail("portfolio_context_expired")
 	}
-	if err = r.trialAbsent(); err != nil {
-		return err
-	}
 	live, err := r.command(ctx, []string{"docker", "inspect", "--format", "{{.State.Status}}", "aiql-live"}, "recovery_command_failed", 2*time.Second)
 	if err != nil {
 		return err

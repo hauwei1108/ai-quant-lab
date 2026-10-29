@@ -3,8 +3,6 @@ package dashboard
 import (
 	"context"
 	"math"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -194,8 +192,8 @@ func TestPortfolioPositionsStatuses(t *testing.T) {
 	})
 }
 
-// TestPortfolioPositionsNonPortfolioSources: a Trial context or a Paper day
-// session today makes the book unknown, with the confirmed lots listed.
+// TestPortfolioPositionsNonPortfolioSources: a Paper day session today makes
+// the book unknown, with the confirmed lots listed.
 func TestPortfolioPositionsNonPortfolioSources(t *testing.T) {
 	setup := func(t *testing.T) *ledgerFixture {
 		f := newLedgerFixture(t)
@@ -203,17 +201,6 @@ func TestPortfolioPositionsNonPortfolioSources(t *testing.T) {
 		f.dayRound(14, 23000, 23050, true)
 		return f
 	}
-	t.Run("trial_context", func(t *testing.T) {
-		f := setup(t)
-		reader := f.reader(septemberAt(15, 9, 0), ModePaper)
-		if err := os.WriteFile(filepath.Join(filepath.Dir(f.runtimePath), trialContextName), []byte(`{"trial_date":"2026-09-15","expires_at":"2026-09-30T00:00:00+08:00"}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		value := positionsOf(t, reader)
-		if value.Status != positionsUnknown || !contains(value.StatusReasons, reasonNonPortfolioSource) || value.Positions == nil || len(value.Positions) != 0 || value.DataStatus != APIDataPartial {
-			t.Fatalf("trial: %+v", value)
-		}
-	})
 	t.Run("paper_day_session", func(t *testing.T) {
 		f := setup(t)
 		f.w.operation("2026-09-15", "paper-day-20260915", paperDaySessionStage, "started", septemberAt(15, 8, 50), map[string]any{})

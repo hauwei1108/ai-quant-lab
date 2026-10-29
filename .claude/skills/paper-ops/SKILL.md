@@ -41,7 +41,6 @@ effort: xhigh
 | Go Paper 首次接手 | 寫程式那個 session 以外的檢查：Owner 本人，或 Owner 另外啟動的獨立審查（例如 `/code-review ultra`） |
 | 任何 Live 相關工作 | 同上；Live 最終批准由 Owner 親自執行 |
 | 其他變更（文件、測試、一般程式與工具） | 目標測試，不另找審查 |
-| 單日 Trial 候選（`ops paper-trial prepare --builder … --qa-owner …`） | `--builder` 填建置候選的 session；`--qa-owner` 填實際核對 `aiql-agent-paper verify-trial-candidate` 六情境結果並執行 `finalize-trial-candidate` 的一方：`safety-reviewer`（附其審查紀錄）或 Owner 本人。只把同一 session 換個名稱填入不算獨立 |
 
 - 交給 `safety-reviewer` 的只有：diff 範圍、目標與完成條件、已跑測試的原始結果。不得替它選結論、降低門檻或要求忽略失敗情境。
 - 同一 session 自己重看不算獨立；檢查者不得檢查自己寫的程式。
@@ -56,7 +55,7 @@ effort: xhigh
 3. 部署成功與部署回滾都適用。除非 Owner 明確要求保持暫停，不得把 Paper 留在 `disabled`／`inactive`，也不得把重新啟用交給下一個 session 或下一個交易日。
 4. 不得盲目越過安全暫停：Broker、Risk、委託、部位、歸零或對帳任一安全終態不明時，Paper 保持暫停，先完成 Snapshot、Reconciliation、Recovery Gate 與必要的 Owner 批准；安全恢復後仍回到原任務完成恢復。
 
-記錄與恢復已由 Go 編排器執行（`internal/papercontrol` 的 `migration.go`、`deployment_upgrade.go`、`deployment_release.go`、`switch.go`、`deployment_recover.go`）：已知失敗時恢復暫停前的原 snapshot；Migrate 與 Trial switch 成功時啟用目標 Release 的完整 timer set，不看暫停前的 `paper_was_active`；成對 Upgrade 則在原本未啟用時保持暫停。成功的 Migrate 與原本在跑的 Upgrade 都不恢復 review timer，要另經 `review-enable`；終態不明時保留 pending 與 Recovery Gate，只能由正式恢復入口收尾，而且結果一律是 paused，`paper_was_active=true` 時仍須在同一任務內完成 resume。精確行為、`KeepPaused` 的限制，以及 Paper 原本在跑而 Owner 要求部署後保持暫停時的入口，以 `.claude/rules/paper-runtime.md`「計畫性暫停與恢復」為準。Agent 的責任是核對它的輸出是否達到上述終態，不另寫一套。
+記錄與恢復已由 Go 編排器執行（`internal/papercontrol` 的 `migration.go`、`deployment_upgrade.go`、`deployment_release.go`、`deployment_recover.go`）：已知失敗時恢復暫停前的原 snapshot；Migrate 成功時啟用目標 Release 的完整 timer set，不看暫停前的 `paper_was_active`；成對 Upgrade 則在原本未啟用時保持暫停。成功的 Migrate 與原本在跑的 Upgrade 都不恢復 review timer，要另經 `review-enable`；終態不明時保留 pending 與 Recovery Gate，只能由正式恢復入口收尾，而且結果一律是 paused，`paper_was_active=true` 時仍須在同一任務內完成 resume。精確行為、`KeepPaused` 的限制，以及 Paper 原本在跑而 Owner 要求部署後保持暫停時的入口，以 `.claude/rules/paper-runtime.md`「計畫性暫停與恢復」為準。Agent 的責任是核對它的輸出是否達到上述終態，不另寫一套。
 
 ## 恢復時不補跑
 

@@ -14,8 +14,8 @@ import (
 // inbox: it refreshes the frozen market roots (premarket only), archives them
 // for the fingerprint, has the Runtime capture and validate the snapshot and
 // publishes it read-only for the Runtime user. The daily Context permits a
-// bounded cash-only input when market data is unavailable; the legacy and
-// Trial Contexts fail closed instead. Nothing here holds a trading lock.
+// bounded cash-only input when market data is unavailable; the legacy
+// Context fails closed instead. Nothing here holds a trading lock.
 func (c *Controller) captureInputs(ctx context.Context, phase, contextPath, inboxRoot string) (recoveryObject, error) {
 	if phase != "premarket" && phase != "intraday" {
 		return nil, fail("paper_input_phase_invalid")
@@ -25,13 +25,11 @@ func (c *Controller) captureInputs(ctx context.Context, phase, contextPath, inbo
 	switch contextPath {
 	case decisionContextPath:
 		contextHost = filepath.Join(paper, "runtime", deploymentContexts[0])
-	case trialContextContainer:
-		contextHost = filepath.Join(paper, "runtime", deploymentContexts[1])
 	default:
 		return nil, fail("paper_input_context_invalid")
 	}
 	inboxName := filepath.Base(inboxRoot)
-	if (inboxName != "agent-paper-inbox" && inboxName != trialInboxName) || filepath.Clean(inboxRoot) != filepath.Join(paper, "workspace", "automation", inboxName) {
+	if inboxName != "agent-paper-inbox" || filepath.Clean(inboxRoot) != filepath.Join(paper, "workspace", "automation", inboxName) {
 		return nil, fail("paper_input_inbox_invalid")
 	}
 	roots, err := c.readMarketRoots(ctx, contextHost, "", "")

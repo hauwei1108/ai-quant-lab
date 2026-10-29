@@ -15,7 +15,7 @@ import (
 // bounded sequence of docker and host commands with public failure codes,
 // the Go owner of the retired aiql-paper-tools adapter. No schedule, resume,
 // activation, phase selection or trading fallback lives here; the callers
-// (Decide, the Trial, the night work, the rehearsal entries) keep those.
+// (Decide, the night work, the rehearsal entries) keep those.
 
 // hostCapability is replaced by tests that isolate a caller's orchestration
 // from the capability's own host commands.

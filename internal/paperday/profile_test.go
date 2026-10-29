@@ -1,17 +1,15 @@
 package paperday
 
 import (
-	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
 
-	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
 
-func TestDefaultExecutionProfileKeepsFixedPlanAndPrompt(t *testing.T) {
+func TestDefaultExecutionProfileKeepsFixedPlan(t *testing.T) {
 	_, source, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("caller unavailable")
@@ -21,12 +19,8 @@ func TestDefaultExecutionProfileKeepsFixedPlanAndPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prompt, err := profile.Prompt(agentpaper.PhasePremarket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if profile.Plan().ID != "paper-day-plan" || len(profile.PlanSHA256()) != 64 || prompt.Name != "agent-paper-daily-premarket-1.0.0.md" || prompt.Version != "1.0.0" {
-		t.Fatalf("profile=%+v prompt=%+v", profile, prompt)
+	if profile.Plan().ID != "paper-day-plan" || len(profile.PlanSHA256()) != 64 {
+		t.Fatalf("profile=%+v", profile)
 	}
 }
 
@@ -73,26 +67,5 @@ func TestNightExecutionProfileFailsClosedWithoutAValidWindow(t *testing.T) {
 	}
 	if _, err = profile.SessionSchedule("2026-09-20", &calendar); err == nil {
 		t.Fatal("a non-trading exchange date was accepted")
-	}
-}
-
-func TestTrialPromptIsConcentratedInTheExecutionProfile(t *testing.T) {
-	profile := ExecutionProfile{promptRoot: "agent-paper-trial"}
-	prompt, err := profile.Prompt(agentpaper.PhaseIntraday)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if prompt.Name != "agent-paper-trial-intraday-1.1.0.md" || prompt.Version != "1.1.0" {
-		t.Fatalf("prompt=%+v", prompt)
-	}
-	for _, phase := range []agentpaper.Phase{agentpaper.PhasePremarket, agentpaper.PhaseIntraday} {
-		spec, specErr := profile.Prompt(phase)
-		if specErr != nil {
-			t.Fatal(specErr)
-		}
-		path := filepath.Join("..", "..", "workspace", "automation", "prompts", spec.Name)
-		if info, statErr := os.Stat(path); statErr != nil || !info.Mode().IsRegular() {
-			t.Fatalf("trial prompt %s is not a regular file: %v", spec.Name, statErr)
-		}
 	}
 }

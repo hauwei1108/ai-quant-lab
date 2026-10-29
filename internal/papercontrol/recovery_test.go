@@ -29,6 +29,10 @@ func (f recoveryTestRunner) Run(ctx context.Context, c Command) (CommandResult, 
 	return f(ctx, c)
 }
 
+// retiredTrialTimers are the retired single-day Trial timers an old host may
+// still have enabled; they stay part of the paused-schedule proof.
+var retiredTrialTimers = []string{"aiql-qualified-paper-trial-decision-premarket.timer", "aiql-qualified-paper-trial-decision-intraday.timer", "aiql-qualified-paper-trial-session.timer", "aiql-qualified-paper-trial-eod.timer"}
+
 type recoveryFixture struct {
 	t                                                                                      *testing.T
 	r                                                                                      *Recovery
@@ -129,7 +133,7 @@ func (f *recoveryFixture) run(ctx context.Context, c Command) (CommandResult, er
 			file := "disabled"
 			job := "0"
 			if strings.HasSuffix(unit, ".timer") {
-				active := f.active && recoveryHas(recoveryPortfolioTimers, unit) || f.trial && recoveryHas(recoveryTrialTimers, unit) || unit == repairReview && f.review
+				active := f.active && recoveryHas(recoveryPortfolioTimers, unit) || f.trial && recoveryHas(retiredTrialTimers, unit) || unit == repairReview && f.review
 				if active {
 					state, file = "active", "enabled"
 				}
@@ -357,9 +361,7 @@ func TestRecoveryRejectsUnsafeOrDriftingStateBeforeEnable(t *testing.T) {
 		name  string
 		setup func(*recoveryFixture)
 		code  string
-	}{{"position", func(f *recoveryFixture) { f.positions = 1 }, "broker_not_flat_or_orders_unknown"}, {"unknown_order", func(f *recoveryFixture) { f.unknown = 1 }, "broker_not_flat_or_orders_unknown"}, {"active_order", func(f *recoveryFixture) { f.activeOrders = 1 }, "broker_not_flat_or_orders_unknown"}, {"pending", func(f *recoveryFixture) { f.pending = true }, "portfolio_ledger_not_flat"}, {"held", func(f *recoveryFixture) { f.dayHeld = true }, "portfolio_ledger_not_flat"}, {"multiday", func(f *recoveryFixture) { f.multiHeld = true }, "portfolio_ledger_not_flat"}, {"new_service", func(f *recoveryFixture) { f.changeSnapshot = true }, "portfolio_service_changed"}, {"trial", func(f *recoveryFixture) { f.trial = true }, "portfolio_timers_not_paused"}, {"trial_queued", func(f *recoveryFixture) { f.trialQueued = true }, "portfolio_service_not_idle"}, {"trial_context", func(f *recoveryFixture) {
-		f.write("paper/runtime/qualified-single-day-paper-trial-runtime-context.json", []byte(`{}`))
-	}, "trial_context_present"}, {"gate", func(f *recoveryFixture) { f.write("host/RECOVERY_REQUIRES_RECONCILIATION", []byte("pause")) }, "recovery_gate_present"}, {"reconcile", func(f *recoveryFixture) { f.reconcileFail = true }, "canonical_reconcile_failed"}, {"active", func(f *recoveryFixture) { f.active = true }, "portfolio_timers_not_paused"}, {"repair_pending", func(f *recoveryFixture) { f.write("host/portfolio-repair.pending.json", []byte(`{}`)) }, "portfolio_repair_pending"}}
+	}{{"position", func(f *recoveryFixture) { f.positions = 1 }, "broker_not_flat_or_orders_unknown"}, {"unknown_order", func(f *recoveryFixture) { f.unknown = 1 }, "broker_not_flat_or_orders_unknown"}, {"active_order", func(f *recoveryFixture) { f.activeOrders = 1 }, "broker_not_flat_or_orders_unknown"}, {"pending", func(f *recoveryFixture) { f.pending = true }, "portfolio_ledger_not_flat"}, {"held", func(f *recoveryFixture) { f.dayHeld = true }, "portfolio_ledger_not_flat"}, {"multiday", func(f *recoveryFixture) { f.multiHeld = true }, "portfolio_ledger_not_flat"}, {"new_service", func(f *recoveryFixture) { f.changeSnapshot = true }, "portfolio_service_changed"}, {"trial", func(f *recoveryFixture) { f.trial = true }, "portfolio_timers_not_paused"}, {"trial_queued", func(f *recoveryFixture) { f.trialQueued = true }, "portfolio_service_not_idle"}, {"gate", func(f *recoveryFixture) { f.write("host/RECOVERY_REQUIRES_RECONCILIATION", []byte("pause")) }, "recovery_gate_present"}, {"reconcile", func(f *recoveryFixture) { f.reconcileFail = true }, "canonical_reconcile_failed"}, {"active", func(f *recoveryFixture) { f.active = true }, "portfolio_timers_not_paused"}, {"repair_pending", func(f *recoveryFixture) { f.write("host/portfolio-repair.pending.json", []byte(`{}`)) }, "portfolio_repair_pending"}}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRecoveryFixture(t)

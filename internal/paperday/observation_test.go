@@ -25,10 +25,6 @@ func completeHostSnapshot(t *testing.T, plan Plan, now time.Time) *HostSnapshot 
 	host := &HostSnapshot{CapturedAt: now, PositionVerified: true, Timers: map[string]bool{}, Services: map[string]ServiceObservation{}}
 	timers := []string{"aiql-portfolio-paper-tick"}
 	services := []string{"aiql-portfolio-paper-tick", "aiql-agent-paper-decision-premarket", "aiql-agent-paper-decision-intraday"}
-	if plan.trial {
-		timers = []string{"aiql-qualified-paper-trial-decision-premarket", "aiql-qualified-paper-trial-session", "aiql-qualified-paper-trial-decision-intraday", "aiql-qualified-paper-trial-eod"}
-		services = timers
-	}
 	for _, timer := range timers {
 		host.Timers[timer+".timer"] = true
 	}
@@ -68,17 +64,10 @@ func TestObservationRequiresBothFillsAndSuccessfulOuterService(t *testing.T) {
 }
 
 func TestObservationUsesCurrentScheduleAndIndependentWorkers(t *testing.T) {
-	trial, _, err := LoadTrial(repositoryRoot(t))
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := time.Date(2026, 10, 16, 13, 50, 0, 0, Taipei())
 	result := agentpaper.DayResult{TradingDate: "2026-10-16", IntradayRechecked: true, EndOfDayFlat: true, Reconciled: true}
-	for _, plan := range []Plan{validTestPlan(t), trial} {
+	for _, plan := range []Plan{validTestPlan(t)} {
 		prefix := "aiql-agent-paper-"
-		if plan.trial {
-			prefix = "aiql-qualified-paper-trial-"
-		}
 		for _, scenario := range []string{"current", "retired_timers", "premarket_failed", "intraday_advisory_failed"} {
 			t.Run(prefix+scenario, func(t *testing.T) {
 				host := completeHostSnapshot(t, plan, now)

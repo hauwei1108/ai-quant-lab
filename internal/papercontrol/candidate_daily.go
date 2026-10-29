@@ -55,7 +55,7 @@ const (
 
 // protectedTimers are the trading timers a candidate preparation must leave
 // exactly as they were.
-var protectedTimers = []string{"aiql-agent-paper-decision-premarket", "aiql-agent-paper-decision-intraday", "aiql-agent-paper-session", "aiql-agent-paper-eod", "aiql-portfolio-paper-tick", "aiql-qualified-paper-trial-decision-premarket", "aiql-qualified-paper-trial-decision-intraday", "aiql-qualified-paper-trial-session", "aiql-qualified-paper-trial-eod"}
+var protectedTimers = []string{"aiql-agent-paper-decision-premarket", "aiql-agent-paper-decision-intraday", "aiql-agent-paper-session", "aiql-agent-paper-eod", "aiql-portfolio-paper-tick"}
 
 var toolErrorCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
@@ -428,7 +428,7 @@ func (d *Deployment) protectedState(ctx context.Context) (string, error) {
 		return "", err
 	}
 	state = append(state, string(broker))
-	for _, path := range []string{filepath.Join(d.runtime, deploymentContexts[0]), filepath.Join(d.runtime, deploymentContexts[1]), d.pointer} {
+	for _, path := range []string{filepath.Join(d.runtime, deploymentContexts[0])} {
 		info, err := os.Lstat(path)
 		switch {
 		case errors.Is(err, os.ErrNotExist):

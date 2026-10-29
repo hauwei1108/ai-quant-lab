@@ -60,24 +60,16 @@ func TestReadMarketRootsResolvesEachContextKindWithinTheSupportedScope(t *testin
 	if err != nil || strings.Join(roots.available, ",") != marketRootTMF+","+marketRootTXInstitute || len(seen) != 3 {
 		t.Fatalf("legacy roots with input=%v err=%v", roots, err)
 	}
-	trial := filepath.Join(f.paper(), "runtime", deploymentContexts[1])
-	if err := os.WriteFile(trial, recoveryCanonical(recoveryObject{"trial_context_schema_version": 1, "market_evidence_roots": []any{marketRootTX, marketRootTWSE}}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	roots, err = c.readMarketRoots(context.Background(), trial, "", "")
-	if err != nil || strings.Join(roots.roots, ",") != marketRootTX+","+marketRootTWSE {
-		t.Fatalf("trial roots=%v err=%v", roots, err)
-	}
-	// A root outside the supported scope, a duplicate and an unknown Context fail closed.
+	other := filepath.Join(f.paper(), "runtime", "other-context.json")
+	// A retired Trial Context and an unknown Context fail closed.
 	for name, value := range map[string]recoveryObject{
-		"scope":     {"trial_context_schema_version": 1, "market_evidence_roots": []any{"workspace/data/market/private/SECRET"}},
-		"duplicate": {"trial_context_schema_version": 1, "market_evidence_roots": []any{marketRootTX, marketRootTX}},
-		"unknown":   {"schema": 9},
+		"retired_trial": {"trial_context_schema_version": 1, "market_evidence_roots": []any{marketRootTX, marketRootTWSE}},
+		"unknown":       {"schema": 9},
 	} {
-		if err := os.WriteFile(trial, recoveryCanonical(value), 0o600); err != nil {
+		if err := os.WriteFile(other, recoveryCanonical(value), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := c.readMarketRoots(context.Background(), trial, "", ""); err == nil {
+		if _, err := c.readMarketRoots(context.Background(), other, "", ""); err == nil {
 			t.Fatal("accepted", name)
 		}
 	}

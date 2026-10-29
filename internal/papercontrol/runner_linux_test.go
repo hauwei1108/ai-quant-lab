@@ -345,7 +345,7 @@ func TestPaperControlLinuxProcessHelper(t *testing.T) {
 }
 
 func TestExecRunnerAcceptsEveryBoundedLongCommandAndNothingLonger(t *testing.T) {
-	for _, timeout := range []time.Duration{developmentToolTimeout, hostToolTimeout, trialQATimeout} {
+	for _, timeout := range []time.Duration{developmentToolTimeout, hostToolTimeout} {
 		if _, err := (ExecRunner{}).Run(context.Background(), Command{Name: "true", Timeout: timeout}); err != nil {
 			t.Fatalf("timeout %s refused: %v", timeout, err)
 		}

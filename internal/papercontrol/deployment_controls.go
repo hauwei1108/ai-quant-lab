@@ -39,7 +39,7 @@ func (d *Deployment) ActivateDaily(ctx context.Context, release, option string) 
 }
 
 // SelectStrategy preserves the existing bounded daily selection-source
-// contract. It does not switch to a Trial context or select a strategy itself.
+// contract. It does not select a strategy itself.
 func (d *Deployment) SelectStrategy(ctx context.Context, encoded string) (DeploymentResult, error) {
 	if len(encoded) < 1 || len(encoded) > 2800 || !recoveryEncoded.MatchString(encoded) {
 		return nil, fail("paper_selection_request_invalid")

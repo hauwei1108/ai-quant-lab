@@ -105,7 +105,7 @@ Resources:
   HostSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: No inbound access; outbound for Session Manager, Shioaji, FinMind, OpenAI and packages.
+      GroupDescription: No inbound access; outbound for Session Manager, Shioaji, FinMind and packages.
       SecurityGroupEgress:
         - IpProtocol: "-1"
           CidrIp: 0.0.0.0/0

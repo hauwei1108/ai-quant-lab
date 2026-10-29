@@ -36,7 +36,7 @@ type Directive struct {
 // Resolve is the only executable clock policy. systemd may wake the Runtime,
 // but it cannot make a late action valid or restate its fallback.
 func (p Plan) Resolve(action Action, now time.Time) (Directive, error) {
-	if err := p.validate(p.trial); err != nil {
+	if err := p.validate(); err != nil {
 		return Directive{}, err
 	}
 	now = now.In(Taipei())
@@ -91,31 +91,4 @@ type TimerSpec struct {
 	Calendar       string `json:"on_calendar"`
 	Persistent     bool   `json:"persistent"`
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
-}
-
-// Timers renders only the retained single-day Trial schedule. Normal Paper
-// callers must use PortfolioTimers; retired normal timers cannot be generated.
-func (p Plan) Timers() ([]TimerSpec, error) {
-	if !p.trial {
-		return nil, ErrPlanInvalid
-	}
-	if err := p.validate(true); err != nil {
-		return nil, err
-	}
-	clock := func(value ClockTime) string {
-		return fmt.Sprintf("Mon..Fri *-*-* %02d:%02d:00 Asia/Taipei", value.Hour, value.Minute)
-	}
-	units := []string{
-		"aiql-qualified-paper-trial-decision-premarket",
-		"aiql-qualified-paper-trial-session",
-		"aiql-qualified-paper-trial-decision-intraday",
-		"aiql-qualified-paper-trial-eod",
-	}
-	sessionMinutes := (p.Phases.Close.IndependentSafetyAt.Hour*60 + p.Phases.Close.IndependentSafetyAt.Minute) - (p.Phases.Session.StartAt.Hour*60 + p.Phases.Session.StartAt.Minute) + p.Operation.SessionTimeoutGraceMinutes
-	return []TimerSpec{
-		{Action: ActionPremarketDecision, Unit: units[0], Calendar: clock(p.Phases.PremarketDecision.DueAt), Persistent: true},
-		{Action: ActionSession, Unit: units[1], Calendar: clock(p.Phases.Session.StartAt), Persistent: false, TimeoutSeconds: sessionMinutes * 60},
-		{Action: ActionIntradayDecision, Unit: units[2], Calendar: clock(p.Phases.IntradayDecision.DueAt), Persistent: true},
-		{Action: ActionEODSafety, Unit: units[3], Calendar: clock(p.Phases.Close.IndependentSafetyAt), Persistent: false},
-	}, nil
 }

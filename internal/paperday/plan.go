@@ -16,7 +16,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const TrialPlanPath = "workspace/automation/definitions/qualified-single-day-paper-trial-day-plan-1.0.0.yaml"
 const DailyPlanPath = "workspace/automation/definitions/paper-day-plan-3.0.0.yaml"
 
 var (
@@ -44,7 +43,6 @@ func (t ClockTime) On(day time.Time, location *time.Location) time.Time {
 }
 
 type Plan struct {
-	trial         bool
 	SchemaVersion int    `yaml:"paper_day_plan_schema_version"`
 	ID            string `yaml:"plan_id"`
 	Version       string `yaml:"version"`
@@ -110,15 +108,11 @@ type Plan struct {
 	} `yaml:"operation"`
 }
 
-func LoadTrial(repositoryRoot string) (Plan, string, error) {
-	return load(repositoryRoot, TrialPlanPath, true)
-}
-
 func LoadDaily(repositoryRoot string) (Plan, string, error) {
-	return load(repositoryRoot, DailyPlanPath, false)
+	return load(repositoryRoot, DailyPlanPath)
 }
 
-func load(repositoryRoot, relative string, trial bool) (Plan, string, error) {
+func load(repositoryRoot, relative string) (Plan, string, error) {
 	raw, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(relative)))
 	if err != nil {
 		return Plan{}, "", fmt.Errorf("%w: read canonical plan", ErrPlanInvalid)
@@ -127,8 +121,7 @@ func load(repositoryRoot, relative string, trial bool) (Plan, string, error) {
 	if err = yaml.Unmarshal(raw, &plan); err != nil {
 		return Plan{}, "", fmt.Errorf("%w: parse canonical plan", ErrPlanInvalid)
 	}
-	plan.trial = trial
-	if err = plan.validate(trial); err != nil {
+	if err = plan.validate(); err != nil {
 		return Plan{}, "", err
 	}
 	digest := sha256.Sum256(raw)
@@ -136,26 +129,18 @@ func load(repositoryRoot, relative string, trial bool) (Plan, string, error) {
 }
 
 func (p Plan) Validate() error {
-	return p.validate(false)
+	return p.validate()
 }
 
-func (p Plan) ValidateTrial() error { return p.validate(true) }
-
-func (p Plan) validate(trial bool) error {
+func (p Plan) validate() error {
 	if p.SchemaVersion == 2 {
-		if trial || p.ID != "paper-day-plan" || p.Version != "3.0.0" || p.Timezone != "Asia/Taipei" || p.Mode != "paper" || !p.Simulation || p.LiveEffect != "none" || p.Strategy.SelectionMode != "daily_decision" || p.Strategy.ID != "" || p.Strategy.Version != "" || p.Strategy.RequiredStage != "paper_roster" || p.Limits.MaximumTotalContracts != 1 || p.Limits.MaximumPlannedLossTWD != 4000 || p.Limits.MaximumSwitchesPerDay != 0 {
+		if p.ID != "paper-day-plan" || p.Version != "3.0.0" || p.Timezone != "Asia/Taipei" || p.Mode != "paper" || !p.Simulation || p.LiveEffect != "none" || p.Strategy.SelectionMode != "daily_decision" || p.Strategy.ID != "" || p.Strategy.Version != "" || p.Strategy.RequiredStage != "paper_roster" || p.Limits.MaximumTotalContracts != 1 || p.Limits.MaximumPlannedLossTWD != 4000 || p.Limits.MaximumSwitchesPerDay != 0 {
 			return fmt.Errorf("%w: daily selection plan", ErrAuthorityExceeded)
 		}
-	} else if trial {
-		if p.SchemaVersion != 1 || p.ID != "qualified-single-day-paper-trial" || p.Version != "1.0.0" || p.Timezone != "Asia/Taipei" || p.Mode != "paper" || !p.Simulation || p.LiveEffect != "none" {
-			return fmt.Errorf("%w: trial identity", ErrPlanInvalid)
-		}
-		if p.Strategy.SelectionMode != "trial_context" || p.Strategy.ID != "" || p.Strategy.Version != "" || p.Strategy.RequiredStage != "experimental_paper" || p.Limits.MaximumTotalContracts != 1 || p.Limits.MaximumPlannedLossTWD != 6000 || p.Limits.MaximumSwitchesPerDay != 0 {
-			return fmt.Errorf("%w: trial strategy and limits", ErrAuthorityExceeded)
-		}
 	} else {
-		// The only daily plan is the schema 2 daily selection plan above; the
-		// fixed single-strategy plan is retired and nothing may validate as it.
+		// The only plan is the schema 2 daily selection plan above; the fixed
+		// single-strategy and single-day Trial plans are retired and nothing
+		// may validate as them.
 		return fmt.Errorf("%w: a daily plan must be the schema 2 daily selection plan", ErrPlanInvalid)
 	}
 	ordered := []ClockTime{
@@ -179,13 +164,11 @@ func (p Plan) validate(trial bool) error {
 	if p.Phases.Session.StartAt != p.Phases.PremarketDecision.DeadlineAt || p.Phases.IntradayDecision.ApplyAt != p.Phases.IntradayDecision.DeadlineAt || p.Phases.Session.ProtectiveStopPollSeconds != 60 || p.Phases.Close.RequiredPosition != 0 || p.Phases.Close.ExternalReconciliation != "required" {
 		return fmt.Errorf("%w: runtime safety", ErrPlanInvalid)
 	}
-	if !trial && (p.Phases.Close.PrimaryFlattenAt != (ClockTime{Hour: 13, Minute: 43}) || p.Phases.Close.IndependentSafetyAt != (ClockTime{Hour: 13, Minute: 44})) {
+	if p.Phases.Close.PrimaryFlattenAt != (ClockTime{Hour: 13, Minute: 43}) || p.Phases.Close.IndependentSafetyAt != (ClockTime{Hour: 13, Minute: 44}) {
 		return fmt.Errorf("%w: daily flatten attempts must start before the 13:45 day-session close", ErrPlanInvalid)
 	}
-	if !trial {
-		if p.Phases.PremarketDecision.DueAt != (ClockTime{Hour: 8, Minute: 15}) || p.Phases.PremarketDecision.DeadlineAt != (ClockTime{Hour: 8, Minute: 35}) || p.Phases.Session.StartAt != (ClockTime{Hour: 8, Minute: 35}) || p.Phases.Session.OpeningObservationAt != (ClockTime{Hour: 8, Minute: 46}) || p.Phases.Session.EarliestEntryAt != (ClockTime{Hour: 8, Minute: 47}) {
-			return fmt.Errorf("%w: recurring daily schedule", ErrPlanInvalid)
-		}
+	if p.Phases.PremarketDecision.DueAt != (ClockTime{Hour: 8, Minute: 15}) || p.Phases.PremarketDecision.DeadlineAt != (ClockTime{Hour: 8, Minute: 35}) || p.Phases.Session.StartAt != (ClockTime{Hour: 8, Minute: 35}) || p.Phases.Session.OpeningObservationAt != (ClockTime{Hour: 8, Minute: 46}) || p.Phases.Session.EarliestEntryAt != (ClockTime{Hour: 8, Minute: 47}) {
+		return fmt.Errorf("%w: recurring daily schedule", ErrPlanInvalid)
 	}
 	intradayMissingPosition, intradayMissingFlat := "flatten", "cash"
 	if p.Phases.IntradayDecision.AdviceOnly {
@@ -194,7 +177,7 @@ func (p Plan) validate(trial bool) error {
 	if !sameStrings(p.Phases.PremarketDecision.AllowedActions, []string{"cash", "enter"}) || p.Phases.PremarketDecision.MissingEffect != "cash" || !sameStrings(p.Phases.IntradayDecision.AllowedActions, []string{"flatten", "hold"}) || p.Phases.IntradayDecision.MissingWithPositionEffect != intradayMissingPosition || p.Phases.IntradayDecision.MissingWithoutPositionEffect != intradayMissingFlat {
 		return fmt.Errorf("%w: fail-closed decisions", ErrPlanInvalid)
 	}
-	if (!trial && (p.Schedules.RuntimeID != "agent-paper-aws-runtime" || p.Schedules.FailureSafetyID != "agent-paper-failure-safety" || p.Schedules.EndOfDaySafetyID != "agent-paper-eod-safety" || p.Operation.Duration != "until_human_pause_or_safety_failure" || !p.Operation.SafeDayKeepsFutureSchedules)) || (trial && (p.Schedules.RuntimeID != "qualified-paper-trial-runtime" || p.Schedules.FailureSafetyID != "qualified-paper-trial-failure-safety" || p.Schedules.EndOfDaySafetyID != "qualified-paper-trial-eod-safety" || p.Operation.Duration != "single_trading_day_then_paused" || p.Operation.SafeDayKeepsFutureSchedules)) || p.Schedules.WatchdogIntervalMinutes != 5 || p.Operation.SessionTimeoutGraceMinutes != 5 || p.Operation.MarketClosedEffect != "skipped_safe" || p.Operation.SafetyUnknownEffect != "pause_and_recovery_gate" || p.Operation.MissedScheduleBackfill != "forbidden" {
+	if p.Schedules.RuntimeID != "agent-paper-aws-runtime" || p.Schedules.FailureSafetyID != "agent-paper-failure-safety" || p.Schedules.EndOfDaySafetyID != "agent-paper-eod-safety" || p.Operation.Duration != "until_human_pause_or_safety_failure" || !p.Operation.SafeDayKeepsFutureSchedules || p.Schedules.WatchdogIntervalMinutes != 5 || p.Operation.SessionTimeoutGraceMinutes != 5 || p.Operation.MarketClosedEffect != "skipped_safe" || p.Operation.SafetyUnknownEffect != "pause_and_recovery_gate" || p.Operation.MissedScheduleBackfill != "forbidden" {
 		return fmt.Errorf("%w: operating policy", ErrPlanInvalid)
 	}
 	return nil

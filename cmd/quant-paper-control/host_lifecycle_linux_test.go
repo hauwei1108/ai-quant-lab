@@ -58,11 +58,10 @@ func TestHostLifecycleChild(t *testing.T) {
 	}
 	if args[0] == "render-units" {
 		daily, e1 := os.ReadFile(filepath.Join(p.Source, "workspace/automation/definitions/paper-day-plan-3.0.0.yaml"))
-		trial, e2 := os.ReadFile(filepath.Join(p.Source, "workspace/automation/definitions/qualified-single-day-paper-trial-day-plan-1.0.0.yaml"))
-		if e1 != nil || e2 != nil {
+		if e1 != nil {
 			t.Fatal("missing canonical Plan")
 		}
-		units, e := papercontrol.RenderUnits(daily, trial)
+		units, e := papercontrol.RenderUnits(daily)
 		if e != nil {
 			t.Fatal(e)
 		}

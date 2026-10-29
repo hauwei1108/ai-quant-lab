@@ -184,8 +184,10 @@ func (d *Deployment) Upgrade(ctx context.Context, bundleRoot, configSource strin
 	if _, err = deploymentFixedSchedule(before); err != nil {
 		return nil, err
 	}
-	for _, unit := range recoveryTrialTimers {
-		if recoveryMap(recoveryMap(before["timers"])[strings.TrimSuffix(unit, ".timer")])["ActiveState"] == "active" {
+	// A retired Trial timer still active on an old host is not part of the
+	// daily schedule, so a takeover would otherwise mistake it for daily Paper.
+	for _, unit := range recoveryLegacyTimers {
+		if strings.HasPrefix(unit, "aiql-qualified-paper-trial-") && recoveryMap(recoveryMap(before["timers"])[strings.TrimSuffix(unit, ".timer")])["ActiveState"] == "active" {
 			return nil, fail("paper_upgrade_trial_active")
 		}
 	}

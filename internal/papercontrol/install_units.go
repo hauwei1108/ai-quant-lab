@@ -8,23 +8,18 @@ import (
 )
 
 const InstalledDailyPlan = "/usr/local/lib/aiql/paper-control/paper-day-plan-3.0.0.yaml"
-const InstalledTrialPlan = "/usr/local/lib/aiql/paper-control/qualified-single-day-paper-trial-day-plan-1.0.0.yaml"
 
 var retiredRecoveryUnits = []string{"aiql-agent-paper-log-uploader.path", "aiql-agent-paper-log-uploader.service", "aiql-agent-paper-recovery-activate.timer", "aiql-agent-paper-recovery-premarket.timer", "aiql-agent-paper-recovery-session.timer", "aiql-agent-paper-normal-schedule-restore.timer", "aiql-agent-paper-recovery-activate.service", "aiql-agent-paper-recovery-premarket.service", "aiql-agent-paper-recovery-session.service", "aiql-agent-paper-normal-schedule-restore.service"}
 
 // RenderUnits derives every clock from the same versioned Plan bytes consumed
 // by the Runtime. No normal decision timer survives this renderer.
-func RenderUnits(dailyRaw, trialRaw []byte) (map[string]UnitReplacement, error) {
-	daily, dailySHA, err := paperday.DecodePlan(dailyRaw, false)
+func RenderUnits(dailyRaw []byte) (map[string]UnitReplacement, error) {
+	daily, dailySHA, err := paperday.DecodePlan(dailyRaw)
 	if err != nil {
 		return nil, err
 	}
 	if daily.ID != "paper-day-plan" || daily.Version != "3.0.0" || daily.SchemaVersion != 2 {
 		return nil, paperday.ErrPlanInvalid
-	}
-	trial, trialSHA, err := paperday.DecodePlan(trialRaw, true)
-	if err != nil {
-		return nil, err
 	}
 	result := map[string]UnitReplacement{}
 	service := func(name, action, timeout, safety, sha string) {
@@ -65,33 +60,7 @@ func RenderUnits(dailyRaw, trialRaw []byte) (map[string]UnitReplacement, error) 
 	service("aiql-agent-paper-decision-intraday", "decide-intraday", "20m", "", dailySHA)
 	service("aiql-portfolio-paper-failure-safety", "portfolio-safety", "5m", "", dailySHA)
 	service("aiql-agent-paper-regime-shadow", "regime-shadow", "5m", "", dailySHA)
-	trialTimers, err := trial.Timers()
-	if err != nil {
-		return nil, err
-	}
-	for _, spec := range trialTimers {
-		timer(spec, trialSHA)
-		action, timeout, safety := "", "20m", ""
-		switch spec.Action {
-		case paperday.ActionPremarketDecision:
-			action = "trial-decide-premarket"
-		case paperday.ActionIntradayDecision:
-			action = "trial-decide-intraday"
-		case paperday.ActionSession:
-			action = "trial-run-session"
-			timeout = fmt.Sprintf("%ds", spec.TimeoutSeconds)
-			safety = "aiql-qualified-paper-trial-failure-safety"
-		case paperday.ActionEODSafety:
-			// The EOD flatten keeps its failure-safety fallback and is
-			// never killed by a start timeout, as the retired unit was.
-			action = "trial-eod-safety"
-			timeout = ""
-			safety = "aiql-qualified-paper-trial-failure-safety"
-		}
-		service(spec.Unit, action, timeout, safety, trialSHA)
-	}
-	service("aiql-qualified-paper-trial-failure-safety", "trial-failure-safety", "5m", "", trialSHA)
-	for _, name := range []string{"aiql-agent-paper-decision-premarket.timer", "aiql-agent-paper-decision-intraday.timer", "aiql-agent-paper-session.timer", "aiql-agent-paper-session.service", "aiql-agent-paper-eod.timer", "aiql-agent-paper-eod.service", "aiql-agent-paper-failure-safety.service"} {
+	for _, name := range []string{"aiql-agent-paper-decision-premarket.timer", "aiql-agent-paper-decision-intraday.timer", "aiql-agent-paper-session.timer", "aiql-agent-paper-session.service", "aiql-agent-paper-eod.timer", "aiql-agent-paper-eod.service", "aiql-agent-paper-failure-safety.service", "aiql-qualified-paper-trial-decision-premarket.timer", "aiql-qualified-paper-trial-decision-premarket.service", "aiql-qualified-paper-trial-decision-intraday.timer", "aiql-qualified-paper-trial-decision-intraday.service", "aiql-qualified-paper-trial-session.timer", "aiql-qualified-paper-trial-session.service", "aiql-qualified-paper-trial-eod.timer", "aiql-qualified-paper-trial-eod.service", "aiql-qualified-paper-trial-failure-safety.service"} {
 		result[name] = UnitReplacement{Remove: true}
 	}
 	for _, name := range retiredRecoveryUnits {

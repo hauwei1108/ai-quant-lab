@@ -39,7 +39,7 @@ func newModelProcessFixture(t *testing.T) *modelProcessFixture {
 }
 
 func modelTestArgs() []string {
-	return []string{"premarket", "codex", "/private/input.json", "/private/output", "/private/premarket.json", "/private/context.json"}
+	return []string{"premarket", "runtime", "/private/input.json", "/private/output", "/private/premarket.json", "/private/context.json"}
 }
 func modelTestEnv(env []string, key string) string {
 	for _, item := range env {
@@ -69,7 +69,6 @@ func (f *modelProcessFixture) run(ctx context.Context, command Command) (Command
 		}
 		f.operation = operation
 		f.seed(invocation, operation, "decision")
-		f.seed(invocation, operation, "proxy")
 		if f.onModel != nil {
 			f.onModel()
 		}
@@ -122,7 +121,7 @@ func (f *modelProcessFixture) run(ctx context.Context, command Command) (Command
 				}
 			}
 		}
-		if !controlInvocation(invocation) || component != "decision" && component != "proxy" || decisionArg(command.Args, "--format") != "{{.ID}}" {
+		if !controlInvocation(invocation) || component != "decision" || decisionArg(command.Args, "--format") != "{{.ID}}" {
 			f.t.Fatal("unbounded inventory", command.Args)
 		}
 		ids := []string{}
@@ -159,7 +158,7 @@ func TestModelProcessAlwaysCleansExactContainersWithoutReturningPrivateOutput(t 
 				f.onModel = cancel
 			}
 			result, err := f.c.runModelCapability(ctx, 8*time.Minute, modelTestArgs()...)
-			if (err == nil) != (scenario == "success") || len(f.containers) != 0 || len(f.removed) != 2 || len(result.Stdout) != 0 || len(result.Stderr) != 0 || err != nil && strings.Contains(err.Error(), "PRIVATE_MODEL_SECRET") {
+			if (err == nil) != (scenario == "success") || len(f.containers) != 0 || len(f.removed) != 1 || len(result.Stdout) != 0 || len(result.Stderr) != 0 || err != nil && strings.Contains(err.Error(), "PRIVATE_MODEL_SECRET") {
 				t.Fatalf("exit=%d err=%v removed=%v", result.ExitCode, err, f.removed)
 			}
 		})
@@ -194,10 +193,10 @@ func TestModelProcessDoesNotDeleteForeignLabelsOrReplacementName(t *testing.T) {
 			}
 			_, err := f.c.runModelCapability(context.Background(), 8*time.Minute, modelTestArgs()...)
 			if scenario == "name_replacement" {
-				if err != nil || len(f.removed) != 2 || f.containers[foreignID].ID != foreignID {
+				if err != nil || len(f.removed) != 1 || f.containers[foreignID].ID != foreignID {
 					t.Fatal("name race deleted replacement", err, f.removed)
 				}
-			} else if err == nil || !modelCleanupFailure(err) || len(f.removed) != 1 || len(f.containers) != 1 {
+			} else if err == nil || !modelCleanupFailure(err) || len(f.removed) != 0 || len(f.containers) != 1 {
 				t.Fatal("foreign ownership deleted or hidden", err, f.removed)
 			}
 		})
@@ -221,13 +220,12 @@ func TestCleanupWorkerAfterKillIsInvocationScopedAndBounded(t *testing.T) {
 	f := newModelProcessFixture(t)
 	invocation := strings.Repeat("a", 32)
 	f.seed(invocation, strings.Repeat("b", 32), "decision")
-	f.seed(invocation, strings.Repeat("b", 32), "proxy")
 	foreign := f.seed(strings.Repeat("c", 32), strings.Repeat("d", 32), "decision")
 	other := f.seed(invocation, strings.Repeat("e", 32), "unrelated")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	out, err := f.c.CleanupWorker(ctx, invocation)
-	if err != nil || out.Status != "cleaned" || out.TransactionAuthority || out.LiveEffect != "none" || len(f.removed) != 2 || f.containers[foreign].ID != foreign || f.containers[other].ID != other {
+	if err != nil || out.Status != "cleaned" || out.TransactionAuthority || out.LiveEffect != "none" || len(f.removed) != 1 || f.containers[foreign].ID != foreign || f.containers[other].ID != other {
 		t.Fatalf("%+v %v", out, err)
 	}
 	if _, err = f.c.CleanupWorker(context.Background(), invocation); err != nil {

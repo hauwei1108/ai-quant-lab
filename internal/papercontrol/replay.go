@@ -86,7 +86,7 @@ func (c *Controller) replayContextAbsent() error {
 	if mirror == "" {
 		mirror = "/var/lib/aiql"
 	}
-	paths := append(c.trialContextPaths(), c.recovery.contextPath, filepath.Join(mirror, "agent-paper-runtime-context.json"))
+	paths := []string{c.recovery.contextPath, filepath.Join(mirror, "agent-paper-runtime-context.json")}
 	for _, path := range paths {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			return fail("replay_active_context_present")

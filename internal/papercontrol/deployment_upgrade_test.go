@@ -324,3 +324,17 @@ func TestPairedUpgradeRejectsExpiredOrChangedBindingBeforeAnyPause(t *testing.T)
 		})
 	}
 }
+func TestPairedUpgradeRefusesARetiredTrialTimerStillActive(t *testing.T) {
+	p, host, raw := newUpgradeFixture(t)
+	p.timers["aiql-qualified-paper-trial-session"] = true
+	p.f.calls = nil
+	result, err := p.d.Upgrade(context.Background(), host.bundle, host.config, raw)
+	if err == nil || !strings.Contains(err.Error(), "paper_upgrade_trial_active") {
+		t.Fatal("an active retired Trial timer was taken over as daily Paper", result, err)
+	}
+	for _, c := range p.f.calls {
+		if c.Name == "systemctl" && recoveryHas([]string{"enable", "disable", "start", "stop", "daemon-reload"}, c.Args[0]) {
+			t.Fatal("refusal mutated timers", c.Args)
+		}
+	}
+}

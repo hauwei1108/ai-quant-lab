@@ -8,60 +8,6 @@ import (
 	"testing"
 )
 
-func TestDeploymentRetirementConfigurationNeverClaimsObservedTrading(t *testing.T) {
-	p := newDeploymentFixture(t)
-	for attempt := 0; attempt < 2; attempt++ {
-		result, err := p.d.Switch(context.Background(), recoveryCanonical(p.trialRequest))
-		if err != nil || result["configured"] != true || result["runtime_started"] != "not_observed" || result["full_cycle_completed"] != "not_observed" || result["live_effect"] != "none" || result["idempotent_replay"] != (attempt == 1) {
-			t.Fatal("configuration was reported as observed trading", result, err)
-		}
-	}
-	if p.applies != 1 || p.records != 1 {
-		t.Fatal("configuration replay repeated effects", p.applies, p.records)
-	}
-}
-
-func TestDeploymentRetirementRestoresInterruptedProbe(t *testing.T) {
-	p := newDeploymentFixture(t)
-	before, err := p.d.snapshot(context.Background(), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = p.d.savePending(before); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(p.d.runtime, deploymentContexts[0])
-	if err = os.Rename(path, path+".switch-probe"); err != nil {
-		t.Fatal(err)
-	}
-	if err = p.d.restoreConfiguration(context.Background(), before, nil, false); err != nil {
-		t.Fatal(err)
-	}
-	after, err := p.d.snapshot(context.Background(), false)
-	if err != nil || !recoveryEqual(before, after) || recoveryExists(path+".switch-probe") {
-		t.Fatal("interrupted probe was not restored", err)
-	}
-}
-
-func TestDeploymentRetirementFailedRollbackNeverClaimsRestored(t *testing.T) {
-	p := newDeploymentFixture(t)
-	base := applyPaper
-	applyCalls := 0
-	applyPaper = func(d *Deployment, ctx context.Context, image string, configurationOnly bool) error {
-		if configurationOnly {
-			applyCalls++
-			return fail("paper_configuration_apply_failed")
-		}
-		return base(d, ctx, image, configurationOnly)
-	}
-	t.Cleanup(func() { applyPaper = base })
-	value, err := p.d.Switch(context.Background(), recoveryCanonical(p.trialRequest))
-	if err == nil || value["original_restored"] != false || applyCalls != 2 || !recoveryExists(p.d.pendingPath) || !recoveryExists(p.d.gate) {
-		t.Fatal("failed rollback claimed restoration or lost recovery intent", value, err, applyCalls)
-	}
-	p.assertNoRisk(t)
-}
-
 func TestDeploymentRetirementVersionedAliasAndNestedLinkBoundaries(t *testing.T) {
 	for _, scenario := range []string{"canonical", "foreign", "nested"} {
 		t.Run(scenario, func(t *testing.T) {

@@ -23,6 +23,9 @@ import (
 // runtimeContextName is the active Paper runtime context file.
 const runtimeContextName = "agent-paper-runtime-context.json"
 
+// runtimeContextLimit bounds a runtime context file read.
+const runtimeContextLimit = 128 * 1024
+
 // imageIDPattern is the Runtime image identity: the local Docker image ID,
 // sha256:<hex>, never a registry reference (the Paper host builds its image;
 // workspace/decisions/2026-10-22-aws-decommission-and-local-paper.md).

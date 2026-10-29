@@ -29,7 +29,7 @@ type installFixture struct {
 	binary                        []byte
 }
 
-func installerPlans(t *testing.T) ([]byte, []byte) {
+func installerPlan(t *testing.T) []byte {
 	t.Helper()
 	root := os.Getenv("AIQL_VALIDATION_REPOSITORY_ROOT")
 	if root == "" {
@@ -47,11 +47,7 @@ func installerPlans(t *testing.T) ([]byte, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trial, err := os.ReadFile(filepath.Join(root, "workspace/automation/definitions/qualified-single-day-paper-trial-day-plan-1.0.0.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return daily, trial
+	return daily
 }
 
 // The fixture bundle targets the architecture the tests run on, as a real
@@ -79,7 +75,7 @@ func newInstallFixture(t *testing.T) *installFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	daily, trial := installerPlans(t)
+	daily := installerPlan(t)
 	for name := range installBundleSources {
 		if name == "host-control-build.json" {
 			continue
@@ -94,8 +90,6 @@ func newInstallFixture(t *testing.T) *installFixture {
 			raw = []byte("[Unit]\nDescription=fixture\n")
 		case name == filepath.Base(InstalledDailyPlan):
 			raw = daily
-		case name == filepath.Base(InstalledTrialPlan):
-			raw = trial
 		}
 		p.write(filepath.Join(p.bundle, name), raw)
 	}
@@ -276,32 +270,27 @@ func (p *installFixture) assertRestored(before map[string]installFile) {
 }
 
 func TestInstallUnitsDeriveOneNormalTimerAndRetainIndependentSafety(t *testing.T) {
-	daily, trial := installerPlans(t)
-	units, err := RenderUnits(daily, trial)
+	units, err := RenderUnits(installerPlan(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	normal, trialTimers := 0, 0
+	normal := 0
 	for name, item := range units {
 		if item.Remove {
 			continue
 		}
 		if strings.HasSuffix(name, ".timer") {
-			if strings.HasPrefix(name, "aiql-qualified-paper-trial-") {
-				trialTimers++
-			} else {
-				normal++
-				if name != "aiql-portfolio-paper-tick.timer" || !strings.Contains(string(item.Content), "08:15..59:00") || !strings.Contains(string(item.Content), "Persistent=false") {
-					t.Fatal(name, string(item.Content))
-				}
+			normal++
+			if name != "aiql-portfolio-paper-tick.timer" || !strings.Contains(string(item.Content), "08:15..59:00") || !strings.Contains(string(item.Content), "Persistent=false") {
+				t.Fatal(name, string(item.Content))
 			}
 		}
 		if strings.Contains(string(item.Content), "aiql-agent-paper-service") {
 			t.Fatal("legacy wrapper retained")
 		}
 	}
-	if normal != 1 || trialTimers != 4 {
-		t.Fatal(normal, trialTimers)
+	if normal != 1 {
+		t.Fatal(normal)
 	}
 	for name, unit := range units {
 		if unit.Remove || !strings.HasSuffix(name, ".service") || strings.Contains(name, "regime-shadow") {
@@ -316,11 +305,7 @@ func TestInstallUnitsDeriveOneNormalTimerAndRetainIndependentSafety(t *testing.T
 	if strings.Contains(safety, "decision-") || !strings.Contains(safety, "portfolio-safety") {
 		t.Fatal(safety)
 	}
-	eod := string(units["aiql-qualified-paper-trial-eod.service"].Content)
-	if !strings.Contains(eod, "ExecStart=/usr/local/bin/aiql-agent-paper trial-eod-safety\n") || !strings.Contains(eod, "OnFailure=aiql-qualified-paper-trial-failure-safety.service\n") || strings.Contains(eod, "TimeoutStartSec=") {
-		t.Fatal("trial EOD flatten lost its failure-safety fallback or gained a start kill", eod)
-	}
-	if !units["aiql-agent-paper-decision-premarket.timer"].Remove || !units["aiql-agent-paper-session.service"].Remove {
+	if !units["aiql-agent-paper-decision-premarket.timer"].Remove || !units["aiql-agent-paper-session.service"].Remove || !units["aiql-qualified-paper-trial-eod.service"].Remove || !units["aiql-qualified-paper-trial-session.timer"].Remove {
 		t.Fatal("legacy timer retained")
 	}
 	if len(units["aiql-agent-paper-regime-shadow.service"].Content) == 0 {

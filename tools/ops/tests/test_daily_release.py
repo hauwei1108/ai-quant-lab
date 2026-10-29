@@ -1,6 +1,7 @@
 from argparse import Namespace
 from datetime import datetime, timedelta, timezone
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -11,8 +12,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.ops.tests.test_paper_trial_release_semantic import OPS, REPOSITORY_ROOT
 from tools.ops.lib.daily_release import BINDINGS, prepare
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+_ops_spec = importlib.util.spec_from_file_location("daily_release_ops", REPOSITORY_ROOT / "tools" / "ops" / "bin" / "ops.py")
+OPS = importlib.util.module_from_spec(_ops_spec)
+_ops_spec.loader.exec_module(OPS)
 
 
 class DailyReleaseTests(unittest.TestCase):

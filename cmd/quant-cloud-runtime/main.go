@@ -30,9 +30,8 @@ var runtimeNow = time.Now
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
-// loadPaperDayPlan uses the installed daily plan as the default.  A caller can
-// only obtain the separate Trial plan by presenting a currently valid,
-// exact-image Trial Context; an arbitrary CLI flag cannot select it.
+// loadPaperDayPlan uses the installed daily plan, validated against the
+// Context when one is given.
 func loadPaperDayPlan(repositoryRoot, taskContextPath, runningImageDigest string, now time.Time) (paperday.Plan, string, error) {
 	if taskContextPath == "" {
 		profile, err := paperday.LoadDefaultExecutionProfile(repositoryRoot)
@@ -119,7 +118,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	preserveBrokerContext := flags.Bool("preserve-broker-context", false, "preserve the active daily Broker context for the running Paper session")
 	cashOnlyReason := flags.String("cash-only-reason", "", "market_data_unavailable for a bounded no-entry daily input")
 	failedMarketRoots := flags.String("failed-market-roots", "", "comma-separated failed frozen market roots; daily premarket capture only")
-	proposalMode := flags.String("proposal-mode", "", "runtime, codex or fallback")
+	proposalMode := flags.String("proposal-mode", "", "runtime or fallback")
 	fallbackReason := flags.String("fallback-reason", "", "bounded reason for a deterministic fallback")
 	selectionMode := flags.String("selection-mode", "", "manual or ai daily strategy selection")
 	selectionStrategy := flags.String("strategy-id", "", "manual daily strategy ID")
@@ -562,19 +561,6 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 		return encode(stdout, stderr, map[string]any{"status": "selection_requested", "trading_date": *tradingDateValue, "idempotent_replay": replayed, "live_effect": "none"})
 	case "plan":
-		if *phaseValue == "trial-timer-specs" {
-			plan, planSHA, err := paperday.LoadTrial(*repositoryRoot)
-			if err != nil {
-				fmt.Fprintln(stderr, "Paper day trial timer plan is invalid")
-				return 1
-			}
-			timers, timerErr := plan.Timers()
-			if timerErr != nil {
-				fmt.Fprintln(stderr, "Paper day trial timer plan is invalid")
-				return 1
-			}
-			return encode(stdout, stderr, map[string]any{"status": "planned", "timers": timers, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
-		}
 		plan, planSHA, err := loadPaperDayPlan(*repositoryRoot, *taskContextPath, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
 		if err != nil {
 			fmt.Fprintln(stderr, "Paper day plan is invalid")
@@ -583,9 +569,6 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		switch *phaseValue {
 		case "timer-specs":
 			timers, timerErr := plan.PortfolioTimers()
-			if plan.ValidateTrial() == nil {
-				timers, timerErr = plan.Timers()
-			}
 			if timerErr != nil {
 				fmt.Fprintln(stderr, "Paper day timer plan is invalid")
 				return 1
@@ -633,14 +616,6 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			FallbackReason:     *fallbackReason,
 			Now:                runtimeNow,
 			Log:                stderr,
-			ObserveUsage: func(usage paperday.ProviderUsage) {
-				at := runtimeNow().In(paperday.Taipei())
-				details := map[string]any{"phase": *phaseValue, "model": "gpt-5.6-sol", "input_tokens": usage.InputTokens, "output_tokens": usage.OutputTokens}
-				if usage.CachedInputTokens != nil {
-					details["cached_input_tokens"] = *usage.CachedInputTokens
-				}
-				operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: at.Format(time.DateOnly), CycleID: "agent-paper-" + at.Format("20060102"), Component: "decision", Stage: "agent.usage", Status: "succeeded", OccurredAt: at, Details: details})
-			},
 		})
 		if err != nil {
 			fmt.Fprintln(stderr, "Paper day proposal failed closed:", err)
@@ -798,15 +773,6 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			return 1
 		}
 
-		decision, decisionErr := agentpaper.LoadDecision(*decisionPath)
-		profile, profileErr := paperday.LoadExecutionProfile(*repositoryRoot, contextValue)
-		prompt, promptErr := profile.Prompt(receipt.Phase)
-		promptPath := filepath.Join(*repositoryRoot, "workspace", "automation", "prompts", prompt.Name)
-		promptSHA, promptErr := runtimeFileSHA256(promptPath)
-		decisionSHA, digestErr := runtimeFileSHA256(*decisionPath)
-		if decisionErr == nil && profileErr == nil && promptErr == nil && digestErr == nil {
-			operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: receipt.TradingDate, CycleID: decision.CycleID, Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: runtimeNow().In(paperday.Taipei()), Details: map[string]any{"phase": receipt.Phase, "action": receipt.Action, "side": decision.Side, "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version, "rationale": decision.Rationale, "model": "gpt-5.6-sol", "prompt_version": prompt.Version, "prompt_sha256": promptSHA, "decision_sha256": decisionSHA, "input_sha256": receipt.InputSHA256}})
-		}
 		return encode(stdout, stderr, map[string]any{"status": "accepted", "receipt": receipt, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
 	case "observe-night-session", "invalidate-review-source", "daily-review", "shadow-ledger", "resume-strategy":
 		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *repositoryRoot == "" || *taskContextPath == "" && dispatchCommand != "daily-review" && dispatchCommand != "invalidate-review-source" && dispatchCommand != "shadow-ledger" && dispatchCommand != "resume-strategy" || dispatchCommand == "shadow-ledger" && *tradingDateValue == "" || dispatchCommand == "resume-strategy" && (*selectionStrategy == "" || *selectionVersion == "") {

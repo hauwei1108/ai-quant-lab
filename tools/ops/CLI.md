@@ -65,35 +65,15 @@ ops replay scenario-derive --source <scenario.yaml> --target <new-scenario.yaml>
 ops qa runtime-smoke --manifest <release.yaml> --qa-plan <frozen-plan.json> --contract <contract.yaml> --output-root <workspace/qa/evidence/...> --trading-date <YYYY-MM-DD> --actor <id> --automation-id <id> --thread-id <id> --runtime-identity-receipt <formal-runtime-identity.json>
 ops qa fault-probe --scenario sqlite_readonly|report_unavailable|audit_unavailable|artifact_sink_unavailable|evidence_integrity --release-id <id> --output-root <workspace/qa/evidence/...> [--terminal-evidence <native-runtime-smoke.json>] --actor <id> --automation-id <id> --thread-id <id>
 
-ops paper-decision submit --phase premarket|intraday --action cash|enter|hold|flatten --rationale <text> --input-snapshot <.paper-inputs/input.json> [--strategy-id <id> --strategy-version <version> --side Buy|Sell --signal-artifact <workspace/signals/...json>] [--premarket-decision <.paper-inputs/premarket.json>] [--task-context <qualified-trial-context.json>] --output <decision.json>
 ops paper-daily-prepare --release-id <id> --image-digest <sha256:64hex image ID> --original-context <read-only-current.json> --source-db <read-only-canonical.sqlite3> --output <candidate-result.json>
-ops paper-trial prepare --strategy <id@version> --trial-date <YYYY-MM-DD> --image-digest <sha256:64hex image ID> --builder <builder> --qa-owner <independent-owner> --output <temporary-request.json>
-ops paper-trial preview --admissions <immutable-admissions.yaml>
-ops paper-trial preview-context --admissions <immutable-admissions.yaml> --trial-date <YYYY-MM-DD> --release-id <id> --image-digest <exact@sha256:...>
-ops --db /var/lib/aiql/runtime.sqlite3 paper-trial qa-candidate --output <workspace/qa/evidence/native-trial/.../tests.json> --image-digest <exact@sha256:...>
-ops paper-trial qa-finalize --release-id <id> --receipt <native-receipt.json> --qa-owner <frozen-independent-owner>
 ops provisional-paper assess --candidate <workspace/...yaml> --output <workspace/validation/provisional-paper/...json>
 ```
 
 `provisional-paper assess` 依 Experimental Paper 規則檢查凍結契約、Development 資料完整性及既有風險邊界；歷史交易筆數與報酬只作研究限制揭露，不要求八筆或正報酬。缺失或非有限的指標不得當成零，資料錯誤仍拒絕。准入結果不啟動交易，也不授予正式 Qualification 或 Live 資格。
 
-`paper-decision submit` 只把 Agent 已明確做出的 Paper 選擇寫成 Runner 內的不可變 JSON；它不選策略、不批准 Risk、不執行 Broker，也不自行觸發 GitHub 或任何遠端服務。`enter` 必須提供正式 Signal Artifact；`hold` 必須提供 SHA-256 相符的同日盤前 enter 決策並原樣繼承策略、方向與 Signal 綁定。盤中禁止 switch。Paper Runtime 會再次核對活動 Context、策略、訊號、模擬隔離與硬上限。這條 CLI 不呼叫遠端服務，也不讀 Git credential。
+日常選擇使用 Paper 主機的 `aiql-agent-paper select-strategy <請求>`：selection_mode=manual 時提供策略 id、版本與 trial_date；selection_mode=ai 時指定日期即可，表示交回整份名單由 Runtime 判斷。它只追加當日選擇來源到 SQLite，不部署、不停 timer、不重建容器；08:15 後不可改變當日來源。兩種模式都輸出 DailyProposal，固定 Runtime 再以凍結配置計算 Signal。Root 的 accept-selection 寫入一次性的 canonical Decision/Input/Proposal；Session 在開 Broker 前核對同一份 accepted bytes。傳輸檔可從 SQLite 恢復，不是第二個決策來源。
 
-paper-trial preview 與 preview-context 不安裝 Context。完整候選 QA 由 Owner 在 Paper 主機執行 `aiql-agent-paper verify-trial-candidate <request.json 的絕對路徑>`：固定 container 的 /run/aiql-candidate/request.json 接收 `paper-trial prepare` 的 trial_prepare envelope，qa-candidate 由凍結檔案建立 Plan、驗證 bindings，以私有 SQLite 做真正控制生命週期及既有六情境測試；主機在程序結束後把實測 image、隔離與 Paper 保護狀態寫進 observation.json，並在旁邊寫下 SHA 綁定的 verification.json。`aiql-agent-paper finalize-trial-candidate <release>/<nonce> <verification_sha256> <qa-owner>` 以同一候選 image 隔離執行 qa-finalize，receipt 的 `local_verification` 只接受這份主機紀錄。它不讀正式 Paper SQLite、不要求 Paper 暫停，也不建立候選 Release 狀態機。固定測試只保留一份內部實作。
-
-finalize-trial-candidate 綁定前一步主機 verification.json 的 SHA（qa_exit_code 0、觀察 SHA）與獨立 QA owner。qa-finalize 只產生候選 QA Decision，重試同一 receipt 不啟用 Canary 或 timers。正式准入另須同一候選的 canonical Paper 短演練；候選內的 SQLite event 不能冒充正式 Paper event。沒有真實成交／歸零的層仍為未觀察。
-
-prepare 在目標 executable 的 Development 環境，從指定的 provisional 版本及 admission 機械產生既有候選 envelope，封裝 definition、state、admission、signal config、data contract 五個 exact-byte 資料檔；缺漏或 SHA 不符立即失敗。它不補做研究、不改變退出或成本，也不產生 QA 批准。三檔舊候選只可讀取既有 QA，不能用於新切換。
-
-日常選擇使用 Paper 主機的 `aiql-agent-paper select-strategy <請求>`：selection_mode=manual 時提供策略 id、版本與 trial_date；selection_mode=ai 時指定日期即可。它只追加當日選擇來源到 SQLite，不部署、不停 timer、不重建容器；08:15 後不可改變當日來源。人工与 AI 都輸出 DailyProposal，固定 Runtime 再以凍結配置計算 Signal。Root 的 accept-selection 寫入一次性的 canonical Decision/Input/Proposal；Session 在開 Broker 前核對同一份 accepted bytes。傳輸檔可從 SQLite 恢復，不是第二個決策來源。
-
-paper-daily-prepare 只在隔離候選中唯讀查 canonical SQLite，建立有完整 Paper 觀察的日盤名單、夜盤策略 Context 與單一 Portfolio Program；不修改正式 Paper。`aiql-agent-paper migrate-daily` 接續既有 exact-image release、同 Runtime control smoke、Roster／Program 准入與該 Release 完整 timer set 恢復；失敗恢復原 image／Context／Program／timers。Release 固定程式、運作計畫與安全政策，不綁每日選擇或 Selector 設定。無真實成交的層仍為 not_observed。
-
-首次安裝未完成 Paper 觀察的候選使用 `aiql-agent-paper switch-paper`，保留原候選 verify/finalize/admit 與單日限制；它不等於日常選擇。prepare 的五個 frozen data files 仍只能唯讀掛載，禁止覆蓋程式、規則或秘密。
-
-原 Trial 手工 prepare/rehearse/activate 入口已移除；盤前與 Trial 決策共用同一個 Host 處理函式。取消、停損、獨立歸零與對帳保持既有 Broker 出口；每日選擇的缺失不取得交易權，也不妨礙降低風險。
-
-只有提供已驗證的一日 Trial Context 時，`paper-decision submit` 才採用該 Context 的策略與凍結損失上限；Provisional 上限 4,000 元，Qualified 上限 6,000 元。沒有 Context 時仍只允許既有固定策略。
+paper-daily-prepare 只在隔離候選中唯讀查 canonical SQLite，建立有完整 Paper 觀察的日盤名單、夜盤策略 Context 與單一 Portfolio Program；不修改正式 Paper。`aiql-agent-paper migrate-daily` 接續既有 exact-image release、同 Runtime control smoke、Roster／Program 准入與該 Release 完整 timer set 恢復；失敗恢復原 image／Context／Program／timers。Release 固定程式、運作計畫與安全政策，不綁每日選擇。無真實成交的層仍為 not_observed。
 
 每次`ops replay cycle`都建立含執行實例識別碼的新版不可變 Trace；重新執行代表新的
 驗證觀測，不覆寫也不沿用先前結果。若明確指定`--trace-output`，目標已存在且內容不同時

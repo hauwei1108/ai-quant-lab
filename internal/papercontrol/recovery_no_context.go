@@ -294,7 +294,7 @@ func (r *Recovery) noContextQuiet(allowStale bool) (bool, error) {
 		}
 	}
 	runtime := filepath.Join(r.paper, "runtime")
-	for _, name := range []string{"agent-paper-control-context.pending.json", "qualified-single-day-paper-trial-control-context.pending.json"} {
+	for _, name := range []string{"agent-paper-control-context.pending.json"} {
 		if recoveryExists(filepath.Join(runtime, name)) {
 			return false, fail("paper_control_context_busy")
 		}

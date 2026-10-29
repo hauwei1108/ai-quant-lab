@@ -117,13 +117,17 @@ func TestApplyConfigurationRecreatesTheSameImageWithTheSavedFinMindState(t *test
 
 func TestReleaseKnownFailureAfterTheProbesPutsThePriorBrokerBack(t *testing.T) {
 	f, d := applyHost(t)
-	// A symlinked configuration pointer is a known failure that happens after
-	// the probes and before the image pointer moves.
-	if err := os.Symlink(filepath.Join(f.root, "elsewhere.json"), d.pointer); err != nil {
+	// A read API storage path that is not a directory is a known failure that
+	// happens after the probes and before the image pointer moves.
+	readAPI := filepath.Join(f.cfg.Root, "paper", paperReadAPIDirectory)
+	if err := os.MkdirAll(filepath.Dir(readAPI), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(readAPI, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	err := d.release(context.Background(), f.other)
-	if err == nil || deploymentUnsafeError(err) || PublicError(err, nil).Code != "paper_configuration_pointer_invalid" {
+	if err == nil || deploymentUnsafeError(err) || PublicError(err, nil).Code != "paper_read_api_storage_unavailable" {
 		t.Fatalf("err=%v", err)
 	}
 	// The prior container keeps running, so the Broker serves its image again

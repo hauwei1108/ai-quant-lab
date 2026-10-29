@@ -123,13 +123,6 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 			return fail("paper_read_api_storage_unavailable")
 		}
 		mounts = append(mounts, "--mount", "type=bind,source="+readAPI+",target="+paperReadAPIMount, "--env", "AIQL_READ_API_SOCKET="+paperReadAPIMount+"/"+paperReadAPISocket)
-		configuration, err := d.paperConfigurationMounts()
-		if err != nil {
-			return err
-		}
-		for _, mount := range configuration {
-			mounts = append(mounts, "--mount", "type=bind,source="+mount.Source+",target="+mount.Target+",readonly")
-		}
 	case "live":
 		restart, memory = "no", "512m"
 	}
@@ -296,34 +289,6 @@ func (d *Deployment) seedWorkspace(ctx context.Context, environment, image strin
 		return err
 	}
 	return nil
-}
-
-// paperConfigurationMounts derives the read-only configuration mounts from the
-// configuration pointer and its candidate, the same way the release path
-// verifies a running container.
-func (d *Deployment) paperConfigurationMounts() ([]deploymentMount, error) {
-	info, err := os.Lstat(d.pointer)
-	if err != nil {
-		return nil, nil
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return nil, fail("paper_configuration_pointer_invalid")
-	}
-	raw, err := deploymentRead(d.pointer, 128*1024)
-	if err != nil {
-		return nil, err
-	}
-	pointer, err := recoveryJSON(raw)
-	candidate := recoveryString(pointer, "candidate")
-	if err != nil || !deploymentCandidatePattern.MatchString(candidate) || !recoverySHA.MatchString(recoveryString(pointer, "request_sha256")) {
-		return nil, fail("paper_configuration_pointer_invalid")
-	}
-	directory := filepath.Join(d.candidates, filepath.FromSlash(candidate))
-	request, err := deploymentRead(filepath.Join(directory, "request.json"), 128*1024)
-	if err != nil || recoveryHash(request) != pointer["request_sha256"] {
-		return nil, fail("paper_configuration_pointer_changed")
-	}
-	return d.configurationMounts(directory)
 }
 
 // waitHealthy waits (two minutes, bounded) until the container reports a

@@ -33,8 +33,7 @@ var recoveryDate = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 var brokerFailurePattern = regexp.MustCompile(`broker simulation-snapshot failed: ([a-z0-9_]+)`)
 var recoveryBrokerCodes = strings.Fields("sdk_unavailable secret_unavailable invalid_context context_required simulation_required simulation_account_unavailable simulation_snapshot_failed simulation_snapshot_invalid broker_snapshot_failed internal_error host_tool_timeout host_tool_failed host_tool_response_invalid broker_timeout broker_unreachable authentication_rejected access_restricted broker_service_error")
 var recoveryPortfolioTimers = []string{"aiql-portfolio-paper-tick.timer"}
-var recoveryLegacyTimers = []string{"aiql-agent-paper-decision-premarket.timer", "aiql-agent-paper-decision-intraday.timer", "aiql-agent-paper-session.timer", "aiql-agent-paper-eod.timer", "aiql-agent-paper-recovery-activate.timer", "aiql-agent-paper-recovery-premarket.timer", "aiql-agent-paper-recovery-session.timer", "aiql-agent-paper-normal-schedule-restore.timer"}
-var recoveryTrialTimers = []string{"aiql-qualified-paper-trial-decision-premarket.timer", "aiql-qualified-paper-trial-decision-intraday.timer", "aiql-qualified-paper-trial-session.timer", "aiql-qualified-paper-trial-eod.timer"}
+var recoveryLegacyTimers = []string{"aiql-agent-paper-decision-premarket.timer", "aiql-agent-paper-decision-intraday.timer", "aiql-agent-paper-session.timer", "aiql-agent-paper-eod.timer", "aiql-agent-paper-recovery-activate.timer", "aiql-agent-paper-recovery-premarket.timer", "aiql-agent-paper-recovery-session.timer", "aiql-agent-paper-normal-schedule-restore.timer", "aiql-qualified-paper-trial-decision-premarket.timer", "aiql-qualified-paper-trial-decision-intraday.timer", "aiql-qualified-paper-trial-session.timer", "aiql-qualified-paper-trial-eod.timer"}
 var recoveryServices = []string{"aiql-agent-paper-decision-premarket.service", "aiql-agent-paper-decision-intraday.service", "aiql-agent-paper-session.service", "aiql-agent-paper-eod.service", "aiql-agent-paper-failure-safety.service", "aiql-portfolio-paper-tick.service", "aiql-portfolio-paper-failure-safety.service", "aiql-qualified-paper-trial-decision-premarket.service", "aiql-qualified-paper-trial-decision-intraday.service", "aiql-qualified-paper-trial-session.service", "aiql-qualified-paper-trial-eod.service", "aiql-qualified-paper-trial-failure-safety.service", "aiql-agent-paper-recovery-activate.service", "aiql-agent-paper-recovery-premarket.service", "aiql-agent-paper-recovery-session.service", "aiql-agent-paper-normal-schedule-restore.service"}
 
 type RecoveryResult map[string]any
@@ -303,25 +302,9 @@ func (r *Recovery) units(ctx context.Context, names []string) (recoveryUnits, er
 }
 func recoveryAllTimers() []string {
 	out := append([]string{}, recoveryPortfolioTimers...)
-	out = append(out, recoveryLegacyTimers...)
-	return append(out, recoveryTrialTimers...)
-}
-func (r *Recovery) trialAbsent() error {
-	paths := []string{filepath.Join(r.paper, "runtime/qualified-single-day-paper-trial-runtime-context.json")}
-	if v := r.cfg.Configuration["runtime_state_dir"]; v != "" {
-		paths = append(paths, filepath.Join(v, "qualified-single-day-paper-trial-runtime-context.json"))
-	}
-	for _, p := range paths {
-		if recoveryExists(p) {
-			return fail("trial_context_present")
-		}
-	}
-	return nil
+	return append(out, recoveryLegacyTimers...)
 }
 func (r *Recovery) paused(ctx context.Context) error {
-	if err := r.trialAbsent(); err != nil {
-		return err
-	}
 	states, err := r.units(ctx, recoveryAllTimers())
 	if err != nil {
 		return err
@@ -357,11 +340,6 @@ func (r *Recovery) enabled(ctx context.Context) error {
 	return nil
 }
 func (r *Recovery) serviceState(ctx context.Context, cash bool) (recoveryUnits, error) {
-	if cash {
-		if err := r.trialAbsent(); err != nil {
-			return nil, err
-		}
-	}
 	states, err := r.units(ctx, recoveryServices)
 	if err != nil {
 		return nil, err

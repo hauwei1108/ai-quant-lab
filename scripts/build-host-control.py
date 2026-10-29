@@ -25,12 +25,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BINARY = "aiql-agent-paper"
 BUILD = "host-control-build.json"
 DAILY_PLAN = "paper-day-plan-3.0.0.yaml"
-TRIAL_PLAN = "qualified-single-day-paper-trial-day-plan-1.0.0.yaml"
 FILES = (BINARY, "market_input_diagnostics.py",
-         "paper_configuration.py", "paper_candidate.py", "historical_market.py",
+         "paper_candidate.py", "historical_market.py",
          "paper_signal_evidence.py", "aiql-watchdog", "aiql-agent-deploy", "aiql-watchdog.service",
          "aiql-watchdog.timer", "aiql-daily-review.service", "aiql-daily-review.timer", "aiql-boot-secrets.service", "aiql-host-broker.service",
-         DAILY_PLAN, TRIAL_PLAN, BUILD, "install-control")
+         DAILY_PLAN, BUILD, "install-control")
 # ELF e_machine of the two Linux architectures a Paper host may have.
 MACHINES = {"amd64": 62, "arm64": 183}
 
@@ -49,9 +48,7 @@ def host_arch() -> str:
     raise ValueError("unsupported host architecture: " + machine)
 
 def source_path(root: Path, name: str) -> Path:
-    if name == "paper_configuration.py":
-        return root / "tools/ops/lib/paper_configuration.py"
-    if name in {DAILY_PLAN, TRIAL_PLAN}:
+    if name == DAILY_PLAN:
         return root / "workspace/automation/definitions" / name
     if name in {BINARY, BUILD}:
         raise ValueError("compiled artifacts have no text source path")

@@ -11,7 +11,7 @@ import (
 // database definitively invalid (deploy_container bind-mounts <paper>/runtime
 // at /var/lib/aiql in the container). While the record exists the Runtime keeps
 // its HEALTHCHECK failing and refuses to open positions itself; the open guard
-// and the Trial guard refuse first, so no Runtime decision or open call is
+// refuses first, so no Runtime decision or open call is
 // spent on an entry that cannot proceed. Close, finalize, poll-risk, Safety and
 // every recovery entry never consult it: an evidence failure may block new
 // risk, never its reduction.

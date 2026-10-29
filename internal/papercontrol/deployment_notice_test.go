@@ -12,7 +12,7 @@ import (
 )
 
 func TestDeploymentFailureNoticeIsIndependentFiniteAndPreservesOutcome(t *testing.T) {
-	for _, action := range []string{"release", "migrate-daily", "switch-paper", "upgrade-paper", "recover-release"} {
+	for _, action := range []string{"release", "migrate-daily", "upgrade-paper", "recover-release"} {
 		for _, journal := range []string{"ok", "nonzero", "timeout"} {
 			t.Run(action+"/"+journal, func(t *testing.T) {
 				calls := 0

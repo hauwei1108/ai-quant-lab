@@ -531,7 +531,7 @@ func TestHistoricalDayProjectsVerifiedActiveTradingSession(t *testing.T) {
 }
 
 // TestNonPortfolioPositionWithholdsStaleMark: a position outside the
-// Portfolio ledger (an Agent or Trial broker poll, a runtime Agent state, a
+// Portfolio ledger (an Agent broker poll, a runtime Agent state, a
 // legacy audit cycle) is priced by its own observation time under the
 // Portfolio mark rule: a fresh observation is shown with its time; a stale,
 // future or uncovered one withholds its unrealized P&L, its mark price and so
