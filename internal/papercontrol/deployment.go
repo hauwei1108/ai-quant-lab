@@ -308,7 +308,15 @@ func (d *Deployment) pending() (recoveryObject, error) {
 	if err != nil {
 		return nil, err
 	}
-	return recoveryJSON(raw)
+	value, err := recoveryJSON(raw)
+	if err != nil {
+		return nil, err
+	}
+	// A binary from before the 07:45 review was retired saved the review timer
+	// state too; no snapshot carries it now, so it is not part of the terminal
+	// a recovery compares against.
+	delete(value, "review_timer")
+	return value, nil
 }
 func (d *Deployment) savePending(value recoveryObject) error {
 	if d.pendingWrite != nil {

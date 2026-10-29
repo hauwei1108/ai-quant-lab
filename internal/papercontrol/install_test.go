@@ -499,9 +499,8 @@ func TestInstallFirstBootSecretsUnitIsEnabledOnceAndDisabledBeforeRemovalOnRollb
 
 // A bundle install enables and starts the infrastructure units it ships. When
 // a later step fails, the units that did not exist before the install have been
-// enabled and started by it: the watchdog timer here is absent before and
-// running by the time the review timer, restored after it, fails to start. The
-// rollback must stop and disable them while their files still exist, remove the
+// enabled and started by it: the watchdog timer here is absent before, and its
+// start leaves it running yet reports a failure. The rollback must stop and disable them while their files still exist, remove the
 // files, and leave nothing of the install behind.
 func TestInstallRollbackStopsTheUnitsThisInstallStarted(t *testing.T) {
 	p := newInstallFixture(t)

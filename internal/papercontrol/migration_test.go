@@ -162,6 +162,36 @@ func TestDeploymentMigrationInterruptionRequiresExplicitGenerationRecovery(t *te
 		})
 	}
 }
+
+// A pending operation saved by a binary from before the 07:45 review was
+// retired carries the review timer state; the new binary still recovers it
+// through the official entry instead of reporting a terminal mismatch.
+func TestDeploymentRecoversPendingSavedWithRetiredReviewTimer(t *testing.T) {
+	p := newDeploymentFixture(t)
+	p.crash = "timer"
+	func() { defer func() { _ = recover() }(); _, _ = p.d.Migrate(context.Background(), "daily-test") }()
+	raw, err := os.ReadFile(p.d.pendingPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := recoveryJSON(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved["review_timer"] = recoveryObject{"UnitFileState": "enabled", "ActiveState": "active"}
+	if err = os.WriteFile(p.d.pendingPath, recoveryCanonical(saved), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.d.Migrate(context.Background(), "daily-test"); err == nil || !recoveryExists(p.d.gate) {
+		t.Fatal("interrupted operation replayed", err)
+	}
+	p.d.processStopped = func(recoveryObject) (bool, error) { return true, nil }
+	result, err := p.d.RecoverRelease(context.Background(), recoveryString(p.metadata, "image_digest"))
+	if err != nil || result["original_restored"] != true || recoveryExists(p.d.pendingPath) {
+		t.Fatal(result, err)
+	}
+	p.assertNoRisk(t)
+}
 func TestDeploymentPendingMigrationRejectsDifferentTarget(t *testing.T) {
 	p := newDeploymentFixture(t)
 	p.crash = "timer"
