@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
 
 type Deployment struct {
@@ -313,6 +315,16 @@ func (d *Deployment) pending() (recoveryObject, error) {
 	// state too; no snapshot carries it now, so it is not part of the terminal
 	// a recovery compares against.
 	delete(value, "review_timer")
+	// A binary from before the 08:15 worker was renamed snapshotted the unit
+	// files without the signal service; that service did not exist then, so
+	// its saved state is "absent".
+	for _, key := range []string{"unit_files", "installed_units"} {
+		if units := recoveryMap(value[key]); len(units) > 0 {
+			if _, known := units[paperday.SignalUnit+".service"]; !known {
+				units[paperday.SignalUnit+".service"] = nil
+			}
+		}
+	}
 	return value, nil
 }
 func (d *Deployment) savePending(value recoveryObject) error {

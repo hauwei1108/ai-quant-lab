@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
 
 func TestDeploymentMigrationRequestAnyClockAndExplicitRepair(t *testing.T) {
@@ -160,6 +162,51 @@ func TestDeploymentMigrationInterruptionRequiresExplicitGenerationRecovery(t *te
 			}
 			p.assertNoRisk(t)
 		})
+	}
+}
+
+// A pending operation saved by a binary from before the 08:15 worker was
+// renamed has no signal service in its unit snapshot; the new binary still
+// recovers it through the official entry.
+func TestDeploymentRecoversPendingSavedWithoutTheSignalUnit(t *testing.T) {
+	p := newDeploymentFixture(t)
+	// The old binary's Host has no signal service on disk.
+	if err := os.Remove(filepath.Join(p.d.systemd, paperday.SignalUnit+".service")); err != nil {
+		t.Fatal(err)
+	}
+	p.oldUnits, _ = p.d.unitFiles()
+	p.crash = "timer"
+	func() { defer func() { _ = recover() }(); _, _ = p.d.Migrate(context.Background(), "daily-test") }()
+	raw, err := os.ReadFile(p.d.pendingPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := recoveryJSON(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed := 0
+	for _, key := range []string{"unit_files", "installed_units"} {
+		if units := recoveryMap(saved[key]); len(units) > 0 {
+			if _, ok := units[paperday.SignalUnit+".service"]; ok {
+				delete(units, paperday.SignalUnit+".service")
+				removed++
+			}
+		}
+	}
+	if removed == 0 {
+		t.Fatal("fixture pending has no unit snapshot")
+	}
+	if err = os.WriteFile(p.d.pendingPath, recoveryCanonical(saved), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.d.Migrate(context.Background(), "daily-test"); err == nil || !recoveryExists(p.d.gate) {
+		t.Fatal("interrupted operation replayed", err)
+	}
+	p.d.processStopped = func(recoveryObject) (bool, error) { return true, nil }
+	result, err := p.d.RecoverRelease(context.Background(), recoveryString(p.metadata, "image_digest"))
+	if err != nil || result["original_restored"] != true || recoveryExists(p.d.pendingPath) {
+		t.Fatal(result, err)
 	}
 }
 

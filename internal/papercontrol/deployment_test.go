@@ -122,6 +122,9 @@ func (p *deploymentFixture) applyPaper(d *Deployment, _ context.Context, image s
 		changes["aiql-portfolio-paper-tick.service"] = UnitReplacement{Content: []byte("[Service]\nExecStart=new-go-control\n"), Mode: os.FileMode(mode)}
 	} else {
 		for name, value := range p.oldUnits {
+			if value == nil {
+				continue
+			}
 			raw, _ := base64.StdEncoding.DecodeString(recoveryString(recoveryMap(value), "content_base64"))
 			mode, _ := recoveryInt(recoveryMap(value)["mode"])
 			changes[name] = UnitReplacement{Content: raw, Mode: os.FileMode(mode)}
@@ -139,6 +142,9 @@ func (p *deploymentFixture) applyPaper(d *Deployment, _ context.Context, image s
 		_ = repairWrite(filepath.Join(p.d.systemd, "aiql-portfolio-paper-tick.service"), []byte("[Service]\nExecStart=new-go-control\n"))
 	} else {
 		for name, value := range p.oldUnits {
+			if value == nil {
+				continue
+			}
 			raw, _ := base64.StdEncoding.DecodeString(recoveryString(recoveryMap(value), "content_base64"))
 			_ = repairWrite(filepath.Join(p.d.systemd, name), raw)
 		}

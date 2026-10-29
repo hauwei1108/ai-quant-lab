@@ -71,7 +71,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			"validate-proposal": true, "accept-decision": true, "notification": true,
 			"selection-source": true, "restore-decision": true, "market-roots": true, "accept-selection": true, "ensure-decision": true,
 			"roster-preview": true, "roster-check": true, "rehearse-selection": true, "rehearse-active-selection": true, "rehearse-offsession-selection": true,
-			"status": true, "timeline": true, "trade-report": true, "replay-entry": true, "rehearse-control": true, "activate": true, "session": true, "eod-safety": true,
+			"status": true, "timeline": true, "trade-report": true, "replay-entry": true, "rehearse-control": true, "activate": true, "eod-safety": true,
 		}
 		dispatchCommand = arguments[1]
 		if !actions[dispatchCommand] {
