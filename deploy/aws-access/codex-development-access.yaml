@@ -69,7 +69,7 @@ Resources:
             Resource: "*"
             Condition:
               StringNotEquals:
-                kms:ViaService: !Sub ec2.${AWS::Region}.amazonaws.com
+                kms:ViaService: !Sub ec2.${AWS::Region}.${AWS::URLSuffix}
           - Sid: Floor1DenyHostControl
             Effect: Deny
             Action:
