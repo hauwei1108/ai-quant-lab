@@ -69,3 +69,32 @@ func TestOpenRefusesNewRiskWhileTheEvidenceIsRecordedInvalid(t *testing.T) {
 		}
 	})
 }
+
+// An offset exit by order adds an account contract, so a recorded evidence
+// failure turns it back into the virtual pair close.
+func TestOffsetExitByOrderNeedsVerifiedEvidence(t *testing.T) {
+	f := newLifecycleFixture(t, agentpaperexecution.Buy)
+	program, err := loadPortfolioConfig(f.config, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !portfolioOffsetExitByOrder(context.Background(), program, f.config.DBPath) {
+		t.Fatal("a verified chain refused the offset exit")
+	}
+	if err = opsruntime.InvalidateChainMark(f.config.DBPath, "fixture: event chain row 3 rewritten"); err != nil {
+		t.Fatal(err)
+	}
+	if portfolioOffsetExitByOrder(context.Background(), program, f.config.DBPath) {
+		t.Fatal("an invalid chain allowed an offset exit by order")
+	}
+	reducing, err := loadPortfolioConfig(f.config, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(opsruntime.ChainInvalidPath(f.config.DBPath)); err != nil {
+		t.Fatal(err)
+	}
+	if portfolioOffsetExitByOrder(context.Background(), reducing, f.config.DBPath) {
+		t.Fatal("the risk-reducing scope allowed an offset exit by order")
+	}
+}

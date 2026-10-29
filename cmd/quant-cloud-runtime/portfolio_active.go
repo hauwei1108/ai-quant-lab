@@ -374,10 +374,7 @@ func pollPortfolioRiskWithBroker(ctx context.Context, config portfolioActiveConf
 			return nil, err
 		}
 	}
-	// Owner decision 2026-10-29: a stopped offset lot leaves alone and its
-	// partners keep holding. Only the active program may add the account
-	// contract that this needs; the risk-reducing scope closes pairs together.
-	result, err := runtime.PollRisk(ctx, agentpaperexecution.PortfolioRiskPoll{Session: session, TradingDate: config.TradingDate, Calendar: &calendar, CloseByPosition: closes, OffsetExitByOrder: !program.RiskReducingOnly()})
+	result, err := runtime.PollRisk(ctx, agentpaperexecution.PortfolioRiskPoll{Session: session, TradingDate: config.TradingDate, Calendar: &calendar, CloseByPosition: closes, OffsetExitByOrder: portfolioOffsetExitByOrder(ctx, program, config.DBPath)})
 	if err != nil {
 		return nil, err
 	}
@@ -721,3 +718,11 @@ func activePortfolioError(err error) error {
 }
 
 func portfolioTaipei() *time.Location { return time.FixedZone("Asia/Taipei", 8*60*60) }
+
+// portfolioOffsetExitByOrder decides whether a stopped offset lot may leave by
+// its own order (Owner decision 2026-10-29). That order adds an account
+// contract, so it needs what new risk needs: the active program and an event
+// chain verified now. Otherwise the pair closes together virtually.
+func portfolioOffsetExitByOrder(ctx context.Context, program agentpaperexecution.PortfolioProgramContext, db string) bool {
+	return !program.RiskReducingOnly() && opsruntime.RequireVerifiedEvidence(ctx, db) == nil
+}
