@@ -274,13 +274,6 @@ func (r *Recovery) repairPlan(body recoveryObject, sourceContextRaw []byte) (rep
 	if entry["authority"] == nil || !recoveryEqual(entry["authority"], oldEntry["authority"]) {
 		return result, fail("repair_authority_changed")
 	}
-	selector, err := repairRead(filepath.Join(r.cfg.Root, "paper-selector/current.json"))
-	if err != nil {
-		return result, err
-	}
-	if recoveryMap(meta["selector"])["sha256"] != recoveryHash(selector) {
-		return result, fail("repair_selector_changed")
-	}
 	for _, k := range []string{"context_reference", "portfolio_program_reference"} {
 		ref := recoveryMap(meta[k])
 		if !recoveryEqual(byPath[recoveryString(ref, "path")], ref) {

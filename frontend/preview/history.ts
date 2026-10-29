@@ -199,7 +199,7 @@ export function selectionFor(date: string, outcome: Outcome): SelectionSummary |
   const direction = outcome.kind === "trade" ? (outcome.side === 1 ? "Bull" : "Bear") : directions[between(next, 0, 2)];
   const volatility = (["Low", "Normal", "High"] as const)[between(next, 0, 2)];
   return {
-    source: insufficient ? "fallback" : "ai", selector_sha256: "a".repeat(64), selector_version: "2.0.0", operational_release_id: "fixture-release",
+    source: insufficient ? "fallback" : "ai", operational_release_id: "fixture-release",
     proposal_action: enter ? "select" : "cash", candidate_strategy_id: enter ? strategies.day.id : null, candidate_strategy_version: enter ? strategies.day.version : null,
     rationale: enter ? `合成情境：${direction} 與 ${volatility} 符合凍結候選的硬條件。` : insufficient ? "合成情境：參考資料暖機不足，依規則空手。" : "合成情境：目前市場狀態沒有符合硬條件的策略。",
     fallback_reason: insufficient ? "reference_warmup" : null, cash_only_reason: insufficient ? "reference_data_insufficient" : null,

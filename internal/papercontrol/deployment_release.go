@@ -10,7 +10,7 @@ import (
 
 // Release keeps the existing image-only entrypoint bounded by the current
 // approved Context. New daily images require one explicit, scope-equal prepared
-// candidate; Trial changes continue through their candidate/switch contract.
+// candidate.
 func (d *Deployment) Release(ctx context.Context, image string) (DeploymentResult, error) {
 	if !recoveryImage.MatchString(image) {
 		return nil, fail("paper_image_invalid")
@@ -39,11 +39,7 @@ func (d *Deployment) Release(ctx context.Context, image string) (DeploymentResul
 	}
 	contexts := recoveryMap(before["contexts"])
 	daily := contexts[filepath.Join(d.runtime, deploymentContexts[0])] != nil
-	trial := contexts[filepath.Join(d.runtime, deploymentContexts[1])] != nil
-	if before["image"] != image && (daily || trial) {
-		if trial {
-			return nil, fail("paper_trial_candidate_required")
-		}
+	if before["image"] != image && daily {
 		binding, _, err := d.recovery.bindings(ctx)
 		if err != nil {
 			return nil, err
@@ -58,7 +54,7 @@ func (d *Deployment) Release(ctx context.Context, image string) (DeploymentResul
 		}
 		return d.Migrate(ctx, request)
 	}
-	if !daily && !trial && before["paper_was_active"] == true {
+	if !daily && before["paper_was_active"] == true {
 		return nil, fail("paper_context_required")
 	}
 	gate, err := d.recovery.gateObservation()

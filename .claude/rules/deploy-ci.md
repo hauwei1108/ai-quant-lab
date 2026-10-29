@@ -22,12 +22,12 @@ paths:
 
 - GitHub Actions 只做驗證：`repo-guard`、`paper-switch-check`（Paper Day Check）、`dashboard-check`、`paper-validation` 與 `threads-research`。`repo-guard` 的 `image-build` job 在映像建置輸入改變時以 `docker buildx build --platform linux/amd64 --target runtime` 建置 Runtime 映像，不 push、不登入任何 registry。不得新增可部署、可取得雲端憑證或可遠端控制 Paper 主機的 workflow。`.claude/hooks/guard.py` 的 `WORKFLOWS` 表分類每個 workflow 檔，新增檔要先在那裡分類。
 - 為節省 Actions 分鐘數：`repo-guard`、`paper-switch-check`、`dashboard-check` 的 `push` 只在 `main` 觸發，分支改由 `pull_request` 檢查；同一 PR 的新 push 取消舊的執行，`main` 每個 commit 保留自己的執行。`paper-switch-check` 在 push／pull_request 時不重跑 `go-check` 已涵蓋的 Go test 與 vet。
-- Workflow 不得取得或傳遞交易秘密或專用 OpenAI key；這些秘密只在主機依 `rules/security.md` 注入。
+- Workflow 不得取得或傳遞交易秘密；這些秘密只在主機依 `rules/security.md` 注入。
 - 改到 Host 控制面（`internal/papercontrol`、`cmd/quant-paper-control`、`deploy/host`）或其他 Paper 控制路徑時，回報完成前執行 `safety-reviewer`；其他 workflow 修改靠測試與 `repo-guard`。
 - 腳本與 workflow 不得使用 `claude -p --bare`，因為它會跳過 hook 與 `CLAUDE.md`。
 
 ## 映像與開發治理分離
 
 - `.dockerignore` 排除 `.claude`；Dockerfile 不得 COPY `CLAUDE.md` 或 `.claude`。Runtime 不得依賴開發治理文字。`tests/harness/test_image_separation.py` 會檢查這一點。
-- Dockerfile 建置階段在 `COPY . .` 之後執行的 Python 測試只能讀取建置 context 內的檔案（Repository 扣掉 `.dockerignore`），不得讀取 `.claude/`；`tools/ops/lib/trial_qa.py` 在 Runtime 映像內執行的 Python 測試只能讀取 Runtime 階段 COPY 進去的檔案。Host 控制面（`internal/papercontrol`）不在映像內，它的候選隔離由 `go test ./internal/papercontrol` 證明。
+- Dockerfile 建置階段在 `COPY . .` 之後執行的 Python 測試只能讀取建置 context 內的檔案（Repository 扣掉 `.dockerignore`），不得讀取 `.claude/`。Host 控制面（`internal/papercontrol`）不在映像內，它的候選隔離由 `go test ./internal/papercontrol` 證明。
 - `scripts/release-scope.py` 把 `.claude/` 與 `CLAUDE.md` 歸為 `documentation_or_test`；不得改回或引入 `.agents/`。

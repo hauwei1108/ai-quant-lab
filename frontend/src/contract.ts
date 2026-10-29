@@ -258,7 +258,6 @@ function selectionSummary(value: unknown, location: string): void {
   const result = record(value, location);
   for (const key of [
     "source",
-    "selector_sha256",
     "operational_release_id",
     "proposal_action",
     "rationale",
@@ -267,7 +266,6 @@ function selectionSummary(value: unknown, location: string): void {
     stringValue(required(result, key, location), location + "." + key);
   }
   for (const key of [
-    "selector_version",
     "candidate_strategy_id",
     "candidate_strategy_version",
     "fallback_reason",

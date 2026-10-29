@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 )
@@ -38,88 +37,9 @@ func (d *Deployment) ActivateDaily(ctx context.Context, release, option string) 
 	}
 	return d.Migrate(ctx, request)
 }
-func (d *Deployment) UpdateSelector(ctx context.Context, encoded string) (DeploymentResult, error) {
-	if len(encoded) < 1 || len(encoded) > 44000 || !recoveryEncoded.MatchString(encoded) {
-		return nil, fail("paper_selector_request_invalid")
-	}
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
-	if err != nil || len(raw) > 32768 {
-		return nil, fail("paper_selector_request_invalid")
-	}
-	if _, err = recoveryJSON(raw); err != nil {
-		return nil, fail("paper_selector_request_invalid")
-	}
-	unlock, err := d.lock(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
-	if err = d.selectorWindow(); err != nil {
-		return nil, err
-	}
-	if err = d.noPendingControl(); err != nil {
-		return nil, err
-	}
-	if err = d.canonicalize(); err != nil {
-		return nil, err
-	}
-	path := filepath.Join(d.runtime, "selector.pending.json")
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return nil, fail("paper_selector_pending_busy")
-	}
-	defer func() { _ = os.Chmod(path, 0600); _ = os.Remove(path) }()
-	_, err = file.Write(raw)
-	if err == nil {
-		err = file.Sync()
-	}
-	if err == nil && runtime.GOOS != "windows" && os.Geteuid() == 0 {
-		err = file.Chown(0, 10001)
-	}
-	if err == nil {
-		err = file.Chmod(0440)
-	}
-	closeErr := file.Close()
-	if err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return nil, fail("paper_selector_stage_failed")
-	}
-	result, err := d.object(ctx, []string{"docker", "exec", d.cfg.Paper, "/opt/aiql/bin/entrypoint", "quant-cloud-runtime", "paper-day", "selector-config", "--db", "/var/lib/aiql/runtime.sqlite3", "--selector-file", "/var/lib/aiql/selector.pending.json"}, nil, "paper_selector_rejected", false)
-	if err != nil {
-		return nil, err
-	}
-	if result["status"] != "validated" || result["version"] != "2.0.0" || result["sha256"] != recoveryHash(raw) || result["live_effect"] != "none" {
-		return nil, fail("paper_selector_validation_invalid")
-	}
-	current, err := deploymentRead(path, 32768)
-	if err != nil || recoveryHash(current) != recoveryHash(raw) {
-		return nil, fail("paper_selector_stage_changed")
-	}
-	if err = d.selectorWindow(); err != nil {
-		return nil, err
-	}
-	if err = d.write(d.selector, current); err != nil {
-		return nil, err
-	}
-	return DeploymentResult{"status": "validated", "version": result["version"], "sha256": result["sha256"], "live_effect": "none"}, nil
-}
-
-// selectorWindow keeps selector data changes out of the day session: the
-// premarket decision reads the selector, so it may only change before 08:15 or
-// after the session. Daily migrations no longer carry this window (see
-// workspace/decisions/2026-10-29-paper-migration-window-removed.md).
-func (d *Deployment) selectorWindow() error {
-	clock := d.recovery.now().Format("15:04")
-	if !(clock < "08:15" || clock > "13:59") {
-		return fail("paper_selector_window_invalid")
-	}
-	return nil
-}
 
 // SelectStrategy preserves the existing bounded daily selection-source
-// contract. It does not switch to a Trial context or select a strategy itself.
+// contract. It does not select a strategy itself.
 func (d *Deployment) SelectStrategy(ctx context.Context, encoded string) (DeploymentResult, error) {
 	if len(encoded) < 1 || len(encoded) > 2800 || !recoveryEncoded.MatchString(encoded) {
 		return nil, fail("paper_selection_request_invalid")

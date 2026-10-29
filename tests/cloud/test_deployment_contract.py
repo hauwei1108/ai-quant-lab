@@ -145,9 +145,6 @@ class CloudDeploymentContractTest(unittest.TestCase):
                 self.assertIn(wheel_platform, line)
             self.assertEqual(sum("shioaji-1.7.7-cp37-abi3-" in line for line in lines), 1, arch)
             self.assertEqual(sum("PyYAML-6.0.2-cp3" in line for line in lines), 5, arch)
-        # Codex native binaries are resolved for the target CPU, never pinned to one.
-        self.assertIn("codex-linux-x64", self.dockerfile)
-        self.assertIn("codex-linux-arm64", self.dockerfile)
         self.assertIn("--only-binary=:all: --no-index --find-links=/wheelhouse", self.dockerfile)
         self.assertIn("quant-host-tool", self.dockerfile)
         self.assertIn("sed -i 's/\\r$//'", self.dockerfile)
@@ -193,16 +190,14 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("COPY --chown=aiql:aiql tools", dashboard)
         self.assertNotIn("codex", dashboard)
 
-    def test_runtime_excludes_node_and_preserves_official_codex_resources(self) -> None:
+    def test_runtime_excludes_node_and_the_retired_codex(self) -> None:
         runtime = self.dockerfile.split("FROM runtime-python-base AS runtime\n", 1)[1]
         self.assertNotIn("node_modules", runtime)
         self.assertNotIn("/usr/local/bin/node", runtime)
         self.assertIn("! command -v node", runtime)
-        self.assertIn("COPY --from=codex-deps /out/codex/ /opt/codex/", runtime)
-        self.assertIn("codex --version && codex-responses-api-proxy --help", runtime)
-        for asset in ("bin/codex-code-mode-host", "codex-resources/bwrap", "codex-resources/zsh/bin/zsh", "codex-path/rg"):
-            self.assertIn("test -x /out/codex/" + asset, self.dockerfile)
-        self.assertIn("test -f /out/codex/codex-package.json", self.dockerfile)
+        # The Codex worker and its OpenAI proxy were retired with the Trial.
+        self.assertNotIn("codex", self.dockerfile.lower())
+        self.assertNotIn("openai", self.dockerfile.lower())
 
 
     def test_aws_deployment_stays_retired(self) -> None:
@@ -254,14 +249,14 @@ class CloudDeploymentContractTest(unittest.TestCase):
         allowed = [line.strip()[2:] for line in template[start:end].splitlines()[1:]]
         self.assertEqual(allowed, ["status", "recovery-status", "timeline", "verify-runtime", "run-tool",
                                    "deactivate", "safe-close", "heal", "acknowledge-alerts", "prepare-daily",
-                                   "migrate-daily", "release", "update-selector", "review-enable", "resume-strategy",
+                                   "migrate-daily", "release", "review-enable", "resume-strategy",
                                    "build-release", "install-control", "upgrade-paired", "upgrade-paired-recover"])
         # SSM compiles allowedPattern as a Go regexp, which rejects repeat counts over 1000.
         self.assertIn('allowedPattern: "^[A-Za-z0-9_.:/=-]*$"', template)
         self.assertIsNone(re.search(r"allowedPattern: [^\n]*\{\d*,?\d{4,}\}", template))
         self.assertIn("exec /usr/local/bin/aiql-agent-paper", template)
         # Acknowledging every pending alert at once would hide anomalies from the Owner: one named file only.
-        self.assertIn("|update-selector|acknowledge-alerts|review-enable) test -n \"$argument\" || { echo argument_required", template)
+        self.assertIn("|acknowledge-alerts|review-enable) test -n \"$argument\" || { echo argument_required", template)
         # Builds and control installs go through one fixed script, which builds only commits on
         # origin/main, installs only the bundles it built and never touches secrets.
         self.assertIn('build-release|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument"', template)
@@ -489,10 +484,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
 
     def test_agent_paper_has_bounded_release_gated_control_actions(self) -> None:
         execute = (ROOT / "internal/papercontrol/execute.go").read_text(encoding="utf-8")
-        for command in ("status", "recovery-status", "rehearse", "portfolio-rehearse", "trial-deactivate", "deactivate",
+        for command in ("status", "recovery-status", "rehearse", "portfolio-rehearse", "deactivate",
                         "safe-close", "replay-entry", "recovery-order", "recover-release"):
             self.assertRegex(execute, r'case [^\n]*"%s"' % re.escape(command))
-        for retired in ("prepare-release", "agent-paper-activate", "rehearse-premarket-input", "rehearse-intraday-input"):
+        for retired in ("prepare-release", "agent-paper-activate", "rehearse-premarket-input", "rehearse-intraday-input", "trial-deactivate", "switch-paper", "trial-run-session"):
             self.assertNotIn('"%s"' % retired, execute)
         portfolio = (ROOT / 'internal/papercontrol/capability_portfolio.go').read_text(encoding='utf-8')
         for guard in ('"paper-portfolio", "rehearse-open"','"--initialize-if-missing"','value["broker_order_created"] != false','value["transaction_authority"] != false','value["pending_order"] != false'):

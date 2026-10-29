@@ -183,9 +183,10 @@ class HostControlBundleTests(unittest.TestCase):
         self.assertIn('"bundle_sha256": c.cfg.Configuration["CONTROL_BUNDLE_SHA256"]', status)
 
     def test_plan_bytes_have_one_repository_source(self):
-        for name in (bundle.DAILY_PLAN, bundle.TRIAL_PLAN):
-            self.assertEqual(bundle.source_path(ROOT, name), ROOT / "workspace/automation/definitions" / name)
-            self.assertFalse((ROOT / "deploy/host" / name).exists())
+        name = bundle.DAILY_PLAN
+        self.assertEqual(bundle.source_path(ROOT, name), ROOT / "workspace/automation/definitions" / name)
+        self.assertFalse((ROOT / "deploy/host" / name).exists())
+        self.assertFalse(hasattr(bundle, "TRIAL_PLAN"))
 
 
     def test_review_remains_read_only_and_normal_build_never_deploys(self):

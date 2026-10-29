@@ -4,43 +4,24 @@ import (
 	"context"
 	"encoding/base64"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
-func TestDeploymentPublicSelectorControlsPreserveBoundedContract(t *testing.T) {
+func TestDeploymentPublicSelectionControlPreservesBoundedContract(t *testing.T) {
 	p := newDeploymentFixture(t)
 	base := p.f.override
 	p.f.override = func(c Command) (CommandResult, bool) {
-		if strings.Contains(strings.Join(c.Args, " "), "selector-config") {
-			raw, _ := os.ReadFile(filepath.Join(p.d.runtime, "selector.pending.json"))
-			return recoveryTestObject(recoveryObject{"status": "validated", "version": "2.0.0", "sha256": recoveryHash(raw), "live_effect": "none", "private": "PRIVATE"}), true
-		}
 		if strings.Contains(strings.Join(c.Args, " "), "selection-source") {
 			return recoveryTestObject(recoveryObject{"status": "selection_requested", "trading_date": "2026-10-02", "idempotent_replay": false, "live_effect": "none", "private": "PRIVATE"}), true
 		}
 		return base(c)
 	}
-	raw := []byte(`{"version":"2.0.0","paper_selector_schema_version":1}`)
-	result, err := p.d.UpdateSelector(context.Background(), base64.RawURLEncoding.EncodeToString(raw))
-	if err != nil || result["sha256"] != recoveryHash(raw) || result["private"] != nil {
-		t.Fatal(result, err)
-	}
-	actual, _ := os.ReadFile(p.d.selector)
-	if string(actual) != string(raw) || recoveryExists(filepath.Join(p.d.runtime, "selector.pending.json")) {
-		t.Fatal("selector did not publish cleanly")
-	}
 	for _, source := range []recoveryObject{{"selection_mode": "ai", "strategy_id": "", "strategy_version": "", "trial_date": "2026-10-02"}, {"selection_mode": "manual", "strategy_id": "cash", "strategy_version": "", "trial_date": "2026-10-02"}, {"selection_mode": "manual", "strategy_id": "approved", "strategy_version": "1.2.3", "trial_date": "2026-10-02"}} {
-		result, err = p.d.SelectStrategy(context.Background(), base64.RawURLEncoding.EncodeToString(recoveryCanonical(source)))
+		result, err := p.d.SelectStrategy(context.Background(), base64.RawURLEncoding.EncodeToString(recoveryCanonical(source)))
 		if err != nil || result["status"] != "selection_requested" || result["private"] != nil {
 			t.Fatal(result, err)
 		}
-	}
-	p.f.now = time.Date(2026, 10, 1, 10, 0, 0, 0, p.f.now.Location())
-	if _, err = p.d.UpdateSelector(context.Background(), base64.RawURLEncoding.EncodeToString(raw)); err == nil {
-		t.Fatal("intraday selector mutation allowed")
 	}
 	p.f.assertNoToggle()
 }

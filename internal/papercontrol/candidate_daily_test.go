@@ -154,11 +154,7 @@ func writeDailyCandidate(t *testing.T, directory, release, image string, rehears
 		refs[name] = recoveryObject{"path": "workspace/automation/runtime-control/" + name, "sha256": recoveryHash(files[name])}
 		artifacts = append(artifacts, refs[name])
 	}
-	selector := []byte(`{"paper_selector_schema_version":1,"version":"2.0.0"}` + "\n")
-	if err := os.WriteFile(filepath.Join(directory, "selector.json"), selector, 0o640); err != nil {
-		t.Fatal(err)
-	}
-	metadata := recoveryObject{"portfolio_candidate_schema_version": 2, "release_id": release, "image_digest": image, "starts_on": "2026-10-26", "context_reference": refs[names[0]], "portfolio_program_reference": refs[names[1]], "portfolio_program": recoveryObject{"strategy_contexts": []any{recoveryObject{"strategy_id": "a"}, recoveryObject{"strategy_id": "b"}}}, "strategy_context_references": []any{}, "manifest_path": "workspace/automation/runtime-control/" + names[2], "entry_path": "workspace/automation/runtime-control/" + names[4], "artifacts": artifacts, "selector": recoveryObject{"path": "selector.json", "sha256": recoveryHash(selector)}, "roster": recoveryObject{"strategies": []any{}}, "rejected": []any{}, "paper_changed": false, "live_effect": "none", "selection_rehearsal": nil}
+	metadata := recoveryObject{"portfolio_candidate_schema_version": 2, "release_id": release, "image_digest": image, "starts_on": "2026-10-26", "context_reference": refs[names[0]], "portfolio_program_reference": refs[names[1]], "portfolio_program": recoveryObject{"strategy_contexts": []any{recoveryObject{"strategy_id": "a"}, recoveryObject{"strategy_id": "b"}}}, "strategy_context_references": []any{}, "manifest_path": "workspace/automation/runtime-control/" + names[2], "entry_path": "workspace/automation/runtime-control/" + names[4], "artifacts": artifacts, "roster": recoveryObject{"strategies": []any{}}, "rejected": []any{}, "paper_changed": false, "live_effect": "none", "selection_rehearsal": nil}
 	if rehearsal != nil {
 		metadata["selection_rehearsal"] = rehearsal
 	}
@@ -229,7 +225,7 @@ func TestPrepareDailyMaterializesTheCandidateInAnIsolatedContainerAndFreezesIt(t
 		t.Fatalf("helper cleanup: %v", f.calls)
 	}
 	// Every file 0440 and every directory 0550, root with the Runtime group.
-	for _, name := range []string{"prepared.json", "selector.json", "prepare-output.json", "runtime-control/contexts/daily-r7.json"} {
+	for _, name := range []string{"prepared.json", "prepare-output.json", "runtime-control/contexts/daily-r7.json"} {
 		if info, err := os.Lstat(filepath.Join(directory, filepath.FromSlash(name))); err != nil || info.Mode().Perm() != 0o440 {
 			t.Fatalf("%s: %v %v", name, info, err)
 		}

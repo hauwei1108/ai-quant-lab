@@ -6,12 +6,9 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
-import importlib.util
 import json
-import math
 import os
 import re
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -58,9 +55,7 @@ from tools.common.provenance import (
     digest_matches as common_digest_matches,
     parse_artifact_reference,
 )
-from tools.ops.lib.paper_trial_queue import PaperTrialQueueError, next_trial, prepare_trial_context, prepare_trial_rehearsal_context
 from tools.ops.lib.provisional_paper import ProvisionalPaperError, assess_provisional_admission
-from tools.ops.lib.trial_qa import TrialQAError, TRIAL_CRITERIA, run_isolated_tests, validate_native_receipt
 
 DEFAULT_DB = ROOT / "workspace" / "runtime" / "ai-quant-lab.sqlite3"
 MIGRATIONS_ROOT = ROOT / "tools" / "ops" / "migrations"
@@ -1507,9 +1502,7 @@ def validate_qa_plan_artifact(
         isinstance(artifact_control_plane, dict)
         and artifact_control_plane.get("kind") == "qualified_single_day_paper_trial"
     ):
-        return validate_trial_qa_plan_artifact(
-            artifact, path, artifact_hash, expected_release_id=expected_release_id
-        )
+        raise CliError(4, "paper_trial_retired", "單日試跑已退役，不能再驗證試跑QA Plan")
     source_path, source, source_hash = qa_reference(
         artifact.get("source_plan"), "Operational QA Plan來源"
     )
@@ -1798,107 +1791,6 @@ def validate_qa_plan_artifact(
     return artifact, path, artifact_hash
 
 
-def validate_trial_qa_plan_artifact(
-    artifact: dict[str, Any], path: Path, artifact_hash: str, *, expected_release_id: str | None,
-) -> tuple[dict[str, Any], Path, str]:
-    source_path, source, source_hash = qa_reference(artifact.get("source_plan"), "Trial QA Plan來源")
-    release = source.get("release") if isinstance(source.get("release"), dict) else {}
-    independence = source.get("independence") if isinstance(source.get("independence"), dict) else {}
-    manifest_path, manifest, manifest_hash = qa_reference(artifact.get("release_manifest"), "Trial QA Release Manifest")
-    required_bindings = {"queue_contract", "trial_definition", "trial_day_plan", "trial_risk_policy"}
-    source_bindings = source.get("bindings") if isinstance(source.get("bindings"), dict) else {}
-    manifest_bindings = {
-        (item.get("path"), item.get("sha256"))
-        for item in manifest.get("bindings", []) if isinstance(item, dict)
-    }
-    bindings_valid = set(source_bindings) == required_bindings and artifact.get("bindings") == source_bindings
-    if bindings_valid:
-        for reference in source_bindings.values():
-            try:
-                binding_path, _, binding_hash = qa_reference(reference, "Trial QA Binding")
-                normalized = {"path": relative_repo_path(binding_path), "sha256": binding_hash}
-                if reference != normalized or (normalized["path"], normalized["sha256"]) not in manifest_bindings:
-                    bindings_valid = False
-                    break
-            except CliError:
-                bindings_valid = False
-                break
-    layers = source.get("layers") if isinstance(source.get("layers"), dict) else {}
-    required_layers = {"requirements_and_contract", "cli_and_database", "offline_replay", "formal_automation_runtime_smoke", "failure_injection_and_alerting", "accelerated_e2e", "real_market_canary"}
-    scenarios = source.get("scenarios") if isinstance(source.get("scenarios"), list) else []
-    scenario_ids: set[str] = set()
-    layers_seen: set[str] = set()
-    scenarios_valid = bool(scenarios)
-    for scenario in scenarios:
-        prohibited = scenario.get("prohibited_effects") if isinstance(scenario, dict) else []
-        if (
-            not isinstance(scenario, dict)
-            or not isinstance(scenario.get("scenario_id"), str)
-            or not scenario["scenario_id"].strip()
-            or scenario["scenario_id"] in scenario_ids
-            or scenario.get("layer") not in required_layers
-            or scenario.get("required") is not True
-            or scenario.get("status") != "planned"
-            or scenario.get("sessions") != ["day"]
-            or not isinstance(scenario.get("execution_environment"), str)
-            or not scenario["execution_environment"].strip()
-            or not isinstance(scenario.get("expected_result"), str)
-            or not scenario["expected_result"].strip()
-            or not {"investment_decision", "market", "portfolio", "risk", "broker", "simulation", "live"}.issubset(set(prohibited))
-        ):
-            scenarios_valid = False
-            break
-        scenario_ids.add(scenario["scenario_id"])
-        layers_seen.add(scenario["layer"])
-    try:
-        frozen_at = parse_time(str(artifact.get("frozen_at", "")), "Trial QA Plan凍結時間")
-        created_at = parse_time(str(source.get("created_at", "")), "Trial QA Plan建立時間")
-        scope_path, _, scope_hash = qa_reference(source.get("scope"), "Trial QA Scope")
-    except CliError:
-        frozen_at = created_at = None
-        scope_path, scope_hash = None, None
-    source_authority = source.get("authority") if isinstance(source.get("authority"), dict) else {}
-    expected_id = f"operational-qa-plan-{source_hash[:20]}"
-    valid = (
-        artifact.get("operational_qa_plan_artifact_schema_version") == 1
-        and artifact.get("qa_plan_artifact_id") == expected_id
-        and path.name == f"{expected_id}.json"
-        and artifact.get("qa_plan_id") == source.get("qa_plan_id")
-        and artifact.get("status") == "frozen"
-        and source.get("operational_qa_test_plan_schema_version") == 1
-        and source.get("status") == "frozen"
-        and source.get("owner") == "Operational QA Agent"
-        and source.get("control_plane") == {"kind": "qualified_single_day_paper_trial"}
-        and artifact.get("control_plane") == source.get("control_plane")
-        and artifact.get("release_id") == release.get("release_id") == manifest.get("release_id")
-        and source.get("release", {}).get("manifest") == {"path": relative_repo_path(manifest_path), "sha256": manifest_hash}
-        and artifact.get("release_manifest") == {"path": relative_repo_path(manifest_path), "sha256": manifest_hash}
-        and source.get("scope") == {"path": relative_repo_path(scope_path), "sha256": scope_hash}
-        and source.get("required_sessions") == artifact.get("required_sessions") == ["day"]
-        and source.get("plan_snapshot", source) == source
-        and artifact.get("plan_snapshot") == source
-        and artifact.get("source_plan") == {"path": relative_repo_path(source_path), "sha256": source_hash}
-        and artifact.get("release_builder") == independence.get("release_builder")
-        and artifact.get("qa_owner") == independence.get("qa_owner")
-        and independence.get("same_actor") is False and independence.get("verified") is True
-        and isinstance(independence.get("release_builder"), str) and isinstance(independence.get("qa_owner"), str)
-        and independence["release_builder"].casefold() != independence["qa_owner"].casefold()
-        and bindings_valid
-        and set(layers) == required_layers and all(layers.get(layer) == "planned" for layer in required_layers)
-        and scenarios_valid and layers_seen == required_layers and "trial-control-rehearsal-same-image" in scenario_ids
-        and all(source_authority.get(field) is False for field in ("capital_changed", "risk_limits_changed", "broker_authority_changed", "paper_scope_expanded", "live_authority_changed"))
-        and artifact.get("investment_decision") is False and artifact.get("risk_approval") is False
-        and artifact.get("execution_authorization") is False and artifact.get("paper_expansion_permitted") is False
-        and artifact.get("live_effect") == "none" and artifact.get("capital_effect") == "none"
-        and frozen_at is not None and created_at is not None and frozen_at >= created_at
-    )
-    if expected_release_id is not None:
-        valid = valid and artifact.get("release_id") == expected_release_id
-    if not valid:
-        raise CliError(4, "trial_operational_qa_plan_artifact_invalid", "Trial QA Plan Artifact身分、Binding或日盤範圍無效")
-    return artifact, path, artifact_hash
-
-
 def validate_windows_service_qa_decision_artifact(
     artifact: dict[str, Any],
     path: Path,
@@ -2124,18 +2016,6 @@ def validate_qa_decision_artifact(
         str(plan_reference.get("path", "")),
         expected_release_id=expected_release_id,
     )
-    if plan.get("control_plane",{}).get("kind")=="qualified_single_day_paper_trial":
-        report_path=Path(__file__).resolve().parents[2]/"report/bin/report.py"
-        spec=importlib.util.spec_from_file_location("native_trial_report_validation",report_path)
-        report_module=importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(report_module)
-        report_module.ROOT=ROOT
-        report_module.OPERATIONAL_QA_PLAN_ROOT=OPERATIONAL_QA_PLAN_ROOT
-        report_module.OPERATIONAL_QA_DECISION_ROOT=OPERATIONAL_QA_DECISION_ROOT
-        try:
-            return report_module.validate_operational_qa_decision_artifact(path,expected_release_id=expected_release_id,expected_target=expected_target,require_passed=True)
-        except report_module.CliError as exc:
-            raise CliError(5,"trial_native_qa_decision_rejected",str(exc)) from exc
     if (
         isinstance(plan.get("control_plane"), dict)
         and plan["control_plane"].get("kind") == "windows_service"
@@ -2994,93 +2874,6 @@ def release_drift(connection: sqlite3.Connection, release_id: str) -> list[dict[
     return drift
 
 
-def validate_trial_release_files(manifest: dict[str, Any], bindings: list[dict[str, str]]) -> dict[str, Any]:
-    """Validate the frozen Trial files without requiring an installed Release."""
-    release_id = manifest["release_id"]
-    control_plane = manifest.get("control_plane", {})
-    rows = {row["binding_name"]: row for row in bindings}
-    from tools.ops.lib.paper_trial_candidate import TRIAL_BINDING_PATHS
-    expected_paths = dict(TRIAL_BINDING_PATHS)
-    if "runtime_context" in rows or control_plane.get("native_trial_qa_schema_version") == 1:
-        expected_paths["runtime_context"] = "workspace/automation/runtime-control/contexts/" + release_id + ".json"
-    if set(rows) != set(expected_paths):
-        raise CliError(4, "release_semantic_cross_binding_invalid", "Qualified Trial Release必要Binding集合不一致")
-    documents: dict[str, Any] = {}
-    checks: list[dict[str, Any]] = []
-    for name, expected_path in expected_paths.items():
-        row = rows[name]
-        if row["path"] != expected_path:
-            raise CliError(4, "release_semantic_cross_binding_invalid", f"Qualified Trial Binding {name}路徑不一致")
-        path = repository_path(expected_path, f"Qualified Trial Binding {name}")
-        if digest(path) != row["sha256"]:
-            raise CliError(4, "release_semantic_cross_binding_invalid", f"Qualified Trial Binding {name} SHA-256漂移")
-        if path.suffix.lower() in {".yaml", ".yml", ".json"}:
-            documents[name] = load_document(path, f"Qualified Trial Binding {name}")
-        checks.append({"rule": f"release_binding_sha256:{name}", "passed": True})
-    contract = documents["queue_contract"]
-    definition = documents["trial_definition"]
-    plan = documents["trial_day_plan"]
-    scope = documents["operating_scope"]
-    risk_policy = documents["trial_risk_policy"]
-    trial_context = documents.get("runtime_context")
-    if trial_context is not None:
-        if not isinstance(trial_context,dict) or trial_context.get("trial_context_schema_version") != 1 or trial_context.get("operational_release_id") != release_id or trial_context.get("exact_image_digest") != manifest.get("runtime",{}).get("exact_image_digest") or trial_context.get("maximum_total_contracts") != 1 or trial_context.get("maximum_planned_loss_twd",0) <= 0 or trial_context.get("maximum_planned_loss_twd",0) > (4000 if trial_context.get("eligible_strategy_stage")=="provisional_paper" else 6000):
-            raise CliError(4,"release_trial_context_invalid","Trial release and exact Context disagree")
-        for key in ("qualification_reference","paper_signal_config_reference"):
-            qa_reference(trial_context.get(key),"Trial "+key)
-        checks.append({"rule":"trial_exact_context_bound","passed":True})
-    valid = (
-        isinstance(contract, dict)
-        and contract.get("status") == "disabled_pending_full_operational_release"
-        and contract.get("scope", {}).get("product") == "TMF"
-        and contract.get("scope", {}).get("session") == "day"
-        and contract.get("scope", {}).get("simulation") is True
-        and contract.get("scope", {}).get("live_effect") == "none"
-        and contract.get("scope", {}).get("maximum_total_contracts") == 1
-        and contract.get("scope", {}).get("absolute_maximum_planned_loss_twd") == 6000
-        and contract.get("activation", {}).get("automation_initial_state") == "PAUSED"
-        and contract.get("activation", {}).get("full_operational_release_required") is True
-        and contract.get("activation", {}).get("independent_operational_qa_required") is True
-        and isinstance(definition, dict)
-        and definition.get("status") == "disabled_pending_full_operational_release"
-        and definition.get("automation", {}).get("initial_state") == "PAUSED"
-        and definition.get("runtime", {}).get("maximum_contracts") == 1
-        and definition.get("runtime", {}).get("maximum_planned_loss_twd") == 6000
-        and isinstance(plan, dict)
-        and plan.get("paper_day_plan_schema_version") == 1
-        and plan.get("plan_id") == "qualified-single-day-paper-trial"
-        and plan.get("strategy", {}).get("selection_mode") == "trial_context"
-        and plan.get("limits", {}).get("maximum_total_contracts") == 1
-        and plan.get("limits", {}).get("maximum_planned_loss_twd") == 6000
-        and plan.get("operation", {}).get("duration") == "single_trading_day_then_paused"
-        and plan.get("operation", {}).get("safe_day_keeps_future_schedules_active") is False
-        and isinstance(scope, dict)
-        and scope.get("authority", {}).get("simulation") is True
-        and scope.get("authority", {}).get("live") == "forbidden"
-        and scope.get("authority", {}).get("maximum_total_contracts") == 1
-        and scope.get("authority", {}).get("maximum_planned_loss_twd") == 6000
-        and scope.get("authority", {}).get("automatic_activation") is False
-        and isinstance(risk_policy, dict)
-        and risk_policy.get("status") == "disabled_pending_full_operational_release"
-        and risk_policy.get("limits", {}).get("maximum_contracts") == 1
-        and risk_policy.get("limits", {}).get("maximum_planned_loss_twd") == 6000
-        and manifest.get("runtime", {}).get("simulation") is True
-        and manifest.get("runtime", {}).get("live_effect") == "none"
-        and re.fullmatch(r"sha256:[0-9a-f]{64}", str(manifest.get("runtime", {}).get("exact_image_digest", ""))) is not None
-    )
-    if not valid:
-        raise CliError(4, "release_semantic_cross_binding_invalid", "Qualified Trial Release語意Binding不一致")
-    checks.append({"rule": "qualified_single_day_trial_scope", "passed": True})
-    return {
-        "required": True,
-        "schema_version": 1,
-        "status": "verified",
-        "passed": True,
-        "control_plane": "qualified_single_day_paper_trial",
-        "checks": checks,
-    }
-
-
 def validate_release_semantic_cross_bindings(
     connection: sqlite3.Connection,
     release_id: str,
@@ -3245,13 +3038,7 @@ def validate_release_semantic_cross_bindings(
 
     control_plane = manifest.get("control_plane")
     if isinstance(control_plane, dict) and control_plane.get("kind") == "qualified_single_day_paper_trial":
-        rows = {
-            row["binding_name"]: dict(row)
-            for row in connection.execute(
-                "SELECT * FROM release_bindings WHERE release_id=?", (release_id,)
-            ).fetchall()
-        }
-        return validate_trial_release_files(manifest, list(rows.values()))
+        raise CliError(4, "paper_trial_retired", "單日試跑已退役，不能再驗證試跑Release")
 
     checks: list[dict[str, Any]] = []
 
@@ -4947,12 +4734,6 @@ def command_release_activate_canary(args: argparse.Namespace) -> dict[str, Any]:
     if not isinstance(preflight, dict):
         raise CliError(4, "preflight_invalid", "Operational Preflight格式無效")
     _,qa_plan,_=qa_reference(qa_decision["plan"],"Canary QA plan")
-    if qa_plan.get("control_plane",{}).get("kind")=="qualified_single_day_paper_trial":
-        _,source_result,_=qa_reference(qa_decision["source_result"],"Native Trial QA source")
-        refs=[r for s in source_result.get("scenario_results",[]) for r in s.get("evidence",[])]
-        hashes={r.get("sha256") for r in refs}
-        if preflight.get("trial_native_qa_receipt_schema_version")!=2 or len(hashes)!=1 or digest(preflight_path) not in hashes or len(args.configuration_evidence)!=1 or digest(repository_path(args.configuration_evidence[0],"Trial configuration receipt"))!=digest(preflight_path):
-            raise CliError(5,"trial_qa_facets_mismatch","Trial offline and configuration evidence must be the reviewed native receipt")
     if isinstance(preflight.get("release"), dict):
         release_identity = preflight["release"].get("release_id")
     elif isinstance(preflight.get("manifest"), dict) and "release_id" in preflight["manifest"]:
@@ -4982,8 +4763,6 @@ def command_release_activate_canary(args: argparse.Namespace) -> dict[str, Any]:
         raise CliError(5, "preflight_not_ready", "Release尚未通過離線Preflight")
     evidences = [configuration_evidence(value) for value in args.configuration_evidence]
     with connect(db_path(args)) as connection, immediate(connection):
-        if qa_plan.get("control_plane",{}).get("kind")=="qualified_single_day_paper_trial":
-            validate_trial_smoke_in_database(connection,preflight,release_id)
         plan_row = connection.execute(
             "SELECT * FROM release_qa_plans WHERE release_id=?",
             (release_id,),
@@ -8688,292 +8467,6 @@ def command_qa_fault_probe(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
-    at = parse_time(args.at, "Agent 決策時間")
-    trading_date = at.date().isoformat()
-    expected_strategy_id = "tmf-foreign-options-agreement-only"
-    expected_strategy_version = "0.1.0"
-    maximum_planned_loss_twd = 4000.0
-    permitted_stages = {"experimental_paper", "paper"}
-
-    # The operational GitHub path binds every decision to one immutable,
-    # sanitized AWS input snapshot. Legacy local validation may omit this; the
-    # operational publisher and Runtime reject an omitted binding.
-    input_snapshot_path = getattr(args, "input_snapshot", None)
-    input_binding = None
-    if input_snapshot_path:
-        snapshot_path = Path(input_snapshot_path).resolve()
-        try:
-            snapshot_path.relative_to(ROOT.resolve())
-        except ValueError as exc:
-            raise CliError(2, "paper_input_path_invalid", "Paper Input Snapshot 必須位於本次工作區") from exc
-        snapshot = load_document(snapshot_path, "Paper Input Snapshot")
-        if (
-            not isinstance(snapshot, dict)
-            or snapshot.get("agent_paper_input_schema_version") != 2
-            or snapshot.get("trading_date") != trading_date
-            or snapshot.get("phase") != args.phase
-            or not isinstance(snapshot.get("operational_release_id"), str)
-            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", snapshot["operational_release_id"])
-            or not isinstance(snapshot.get("task_context_sha256"), str)
-            or not re.fullmatch(r"[0-9a-f]{64}", snapshot["task_context_sha256"])
-            or snapshot.get("simulation") is not True
-            or snapshot.get("live_effect") != "none"
-        ):
-            raise CliError(5, "paper_input_invalid", "Paper Input Snapshot 與本次決策不一致")
-        premarket_sha = snapshot.get("premarket_decision_sha256")
-        if args.phase == "intraday" and (
-            not isinstance(premarket_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", premarket_sha)
-        ):
-            raise CliError(5, "paper_input_premarket_missing", "盤中決策缺少同日盤前決策綁定")
-        input_binding = {
-            "operational_release_id": snapshot["operational_release_id"],
-            "task_context_sha256": snapshot["task_context_sha256"],
-            "input_snapshot_sha256": digest(snapshot_path),
-        }
-        if args.phase == "intraday":
-            input_binding["premarket_decision_sha256"] = premarket_sha
-
-    task_context_path = getattr(args, "task_context", None)
-    if task_context_path:
-        context_path = Path(task_context_path).resolve()
-        try:
-            context_path.relative_to(ROOT.resolve())
-        except ValueError as exc:
-            raise CliError(2, "paper_trial_context_path_invalid", "Trial Context 必須位於本次工作區") from exc
-        context = load_document(context_path, "Trial Context")
-        if (
-            not isinstance(context, dict)
-            or context.get("trial_context_schema_version") != 1
-            or context.get("context_id") != "qualified-single-day-paper-trial"
-            or context.get("version") != "1.0.0"
-            or context.get("status") != "active"
-            or context.get("mode") != "paper"
-            or context.get("product") != "TMF"
-            or context.get("execution_session") != "day"
-            or context.get("trial_date") != trading_date
-            or context.get("maximum_total_contracts") != 1
-            or not isinstance(context.get("maximum_planned_loss_twd"), (int, float))
-            or isinstance(context.get("maximum_planned_loss_twd"), bool)
-            or not 0 < float(context["maximum_planned_loss_twd"]) <= 6000
-            or not isinstance(context.get("eligible_strategy_id"), str)
-            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", context["eligible_strategy_id"])
-            or not isinstance(context.get("eligible_strategy_version"), str)
-            or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", context["eligible_strategy_version"])
-            or context.get("eligible_strategy_stage", "experimental_paper") not in {"experimental_paper", "provisional_paper"}
-            or context.get("eligible_strategy_stage") == "provisional_paper" and float(context["maximum_planned_loss_twd"]) > 4000
-            or input_binding is None
-            or input_binding.get("task_context_sha256") != digest(context_path)
-        ):
-            raise CliError(5, "paper_trial_context_invalid", "Trial Context 與輸入或風險上限不一致")
-        expected_strategy_id = context["eligible_strategy_id"]
-        expected_strategy_version = context["eligible_strategy_version"]
-        maximum_planned_loss_twd = float(context["maximum_planned_loss_twd"])
-        permitted_stages = {context.get("eligible_strategy_stage", "experimental_paper")}
-    permitted = {
-        "premarket": {"cash", "enter"},
-        "intraday": {"hold", "flatten"},
-    }
-    if args.phase not in permitted or args.action not in permitted[args.phase]:
-        raise CliError(2, "paper_decision_phase_invalid", "Paper Decision 的階段與動作不相容")
-    requires_strategy = args.action in {"enter", "hold"}
-    inherited_premarket = None
-    premarket_decision_path = getattr(args, "premarket_decision", None)
-    if args.action == "hold" and not premarket_decision_path:
-        raise CliError(5, "paper_premarket_decision_required", "盤中續抱必須綁定同日盤前進場決策")
-    if args.action == "hold" and premarket_decision_path:
-        premarket_path = Path(premarket_decision_path).resolve()
-        try:
-            premarket_path.relative_to(ROOT.resolve())
-        except ValueError as exc:
-            raise CliError(2, "paper_premarket_path_invalid", "同日盤前決策必須位於本次工作區") from exc
-        inherited_premarket = load_document(premarket_path, "同日盤前決策")
-        if (
-            not isinstance(inherited_premarket, dict)
-            or inherited_premarket.get("agent_paper_decision_schema_version") != 2
-            or inherited_premarket.get("trading_date") != trading_date
-            or inherited_premarket.get("phase") != "premarket"
-            or inherited_premarket.get("action") != "enter"
-            or inherited_premarket.get("simulation") is not True
-            or inherited_premarket.get("live_effect") != "none"
-            or not isinstance(inherited_premarket.get("strategy"), dict)
-            or not isinstance(inherited_premarket.get("signal"), dict)
-            or inherited_premarket.get("side") not in {"Buy", "Sell"}
-            or input_binding is None
-            or input_binding.get("premarket_decision_sha256") != digest(premarket_path)
-        ):
-            raise CliError(5, "paper_premarket_decision_invalid", "盤中持有缺少相符的同日盤前進場決策")
-    if requires_strategy:
-        if inherited_premarket is not None:
-            strategy = inherited_premarket["strategy"]
-            signal_binding = inherited_premarket["signal"]
-            inherited_side = inherited_premarket["side"]
-        elif not args.strategy_id or not args.strategy_version or args.side not in {"Buy", "Sell"} or not args.signal_artifact:
-            raise CliError(2, "paper_strategy_required", "這個動作必須指定合格策略、版本與方向")
-        else:
-            validate_identifier(args.strategy_id, "策略 ID")
-            if args.strategy_id != expected_strategy_id or args.strategy_version != expected_strategy_version:
-                raise CliError(5, "paper_strategy_binding_invalid", "本輪只允許Context綁定的唯一 Paper 策略與版本")
-            if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.strategy_version):
-                raise CliError(2, "paper_strategy_version_invalid", "策略版本格式無效")
-            definition = ROOT / "strategies" / "library" / args.strategy_id / f"{args.strategy_version}.yaml"
-            state_path = ROOT / "strategies" / "state" / args.strategy_id / f"{args.strategy_version}.json"
-            if not definition.is_file() or not state_path.is_file():
-                raise CliError(5, "paper_strategy_missing", "策略定義或狀態不存在")
-            state = load_document(state_path, "策略狀態")
-            if (
-                not isinstance(state, dict)
-                or state.get("strategy_id") != args.strategy_id
-                or state.get("version") != args.strategy_version
-                or state.get("stage") not in permitted_stages
-            ):
-                raise CliError(5, "paper_strategy_not_eligible", "策略尚未取得 Paper 資格")
-            strategy = {
-                "strategy_id": args.strategy_id,
-                "strategy_version": args.strategy_version,
-                "stage": state["stage"],
-                "definition_sha256": digest(definition),
-                "state_sha256": digest(state_path),
-            }
-
-        decision_side = inherited_side if inherited_premarket is not None else args.side
-        if inherited_premarket is not None:
-            definition = ROOT / "strategies" / "library" / strategy.get("strategy_id", "") / f"{strategy.get('strategy_version', '')}.yaml"
-            state_path = ROOT / "strategies" / "state" / strategy.get("strategy_id", "") / f"{strategy.get('strategy_version', '')}.json"
-            if (
-                strategy.get("strategy_id") != expected_strategy_id
-                or strategy.get("strategy_version") != expected_strategy_version
-                or strategy.get("stage") not in permitted_stages
-                or not definition.is_file()
-                or not state_path.is_file()
-                or strategy.get("definition_sha256") != digest(definition)
-                or strategy.get("state_sha256") != digest(state_path)
-                or signal_binding.get("raw_signal") != ("long" if decision_side == "Buy" else "short")
-                or signal_binding.get("effective_signal") != signal_binding.get("raw_signal")
-            ):
-                raise CliError(5, "paper_premarket_decision_invalid", "盤前決策的策略或訊號綁定已漂移")
-        else:
-            signal_path = Path(args.signal_artifact).resolve()
-            try:
-                signal_path.relative_to((ROOT / "workspace" / "signals").resolve())
-            except ValueError as exc:
-                raise CliError(2, "paper_signal_path_invalid", "Paper Signal 必須位於正式 Signal 目錄") from exc
-            signal = load_document(signal_path, "Paper Signal")
-            detail = signal.get("signal_detail") if isinstance(signal, dict) else None
-            guard = detail.get("opening_gap_guard") if isinstance(detail, dict) else None
-            stop_distance = detail.get("protective_stop_distance_points") if isinstance(detail, dict) else None
-            expected_signal = "long" if decision_side == "Buy" else "short"
-            valid_signal = (
-                isinstance(signal, dict)
-                and signal.get("schema_version") == "1"
-                and signal.get("strategy_id") == args.strategy_id
-                and signal.get("strategy_version") == args.strategy_version
-                and signal.get("strategy_stage") == state["stage"]
-                and signal.get("purpose") == "paper"
-                and signal.get("as_of") == trading_date
-                and signal.get("data_product") == "TMF"
-                and signal.get("raw_signal") == expected_signal
-                and signal.get("effective_signal") == expected_signal
-                and signal.get("portfolio_eligible") is True
-                and signal.get("portfolio_decision") is False
-                and signal.get("risk_approved") is False
-                and signal.get("execution_authorized") is False
-                and isinstance(guard, dict)
-                and guard.get("execution_date") == trading_date
-                and isinstance(guard.get("contract"), str)
-                and re.fullmatch(r"[0-9]{6}", guard["contract"])
-            )
-            try:
-                prior_close = float(guard.get("prior_close")) if isinstance(guard, dict) else 0.0
-                maximum_gap = float(guard.get("maximum_directional_gap_return")) if isinstance(guard, dict) else -1.0
-                stop_distance = float(stop_distance)
-            except (TypeError, ValueError):
-                valid_signal = False
-                prior_close = 0.0
-                maximum_gap = -1.0
-                stop_distance = 0.0
-            if (
-                not valid_signal
-                or not math.isfinite(prior_close)
-                or prior_close <= 0
-                or not math.isfinite(maximum_gap)
-                or maximum_gap < 0
-                or maximum_gap >= 1
-                or not math.isfinite(stop_distance)
-                or stop_distance <= 0
-            ):
-                raise CliError(5, "paper_signal_not_eligible", "Paper Signal 與凍結策略、方向、日期或風險上限不一致")
-            effective_stop_distance = min(stop_distance, (maximum_planned_loss_twd - 80.0) / 10.0)
-            signal_binding = {
-                "signal_id": signal.get("signal_id"),
-                "artifact_sha256": digest(signal_path),
-                "raw_signal": expected_signal,
-                "effective_signal": expected_signal,
-                "opening_gap_guard": {
-                    "execution_date": trading_date,
-                    "contract": guard["contract"],
-                    "prior_close": prior_close,
-                    "maximum_directional_gap_return": maximum_gap,
-                },
-                "strategy_stop_distance_points": stop_distance,
-                "protective_stop_distance_points": effective_stop_distance,
-            }
-            if not isinstance(signal_binding["signal_id"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", signal_binding["signal_id"]):
-                raise CliError(5, "paper_signal_not_eligible", "Paper Signal 身分無效")
-    else:
-        if args.strategy_id or args.strategy_version or args.side or args.signal_artifact:
-            raise CliError(2, "paper_no_exposure_binding_invalid", "現金或歸零動作不得夾帶策略與方向")
-        strategy = None
-        signal_binding = None
-    automation_id = (
-        "ai-quant-lab-paper-premarket"
-        if args.phase == "premarket"
-        else "ai-quant-lab-paper-intraday"
-    )
-    payload: dict[str, Any] = {
-        "agent_paper_decision_schema_version": 2,
-        "cycle_id": "agent-paper-" + at.strftime("%Y%m%d"),
-        "trading_date": trading_date,
-        "phase": args.phase,
-        "issued_at": at.isoformat(),
-        "expires_at": (at + timedelta(minutes=20)).isoformat(),
-        "automation_id": automation_id,
-        "action": args.action,
-        "rationale": args.rationale,
-        "origin": "agent",
-        "limits": {"maximum_contracts": 1, "maximum_planned_loss_twd": maximum_planned_loss_twd},
-        "simulation": True,
-        "live_effect": "none",
-    }
-    if not isinstance(args.rationale, str) or not args.rationale.strip() or args.rationale.strip() != args.rationale:
-        raise CliError(2, "paper_rationale_required", "Agent 必須提供決策理由")
-    if strategy is not None:
-        payload["strategy"] = strategy
-        payload["signal"] = signal_binding
-        payload["side"] = decision_side
-    if input_binding is not None:
-        payload["input_binding"] = input_binding
-    encoded = (json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
-    output = getattr(args, "output", None)
-    if output:
-        target, checksum, replayed = publish_immutable_bytes(Path(output).resolve(), encoded)
-        return {
-            "decision": str(target),
-            "decision_sha256": checksum,
-            "cycle_id": payload["cycle_id"],
-            "phase": payload["phase"],
-            "transport": "local_validated_file",
-            "replayed": replayed,
-            "aws_sso_required": False,
-            "long_lived_aws_key": False,
-            "investment_decision": False,
-            "risk_approval": False,
-            "execution_authorization": False,
-            "live_effect": "none",
-        }
-    raise CliError(2, "paper_output_required", "Paper 決策只能寫入本次 Runner 的本機輸出，再由固定 Workflow 驗證與發布")
-
-
 def command_paper_daily_prepare(args):
     from tools.ops.lib.daily_release import prepare
     release_id=validate_identifier(args.release_id,"Daily platform release")
@@ -9004,14 +8497,6 @@ def command_paper_daily_prepare(args):
         published=common_publish_immutable_bytes(path,raw)
         references.append({"path":relative,"sha256":published.sha256})
     output=Path(args.output)
-    selector_path=ROOT/"workspace/automation/selector/paper-selector-2.0.0.json"
-    selector_raw=selector_path.read_bytes()
-    try: selector_value=json.loads(selector_raw)
-    except ValueError as error: raise CliError(5,"daily_selector_invalid","Candidate selector is not valid JSON") from error
-    if selector_value.get("paper_selector_schema_version")!=1 or selector_value.get("version")!="2.0.0":
-        raise CliError(5,"daily_selector_invalid","Candidate selector identity is invalid")
-    selector_output=output.parent/"selector.json"
-    selector_published=common_publish_immutable_bytes(selector_output,selector_raw)
     replay = None
     if getattr(args,"replay_proposal",None):
         replayed=subprocess.run([str(ROOT/"bin/quant-cloud-runtime"),"paper-day","rehearse-selection","--environment","development","--repository-root",str(ROOT),"--db",args.source_db,"--task-context",str(ROOT/envelope["context_reference"]["path"]),"--proposal",args.replay_proposal,"--operation-log-db","/tmp/daily-rehearsal-operation-log.sqlite3"],capture_output=True,text=True,encoding="utf-8",timeout=180)
@@ -9020,217 +8505,10 @@ def command_paper_daily_prepare(args):
         replay=json.loads(replayed.stdout)
         if replay.get("status")!="passed" or replay.get("orders_submitted")!=0 or replay.get("canonical_decision_changed") is not False:
             raise CliError(5,"daily_real_tool_rehearsal_invalid","Isolated replay did not prove its required result")
-    result={"portfolio_candidate_schema_version":2,"release_id":release_id,"image_digest":args.image_digest,"starts_on":starts.isoformat(),"context_reference":envelope["context_reference"],"portfolio_program_reference":envelope["portfolio_program_reference"],"portfolio_program":envelope["portfolio_program"],"strategy_context_references":envelope["strategy_context_references"],"manifest_path":envelope["manifest_path"],"entry_path":envelope["entry_path"],"artifacts":references,"selector":{"path":"selector.json","sha256":selector_published.sha256},"roster":observed["roster"],"rejected":observed["rejected"],"paper_changed":False,"live_effect":"none"}
+    result={"portfolio_candidate_schema_version":2,"release_id":release_id,"image_digest":args.image_digest,"starts_on":starts.isoformat(),"context_reference":envelope["context_reference"],"portfolio_program_reference":envelope["portfolio_program_reference"],"portfolio_program":envelope["portfolio_program"],"strategy_context_references":envelope["strategy_context_references"],"manifest_path":envelope["manifest_path"],"entry_path":envelope["entry_path"],"artifacts":references,"roster":observed["roster"],"rejected":observed["rejected"],"paper_changed":False,"live_effect":"none"}
     result["selection_rehearsal"] = replay
     common_publish_immutable_bytes(output,(canonical(result)+"\n").encode("utf-8"))
     return result
-
-
-def command_paper_trial_prepare(args):
-    from tools.ops.lib.paper_trial_candidate import prepare, encoded
-    try:
-        request = prepare(ROOT, args.strategy, parse_date(args.trial_date), args.image_digest, args.builder, args.qa_owner, datetime.now(TAIPEI))
-    except (ValueError, KeyError, OSError) as error:
-        raise CliError(4, "paper_candidate_incomplete", str(error)) from error
-    published = common_publish_immutable_bytes(Path(args.output).resolve(), encoded(request))
-    return {"artifact": str(published.path), "sha256": published.sha256, "release_id": request["release_id"], "replayed": published.replayed, "timers_activated": False, "live_effect": "none"}
-
-
-def command_paper_trial_switch_capability(args):
-    return {"configuration_switch_version": 1, "configuration_files": 5, "image_digest": os.environ.get("AIQL_IMAGE_DIGEST"), "live_effect": "none"}
-
-
-def command_paper_trial_admit(args):
-    """Import reviewed candidate authority and record a fresh canonical control smoke.
-
-    This replaces manual create/freeze/rehearse/activate calls. It never installs
-    an active Context or enables a timer; the Host transaction owns that step.
-    """
-    receipt_path = repository_path(args.receipt, "Candidate receipt")
-    receipt = load_document(receipt_path, "Candidate receipt")
-    release_id = validate_identifier(receipt.get("release_id"), "Candidate release")
-    plan, plan_path, plan_hash = validate_qa_plan_artifact(receipt.get("plan", {}).get("path", ""), expected_release_id=release_id)
-    try:
-        validate_native_receipt(receipt, plan, ROOT, plan_hash)
-    except (TrialQAError, KeyError, TypeError, ValueError) as error:
-        raise CliError(5, "trial_native_receipt_invalid", str(error)) from error
-    if os.environ.get("AIQL_IMAGE_DIGEST") != receipt.get("image", {}).get("bound_digest"):
-        raise CliError(5, "trial_installed_image_mismatch", "Installed executable differs from the reviewed candidate")
-    validate_qa_decision_artifact(args.qa_decision, expected_release_id=release_id, expected_target="canary_entry")
-    created = command_release_create(argparse.Namespace(db=args.db, manifest=receipt["manifest"]["path"]))
-    if created["state"] in {"draft", "frozen"}:
-        command_release_freeze(argparse.Namespace(db=args.db, release_id=release_id, qa_plan=str(plan_path)))
-    elif created["state"] != "canary":
-        raise CliError(5, "trial_release_not_activatable", "Candidate release is no longer activatable")
-    rehearsal = repository_path(receipt["rehearsal_context"]["path"], "Canonical control Context")
-    canonical_rehearsal = db_path(args).parent / ("paper-switch-control-" + release_id + ".json")
-    common_publish_immutable_bytes(canonical_rehearsal, rehearsal.read_bytes())
-    try:
-        smoke = subprocess.run([str(ROOT / "bin/quant-cloud-runtime"), "paper-day", "rehearse-control", "--environment", "paper", "--repository-root", str(ROOT), "--db", str(db_path(args)), "--task-context", str(canonical_rehearsal)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=180)
-    finally:
-        canonical_rehearsal.unlink(missing_ok=True)
-    if smoke.returncode != 0:
-        raise CliError(5, "trial_canonical_smoke_failed", "Canonical control rehearsal failed")
-    admitted = command_release_activate_canary(argparse.Namespace(db=args.db, release_id=release_id, qa_decision=args.qa_decision, preflight=str(receipt_path), configuration_evidence=[str(receipt_path)]))
-    return {"release_id": release_id, "state": admitted["state"], "timers_activated": False, "live_effect": "none"}
-
-
-def command_paper_trial_switch_event(args):
-    raw = sys.stdin.read(8193)
-    if len(raw) > 8192:
-        raise CliError(4, "paper_switch_result_invalid", "Switch result exceeds its bound")
-    result = json.loads(raw)
-    if result.get("status") not in {"configured_for_one_trial_day", "switch_failed_original_restored", "recovery_required"} or result.get("live_effect") != "none" or result.get("runtime_started") != "not_observed" or result.get("full_cycle_completed") != "not_observed":
-        raise CliError(4, "paper_switch_result_invalid", "Invalid configuration-only result")
-    if result["status"] == "configured_for_one_trial_day":
-        validate_identifier(result.get("strategy_id"), "Switch strategy")
-        parse_date(result.get("trial_date"))
-        if result.get("configured") is not True or not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", str(result.get("strategy_version", ""))) or not re.fullmatch(r"[a-f0-9]{64}", str(result.get("configuration_sha256", ""))) or not re.fullmatch(r"sha256:[a-f0-9]{64}", str(result.get("image_digest", ""))):
-            raise CliError(4, "paper_switch_result_invalid", "Configuration identity is incomplete")
-    with connect(db_path(args)) as connection, immediate(connection):
-        if result["status"] == "configured_for_one_trial_day":
-            identity = ("strategy_id", "strategy_version", "trial_date", "image_digest", "configuration_sha256")
-            for row in connection.execute("SELECT event_id,payload_json FROM runtime_events WHERE event_type='paper.configuration_switch' ORDER BY event_sequence DESC"):
-                previous = json.loads(row["payload_json"])
-                if previous.get("status") == result["status"] and all(previous.get(key) == result.get(key) for key in identity):
-                    return {"event_id": row["event_id"], "idempotent_replay": True, "live_effect": "none"}
-        recorded = record_event(connection, event_type="paper.configuration_switch", payload=result)
-    return {"event_id": recorded["event_id"], "live_effect": "none"}
-
-
-def validate_trial_smoke_in_database(connection, receipt, release_id):
-    """Admission needs a real canonical smoke, distinct from the candidate event."""
-    expected = receipt["rehearsal_context"]["sha256"]
-    rows = connection.execute("SELECT * FROM runtime_events WHERE release_id=? AND event_type='paper.agent_control_smoke' ORDER BY event_sequence DESC", (release_id,)).fetchall()
-    for row in rows:
-        payload = json.loads(row["payload_json"])
-        if payload.get("candidate_release_id") == release_id and payload.get("task_context_sha256") == expected and control_rehearsal_checks_valid(payload):
-            return
-    raise CliError(5, "trial_native_smoke_not_recorded", "This candidate has no verified control smoke in canonical Paper SQLite")
-
-
-def command_paper_trial_qa_finalize(args: argparse.Namespace) -> dict[str, Any]:
-    receipt_path=repository_path(args.receipt,"Native Trial receipt")
-    receipt,_,receipt_hash=load_document_snapshot(receipt_path,"Native Trial receipt")
-    plan,plan_path,plan_hash=validate_qa_plan_artifact(receipt.get("plan",{}).get("path",""),expected_release_id=args.release_id)
-    if args.qa_owner!=plan.get("qa_owner") or args.qa_owner==plan.get("release_builder"):
-        raise CliError(5,"trial_qa_owner_mismatch","Finalize must match the independent frozen QA owner")
-    try:
-        validate_native_receipt(receipt,plan,ROOT,plan_hash)
-    except (TrialQAError,KeyError,TypeError,ValueError) as exc:
-        raise CliError(5,"trial_native_receipt_invalid",str(exc)) from exc
-    source={"operational_qa_result_schema_version":1,"qa_result_id":"trial-native-"+receipt_hash[:20],"created_at":receipt["created_at"],"target":"canary_entry","release_id":args.release_id,"qa_owner":args.qa_owner,"plan":{"path":relative_repo_path(plan_path),"sha256":plan_hash},"scenario_results":[{"scenario_id":s["scenario_id"],"status":"passed","evidence":[{"type":"trial_native_evidence","path":relative_repo_path(receipt_path),"sha256":receipt_hash}]} for s in plan["plan_snapshot"]["scenarios"] if s.get("required") is True and s.get("layer")!="real_market_canary"],"decision":{"result":"passed","can_enter_canary":True,"can_be_operational_ready":False,"blocking_defects":[]},"exit_criteria":{key:True for key in TRIAL_CRITERIA},"authority":{key:False for key in ("capital_changed","risk_limits_changed","broker_authority_changed","paper_scope_expanded","live_authority_changed")}}
-    source_path=ROOT/"workspace/qa/results"/(source["qa_result_id"]+".json")
-    source_path.parent.mkdir(parents=True,exist_ok=True)
-    common_publish_immutable_bytes(source_path,(canonical(source)+"\n").encode("utf-8"))
-    result=subprocess.run([sys.executable,"-B",str(ROOT/"tools/report/bin/report.py"),"operational-qa","--result",str(source_path)],cwd=ROOT,env={key:value for key,value in os.environ.items() if key.upper() in {"PATH","HOME","USERPROFILE","SYSTEMROOT","PYTHONUTF8","PYTHONIOENCODING"}},capture_output=True,text=True,encoding="utf-8",timeout=180)
-    if result.returncode!=0:
-        raise CliError(5,"trial_report_qa_rejected",result.stdout or result.stderr)
-    reported=json.loads(result.stdout)
-    artifact=reported["data"]["artifact"]
-    return {"release_id":args.release_id,"state":"candidate_verified","qa_decision":artifact,"receipt_sha256":receipt_hash,"timers_activated":False,"live_effect":"none"}
-
-
-def command_paper_trial_qa_candidate(args: argparse.Namespace) -> dict[str, Any]:
-    """Run the frozen candidate in its own mounts; never install a Paper release."""
-    if os.environ.get("AIQL_TRIAL_QA_ISOLATED") != "1" or str(db_path(args)) != "/var/lib/aiql/runtime.sqlite3":
-        raise CliError(4, "trial_candidate_isolation_required", "Candidate QA requires its private container database")
-    request_path = Path("/run/aiql-candidate/request.json")
-    request_raw = request_path.read_bytes()
-    if not 0 < len(request_raw) <= 131072:
-        raise CliError(4, "trial_candidate_request_invalid", "Candidate request size is invalid")
-    request = json.loads(request_raw)
-    release_id = validate_identifier(request.get("release_id"), "Candidate release")
-    context_value = request.get("runtime_context", {})
-    if request.get("control_schema_version") != 2 or request.get("purpose") != "trial_prepare" or context_value.get("operational_release_id") != release_id or context_value.get("exact_image_digest") != args.image_digest:
-        raise CliError(4, "trial_candidate_request_invalid", "Candidate Context and image must match the frozen request")
-    context_relative = "workspace/automation/runtime-control/contexts/" + release_id + ".json"
-    manifest_relative = "workspace/automation/runtime-control/releases/" + release_id + ".yaml"
-    plan_relative = "workspace/qa/scenarios/" + release_id + ".yaml"
-    output_relative = args.output
-    if request.get("manifest_path") != manifest_relative or not re.fullmatch(r"workspace/qa/evidence/native-trial/[A-Za-z0-9._-]+/[a-f0-9]{32}/tests[.]json", output_relative):
-        raise CliError(4, "trial_candidate_path_invalid", "Candidate output or manifest path is invalid")
-    if output_relative.split("/")[4] != release_id:
-        raise CliError(4, "trial_candidate_path_invalid", "Candidate output belongs to another release")
-
-    def publish(relative, value):
-        path = repository_path(relative, "Candidate artifact", must_exist=False)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        raw = (canonical(value) + "\n").encode("utf-8")
-        common_publish_immutable_bytes(path, raw)
-        return {"path": relative, "sha256": digest_bytes(raw)}
-
-    active_ref = publish(context_relative, context_value)
-    manifest_ref = publish(manifest_relative, request["manifest"])
-    manifest, bindings, _ = validate_release_manifest(ROOT / manifest_relative)
-    if next((b for b in bindings if b["binding_name"] == "runtime_context"), None) != {"binding_name": "runtime_context", **active_ref}:
-        raise CliError(4, "trial_candidate_binding_invalid", "Candidate Context differs from the manifest")
-    semantic = validate_trial_release_files(manifest, bindings)
-    plan_source = copy.deepcopy(request["qa_plan"])
-    plan_source["release"]["manifest"] = manifest_ref
-    publish(plan_relative, plan_source)
-    clean_env = {key: value for key, value in os.environ.items() if key in {"PATH", "HOME", "PYTHONUTF8", "PYTHONIOENCODING"}}
-    planned = subprocess.run([sys.executable, "-B", str(ROOT / "tools/report/bin/report.py"), "operational-qa-plan", "--plan", str(ROOT / plan_relative)], cwd=ROOT, env=clean_env, capture_output=True, text=True, encoding="utf-8", timeout=180)
-    if planned.returncode != 0:
-        raise CliError(4, "trial_candidate_plan_failed", planned.stdout or planned.stderr)
-    plan_path = Path(json.loads(planned.stdout)["data"]["artifact"])
-    plan, plan_path, plan_hash = validate_qa_plan_artifact(str(plan_path), expected_release_id=release_id)
-    if plan["plan_snapshot"]["acceptance_scope"].get("runtime_context") != active_ref:
-        raise CliError(4, "trial_candidate_binding_invalid", "Frozen Plan targets another Context")
-
-    started = datetime.now(TAIPEI).isoformat()
-    output_root = Path(output_relative).parent.as_posix()
-    rehearsal = {**context_value, "status": "rehearsal", "task_id": "qualified-single-day-paper-trial-rehearsal-" + context_value["trial_date"].replace("-", "")}
-    rehearsal_ref = publish(output_root + "/rehearsal-context.json", rehearsal)
-    private_context = Path("/var/lib/aiql/rehearsal-context.json")
-    common_publish_immutable_bytes(private_context, (canonical(rehearsal) + "\n").encode("utf-8"))
-    environment = {**clean_env, "AIQL_IMAGE_DIGEST": args.image_digest}
-    smoke = subprocess.run([str(ROOT / "bin/quant-cloud-runtime"), "paper-day", "rehearse-control", "--environment", "paper", "--repository-root", str(ROOT), "--db", str(db_path(args)), "--task-context", str(private_context)], cwd=ROOT, env=environment, capture_output=True, text=True, encoding="utf-8", timeout=180)
-    if smoke.returncode != 0:
-        raise CliError(4, "trial_candidate_control_failed", smoke.stdout or smoke.stderr)
-    with connect(db_path(args)) as connection:
-        row = connection.execute("SELECT * FROM runtime_events WHERE event_type='paper.agent_control_smoke' ORDER BY event_sequence DESC LIMIT 1").fetchone()
-        payload = json.loads(row["payload_json"]) if row is not None else {}
-        if payload.get("candidate_release_id") != release_id or payload.get("task_context_sha256") != rehearsal_ref["sha256"] or not control_rehearsal_checks_valid(payload):
-            raise CliError(4, "trial_candidate_control_failed", "Private control trace is absent or invalid")
-        native_smoke = {"event_id": row["event_id"], "event_hash": row["event_hash"], "payload": payload}
-    tests = run_isolated_tests(ROOT, ROOT / context_relative, ROOT / output_relative, args.image_digest)
-    results = json.loads((ROOT / tests["artifact"]).read_bytes())
-    document = {
-        "trial_native_qa_observation_schema_version": 2, "execution_scope": "candidate_isolated",
-        "created_at": datetime.now(TAIPEI).isoformat(), "started_at": started, "completed_at": datetime.now(TAIPEI).isoformat(),
-        "release_id": release_id, "manifest": manifest_ref, "plan": {"path": relative_repo_path(plan_path), "sha256": plan_hash},
-        "active_context": active_ref, "rehearsal_context": rehearsal_ref, "run_root": output_root,
-        "native_smoke": native_smoke, "database_verification": command_db_verify(args),
-        "release_verification": {"release_id": release_id, "passed": True, "manifest_match": True, "fingerprint_match": True, "drift": [], "semantic_cross_bindings": semantic, "execution_scope": "candidate_files"},
-        "tests": results["tests"], "day_trace": results["day_trace"],
-        "groups": {name: {"status": "passed"} for name in ("context_contract", "database", "signal_cost_replay", "control_smoke", "failure_rejection", "day_e2e")},
-        "transaction_authority": False, "broker_access": False, "live_effect": "none",
-    }
-    reference = publish(output_root + "/candidate-results.json", document)
-    return {"status": "candidate_tests_passed", "observation": reference, "timers_activated": False, "live_effect": "none"}
-
-
-def command_paper_trial_preview(args: argparse.Namespace) -> dict[str, Any]:
-    """Read-only validation of a disabled future single-day Paper queue."""
-
-    source = repository_path(args.admissions, "Paper Trial admissions")
-    admissions = load_document(source, "Paper Trial admissions")
-    if not isinstance(admissions, list):
-        raise CliError(2, "paper_trial_admissions_invalid", "Paper Trial admissions 必須是陣列")
-    try:
-        preview = next_trial(admissions, absolute_planned_loss_twd=6000)
-    except PaperTrialQueueError as exc:
-        raise CliError(4, "paper_trial_admissions_invalid", str(exc)) from exc
-    return {
-        "admissions_path": relative_repo_path(source),
-        "admissions_sha256": digest(source),
-        "queue_preview": preview,
-        "queue_enabled": False,
-        "simulation": True,
-        "new_risk": False,
-        "live_effect": "none",
-    }
 
 
 def command_provisional_paper_assess(args: argparse.Namespace) -> dict[str, Any]:
@@ -9254,57 +8532,6 @@ def command_provisional_paper_assess(args: argparse.Namespace) -> dict[str, Any]
     return {"artifact": relative_repo_path(target), "sha256": checksum, "status": result["status"], "replayed": replayed, "paper_activated": False, "live_effect": "none"}
 
 
-def command_paper_trial_preview_context(args: argparse.Namespace) -> dict[str, Any]:
-    source = repository_path(args.admissions, "Paper Trial admissions")
-    admissions = load_document(source, "Paper Trial admissions")
-    if not isinstance(admissions, list):
-        raise CliError(2, "paper_trial_admissions_invalid", "Paper Trial admissions 必須是陣列")
-    try:
-        reservation = next_trial(admissions, absolute_planned_loss_twd=6000)
-        trial_day = parse_date(args.trial_date, "Trial交易日")
-        if not is_taifex_trading_date(trial_day):
-            raise CliError(2, "paper_trial_date_invalid", "Trial 必須是TAIFEX交易日")
-        reference = reservation.get("qualification_reference")
-        if not isinstance(reference, dict):
-            raise CliError(4, "paper_trial_qualification_invalid", "Trial 缺少 Qualification 參考")
-        qualification_path = repository_path(reference.get("path"), "Trial Qualification")
-        if digest(qualification_path) != reference.get("sha256"):
-            raise CliError(4, "paper_trial_qualification_invalid", "Trial Qualification 雜湊不一致")
-        qualification = load_document(qualification_path, "Trial Qualification")
-        assessment = qualification.get("assessment") if isinstance(qualification, dict) else None
-        qualified = isinstance(qualification, dict) and qualification.get("decision") == "eligible_for_experimental_paper"
-        provisional = (
-            isinstance(assessment, dict)
-            and assessment.get("qualification_decision") == "eligible_for_provisional_paper_observation"
-            and assessment.get("qualification_authority") is False
-            and assessment.get("strategy_id") == reservation.get("strategy_id")
-            and assessment.get("version") == reservation.get("version")
-            and assessment.get("status") in {"pending", "reserved_for_observation", "active_roster"}
-            and qualification.get("risk_approved") is False
-            and qualification.get("broker_authorized") is False
-            and qualification.get("live_effect") == "none"
-        )
-        if not qualified and not provisional:
-            raise CliError(4, "paper_trial_qualification_invalid", "Trial Qualification 不允許Experimental Paper observation")
-        signal_config = reservation.get("paper_signal_config_reference")
-        if not isinstance(signal_config, dict):
-            raise CliError(4, "paper_trial_signal_config_invalid", "Trial 缺少凍結Signal設定")
-        signal_config_path = repository_path(signal_config.get("path"), "Trial Signal設定")
-        if digest(signal_config_path) != signal_config.get("sha256"):
-            raise CliError(4, "paper_trial_signal_config_invalid", "Trial Signal設定雜湊不一致")
-        context_builder = prepare_trial_rehearsal_context if args.rehearsal else prepare_trial_context
-        decision_path = "workspace/decisions/2026-09-01-provisional-paper-opportunity-activation.md" if provisional else "workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md"
-        queue_path = "workspace/automation/contracts/provisional-paper-roster-1.0.0.yaml" if provisional else "workspace/automation/contracts/qualified-single-day-paper-trial-queue-1.0.0.yaml"
-        context = context_builder(
-            reservation, trial_date=trial_day, release_id=args.release_id,
-            image_digest=args.image_digest, decision_sha256=digest(repository_path(decision_path, "Trial Decision")),
-            queue_contract_sha256=digest(repository_path(queue_path, "Trial Queue Contract")), now=datetime.now(TAIPEI),
-        )
-    except PaperTrialQueueError as exc:
-        raise CliError(4, "paper_trial_context_invalid", str(exc)) from exc
-    return {"queue_preview": reservation, "trial_context": context, "context_sha256": hashlib.sha256((json.dumps(context, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")).hexdigest(), "queue_enabled": False, "new_risk": False, "live_effect": "none"}
-
-
 def add_common_time(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--at", help="離線測試用ISO-8601含時區時間")
 
@@ -9318,28 +8545,6 @@ def build_parser() -> Parser:
     health = commands.add_parser("health")
     health.set_defaults(handler=command_health)
 
-    paper_decision = commands.add_parser("paper-decision")
-    paper_decision_commands = paper_decision.add_subparsers(
-        dest="paper_decision_command", required=True
-    )
-    submit_paper_decision = paper_decision_commands.add_parser("submit")
-    submit_paper_decision.add_argument("--phase", choices=("premarket", "intraday"), required=True)
-    submit_paper_decision.add_argument("--action", choices=("cash", "enter", "hold", "flatten"), required=True)
-    submit_paper_decision.add_argument("--rationale", required=True)
-    submit_paper_decision.add_argument("--strategy-id")
-    submit_paper_decision.add_argument("--strategy-version")
-    submit_paper_decision.add_argument("--side", choices=("Buy", "Sell"))
-    submit_paper_decision.add_argument("--signal-artifact")
-    submit_paper_decision.add_argument("--input-snapshot")
-    submit_paper_decision.add_argument("--premarket-decision")
-    submit_paper_decision.add_argument("--task-context", help="已驗證的單日Trial Context；未提供時只允許既有固定Paper策略")
-    submit_paper_decision.add_argument("--at", help="離線測試用 ISO-8601 含時區時間")
-    submit_paper_decision.add_argument(
-        "--output", required=True,
-        help="只將已驗證的決策封裝為不可變本機 JSON；不觸發 GitHub 或 AWS",
-    )
-    submit_paper_decision.set_defaults(handler=command_paper_decision_submit)
-
     daily_prepare=commands.add_parser("paper-daily-prepare")
     daily_prepare.add_argument("--release-id",required=True)
     daily_prepare.add_argument("--image-digest",required=True)
@@ -9348,44 +8553,6 @@ def build_parser() -> Parser:
     daily_prepare.add_argument("--output",required=True)
     daily_prepare.add_argument("--replay-proposal")
     daily_prepare.set_defaults(handler=command_paper_daily_prepare)
-
-    paper_trial = commands.add_parser("paper-trial")
-    paper_trial_commands = paper_trial.add_subparsers(dest="paper_trial_command", required=True)
-    prepare_trial = paper_trial_commands.add_parser("prepare")
-    prepare_trial.add_argument("--strategy", required=True)
-    prepare_trial.add_argument("--trial-date", required=True)
-    prepare_trial.add_argument("--image-digest", required=True)
-    prepare_trial.add_argument("--builder", required=True)
-    prepare_trial.add_argument("--qa-owner", required=True)
-    prepare_trial.add_argument("--output", required=True)
-    prepare_trial.set_defaults(handler=command_paper_trial_prepare)
-    switch_capability = paper_trial_commands.add_parser("switch-capability")
-    switch_capability.set_defaults(handler=command_paper_trial_switch_capability)
-    admit_trial = paper_trial_commands.add_parser("admit")
-    admit_trial.add_argument("--receipt", required=True)
-    admit_trial.add_argument("--qa-decision", required=True)
-    admit_trial.set_defaults(handler=command_paper_trial_admit)
-    switch_event = paper_trial_commands.add_parser("switch-event")
-    switch_event.set_defaults(handler=command_paper_trial_switch_event)
-    preview_trial = paper_trial_commands.add_parser("preview")
-    preview_trial.add_argument("--admissions", required=True)
-    preview_trial.set_defaults(handler=command_paper_trial_preview)
-    preview_context = paper_trial_commands.add_parser("preview-context")
-    preview_context.add_argument("--admissions", required=True)
-    preview_context.add_argument("--trial-date", required=True)
-    preview_context.add_argument("--release-id", required=True)
-    preview_context.add_argument("--image-digest", required=True)
-    preview_context.add_argument("--rehearsal", action="store_true", help="產生只能供零委託control smoke使用的未來Trial Context")
-    preview_context.set_defaults(handler=command_paper_trial_preview_context)
-    qa_candidate=paper_trial_commands.add_parser("qa-candidate")
-    qa_candidate.add_argument("--output", required=True)
-    qa_candidate.add_argument("--image-digest", required=True)
-    qa_candidate.set_defaults(handler=command_paper_trial_qa_candidate)
-    qa_finalize=paper_trial_commands.add_parser("qa-finalize")
-    qa_finalize.add_argument("--release-id",required=True)
-    qa_finalize.add_argument("--receipt",required=True)
-    qa_finalize.add_argument("--qa-owner",required=True)
-    qa_finalize.set_defaults(handler=command_paper_trial_qa_finalize)
 
     provisional_paper = commands.add_parser("provisional-paper")
     provisional_commands = provisional_paper.add_subparsers(dest="provisional_paper_command", required=True)

@@ -10,7 +10,7 @@ import (
 // under the host state directory and a journal line. It runs after the
 // transaction has completed and never changes its result.
 func NotifyDeploymentResult(cfg Config, action string, value any, resultErr error) {
-	if !recoveryHas([]string{"release", "recover-release", "migrate-daily", "switch-paper", "upgrade-paper"}, action) {
+	if !recoveryHas([]string{"release", "recover-release", "migrate-daily", "upgrade-paper"}, action) {
 		return
 	}
 	failure := PublicError(resultErr, value)

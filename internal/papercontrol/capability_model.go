@@ -1,22 +1,16 @@
 package papercontrol
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"path/filepath"
 	"time"
-	"unicode"
 )
 
 // The isolated decision worker: one bounded container per attempt with the
-// input snapshot and its output directory mounted, the frozen configuration
-// and market roots read-only, no Broker socket and no network of its own. The
-// model mode talks to the provider through an operation-scoped proxy
-// container that receives the dedicated key on stdin only; the fallback mode
-// has no network at all. The Go owner (runModelAs) removes both containers by
-// their immutable IDs on every terminal; the worker additionally stops its own
-// proxy on return so the background client cannot outlive the attempt.
+// input snapshot and its output directory mounted, market roots read-only, no
+// Broker socket and no network. The Go owner (runModelAs) removes the
+// container by its immutable ID on every terminal.
 
 // runDecisionModel is replaced by tests that stub the worker itself.
 var runDecisionModel = (*Controller).runDecisionContainer
@@ -24,44 +18,9 @@ var runDecisionModel = (*Controller).runDecisionContainer
 const (
 	modelInputMount     = containerRepository + "/.paper-inputs/input.json"
 	modelPremarketMount = containerRepository + "/.paper-inputs/premarket.json"
-	modelContextMount   = containerRepository + "/.paper-inputs/trial-context.json"
-	modelOutputMount    = containerRepository + "/.codex-output"
-	modelProxyPort      = "8080"
+	modelContextMount   = containerRepository + "/.paper-inputs/context.json"
+	modelOutputMount    = containerRepository + "/.decision-output"
 )
-
-// openAIKey reads the Owner's root-only key file. A missing, linked, empty or
-// malformed file makes the model mode unavailable and the caller falls back;
-// the value travels to the proxy on stdin and is never placed in an argument,
-// an environment or a result.
-func openAIKey(cfg Config) ([]byte, error) {
-	dir := cfg.Configuration["SECRETS_DIR"]
-	if dir == "" {
-		dir = secretsDefaultDir
-	}
-	path := filepath.Join(dir, "OPENAI_API_KEY")
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > secretMaximumBytes {
-		return nil, fail("model_key_unavailable")
-	}
-	raw, err := readBounded(path, secretMaximumBytes)
-	if err != nil {
-		return nil, fail("model_key_unavailable")
-	}
-	// The file bytes are cleared once the handed-over copy exists; the caller
-	// clears that copy after the proxy has read it.
-	defer func() {
-		for i := range raw {
-			raw[i] = 0
-		}
-	}()
-	value := bytes.Trim(raw, "\r\n")
-	if len(value) == 0 || bytes.IndexFunc(value, unicode.IsSpace) >= 0 {
-		return nil, fail("model_key_invalid")
-	}
-	key := make([]byte, 0, len(value)+1)
-	key = append(key, value...)
-	return append(key, '\n'), nil
-}
 
 // rosterMount binds the exact generated roster the daily Context names, after
 // proving its bytes; a drifted or missing roster stops the worker.
@@ -92,24 +51,6 @@ func (c *Controller) rosterMount(contextHost string) ([]string, error) {
 		return nil, fail("paper_roster_drifted")
 	}
 	return []string{"--mount", "type=bind,source=" + host + ",target=" + containerRepository + "/" + path + ",readonly"}, nil
-}
-
-// configurationMountArguments are the frozen strategy configuration of the
-// running Paper, the same files the Paper container reads, read-only.
-func (c *Controller) configurationMountArguments() ([]string, error) {
-	d, err := NewDeployment(c.cfg)
-	if err != nil {
-		return nil, err
-	}
-	mounts, err := d.paperConfigurationMounts()
-	if err != nil {
-		return nil, err
-	}
-	args := []string{}
-	for _, mount := range mounts {
-		args = append(args, "--mount", "type=bind,src="+mount.Source+",dst="+mount.Target+",readonly")
-	}
-	return args, nil
 }
 
 // marketMountArguments binds every available frozen root read-only. The daily
@@ -153,11 +94,10 @@ func (c *Controller) runDecisionContainer(ctx context.Context, timeout time.Dura
 	}
 	daily := contextIsDaily(contextHost)
 	name := modelContainerName("decision", operation)
-	proxy := modelContainerName("proxy", operation)
 	if err := ownedDirectory(filepath.Dir(outputRoot), outputRoot, 0o700, runtimeImageUID, runtimeImageUID); err != nil {
 		return CommandResult{ExitCode: 1}, fail("model_output_unavailable")
 	}
-	for _, stale := range []string{"paper-decision.json", "codex-result.json"} {
+	for _, stale := range []string{"paper-decision.json"} {
 		if err := os.Remove(filepath.Join(outputRoot, stale)); err != nil && !os.IsNotExist(err) {
 			return CommandResult{ExitCode: 1}, fail("model_output_unavailable")
 		}
@@ -171,14 +111,6 @@ func (c *Controller) runDecisionContainer(ctx context.Context, timeout time.Dura
 		"--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=128m",
 		"--tmpfs", "/home/aiql:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m",
 		"--log-driver", "journald", "--log-opt", "tag=aiql-paper-decision-"+phase)
-	configuration, err := c.configurationMountArguments()
-	if err != nil {
-		return CommandResult{ExitCode: 1}, err
-	}
-	run = append(run, configuration...)
-	if info, err := os.Lstat(filepath.Join(c.cfg.Root, "paper-selector")); err == nil && info.IsDir() {
-		run = append(run, "--mount", "type=bind,source="+filepath.Join(c.cfg.Root, "paper-selector")+",target="+containerRepository+"/.paper-selector,readonly")
-	}
 	market, err := c.marketMountArguments(roots, daily)
 	if err != nil {
 		return CommandResult{ExitCode: 1, Stdout: recoveryCanonical(recoveryObject{"tool": "ops", "error": recoveryObject{"code": "paper_decision_market_mount_invalid"}})}, err
@@ -196,51 +128,7 @@ func (c *Controller) runDecisionContainer(ctx context.Context, timeout time.Dura
 		return CommandResult{ExitCode: 1}, fail("model_context_unavailable")
 	}
 	run = append(run, "--mount", "type=bind,src="+contextHost+",dst="+modelContextMount+",readonly")
-	if mode == "codex" {
-		starter, ok := c.cfg.Runner.(BackgroundRunner)
-		if !ok {
-			return CommandResult{ExitCode: 1}, fail("model_proxy_unavailable")
-		}
-		key, err := openAIKey(c.cfg)
-		if err != nil {
-			return CommandResult{ExitCode: 1}, err
-		}
-		proxyArgs := append([]string{"run", "--rm", "--pull", "never", "--interactive", "--name", proxy}, labels...)
-		proxyArgs = append(proxyArgs, "--label", "aiql.paper.component=proxy", "--user", "10001:10001", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--pids-limit", "64", "--read-only", "--network", "bridge",
-			"--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m", "--log-driver", "journald", "--log-opt", "tag=aiql-paper-openai-proxy-"+phase, image, "codex-responses-api-proxy", "--port", modelProxyPort)
-		process, err := starter.Start(ctx, Command{Name: "docker", Args: proxyArgs, Input: key, Timeout: timeout + time.Minute, ExtraFiles: []*os.File{}})
-		for i := range key {
-			key[i] = 0
-		}
-		if err != nil {
-			return CommandResult{ExitCode: 1}, fail("model_proxy_unavailable")
-		}
-		defer func() {
-			stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			defer cancel()
-			_, _ = hostRun(stopCtx, c.cfg, "model_proxy_stop_failed", 20*time.Second, "docker", "rm", "-f", proxy)
-			_ = process.Wait(stopCtx)
-		}()
-		running := false
-		for attempt := 0; attempt < 20 && !running; attempt++ {
-			state, err := hostRun(ctx, c.cfg, "model_proxy_unknown", 10*time.Second, "docker", "inspect", "--format", "{{.State.Running}}", proxy)
-			running = err == nil && string(state) == "true"
-			if !running {
-				if err := hostSleep(ctx, time.Second); err != nil {
-					break
-				}
-			}
-		}
-		if !running {
-			return CommandResult{ExitCode: 1}, fail("model_proxy_unavailable")
-		}
-		if err := hostSleep(ctx, time.Second); err != nil {
-			return CommandResult{ExitCode: 1}, fail("model_process_interrupted")
-		}
-		run = append(run, "--network", "container:"+proxy, "--env", "CODEX_PROXY_PORT="+modelProxyPort)
-	} else {
-		run = append(run, "--network", "none")
-	}
+	run = append(run, "--network", "none")
 	run = append(run, image, "quant-cloud-runtime", "paper-day", "propose", "--repository-root", containerRepository, "--input-snapshot", modelInputMount, "--output", modelOutputMount+"/paper-decision.json", "--phase", phase, "--proposal-mode", mode)
 	if phase == "intraday" {
 		run = append(run, "--decision", modelPremarketMount)

@@ -15,7 +15,6 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
-	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
 
@@ -198,12 +197,6 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	}
 	if contextValue.IsDailySelection() {
 		snapshot.SchemaVersion = 3
-		_, snapshot.SelectorSHA256, err = paperday.LoadSelectorConfig(config.RepositoryRoot)
-		if err != nil {
-			if config.Phase == agentpaper.PhasePremarket && cashReason == "" {
-				cashReason = "selector_unavailable"
-			}
-		}
 		snapshot.Selection, err = store.DailySelectionSource(ctx, snapshot.TradingDate)
 		if err != nil {
 			return agentpaper.InputSnapshot{}, "", err

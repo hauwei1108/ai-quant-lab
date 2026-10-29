@@ -10,13 +10,13 @@ import (
 
 func TestInstallIdenticalUnitsAreReadOnlyWithActivePaper(t *testing.T) {
 	p := newInstallFixture(t)
-	daily, trial := installerPlans(t)
-	if _, err := p.i.InstallUnits(context.Background(), daily, trial); err != nil {
+	daily := installerPlan(t)
+	if _, err := p.i.InstallUnits(context.Background(), daily); err != nil {
 		t.Fatal(err)
 	}
 	p.states["aiql-portfolio-paper-tick.timer"] = map[string]string{"UnitFileState": "enabled", "ActiveState": "active"}
 	p.calls = nil
-	result, err := p.i.InstallUnits(context.Background(), daily, trial)
+	result, err := p.i.InstallUnits(context.Background(), daily)
 	if err != nil || result.Status != "paper_units_unchanged" || len(p.calls) != 0 {
 		t.Fatal(result, err, p.calls)
 	}

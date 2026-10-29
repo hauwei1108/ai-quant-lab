@@ -30,29 +30,6 @@ func TestValidateDecisionAcceptsCashWithoutStrategy(t *testing.T) {
 	}
 }
 
-func TestTrialCashAndFlattenRetainContextBindingWithoutStrategy(t *testing.T) {
-	for _, action := range []Action{ActionCash, ActionFlatten} {
-		now := taipeiTime(t, "2026-09-09T08:15:00+08:00")
-		phase, automation := PhasePremarket, PremarketAutomationID
-		if action == ActionFlatten {
-			now = taipeiTime(t, "2026-09-09T11:00:00+08:00")
-			phase, automation = PhaseIntraday, IntradayAutomationID
-		}
-		context := TrialRuntimeContext{TrialDate: "2026-09-09", EligibleStrategyID: "candidate", EligibleStrategyVersion: "0.1.0", MaximumPlannedLossTWD: 3960, OperationalReleaseID: "trial-release"}
-		decision := Decision{SchemaVersion: 2, CycleID: "agent-paper-20260909", TradingDate: context.TrialDate, Phase: phase, IssuedAt: now, ExpiresAt: now.Add(15 * time.Minute), AutomationID: automation, Action: action, Rationale: "No valid signal or exposure.", Limits: Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 3960}, Simulation: true, LiveEffect: "none", Binding: InputBinding{OperationalReleaseID: "trial-release", TaskContextSHA256: testSHA, InputSnapshotSHA256: testSHA}}
-		if action == ActionFlatten {
-			decision.Binding.PremarketDecisionSHA256 = testSHA
-		}
-		if err := ValidateTrialDecision("", context, testSHA, decision, now); err != nil {
-			t.Fatalf("%s rejected: %v", action, err)
-		}
-		decision.Binding.OperationalReleaseID = "other-release"
-		if err := ValidateTrialDecision("", context, testSHA, decision, now); err == nil {
-			t.Fatal("wrong context binding accepted")
-		}
-	}
-}
-
 func TestValidateDecisionRejectsNonFiniteFrozenRiskValues(t *testing.T) {
 	root := t.TempDir()
 	writeStrategy(t, root, "qualified", "1.0.0", "experimental_paper")
@@ -117,25 +94,6 @@ func TestValidateDecisionEnforcesPhaseActionsAndLimits(t *testing.T) {
 	decision.Action = ActionEnter
 	if err := ValidateDecision(root, decision, now); err == nil {
 		t.Fatal("intraday phase must not accept a second ordinary enter")
-	}
-}
-
-func TestValidateTrialDecisionBindsContextStrategyAndSixThousandLimit(t *testing.T) {
-	root := t.TempDir()
-	writeStrategy(t, root, "qualified", "1.0.0", "experimental_paper")
-	now := taipeiTime(t, "2026-08-14T08:15:00+08:00")
-	decision := validStrategyDecision(t, root, now, PhasePremarket, ActionEnter, "qualified", "1.0.0")
-	decision.Limits.MaximumPlannedLossTWD = 6000
-	decision.Signal.StrategyStopDistancePoints = 500
-	decision.Signal.ProtectiveStopDistancePoints = 500
-	decision.Binding = InputBinding{OperationalReleaseID: "trial-release-1", TaskContextSHA256: testSHA, InputSnapshotSHA256: testSHA}
-	contextValue := TrialRuntimeContext{MaximumPlannedLossTWD: 6000, EligibleStrategyID: "qualified", EligibleStrategyVersion: "1.0.0", EligibleStrategyStage: "experimental_paper", TrialDate: "2026-08-14", OperationalReleaseID: "trial-release-1"}
-	if err := ValidateTrialDecision(root, contextValue, testSHA, decision, now); err != nil {
-		t.Fatalf("trial decision should validate: %v", err)
-	}
-	decision.Strategy.ID = "other"
-	if err := ValidateTrialDecision(root, contextValue, testSHA, decision, now); err == nil {
-		t.Fatal("different strategy must fail closed")
 	}
 }
 

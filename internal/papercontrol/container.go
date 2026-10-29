@@ -123,18 +123,6 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 			return fail("paper_read_api_storage_unavailable")
 		}
 		mounts = append(mounts, "--mount", "type=bind,source="+readAPI+",target="+paperReadAPIMount, "--env", "AIQL_READ_API_SOCKET="+paperReadAPIMount+"/"+paperReadAPISocket)
-		selectorMount, err := d.selectorMount(base)
-		if err != nil {
-			return err
-		}
-		mounts = append(mounts, selectorMount...)
-		configuration, err := d.paperConfigurationMounts()
-		if err != nil {
-			return err
-		}
-		for _, mount := range configuration {
-			mounts = append(mounts, "--mount", "type=bind,source="+mount.Source+",target="+mount.Target+",readonly")
-		}
 	case "live":
 		restart, memory = "no", "512m"
 	}
@@ -301,61 +289,6 @@ func (d *Deployment) seedWorkspace(ctx context.Context, environment, image strin
 		return err
 	}
 	return nil
-}
-
-// selectorMount publishes the Repository selector once and mounts it read-only
-// for Paper; an existing selector directory must hold a selector.
-func (d *Deployment) selectorMount(base string) ([]string, error) {
-	directory := filepath.Join(d.cfg.Root, "paper-selector")
-	current := filepath.Join(directory, "current.json")
-	source := filepath.Join(base, "workspace", "automation", "selector", "paper-selector-2.0.0.json")
-	if info, err := os.Lstat(source); err == nil && info.Mode().IsRegular() && !recoveryExists(current) {
-		raw, err := recoveryRead(source, 1024*1024)
-		if err != nil {
-			return nil, fail("paper_selector_binding_invalid")
-		}
-		if err := ownedDirectory(d.cfg.Root, directory, 0o750, 0, runtimeImageUID); err != nil {
-			return nil, fail("paper_selector_binding_invalid")
-		}
-		if err := writeOwned(current, raw, 0o440, 0, runtimeImageUID); err != nil {
-			return nil, fail("paper_selector_binding_invalid")
-		}
-	}
-	if !recoveryExists(directory) {
-		return nil, nil
-	}
-	if info, err := os.Lstat(current); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-		return nil, fail("paper_selector_binding_invalid")
-	}
-	return []string{"--mount", "type=bind,source=" + directory + ",target=/opt/aiql/.paper-selector,readonly"}, nil
-}
-
-// paperConfigurationMounts derives the read-only configuration mounts from the
-// configuration pointer and its candidate, the same way the release path
-// verifies a running container.
-func (d *Deployment) paperConfigurationMounts() ([]deploymentMount, error) {
-	info, err := os.Lstat(d.pointer)
-	if err != nil {
-		return nil, nil
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return nil, fail("paper_configuration_pointer_invalid")
-	}
-	raw, err := deploymentRead(d.pointer, 128*1024)
-	if err != nil {
-		return nil, err
-	}
-	pointer, err := recoveryJSON(raw)
-	candidate := recoveryString(pointer, "candidate")
-	if err != nil || !deploymentCandidatePattern.MatchString(candidate) || !recoverySHA.MatchString(recoveryString(pointer, "request_sha256")) {
-		return nil, fail("paper_configuration_pointer_invalid")
-	}
-	directory := filepath.Join(d.candidates, filepath.FromSlash(candidate))
-	request, err := deploymentRead(filepath.Join(directory, "request.json"), 128*1024)
-	if err != nil || recoveryHash(request) != pointer["request_sha256"] {
-		return nil, fail("paper_configuration_pointer_changed")
-	}
-	return d.configurationMounts(directory)
 }
 
 // waitHealthy waits (two minutes, bounded) until the container reports a

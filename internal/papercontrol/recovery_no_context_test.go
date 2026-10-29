@@ -128,7 +128,7 @@ func (n *noContextFixture) assertUntouched(watchdog bool) {
 		}
 	}
 	mirror := n.r.cfg.Configuration["runtime_state_dir"]
-	for _, path := range []string{n.r.contextPath, n.r.brokerContext, filepath.Join(n.r.paper, "runtime", deploymentContexts[1]), filepath.Join(mirror, deploymentContexts[0]), filepath.Join(mirror, deploymentContexts[1]), filepath.Join(n.r.paper, "workspace/automation/agent-paper-market-context.json")} {
+	for _, path := range []string{n.r.contextPath, n.r.brokerContext, filepath.Join(mirror, deploymentContexts[0]), filepath.Join(n.r.paper, "workspace/automation/agent-paper-market-context.json")} {
 		if recoveryExists(path) {
 			n.t.Fatal("context written", path)
 		}
@@ -358,13 +358,7 @@ func TestRecoveryNoContextRefusesUnsafeOrDriftingState(t *testing.T) {
 		reach int
 	}{
 		{"runtime_context_empty", func(n *noContextFixture) { n.write("paper/runtime/agent-paper-runtime-context.json", nil) }, "portfolio_context_present", true, noContextReachNone},
-		{"runtime_trial_context", func(n *noContextFixture) {
-			n.write("paper/runtime/qualified-single-day-paper-trial-runtime-context.json", []byte(`{}`))
-		}, "portfolio_context_present", true, noContextReachNone},
 		{"mirror_context", func(n *noContextFixture) { n.write("mirror/agent-paper-runtime-context.json", nil) }, "portfolio_context_present", true, noContextReachNone},
-		{"mirror_trial_context", func(n *noContextFixture) {
-			n.write("mirror/qualified-single-day-paper-trial-runtime-context.json", nil)
-		}, "portfolio_context_present", true, noContextReachNone},
 		{"stale_broker_context", func(n *noContextFixture) {
 			n.write("paper/workspace/automation/agent-paper-broker-context.json", []byte(`{}`))
 		}, "paper_stale_context_present", true, noContextReachNone},
@@ -381,10 +375,6 @@ func TestRecoveryNoContextRefusesUnsafeOrDriftingState(t *testing.T) {
 		{"control_context_pending", func(n *noContextFixture) {
 			n.write("paper/runtime/agent-paper-control-context.pending.json", nil)
 		}, "paper_control_context_busy", true, noContextReachNone},
-		{"trial_control_context_pending", func(n *noContextFixture) {
-			n.write("paper/runtime/qualified-single-day-paper-trial-control-context.pending.json", nil)
-		}, "paper_control_context_busy", true, noContextReachNone},
-		{"selector_pending", func(n *noContextFixture) { n.write("paper/runtime/selector.pending.json", nil) }, "paper_other_operation_pending", true, noContextReachNone},
 		// Markers the retired Bash host removed only from a trap.
 		{"bash_control_envelope_pending", func(n *noContextFixture) { n.write("paper/runtime/agent-paper-control.pending.json", nil) }, "paper_unknown_pending_marker", true, noContextReachNone},
 		{"bash_trial_context_pending", func(n *noContextFixture) {

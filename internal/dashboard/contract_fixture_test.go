@@ -124,7 +124,7 @@ func TestDashboardReadModelContractFixture(t *testing.T) {
 	if day.Mode != ModePaper || day.Trades.PartialRecords == nil || *day.Trades.PartialRecords != 1 || day.Integrity.Chain != "verified" {
 		t.Fatalf("day contract=%+v", day.ResponseMeta)
 	}
-	if day.Today.Selection == nil || day.Today.Selection.SelectorVersion == nil || *day.Today.Selection.SelectorVersion != "2.0.0" {
+	if day.Today.Selection == nil || day.Today.Selection.Source == "" {
 		t.Fatalf("selection contract=%+v", day.Today.Selection)
 	}
 	if !reflect.DeepEqual(day.Timeline.ExpectedStages, ExpectedTimelineStages) {

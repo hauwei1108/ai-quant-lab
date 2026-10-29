@@ -60,9 +60,6 @@ func committedCleanupResult(status string) DeploymentResult {
 	return DeploymentResult{"status": status, "committed": true, "cleanup_required": true, "requires_recovery": false, "transaction_authority": false, "live_effect": "none"}
 }
 func (d *Deployment) cleanupCommitted(ctx context.Context, pending recoveryObject, installer *Installer, requestSHA string, metadata recoveryObject, expectedHost map[string]UnitReplacement) (DeploymentResult, error) {
-	if recoveryMap(pending["release_target"])["kind"] == "trial_switch" {
-		return d.cleanupCommittedTrial(ctx, pending)
-	}
 	proof := recoveryMap(pending["commit_proof"])
 	binding := recoveryMap(proof["binding"])
 	stopped, err := d.processStopped(recoveryMap(proof["process"]))

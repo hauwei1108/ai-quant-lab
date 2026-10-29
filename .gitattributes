@@ -32,8 +32,6 @@ workspace/release-preflight/traces/ops-replay-*.json -text -diff
 tools/ops/migrations/003_alert_delivery.sql -text
 
 # Current Agent Paper release artifacts must keep identical bytes on Windows and Linux.
-workspace/automation/prompts/agent-paper-trial-premarket-1.1.0.md -text -diff
-workspace/automation/prompts/agent-paper-trial-intraday-1.1.0.md -text -diff
 tools/common/candidate_graph.py -text
 tools/common/tests/test_candidate_graph.py -text
 tools/common/automation_control_plane.py -text

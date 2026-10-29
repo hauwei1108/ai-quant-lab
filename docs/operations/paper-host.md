@@ -20,10 +20,10 @@ Paper Runtime 在一台 ai-quant-lab 專用的 Linux 主機上運行（Linux 或
 
 ## 秘密
 
-Owner 親自放置 root 專用目錄 `/etc/aiql/secrets`（0700），每個檔 0400：`FINMIND_TOKEN`、`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY`、`OPENAI_API_KEY`、`DASHBOARD_GOOGLE_OAUTH`。規則以 `rules/security.md` 為準。
+Owner 親自放置 root 專用目錄 `/etc/aiql/secrets`（0700），每個檔 0400：`FINMIND_TOKEN`、`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY`、`DASHBOARD_GOOGLE_OAUTH`。`OPENAI_API_KEY` 已不再使用（單日 Trial 與 Codex 退役），新 Release 上線後可刪檔並在 OpenAI 撤銷。規則以 `rules/security.md` 為準。
 
 - 開機時 `aiql-boot-secrets.service` 以 `aiql-agent-paper refresh-secrets` 把 Shioaji 金鑰與 FinMind token 複製到 tmpfs `/run/aiql-secrets`；改檔後由 Owner 手動再執行一次。結果只回報每個檔 `present`／`missing`／`invalid`。
-- 缺檔時對應能力 fail closed：沒有 Shioaji 金鑰則 Broker 不可用，沒有 FinMind token 則只能 cash，沒有 OpenAI key 則決策退回 fallback 選擇器，沒有 OAuth 檔則 Dashboard 不啟動。
+- 缺檔時對應能力 fail closed：沒有 Shioaji 金鑰則 Broker 不可用，沒有 FinMind token 則只能 cash，沒有 OAuth 檔則 Dashboard 不啟動。
 - Agent 不讀、不印、不複製這些值。秘密進入任何非秘密通道就視為外洩，由 Owner 撤銷重發。
 
 ## AWS EC2 主機
@@ -34,9 +34,9 @@ Owner 親自放置 root 專用目錄 `/etc/aiql/secrets`（0700），每個檔 0
 
 ### Agent 指令單
 
-範本另有一份 SSM Command Document `ai-quant-lab-agent-paper-ops`。AWS 連接器以 IAM 使用者 `ai-quant-lab-codex-development` 登入（不用 root）；它的 permissions boundary（`deploy/aws-access/codex-development-access.yaml`，stack `ai-quant-lab-codex-development-access`，由 Owner 在主控台更新）只放行這份 Document＋這台主機的 `ssm:SendCommand`。換主機時，更新該 stack 的參數 `PaperHostInstanceId`。`action` 限 `status`、`recovery-status`、`timeline`、`verify-runtime`、`run-tool`、`deactivate`、`safe-close`、`heal`、`acknowledge-alerts`（只能帶單一告警檔名）、`prepare-daily`、`migrate-daily`、`release`、`update-selector`、`review-enable`、`resume-strategy <策略>/<版本>`，以 root 執行 `/usr/local/bin/aiql-agent-paper`；另有 `build-release`、`install-control`、`upgrade-paired`、`upgrade-paired-recover` 交給隨控制包安裝的 `/usr/local/bin/aiql-agent-deploy`（見下）。`argument` 只接受 `[A-Za-z0-9_.:/=-]`。同一邊界拒絕 Session Manager、EC2 Instance Connect、修改 Document 與 IAM 寫入。執行紀錄在 Systems Manager → Run Command。方案見 `workspace/plans/2026-10-28-agent-host-commands.md`。
+範本另有一份 SSM Command Document `ai-quant-lab-agent-paper-ops`。AWS 連接器以 IAM 使用者 `ai-quant-lab-codex-development` 登入（不用 root）；它的 permissions boundary（`deploy/aws-access/codex-development-access.yaml`，stack `ai-quant-lab-codex-development-access`，由 Owner 在主控台更新）只放行這份 Document＋這台主機的 `ssm:SendCommand`。換主機時，更新該 stack 的參數 `PaperHostInstanceId`。`action` 限 `status`、`recovery-status`、`timeline`、`verify-runtime`、`run-tool`、`deactivate`、`safe-close`、`heal`、`acknowledge-alerts`（只能帶單一告警檔名）、`prepare-daily`、`migrate-daily`、`release`、`review-enable`、`resume-strategy <策略>/<版本>`，以 root 執行 `/usr/local/bin/aiql-agent-paper`；另有 `build-release`、`install-control`、`upgrade-paired`、`upgrade-paired-recover` 交給隨控制包安裝的 `/usr/local/bin/aiql-agent-deploy`（見下）。`argument` 只接受 `[A-Za-z0-9_.:/=-]`。同一邊界拒絕 Session Manager、EC2 Instance Connect、修改 Document 與 IAM 寫入。執行紀錄在 Systems Manager → Run Command。方案見 `workspace/plans/2026-10-28-agent-host-commands.md`。
 
-Agent 的呼叫方式（連接器 `run_script`）：`ssm` `SendCommand`，`DocumentName=ai-quant-lab-agent-paper-ops`、`InstanceIds=[<InstanceId>]`、`Parameters={"action":[…],"argument":[…]}`；再以 `GetCommandInvocation` 讀 `Status` 與 `StandardOutputContent`（上限約 24,000 字元，結果 JSON 在最後一行）。同一時間只送一個指令，另一個工作串正在主機操作時先協調。`prepare-daily`、`migrate-daily`、`release`、`update-selector` 仍要先有 Owner 對該次換版的核准；Agent 只是代替 Owner 在主機執行。`deactivate` 留下的 Recovery Gate 只由 Owner 以 `complete-recovery` 清除。
+Agent 的呼叫方式（連接器 `run_script`）：`ssm` `SendCommand`，`DocumentName=ai-quant-lab-agent-paper-ops`、`InstanceIds=[<InstanceId>]`、`Parameters={"action":[…],"argument":[…]}`；再以 `GetCommandInvocation` 讀 `Status` 與 `StandardOutputContent`（上限約 24,000 字元，結果 JSON 在最後一行）。同一時間只送一個指令，另一個工作串正在主機操作時先協調。`prepare-daily`、`migrate-daily`、`release` 仍要先有 Owner 對該次換版的核准；Agent 只是代替 Owner 在主機執行。`deactivate` 留下的 Recovery Gate 只由 Owner 以 `complete-recovery` 清除。
 
 `aiql-agent-deploy`（`deploy/host/aiql-agent-deploy`）取代上面「發布」與「更新 Host 控制包」中 Owner 手動的 clone、建置、解包與寫設定檔：
 
@@ -174,7 +174,7 @@ Dashboard 另行建置與安裝：`docker buildx build --file deploy/container/D
 
    活動 Context 已被 safe-close 移除時，在 JSON 加上 `source_release_id`（前一個候選的 Release ID）。預期 `status=portfolio_candidate_prepared`、`paper_changed=false`。
 
-5. 切換：`sudo aiql-agent-paper migrate-daily <release-id>`，任何時間都可以執行（2026-10-29 Owner 決定拿掉 08:15–13:59 的時窗）；程式仍要求空手、沒有活動或未知委託、沒有 Gate 與 pending 操作。盤中切換時，當天已接受的盤前決策綁定舊 Release，新 Runtime 不會依它進場，隔天 daily review 會標 `day_source_release_mismatch`（08:15–08:35 舊版還沒接受決策就切換時，新版會自己做盤前決策並可能正常進場）；若當天有選到策略，建議仍等收盤後再切。`update-selector` 仍只在 08:15 前或 14:00 後。成功時 `status=portfolio_paper_configured`、`timers_enabled_active=true`；`<release-id>/paused-validation-YYYY-MM-DD` 成功時是 `portfolio_paper_configured_paused` 且 timers 保持 disabled。`runtime_started` 與 `full_cycle_completed` 一律是 `not_observed`。
+5. 切換：`sudo aiql-agent-paper migrate-daily <release-id>`，任何時間都可以執行（2026-10-29 Owner 決定拿掉 08:15–13:59 的時窗）；程式仍要求空手、沒有活動或未知委託、沒有 Gate 與 pending 操作。盤中切換時，當天已接受的盤前決策綁定舊 Release，新 Runtime 不會依它進場，隔天 daily review 會標 `day_source_release_mismatch`（08:15–08:35 舊版還沒接受決策就切換時，新版會自己做盤前決策並可能正常進場）；若當天有選到策略，建議仍等收盤後再切。成功時 `status=portfolio_paper_configured`、`timers_enabled_active=true`；`<release-id>/paused-validation-YYYY-MM-DD` 成功時是 `portfolio_paper_configured_paused` 且 timers 保持 disabled。`runtime_started` 與 `full_cycle_completed` 一律是 `not_observed`。
 6. 再一次 `status` 核對，然後更新 `workspace/releases/paper-current.yaml`（schema 2：`installed: true`、`release_id`、`source_sha`、`runtime_image.image_id`、`runtime_image.platform`、`host_bundle_sha256`、`installed_at`）並 commit、push。
 7. review timer 不會自動恢復；需要時 `sudo aiql-agent-paper review-enable <release-id>`。
 
@@ -182,7 +182,6 @@ Dashboard 另行建置與安裝：`docker buildx build --file deploy/container/D
 
 - 只換映像、沒有新的 daily 候選：`sudo aiql-agent-paper verify-runtime <image>`，成功後 `sudo aiql-agent-paper release <image>`。
 - Development：`sudo aiql-agent-paper release-development <image>`。只動 Development，前後核對 Paper 的保護狀態。
-- Selector 資料：`update-selector <base64url 請求>`，在盤後或盤前資料捕捉前執行。
 - 終態不明（`recovery_required=true` 或命令中斷）：不得重送。先 `status` 與 `recovery-status`，再 `sudo aiql-agent-paper recover-release <原 pending 的 exact image>`。
 
 已知失敗由同一個 Go transaction 恢復原 image、Context、Host 檔案、timer set 與 review 原狀；終態不明時保留 pending 與 Recovery Gate。行為的正式描述在 `.claude/rules/paper-runtime.md`「計畫性暫停與恢復」。
@@ -212,8 +211,7 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 ### 降低風險與恢復
 
 - `deactivate`：停用交易 timers。
-- `safe-close`：先擋新風險並暫停 Paper／Trial 排程，經既有 Risk／Broker 出口取消並歸零 Day 與 MultiDay lane，再核對 canonical reconcile 與真實 Snapshot 的零部位、零活動與零未知委託。只有原 producer 已終止、沒有 pending、綁定未變時才退休自己的活動 Context；部分成功與未知結果保留 Context 與 Gate 並回報失敗。
-- `trial-deactivate`：停用單日 Trial。
+- `safe-close`：先擋新風險並暫停 Paper 排程，經既有 Risk／Broker 出口取消並歸零 Day 與 MultiDay lane，再核對 canonical reconcile 與真實 Snapshot 的零部位、零活動與零未知委託。只有原 producer 已終止、沒有 pending、綁定未變時才退休自己的活動 Context；部分成功與未知結果保留 Context 與 Gate 並回報失敗。
 - `recovery-order <client_order_id>`：所有交易 timers 安全暫停時，確認一筆精確 `agent-paper-replay-*` 模擬委託；仍掛單時只取消該單，已成交時回報失敗並改走安全平倉。
 - `portfolio-recover <base64url 請求>`：Owner 批准的 Portfolio 恢復。`mode=verify` 在交易 timers 停用時重新查真實零部位、零活動／未知委託與 canonical reconcile，不改 Gate 或 timers；`mode=resume` 只在同一批准範圍與完整安全證據成立時啟用唯一 Portfolio tick timer。`mode=repair` 與 `recover-repair` 是已成交日盤委託的成對修復。請求效期最多 10 分鐘，欄位以 `internal/papercontrol/recovery.go` 為準。
 - `recover-stale-context`：所有交易 timers 安全暫停、活動 Runtime Context 已移除、即時確認零部位後，移除失敗殘留的 Broker／Market Context；無法證明零部位時保留並失敗。
@@ -223,7 +221,7 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 
 ### 交易日與策略
 
-- `select-strategy <base64url 請求>`：某交易日改選名單內策略、交回 AI 選擇或當日 cash。請求是 `{"strategy_id","strategy_version","trial_date","selection_mode"}`；`selection_mode=ai` 時 strategy 兩欄為空字串，cash 時 `strategy_id=cash` 且版本為空字串。只寫 SQLite，08:15 前生效，盤中不得換策略。
+- `select-strategy <base64url 請求>`：某交易日把評估範圍縮小到名單內一個策略、交回整份名單或當日 cash。請求是 `{"strategy_id","strategy_version","trial_date","selection_mode"}`；`trial_date` 是該交易日（欄位名沿用）；`selection_mode=ai` 表示交回整份名單由 Runtime 判斷，此時 strategy 兩欄為空字串，cash 時 `strategy_id=cash` 且版本為空字串。只寫 SQLite，08:15 前生效，盤中不得換策略。
 - `prepare-input <premarket|intraday>`：重做資料擷取。
 - `rehearse <object_key>`：同 Runtime 的零委託演練。`portfolio-validation-<image 的 64hex>` 驗證資料擷取、隔離模型與接收端；`night-input-YYYY-MM-DD` 驗證夜盤資料與訊號。要求完整 timer set 已暫停、服務閒置、Live 停止、Paper healthy，不自動暫停或恢復 Paper。
 - `portfolio-rehearse <base64url 請求>`：Portfolio 的隔離演練。
@@ -238,19 +236,13 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 - `install`：依已安裝的 Plan 重新產生交易單元。
 - `stage-live`：以健康 Paper 的同一映像重建停止的 Live skeleton。它不啟動 Live；Live 的任何啟用都是 Owner 另外的決定。Live 一旦曾有程序（watchdog 或重建時 docker 回報它啟動過，或重建要移除的 Live 旁有自己的資料庫），主機記在 `/var/lib/aiql-host/live.ran`（watchdog 第一次發現時告警，告警行的 `live_ran_detected=true`，即使 Live 已經停止；`live_ran_recorded` 說紀錄是否寫成，寫不進去時之後每次都再告警）；之後沒有 Live 資料庫的重建一律回 `live_skeleton_ran`，由 Owner 判斷 Live 證據後處理，程式不會移除這筆紀錄。watchdog 停掉從未啟動、卻不在停止狀態（例如移除中）的 skeleton 時只告警不記。docker 列得出 Live 卻查不到狀態時，`stage-live` 回 `paper_live_state_unknown` 且不移除它，watchdog 送出停止並告警。
 
-### 單日 Trial
-
-- `verify-trial-candidate <request.json 的絕對路徑>`：接收 `ops paper-trial prepare` 的 trial_prepare 控制物件，在 `/srv/aiql/candidates/<release>/<nonce>` 以候選 exact image、私有 SQLite 與凍結配置在無網路、無秘密、無 Broker 的容器執行完整六情境。Paper 保持原版本、Context、timers 與 Broker。主機把實測 image、隔離與 Paper 保護狀態寫進 `observation.json`，再寫 SHA 綁定的 `verification.json`。
-- `finalize-trial-candidate <release>/<nonce> <verification_sha256> <qa_owner>`：以同一候選 image 隔離執行 qa-finalize，receipt 的 `local_verification` 只接受這份主機紀錄；決策 bytes 的 SHA-256 記在 attestation。同一候選再次 finalize 回傳原結果。
-- `switch-paper <base64url 請求>`：安裝已 finalize 的候選並啟用 Trial 的完整 timer set（`{"strategy_id","strategy_version","trial_date"}`）。可在前一日 14:00 後或當日 08:15 前執行；13:43 主歸零、13:44 獨立備援，結束或安全失敗後停用 Trial timers 並移除 Context。
-
 ## 日常 Experimental Paper
 
-日常 Portfolio 只由一個每分鐘的 `aiql-portfolio-paper-tick.timer` 喚醒 Go Planner；日曆、交易日、允許動作與期限由同一版本化 Plan 決定。盤前與盤中模型在獨立服務執行，最多兩次嘗試後才用明示原因的 fallback，不占風控或安全鎖。進場只能由原定分鐘啟動，晚到的喚醒不補進場。每分鐘風控、日盤 13:43／13:44 減倉與夜盤收尾依既有 Program 執行；失敗安全服務獨立降低風險，安全終態不明時保留 Context、pending 與 Gate。
+日常 Portfolio 只由一個每分鐘的 `aiql-portfolio-paper-tick.timer` 喚醒 Go Planner；日曆、交易日、允許動作與期限由同一版本化 Plan 決定。盤前與盤中決策在獨立服務執行，最多兩次嘗試後才用明示原因的 fallback，不占風控或安全鎖。進場只能由原定分鐘啟動，晚到的喚醒不補進場。每分鐘風控、日盤 13:43／13:44 減倉與夜盤收尾依既有 Program 執行；失敗安全服務獨立降低風險，安全終態不明時保留 Context、pending 與 Gate。
 
-每日盤前由 Runtime 自己判斷（`--proposal-mode runtime`，不再呼叫 AI 選擇器）：先依 `rules/market-regime/tmf-daily-3.0.0.yaml` 用前一個完整 TX 日盤算出確定性的 Regime 與波動（固定規則就是權威，`regime-shadow` 服務只是事後重算稽核），再讓名單上每個 eligible 策略各自算凍結訊號，得到 `intents`（多／空／不做，各 1 口）。目前版本仍只執行 1 口：淨額方向上第一個策略成為代表策略，由既有 Decision 接收端重算其訊號；淨額為零（全部不做或多空互抵）就是 cash，所有 intents 仍記進已接受的 proposal 與每策略帳本。Owner 的 `select-strategy` manual 模式只縮小評估範圍到那一個策略或當日 cash。Regime 資料缺漏、過期、衝突時一律 cash（`regime_unavailable`）；盤中不得換策略。已接受的 enter 被 Risk 拒絕時，原選擇保留，另以 `paper.portfolio_risk_rejected` 事件記錄固定理由。
+每日盤前由 Runtime 自己判斷（`--proposal-mode runtime`）：先依 `rules/market-regime/tmf-daily-3.0.0.yaml` 用前一個完整 TX 日盤算出確定性的 Regime 與波動（固定規則就是權威，`regime-shadow` 服務只是事後重算稽核），再讓名單上每個 eligible 策略各自算凍結訊號，得到 `intents`（多／空／不做，各 1 口）。目前版本仍只執行 1 口：淨額方向上第一個策略成為代表策略，由既有 Decision 接收端重算其訊號；淨額為零（全部不做或多空互抵）就是 cash，所有 intents 仍記進已接受的 proposal 與每策略帳本。Owner 的 `select-strategy` manual 模式只縮小評估範圍到那一個策略或當日 cash。Regime 資料缺漏、過期、衝突時一律 cash（`regime_unavailable`）；盤中不得換策略。已接受的 enter 被 Risk 拒絕時，原選擇保留，另以 `paper.portfolio_risk_rejected` 事件記錄固定理由。
 
-決策容器使用與 Paper 相同的 exact image，但不掛 Broker socket、Shioaji／FinMind 秘密或 SQLite，runtime 模式沒有網路。`OPENAI_API_KEY` 與 Responses proxy 現在只剩單日 Trial 的 Codex worker 使用；日常 Paper 不再讀取。
+決策容器使用與 Paper 相同的 exact image，但不掛 Broker socket、Shioaji／FinMind 秘密或 SQLite，一律沒有網路（`--network none`），也不取得任何 API key。單日 Trial 與 Codex 已退役（`workspace/decisions/2026-10-29-retire-single-day-trial-and-codex.md`）；要試新策略就加入每日名單。
 
 所有交易服務以 ExecStopPost 派出終態收集器；收集器驗證原 InvocationID、systemd Result 與實際退出碼，觀察結果進 journal，服務自己的事件已在 SQLite。CLI、Dashboard 與告警共用 session 觀察模型；缺少 Host 終態或實際委託、成交、歸零證據時，不能回報完整週期完成。
 

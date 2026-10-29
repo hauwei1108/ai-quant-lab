@@ -23,8 +23,6 @@
       "cycle_id": "agent-paper-20260826",
       "selection": {
         "source": "ai",
-        "selector_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "selector_version": "2.0.0",
         "operational_release_id": "fixture-release",
         "proposal_action": "select",
         "candidate_strategy_id": "fixture-strategy",

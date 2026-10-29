@@ -2,7 +2,6 @@ package papercontrol
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -41,22 +40,6 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(0) {
 			return c.Decide(ctx, strings.TrimPrefix(action, "decide-"))
 		}
-	case "trial-decide-premarket", "trial-decide-intraday":
-		if count(0) {
-			return c.TrialDecide(ctx, strings.TrimPrefix(action, "trial-decide-"))
-		}
-	case "trial-run-session":
-		if count(0) {
-			return c.TrialSession(ctx)
-		}
-	case "trial-eod-safety", "trial-failure-safety":
-		if count(0) {
-			return c.TrialSafety(ctx, action == "trial-failure-safety")
-		}
-	case "trial-deactivate":
-		if count(0) {
-			return c.TrialDeactivate(ctx)
-		}
 	case "cleanup-worker":
 		if count(1) {
 			return c.CleanupWorker(ctx, values[0])
@@ -89,7 +72,7 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(1) {
 			return c.RecoveryOrder(ctx, values[0])
 		}
-	case "release", "recover-release", "update-selector", "select-strategy":
+	case "release", "recover-release", "select-strategy":
 		if count(1) {
 			d, err := NewDeployment(c.cfg)
 			if err != nil {
@@ -100,8 +83,6 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 				return d.Release(ctx, values[0])
 			case "recover-release":
 				return d.RecoverRelease(ctx, values[0])
-			case "update-selector":
-				return d.UpdateSelector(ctx, values[0])
 			default:
 				return d.SelectStrategy(ctx, values[0])
 			}
@@ -149,7 +130,7 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 	case "deactivate":
 		if count(0) {
 			_, gateErr := c.beginSafetyGate()
-			err := c.Pause(ctx, false)
+			err := c.Pause(ctx)
 			if err == nil {
 				err = gateErr
 			}
@@ -172,7 +153,7 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(0) {
 			return c.installUnits(ctx)
 		}
-	case "prepare-daily", "migrate-daily", "switch-paper":
+	case "prepare-daily", "migrate-daily":
 		if count(1) {
 			d, err := NewDeployment(c.cfg)
 			if err != nil {
@@ -181,14 +162,8 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 			switch action {
 			case "prepare-daily":
 				return d.Prepare(ctx, values[0])
-			case "migrate-daily":
-				return d.Migrate(ctx, values[0])
 			default:
-				raw, err := base64.RawURLEncoding.DecodeString(values[0])
-				if err != nil {
-					return nil, fail("paper_switch_request_invalid")
-				}
-				return d.Switch(ctx, raw)
+				return d.Migrate(ctx, values[0])
 			}
 		}
 	case "regime-shadow":
@@ -339,22 +314,6 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 				return d.VerifyRuntime(ctx, values[0])
 			}
 		}
-	case "verify-trial-candidate":
-		if count(1) {
-			d, err := NewDeployment(c.cfg)
-			if err != nil {
-				return nil, err
-			}
-			return d.VerifyTrialCandidate(ctx, values[0])
-		}
-	case "finalize-trial-candidate":
-		if count(3) {
-			d, err := NewDeployment(c.cfg)
-			if err != nil {
-				return nil, err
-			}
-			return d.FinalizeTrialCandidate(ctx, values[0], values[1], values[2])
-		}
 	case "stage-live":
 		if count(0) {
 			d, err := NewDeployment(c.cfg)
@@ -379,15 +338,11 @@ func (c *Controller) installUnits(ctx context.Context) (InstallResult, error) {
 	if err != nil {
 		return InstallResult{}, err
 	}
-	trial, err := readBounded(InstalledTrialPlan, 128*1024)
-	if err != nil {
-		return InstallResult{}, err
-	}
 	i, err := NewInstaller(c.cfg)
 	if err != nil {
 		return InstallResult{}, err
 	}
-	return i.InstallUnits(ctx, daily, trial)
+	return i.InstallUnits(ctx, daily)
 }
 
 func (c *Controller) dayObject(ctx context.Context, action string, args ...string) (recoveryObject, error) {
@@ -491,11 +446,8 @@ func (c *Controller) markUnsafe() error {
 	return err
 }
 
-func (c *Controller) Pause(ctx context.Context, trial bool) error {
+func (c *Controller) Pause(ctx context.Context) error {
 	names := append(append([]string{}, recoveryPortfolioTimers...), recoveryLegacyTimers...)
-	if trial {
-		names = append([]string{}, recoveryTrialTimers...)
-	}
 	units, err := c.recovery.units(ctx, names)
 	if err != nil {
 		_ = c.markUnsafe()
@@ -584,7 +536,7 @@ func (c *Controller) Safety(ctx context.Context) (Outcome, error) {
 	}
 	if err == nil && ledgerOwned {
 		out.Session, out.TradingDate = session, day
-		if pauseErr := c.Pause(context.WithoutCancel(ctx), false); pauseErr != nil {
+		if pauseErr := c.Pause(context.WithoutCancel(ctx)); pauseErr != nil {
 			_ = c.markUnsafe()
 			out.Status, out.Reason = "safety_pending", safeReason(pauseErr, "safety_failed")
 			return out, pauseErr
@@ -607,7 +559,7 @@ func (c *Controller) Safety(ctx context.Context) (Outcome, error) {
 		out.Reason = safeReason(err, "safety_failed")
 		_ = c.markUnsafe()
 		// A cancelled or expired safety context must still pause trading.
-		_ = c.Pause(context.WithoutCancel(ctx), false)
+		_ = c.Pause(context.WithoutCancel(ctx))
 	}
 	out.Session, out.TradingDate = session, day
 	return out, err
@@ -620,7 +572,7 @@ func (c *Controller) safetyWithoutActiveProgram(ctx context.Context, gateErr err
 	day := c.now().Format(time.DateOnly)
 	base := "/opt/aiql/workspace/automation/agent-paper-inbox/" + day
 	result, err := c.dayObject(ctx, "eod-safety", "--task-context", "/var/lib/aiql/agent-paper-runtime-context.json", "--decision", base+"/premarket.json", "--intraday-decision", base+"/intraday.json", "--failure-triggered")
-	pauseErr := c.Pause(context.WithoutCancel(ctx), false)
+	pauseErr := c.Pause(context.WithoutCancel(ctx))
 	if err != nil {
 		return out, err
 	}

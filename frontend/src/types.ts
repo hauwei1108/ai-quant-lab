@@ -99,8 +99,6 @@ export interface RegimeAuditSummary {
 
 export interface SelectionSummary {
   source: string;
-  selector_sha256: string;
-  selector_version: Nullable<string>;
   operational_release_id: string;
   proposal_action: string;
   candidate_strategy_id: Nullable<string>;

@@ -68,7 +68,6 @@ from tools.common.document import (
     parse_document_bytes,
 )
 from tools.common.cli_contract import make_envelope as common_make_envelope
-from tools.ops.lib.trial_qa import TrialQAError, TRIAL_CRITERIA, TRIAL_RUNTIME_SCENARIO, validate_native_receipt
 from tools.common.provenance import (
     ReferenceError as CommonReferenceError,
     parse_artifact_reference,
@@ -5553,107 +5552,9 @@ def validate_windows_service_operational_qa_plan_source(plan: dict) -> dict[str,
     }
 
 
-def validate_trial_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
-    """Validate the day-only full QA plan for a disabled Trial release.
-
-    This is deliberately not a lighter QA gate: it preserves every QA layer
-    and zero-authority declaration, but only asks for the session the Trial
-    can actually expose (TMF day with mandatory same-day flat).
-    """
-    if (
-        plan.get("operational_qa_test_plan_schema_version") != 1
-        or plan.get("status") != "frozen"
-        or plan.get("owner") != "Operational QA Agent"
-        or not isinstance(plan.get("qa_plan_id"), str)
-        or not plan["qa_plan_id"].strip()
-        or plan.get("control_plane") != {"kind": "qualified_single_day_paper_trial"}
-    ):
-        raise CliError(4, "trial_operational_qa_plan_invalid", "Trial QA Plan身分或控制面無效")
-    created_at = parse_aware_timestamp(str(plan.get("created_at", "")), "Trial QA Plan建立時間")
-    independence = plan.get("independence") if isinstance(plan.get("independence"), dict) else {}
-    release_builder = operational_qa_actor(independence.get("release_builder"), "Release建置者")
-    qa_owner = operational_qa_actor(independence.get("qa_owner"), "QA Owner")
-    if release_builder.casefold() == qa_owner.casefold() or independence.get("same_actor") is not False or independence.get("verified") is not True:
-        raise CliError(5, "operational_qa_independence_failed", "Release建置者與QA Owner必須是已驗證的不同Actor")
-    release = plan.get("release") if isinstance(plan.get("release"), dict) else {}
-    release_id = release.get("release_id")
-    manifest_path, manifest, manifest_hash = operational_qa_reference(release.get("manifest"), "Trial QA Release Manifest")
-    if (
-        not isinstance(release_id, str)
-        or manifest.get("operational_release_manifest_schema_version") != 2
-        or manifest.get("release_id") != release_id
-        or manifest.get("control_plane", {}).get("kind") != "qualified_single_day_paper_trial"
-        or not isinstance(manifest.get("bindings"), list)
-    ):
-        raise CliError(4, "operational_qa_release_mismatch", "Trial QA Plan與Release Manifest不一致")
-    scope_path, _, scope_hash = operational_qa_reference(plan.get("scope"), "Trial QA Scope")
-    if plan.get("required_sessions") != ["day"]:
-        raise CliError(4, "operational_qa_session_coverage_invalid", "Trial QA只可涵蓋實際日盤曝險")
-    required_names = {"queue_contract", "trial_definition", "trial_day_plan", "trial_risk_policy"}
-    bindings = plan.get("bindings") if isinstance(plan.get("bindings"), dict) else {}
-    if set(bindings) != required_names:
-        raise CliError(4, "operational_qa_bindings_invalid", "Trial QA Binding集合不完整或含未批准項目")
-    manifest_bindings = {(item.get("path"), item.get("sha256")) for item in manifest["bindings"] if isinstance(item, dict)}
-    binding_references: dict[str, dict[str, str]] = {}
-    for name in sorted(required_names):
-        path, _, reference_hash = operational_qa_reference(bindings[name], f"Trial QA Binding {name}")
-        reference = {"path": relative_repository_path(path), "sha256": reference_hash}
-        if (reference["path"], reference["sha256"]) not in manifest_bindings:
-            raise CliError(4, "operational_qa_cross_release_binding", f"Trial QA Binding {name}不屬於同一Release")
-        binding_references[name] = reference
-    layers = plan.get("layers") if isinstance(plan.get("layers"), dict) else {}
-    if set(layers) != OPERATIONAL_QA_LAYERS or any(layers[layer] != "planned" for layer in OPERATIONAL_QA_LAYERS):
-        raise CliError(4, "operational_qa_layers_invalid", "Trial QA必須事前規劃全部測試層級")
-    scenarios = plan.get("scenarios")
-    if not isinstance(scenarios, list) or not scenarios:
-        raise CliError(4, "operational_qa_scenarios_missing", "Trial QA缺少測試情境")
-    scenario_ids: set[str] = set()
-    layer_coverage: set[str] = set()
-    formal_runtime_present = False
-    for item in scenarios:
-        prohibited = item.get("prohibited_effects") if isinstance(item, dict) else None
-        if (
-            not isinstance(item, dict)
-            or not isinstance(item.get("scenario_id"), str)
-            or not item["scenario_id"].strip()
-            or item["scenario_id"] in scenario_ids
-            or item.get("layer") not in OPERATIONAL_QA_LAYERS
-            or item.get("required") is not True
-            or item.get("status") != "planned"
-            or item.get("sessions") != ["day"]
-            or not isinstance(item.get("execution_environment"), str)
-            or not item["execution_environment"].strip()
-            or not isinstance(item.get("expected_result"), str)
-            or not item["expected_result"].strip()
-            or not isinstance(prohibited, list)
-            or not {"investment_decision", "market", "portfolio", "risk", "broker", "simulation", "live"}.issubset(set(prohibited))
-        ):
-            raise CliError(4, "operational_qa_scenario_invalid", "Trial QA情境或零權限聲明無效")
-        scenario_ids.add(item["scenario_id"])
-        layer_coverage.add(item["layer"])
-        formal_runtime_present = formal_runtime_present or item["scenario_id"] == "trial-control-rehearsal-same-image"
-    if layer_coverage != OPERATIONAL_QA_LAYERS or not formal_runtime_present:
-        raise CliError(4, "operational_qa_layer_coverage_missing", "Trial QA缺少必要層級或同image control rehearsal")
-    authority = plan.get("authority") if isinstance(plan.get("authority"), dict) else {}
-    if any(authority.get(field) is not False for field in OPERATIONAL_QA_AUTHORITY_FIELDS):
-        raise CliError(5, "operational_qa_authority_expansion", "Trial QA不得改變資金、Risk、Broker、Paper或Live權限")
-    return {
-        "plan_schema_version": 3,
-        "created_at": created_at,
-        "release_id": release_id,
-        "manifest": {"path": relative_repository_path(manifest_path), "sha256": manifest_hash},
-        "scope_sha256": scope_hash,
-        "release_builder": release_builder,
-        "qa_owner": qa_owner,
-        "bindings": binding_references,
-        "scenario_ids": scenario_ids,
-        "control_plane": plan["control_plane"],
-    }
-
-
 def validate_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
     if isinstance(plan.get("control_plane"), dict) and plan["control_plane"].get("kind") == "qualified_single_day_paper_trial":
-        return validate_trial_operational_qa_plan_source(plan)
+        raise CliError(4, "paper_trial_retired", "單日試跑已退役，不能再建立試跑QA Plan")
     if plan.get("operational_qa_test_plan_schema_version") == 2:
         return validate_windows_service_operational_qa_plan_source(plan)
     if (
@@ -6348,9 +6249,8 @@ def validate_operational_qa_result_source(
             "QA Result schema 必須與 Frozen Plan 控制面一致",
         )
     windows_service_result = plan_schema_version == 2
-    native_trial_result = plan.get("control_plane",{}).get("kind") == "qualified_single_day_paper_trial"
-    if native_trial_result and result["target"] != "canary_entry":
-        raise CliError(5,"trial_real_day_evidence_required","Native Trial adapter only supports initial Canary entry")
+    if plan.get("control_plane",{}).get("kind") == "qualified_single_day_paper_trial":
+        raise CliError(4, "paper_trial_retired", "單日試跑已退役，不能再驗證試跑QA結果")
     scenarios = (
         plan_snapshot.get("scenarios")
         if isinstance(plan_snapshot, dict)
@@ -6389,7 +6289,6 @@ def validate_operational_qa_result_source(
     any_failed = False
     any_unknown = False
     post_runtime_paused_observation_verified = False
-    protected_paper_state_unchanged = False
     post_runtime_stopped_observation_verified = False
     for item in scenario_results:
         scenario_id = item["scenario_id"]
@@ -6428,13 +6327,6 @@ def validate_operational_qa_result_source(
                 evidence_documents.append(
                     (normalized_reference["type"], document, evidence_time)
                 )
-                if native_trial_result:
-                    if normalized_reference["type"] != "trial_native_evidence":
-                        raise CliError(5,"trial_native_evidence_required","Trial QA requires the native scoped receipt")
-                    try:
-                        validate_native_receipt(document,plan,ROOT,plan_hash)
-                    except (TrialQAError,KeyError,TypeError,ValueError) as exc:
-                        raise CliError(5,"trial_native_evidence_invalid",str(exc)) from exc
                 if (
                     required_scenarios[scenario_id]["layer"]
                     == "real_market_canary"
@@ -6496,9 +6388,7 @@ def validate_operational_qa_result_source(
                 evidence_errors.append(
                     "required_native_windows_service_stopped_receipt_missing_or_invalid"
                 )
-        elif native_trial_result and scenario_id == TRIAL_RUNTIME_SCENARIO:
-            protected_paper_state_unchanged = len(evidence_documents)==1 and not evidence_errors
-        elif not windows_service_result and not native_trial_result and scenario_id == AUTOMATION_RUNTIME_SCENARIO_ID:
+        elif not windows_service_result and scenario_id == AUTOMATION_RUNTIME_SCENARIO_ID:
             post_runtime_paused_observation_verified = (
                 operational_qa_post_runtime_pause_verified(
                     evidence_documents=evidence_documents,
@@ -6557,8 +6447,6 @@ def validate_operational_qa_result_source(
         "regression_passed",
         "audit_passed",
     }
-    if native_trial_result:
-        pre_canary_criteria = set(TRIAL_CRITERIA)
     if windows_service_result:
         pre_canary_criteria.update(
             {
@@ -6566,7 +6454,7 @@ def validate_operational_qa_result_source(
                 "legacy_automation_paused_verified",
             }
         )
-    elif not native_trial_result:
+    else:
         pre_canary_criteria.add("post_runtime_paused_observation_verified")
     required_criteria = set(pre_canary_criteria)
     if result["target"] == "operational_ready":
@@ -6583,7 +6471,7 @@ def validate_operational_qa_result_source(
             "QA Exit Criteria 不得取代原生 Windows Service Stopped Receipt 驗證",
         )
     if (
-        not windows_service_result and not native_trial_result
+        not windows_service_result
         and exit_criteria.get("post_runtime_paused_observation_verified")
         is not post_runtime_paused_observation_verified
     ):
@@ -6592,8 +6480,6 @@ def validate_operational_qa_result_source(
             "operational_qa_post_runtime_pause_mismatch",
             "QA Exit Criteria不得取代正式Runtime後PAUSED原生Evidence驗證",
         )
-    if native_trial_result and exit_criteria.get("protected_paper_state_unchanged") is not protected_paper_state_unchanged:
-        raise CliError(5, "candidate_paper_observation_mismatch", "Candidate QA must preserve the observed Paper state")
     if computed_result == "passed" and not criteria_passed:
         raise CliError(
             5,

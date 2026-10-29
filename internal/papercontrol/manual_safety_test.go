@@ -72,7 +72,7 @@ func (p *manualSafetyFixture) run(command Command) (CommandResult, bool) {
 				if recoveryHas(recoveryPortfolioTimers, unit) {
 					p.f.active = false
 				}
-				if recoveryHas(recoveryTrialTimers, unit) {
+				if recoveryHas(retiredTrialTimers, unit) {
 					p.f.trial = false
 				}
 			}
@@ -89,7 +89,7 @@ func (p *manualSafetyFixture) run(command Command) (CommandResult, bool) {
 			var blocks []string
 			for _, unit := range command.Args[1 : len(command.Args)-1] {
 				state, file, job := "inactive", "disabled", "0"
-				if strings.HasSuffix(unit, ".timer") && (p.f.active && recoveryHas(recoveryPortfolioTimers, unit) || p.f.trial && recoveryHas(recoveryTrialTimers, unit)) {
+				if strings.HasSuffix(unit, ".timer") && (p.f.active && recoveryHas(recoveryPortfolioTimers, unit) || p.f.trial && recoveryHas(retiredTrialTimers, unit)) {
 					state, file = "active", "enabled"
 				}
 				if unit == "aiql-portfolio-paper-tick.service" && p.activeProducer {
@@ -207,41 +207,17 @@ func TestManualSafeCloseKeepsContextAndGateOnUnknownOrForeignState(t *testing.T)
 		})
 	}
 }
-func TestManualSafeCloseTrialAndMissingContextKeepCanonicalEvidenceBoundary(t *testing.T) {
-	for _, scenario := range []string{"trial", "missing_context_flat_but_failed"} {
-		t.Run(scenario, func(t *testing.T) {
-			p := newManualSafetyFixture(t)
-			_ = os.Remove(p.f.r.contextPath)
-			_ = os.Remove(filepath.Join(p.c.cfg.Configuration["runtime_state_dir"], "agent-paper-runtime-context.json"))
-			if scenario == "trial" {
-				p.owner = "trial-task"
-				p.brokerContext()
-				value := recoveryCanonical(recoveryObject{"trial_context_schema_version": 1, "task_id": p.owner, "mode": "paper", "status": "active", "exact_image_digest": p.f.image})
-				for _, path := range p.c.trialContextPaths() {
-					_ = os.MkdirAll(filepath.Dir(path), 0700)
-					_ = os.WriteFile(path, value, 0600)
-				}
-				p.f.trial = true
-			} else {
-				p.legacyFailure = true
-			}
-			out, err := p.c.ManualSafeClose(context.Background())
-			if p.legacyCalls != 1 || p.closeCalls != 0 || p.f.active || p.f.trial {
-				t.Fatal("wrong manual reduction scope", out, err)
-			}
-			if scenario == "trial" {
-				if err != nil || !out.ContextsRetired || recoveryExists(p.c.recovery.gate) {
-					t.Fatal(out, err)
-				}
-				for _, path := range p.c.trialContextPaths() {
-					if recoveryExists(path) {
-						t.Fatal("Trial Context remained")
-					}
-				}
-			} else if err == nil || out.ContextsRetired || out.Status != "manual_safe_close_partial" || !recoveryExists(p.c.recovery.gate) {
-				t.Fatal("flat Broker hid canonical evidence failure", out, err)
-			}
-		})
+func TestManualSafeCloseMissingContextKeepsCanonicalEvidenceBoundary(t *testing.T) {
+	p := newManualSafetyFixture(t)
+	_ = os.Remove(p.f.r.contextPath)
+	_ = os.Remove(filepath.Join(p.c.cfg.Configuration["runtime_state_dir"], "agent-paper-runtime-context.json"))
+	p.legacyFailure = true
+	out, err := p.c.ManualSafeClose(context.Background())
+	if p.legacyCalls != 1 || p.closeCalls != 0 || p.f.active {
+		t.Fatal("wrong manual reduction scope", out, err)
+	}
+	if err == nil || out.ContextsRetired || out.Status != "manual_safe_close_partial" || !recoveryExists(p.c.recovery.gate) {
+		t.Fatal("flat Broker hid canonical evidence failure", out, err)
 	}
 }
 
@@ -271,4 +247,15 @@ func TestManualSafeCloseRetirementProofDeadlineIsBounded(t *testing.T) {
 	if err == nil || !observed || out.ContextsRetired || !p.contextExists() || !recoveryExists(p.c.recovery.gate) {
 		t.Fatal("timed-out retirement removed Context or Gate", out, err)
 	}
+}
+func TestManualSafeClosePausesRetiredTrialTimersLeftOnAnOldHost(t *testing.T) {
+	p := newManualSafetyFixture(t)
+	p.f.active = true
+	p.activeProducer = true
+	p.f.trial = true
+	out, err := p.c.ManualSafeClose(context.Background())
+	if err != nil || out.Status != "manual_safe_close_verified" || !out.AllLanesFlat || p.f.active || p.f.trial {
+		t.Fatal("safe-close left a retired Trial timer running", out, err, p.f.trial)
+	}
+	p.assertNoEnable()
 }

@@ -72,7 +72,7 @@ type installBuild struct {
 // it only ever runs at boot, and disabled again when a rollback removes it.
 const bootSecretsUnit = "aiql-boot-secrets.service"
 
-var installBundleSources = map[string]string{"aiql-agent-paper": "/usr/local/bin/aiql-agent-paper", "market_input_diagnostics.py": "/usr/local/bin/market_input_diagnostics.py", "paper_configuration.py": "/usr/local/bin/paper_configuration.py", "paper_candidate.py": "/usr/local/bin/paper_candidate.py", "historical_market.py": "/usr/local/bin/historical_market.py", "paper_signal_evidence.py": "/usr/local/bin/paper_signal_evidence.py", "aiql-watchdog": "/usr/local/bin/aiql-watchdog", "aiql-agent-deploy": "/usr/local/bin/aiql-agent-deploy", "aiql-watchdog.service": "/etc/systemd/system/aiql-watchdog.service", "aiql-watchdog.timer": "/etc/systemd/system/aiql-watchdog.timer", "aiql-daily-review.service": "/etc/systemd/system/aiql-daily-review.service", "aiql-daily-review.timer": "/etc/systemd/system/aiql-daily-review.timer", bootSecretsUnit: "/etc/systemd/system/" + bootSecretsUnit, hostBrokerUnit: "/etc/systemd/system/" + hostBrokerUnit, "paper-day-plan-3.0.0.yaml": InstalledDailyPlan, "qualified-single-day-paper-trial-day-plan-1.0.0.yaml": InstalledTrialPlan, "host-control-build.json": "/usr/local/lib/aiql/paper-control/host-control-build.json"}
+var installBundleSources = map[string]string{"aiql-agent-paper": "/usr/local/bin/aiql-agent-paper", "market_input_diagnostics.py": "/usr/local/bin/market_input_diagnostics.py", "paper_candidate.py": "/usr/local/bin/paper_candidate.py", "historical_market.py": "/usr/local/bin/historical_market.py", "paper_signal_evidence.py": "/usr/local/bin/paper_signal_evidence.py", "aiql-watchdog": "/usr/local/bin/aiql-watchdog", "aiql-agent-deploy": "/usr/local/bin/aiql-agent-deploy", "aiql-watchdog.service": "/etc/systemd/system/aiql-watchdog.service", "aiql-watchdog.timer": "/etc/systemd/system/aiql-watchdog.timer", "aiql-daily-review.service": "/etc/systemd/system/aiql-daily-review.service", "aiql-daily-review.timer": "/etc/systemd/system/aiql-daily-review.timer", bootSecretsUnit: "/etc/systemd/system/" + bootSecretsUnit, hostBrokerUnit: "/etc/systemd/system/" + hostBrokerUnit, "paper-day-plan-3.0.0.yaml": InstalledDailyPlan, "host-control-build.json": "/usr/local/lib/aiql/paper-control/host-control-build.json"}
 var installRetired = []string{"/usr/local/bin/aiql-host", "/usr/local/bin/aiql-paper-tools", "/usr/local/bin/portfolio_recovery.py", "/usr/local/bin/portfolio_repair.py", "/usr/local/bin/paper_switch.py", "/usr/local/bin/daily_release.py", "/usr/local/bin/aiql-agent-paper-service", "/etc/aiql/agent-paper.env", "/usr/local/bin/aiql-agent-paper-log-uploader", "/var/lib/aiql-host/agent-paper-log-version"}
 var installRetiredPortfolio = []string{"day-open", "day-risk", "day-close", "day-finalize", "night-open", "night-risk", "night-close", "night-finalize"}
 
@@ -165,8 +165,7 @@ func (i *Installer) bundleReplacementFiles(ctx context.Context, bundleRoot, conf
 		return nil, nil, build, err
 	}
 	daily := files[InstalledDailyPlan].Content
-	trial := files[InstalledTrialPlan].Content
-	units, err := RenderUnits(daily, trial)
+	units, err := RenderUnits(daily)
 	if err != nil {
 		return nil, nil, build, err
 	}
@@ -197,8 +196,8 @@ func (i *Installer) filesMatch(files map[string]UnitReplacement) bool {
 	}
 	return true
 }
-func (i *Installer) InstallUnits(ctx context.Context, dailyRaw, trialRaw []byte) (InstallResult, error) {
-	units, err := RenderUnits(dailyRaw, trialRaw)
+func (i *Installer) InstallUnits(ctx context.Context, dailyRaw []byte) (InstallResult, error) {
+	units, err := RenderUnits(dailyRaw)
 	if err != nil {
 		return InstallResult{}, err
 	}
@@ -267,7 +266,7 @@ func (i *Installer) bundleFiles(ctx context.Context, root, configSource string) 
 			return nil, build, fail("install_shell_invalid")
 		}
 	}
-	for _, name := range []string{"market_input_diagnostics.py", "paper_configuration.py", "paper_candidate.py", "historical_market.py", "paper_signal_evidence.py"} {
+	for _, name := range []string{"market_input_diagnostics.py", "paper_candidate.py", "historical_market.py", "paper_signal_evidence.py"} {
 		out, err := i.cfg.Runner.Run(ctx, Command{Name: "python3", Args: []string{"-B", "-c", "import ast,pathlib,sys; ast.parse(pathlib.Path(sys.argv[1]).read_text())", filepath.Join(root, name)}, Timeout: 5 * time.Second})
 		if err != nil || out.ExitCode != 0 {
 			return nil, build, fail("install_python_capability_invalid")

@@ -29,7 +29,7 @@ func newRehearsalFake(t *testing.T) (*rehearsalFake, *Controller) {
 	f.marketDir(marketRootTMF)
 	f.secret("OPENAI_API_KEY", "PRIVATE_OPENAI_KEY_VALUE\n")
 	r := &rehearsalFake{f: f, snapshot: recoveryObject{"schema_version": 3, "cash_only_reason": "", "market_roots": []any{recoveryObject{"path": marketRootTMF, "file_count": 1}}}}
-	r.acceptance = recoveryObject{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "selector_version": "2.0.0", "regime_spec_version": "3.0.0", "proposal_action": "cash", "decision_action": "cash", "active_regime_verified": false, "strategy_eligibility_verified": false, "cash_path_verified": true, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
+	r.acceptance = recoveryObject{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "regime_spec_version": "3.0.0", "proposal_action": "cash", "decision_action": "cash", "active_regime_verified": false, "strategy_eligibility_verified": false, "cash_path_verified": true, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
 	r.intradayAcceptance = recoveryObject{"status": "passed", "execution_scope": "isolated_intraday_selection_and_acceptance", "decision_action": "hold", "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
 	r.regime = recoveryObject{"status": "not_observed", "observation": recoveryObject{"regime_shadow_observation_schema_version": 1, "status": "not_observed", "reason": "shadow_indicators_unavailable", "trading_date": "2026-10-23", "source_product": "TX", "active_regime_observed": false, "spec_id": "", "spec_version": "", "spec_sha256": "", "selector_effect": "none", "paper_effect": "none", "live_effect": "none"}, "transaction_authority": false, "live_effect": "none"}
 	f.exec = func(cmd Command) (CommandResult, bool) {
@@ -67,7 +67,7 @@ func newRehearsalFake(t *testing.T) (*rehearsalFake, *Controller) {
 		r.trace = append(r.trace, text)
 		switch {
 		case strings.Contains(text, " --label aiql.paper.component=decision "):
-			if r.failure == "model" && (strings.Contains(text, "--proposal-mode runtime") || strings.Contains(text, "--proposal-mode codex")) {
+			if r.failure == "model" && (strings.Contains(text, "--proposal-mode runtime")) {
 				return CommandResult{ExitCode: 1, Stderr: []byte("PRIVATE_MODEL_TRACE")}, true
 			}
 			if r.failure == "worker" {
@@ -213,46 +213,11 @@ func TestRehearseSelectorFailuresStopBeforeTheWorkerAndKeepOnlyFixedCodes(t *tes
 	if err != nil || report.mode != "fallback" || r.count("--proposal-mode fallback") != 1 {
 		t.Fatalf("report=%+v err=%v", report, err)
 	}
-	// A legacy Context has no fallback and goes through the real receiving gate.
+	// A retired single-strategy Context is refused before any producer runs.
 	r, c = newRehearsalFake(t)
 	r.f.writeContext(recoveryObject{"context_schema_version": 3, "operational_release_id": "fixture-release"})
-	r.f.exec = func(cmd Command) (CommandResult, bool) {
-		text := execText(cmd)
-		r.trace = append(r.trace, text)
-		switch {
-		case strings.Contains(text, "/tools/market/bin/market.py "):
-			return recoveryTestObject(recoveryObject{"status": "ok"}), true
-		case strings.Contains(text, " paper-day capture-input "):
-			if err := os.WriteFile(r.f.hostPath(decisionArg(cmd.Args, "--output")), recoveryCanonical(r.snapshot), 0o600); err != nil {
-				r.f.t.Fatal(err)
-			}
-			return CommandResult{}, true
-		case strings.Contains(text, " paper-day accept-decision --environment development --repository-root /opt/aiql --task-context /var/lib/aiql/agent-paper-runtime-context.json --require-runtime-image --input-snapshot /opt/aiql/workspace/exports/agent-paper-inputs/qa/release-r5/premarket.input.json --decision /opt/aiql/workspace/exports/agent-paper-inputs/qa/release-r5/premarket-output/paper-decision.json"):
-			return CommandResult{}, true
-		}
-		return CommandResult{}, false
-	}
-	r.f.marketDir(marketRootTXInstitute)
 	report, err = c.rehearseDecision(context.Background(), "premarket", decisionContextPath, filepath.Join(r.f.paper(), "runtime", deploymentContexts[0]), "release-r5", false, "release-r5")
-	if err != nil || report.active != nil || r.count("rehearse-active-selection") != 0 || r.count("accept-decision") != 1 {
-		t.Fatalf("report=%+v err=%v trace=%v", report, err, r.trace)
-	}
-	r.failure = "model"
-	if _, err := c.rehearseDecision(context.Background(), "premarket", decisionContextPath, filepath.Join(r.f.paper(), "runtime", deploymentContexts[0]), "release-r5", false, "release-r5"); err == nil || r.count("--proposal-mode fallback") != 0 {
-		t.Fatalf("legacy rehearsal used the fallback: %v", err)
-	}
-	// A legacy producer failure is strict: it stops before any capture.
-	r.trace, r.failure = nil, ""
-	previous := r.f.exec
-	r.f.exec = func(cmd Command) (CommandResult, bool) {
-		if strings.Contains(execText(cmd), "/tools/market/bin/market.py ") {
-			r.trace = append(r.trace, execText(cmd))
-			return CommandResult{ExitCode: 6, Stdout: []byte(`{"status":"error","error":{"code":"finmind_http_error"}}`)}, true
-		}
-		return previous(cmd)
-	}
-	report, err = c.rehearseDecision(context.Background(), "premarket", decisionContextPath, filepath.Join(r.f.paper(), "runtime", deploymentContexts[0]), "release-r5", false, "release-r5")
-	if err == nil || report.failureStage != "market_sync" || r.count("capture-input") != 0 {
+	if err == nil || PublicError(err, nil).Code != "paper_rehearsal_context_invalid" || len(r.trace) != 0 {
 		t.Fatalf("report=%+v err=%v trace=%v", report, err, r.trace)
 	}
 }
@@ -372,7 +337,7 @@ func TestReadonlyRehearsalDatabaseClosesTheWalOnlyForTheOwnedQADatabase(t *testi
 func TestRehearseOffsessionHasNoNetworkBrokerOrTradingCapability(t *testing.T) {
 	f, c := capabilityHost(t)
 	f.marketDir(marketRootTMF)
-	replay := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "selector_version": "2.0.0", "regime_binding_version": "3.0.0", "strategy_eligibility_verified": true, "decision_action": "cash", "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "trading_date": "2026-10-21", "replay_anchor": "2026-10-22", "replay_age_days": 1, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
+	replay := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "regime_binding_version": "3.0.0", "strategy_eligibility_verified": true, "decision_action": "cash", "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "trading_date": "2026-10-21", "replay_anchor": "2026-10-22", "replay_age_days": 1, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
 	seen, snapshot := "", ""
 	f.runs = func(cmd Command) (CommandResult, bool) {
 		seen = execText(cmd)
@@ -411,7 +376,7 @@ func TestRehearseOffsessionHasNoNetworkBrokerOrTradingCapability(t *testing.T) {
 		unavailable[key] = item
 	}
 	unavailable["status"], unavailable["reason"] = "not_observed", "historical_control_incompatible"
-	for _, key := range []string{"selector_version", "regime_binding_version", "strategy_eligibility_verified", "decision_action", "historical_regime_binding_verified", "canonical_shadow_reused"} {
+	for _, key := range []string{"regime_binding_version", "strategy_eligibility_verified", "decision_action", "historical_regime_binding_verified", "canonical_shadow_reused"} {
 		delete(unavailable, key)
 	}
 	replay = unavailable

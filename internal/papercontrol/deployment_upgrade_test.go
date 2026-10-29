@@ -203,7 +203,6 @@ func upgradeScopeFixture(t *testing.T, p *deploymentFixture) {
 	entryRef := publish("experimental-paper-entries/daily-test.json", entry, true)
 	manifest := publish("releases/daily-test.yaml", recoveryObject{"release_id": "daily-test"}, true)
 	p.metadata["context_reference"], p.metadata["portfolio_program_reference"], p.metadata["portfolio_program"], p.metadata["entry_path"], p.metadata["manifest_path"], p.metadata["artifacts"] = contextRef, programRef, program, entryRef["path"], manifest["path"], refs
-	p.f.write("paper-selector/current.json", p.selector)
 	if err := repairWrite(filepath.Join(p.d.dailyCandidates, "daily-test/prepared.json"), recoveryCanonical(p.metadata)); err != nil {
 		t.Fatal(err)
 	}
@@ -323,5 +322,19 @@ func TestPairedUpgradeRejectsExpiredOrChangedBindingBeforeAnyPause(t *testing.T)
 			}
 			p.f.assertNoToggle()
 		})
+	}
+}
+func TestPairedUpgradeRefusesARetiredTrialTimerStillActive(t *testing.T) {
+	p, host, raw := newUpgradeFixture(t)
+	p.timers["aiql-qualified-paper-trial-session"] = true
+	p.f.calls = nil
+	result, err := p.d.Upgrade(context.Background(), host.bundle, host.config, raw)
+	if err == nil || !strings.Contains(err.Error(), "paper_upgrade_trial_active") {
+		t.Fatal("an active retired Trial timer was taken over as daily Paper", result, err)
+	}
+	for _, c := range p.f.calls {
+		if c.Name == "systemctl" && recoveryHas([]string{"enable", "disable", "start", "stop", "daemon-reload"}, c.Args[0]) {
+			t.Fatal("refusal mutated timers", c.Args)
+		}
 	}
 }

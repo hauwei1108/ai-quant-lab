@@ -2,7 +2,6 @@ package papercontrol
 
 import (
 	"context"
-	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,11 +84,6 @@ func (d *Deployment) RecoverRelease(ctx context.Context, image string) (Deployme
 	if operation["kind"] == "migration" {
 		metadata, err = d.dailyMetadata(recoveryString(recoveryMap(pending["daily_target"]), "release_id"))
 		if err != nil || metadata["image_digest"] != image {
-			return nil, fail("paper_release_recovery_identity_invalid")
-		}
-	} else if operation["kind"] == "trial_switch" {
-		target, e := d.resolve(recoveryMap(operation["request"]))
-		if e != nil || target["request_sha256"] != operation["request_sha256"] || recoveryMap(target["context"])["exact_image_digest"] != image {
 			return nil, fail("paper_release_recovery_identity_invalid")
 		}
 	}
@@ -283,8 +277,6 @@ func (d *Deployment) recoverOperation(ctx context.Context, pending recoveryObjec
 	imageOnly := installer == nil && deploymentAbsentContexts(before) && before["paper_was_active"] == false
 	if imageOnly {
 		err = d.clearImageOnlyGate(ctx)
-	} else if installer == nil && deploymentTrialOnlyContexts(before) {
-		err = d.clearPausedOperationGate(ctx, true)
 	} else {
 		err = d.completeOwnedDeployment(ctx)
 	}
@@ -381,7 +373,7 @@ func (d *Deployment) completeOwnedDeployment(ctx context.Context) error {
 }
 func deploymentAbsentContexts(state recoveryObject) bool {
 	values := recoveryMap(state["contexts"])
-	if len(values) != 4 {
+	if len(values) != 2*len(deploymentContexts) {
 		return false
 	}
 	for _, value := range values {
@@ -392,25 +384,6 @@ func deploymentAbsentContexts(state recoveryObject) bool {
 	return true
 }
 func (d *Deployment) clearImageOnlyGate(ctx context.Context) error {
-	return d.clearPausedOperationGate(ctx, false)
-}
-func deploymentTrialOnlyContexts(state recoveryObject) bool {
-	contexts := recoveryMap(state["contexts"])
-	trial := 0
-	if len(contexts) != 4 {
-		return false
-	}
-	for path, value := range contexts {
-		if filepath.Base(path) == deploymentContexts[0] && value != nil {
-			return false
-		}
-		if filepath.Base(path) == deploymentContexts[1] && value != nil {
-			trial++
-		}
-	}
-	return trial == 2
-}
-func (d *Deployment) clearPausedOperationGate(ctx context.Context, trial bool) error {
 	marker := filepath.Join(d.cfg.StateDir, "runtime-command.pending.json")
 	if recoveryExists(marker) {
 		return fail("runtime_terminal_unknown")
@@ -419,7 +392,7 @@ func (d *Deployment) clearPausedOperationGate(ctx context.Context, trial bool) e
 	if err != nil {
 		return err
 	}
-	if before["paper_was_active"] != false || (!trial && !deploymentAbsentContexts(before)) || (trial && !deploymentTrialOnlyContexts(before)) {
+	if before["paper_was_active"] != false || !deploymentAbsentContexts(before) {
 		return fail("paper_image_only_scope_changed")
 	}
 	files := []manualFile{}
@@ -428,24 +401,7 @@ func (d *Deployment) clearPausedOperationGate(ctx context.Context, trial bool) e
 		if err != nil {
 			return err
 		}
-		if trial && filepath.Base(path) == deploymentContexts[1] {
-			header, err := decodeTrialHeader(file.raw)
-			if err != nil || header.ExactImageDigest != before["image"] {
-				return fail("paper_trial_context_changed")
-			}
-		}
 		files = append(files, file)
-	}
-	controller, err := NewController(d.cfg)
-	if err != nil {
-		return err
-	}
-	var ledger recoveryObject
-	if trial {
-		ledger, err = controller.manualFlatProof(ctx)
-		if err != nil {
-			return err
-		}
 	}
 	services, err := d.recovery.serviceState(ctx, false)
 	if err != nil {
@@ -461,12 +417,6 @@ func (d *Deployment) clearPausedOperationGate(ctx context.Context, trial bool) e
 	}
 	if snapshot["safe_for_resume"] != true {
 		return fail("broker_not_flat_or_orders_unknown")
-	}
-	if trial {
-		afterLedger, err := controller.manualFlatProof(ctx)
-		if err != nil || !recoveryEqual(ledger, afterLedger) {
-			return fail("paper_ledger_changed")
-		}
 	}
 	after, err := d.snapshot(ctx, true)
 	if err != nil || !recoveryEqual(before, after) {
@@ -489,6 +439,10 @@ func (d *Deployment) clearPausedOperationGate(ctx context.Context, trial bool) e
 	if err != nil || operation["owned_gate"] == nil || !recoveryEqual(deploymentGateProof(gate), operation["owned_gate"]) {
 		return fail("foreign_safety_gate")
 	}
+	controller, err := NewController(d.cfg)
+	if err != nil {
+		return err
+	}
 	if err = controller.manualTimersPaused(ctx); err != nil {
 		return err
 	}
@@ -510,28 +464,6 @@ func (d *Deployment) clearPausedOperationGate(ctx context.Context, trial bool) e
 	units, err := d.unitFiles()
 	if err != nil || !recoveryEqual(units, before["unit_files"]) {
 		return fail("paper_image_only_scope_changed")
-	}
-	for _, file := range []struct {
-		path, key string
-		encoded   bool
-	}{{d.pointer, "configuration", false}, {d.selector, "selector", true}} {
-		if before[file.key] == nil {
-			if recoveryExists(file.path) {
-				return fail("paper_image_only_scope_changed")
-			}
-			continue
-		}
-		want := []byte(recoveryString(before, file.key))
-		if file.encoded {
-			want, err = base64.StdEncoding.Strict().DecodeString(string(want))
-			if err != nil {
-				return fail("paper_image_only_scope_changed")
-			}
-		}
-		actual, err := deploymentRead(file.path, 128*1024)
-		if err != nil || recoveryHash(actual) != recoveryHash(want) {
-			return fail("paper_image_only_scope_changed")
-		}
 	}
 	current, err := d.recovery.currentContainerID(ctx)
 	if err != nil || current != generation {

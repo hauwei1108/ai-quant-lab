@@ -48,7 +48,7 @@ func referenceForDate(s evidenceSnapshot, date string) dashboardData {
 	if s.canceled() {
 		return dashboardData{}
 	}
-	data.selection = dailySelection(ctx, source.events, date, s.repositoryRoot)
+	data.selection = dailySelection(ctx, source.events, date)
 	data.decision = data.agent.decision
 	data.position = data.choosePosition()
 	return data

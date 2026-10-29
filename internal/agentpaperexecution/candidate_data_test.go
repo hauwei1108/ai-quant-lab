@@ -58,7 +58,6 @@ func candidateCaptureFixture(t *testing.T) (AgentInputConfig, inputSnapshotBroke
 	root, contextPath, image, profiles := dailyRuntimeFixture(t, governmentDataRoot)
 	source, _ := filepath.Abs(filepath.Join("..", ".."))
 	copyInputSnapshotFixture(t, source, root, "rules/calendars/taifex-2026.json")
-	copyInputSnapshotFixture(t, source, root, paperday.SelectorDefaultPath)
 	stale := filepath.Join(root, filepath.FromSlash(governmentDataRoot), "old.json")
 	_ = os.MkdirAll(filepath.Dir(stale), 0700)
 	_ = os.WriteFile(stale, []byte("{}\n"), 0600)

@@ -29,7 +29,7 @@ type dailySignalFixture struct {
 }
 
 type dailyOwnedSafetyBroker struct {
-	*nativeTrialBroker
+	*nativeBroker
 	owner string
 }
 
@@ -125,7 +125,7 @@ func TestDailyManualSelectionRunsACashBThroughOneExecutionPath(t *testing.T) {
 	evaluator := &dailySignalFixture{root: root}
 	for index, day := range []string{"2026-09-10", "2026-09-11", "2026-09-14"} {
 		date, _ := time.ParseInLocation(time.DateOnly, day, paperday.Taipei())
-		clock := &nativeTrialClock{at: date.Add(8*time.Hour + 20*time.Minute)}
+		clock := &nativeClock{at: date.Add(8*time.Hour + 20*time.Minute)}
 		execution, sha, err := agentpaper.LoadExecutionContext(path, root, image, clock.Now())
 		if err != nil {
 			t.Fatal(err)
@@ -303,8 +303,8 @@ func TestDailyRuntimeWorkerLetsEveryStrategyJudgeTheDayThroughOneProposal(t *tes
 	if err != nil || proposal.Action != "cash" || evaluator.calls != 0 {
 		t.Fatal("manual cash failed to use the common proposal")
 	}
-	// The daily roster has no AI chooser any more.
-	worker.Mode = paperday.ProposalModeCodex
+	// The daily roster has no AI chooser: the retired Codex mode is refused.
+	worker.Mode = paperday.ProposalMode("codex")
 	if _, err = paperday.RunDecisionWorker(context.Background(), worker); err == nil {
 		t.Fatal("Codex mode was accepted for the daily roster")
 	}
@@ -377,10 +377,10 @@ func TestDailySafetyResolvesBrokerOwnerWithoutDecisionOrSQLite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clock := &nativeTrialClock{at: now}
+	clock := &nativeClock{at: now}
 	entryID := "agent-paper-20260914-entry"
-	broker := &dailyOwnedSafetyBroker{nativeTrialBroker: &nativeTrialBroker{clock: clock, date: "2026-09-14", position: -1, statuses: map[string]OrderStatus{entryID: verifiedStatus(entryID)}}, owner: selected.TaskID()}
-	journal := &nativeTrialJournal{}
+	broker := &dailyOwnedSafetyBroker{nativeBroker: &nativeBroker{clock: clock, date: "2026-09-14", position: -1, statuses: map[string]OrderStatus{entryID: verifiedStatus(entryID)}}, owner: selected.TaskID()}
+	journal := &nativeJournal{}
 	result := AgentEODSafetyResult{TradingDate: "2026-09-14", Simulation: true, LiveEffect: "none"}
 	config := AgentSessionConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), TaskContextPath: path, RunningImageDigest: image, DBPath: filepath.Join(root, "missing", "unavailable.sqlite3"), PremarketDecision: filepath.Join(root, "missing-decision.json"), Now: clock.Now, newSafetyBroker: func(ShioajiBrokerConfig) (agentSafetyBroker, error) { return broker, nil }}
 	if err = performBoundAgentEODSafetyActions(context.Background(), config, "agent-paper-20260914", now, &result, journal); err != nil || !result.Flattened || !result.Reconciled || broker.position != 0 {

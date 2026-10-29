@@ -109,7 +109,7 @@ func receiptObject(raw []byte) (recoveryObject, error) {
 func activeAcceptanceValid(value recoveryObject) bool {
 	selected := value["proposal_action"] == "select" && value["active_regime_verified"] == true && value["strategy_eligibility_verified"] == true && value["cash_path_verified"] == false && recoveryHas([]string{"enter", "cash"}, recoveryString(value, "decision_action"))
 	cash := value["proposal_action"] == "cash" && value["active_regime_verified"] == false && value["strategy_eligibility_verified"] == false && value["cash_path_verified"] == true && value["decision_action"] == "cash"
-	return value["status"] == "passed" && value["execution_scope"] == "isolated_active_selection_and_acceptance" && value["selector_version"] == "2.0.0" && value["regime_spec_version"] == "3.0.0" && (selected || cash) && value["broker_access"] == false && deploymentZero(value["orders_submitted"]) && value["canonical_decision_changed"] == false && value["simulation"] == true && value["live_effect"] == "none"
+	return value["status"] == "passed" && value["execution_scope"] == "isolated_active_selection_and_acceptance" && value["regime_spec_version"] == "3.0.0" && (selected || cash) && value["broker_access"] == false && deploymentZero(value["orders_submitted"]) && value["canonical_decision_changed"] == false && value["simulation"] == true && value["live_effect"] == "none"
 }
 
 func intradayAcceptanceValid(value recoveryObject) bool {
@@ -155,7 +155,11 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 		return report, fail("paper_rehearsal_arguments_invalid")
 	}
 	paper := c.paperRoot()
-	daily := contextIsDaily(contextHost)
+	// Only the daily roster Context decides; the single-strategy Contexts that
+	// ran a model worker are retired.
+	if !contextIsDaily(contextHost) {
+		return report, fail("paper_rehearsal_context_invalid")
+	}
 	report.stage = "market_roots"
 	roots, err := c.readMarketRoots(ctx, contextHost, "", "")
 	if err != nil {
@@ -170,7 +174,7 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 	outputRoot := filepath.Join(qaRoot, phase+"-output")
 	premarketHost := filepath.Join(qaRoot, "premarket-output", "paper-decision.json")
 	captureDB, acceptanceDB := containerState+"/runtime.sqlite3", "/run/aiql-source/runtime.sqlite3"
-	if phase == "intraday" && keepOutputs && daily {
+	if phase == "intraday" && keepOutputs {
 		premarketHost = filepath.Join(qaRoot, "accepted", "premarket.json")
 		captureDB, acceptanceDB = qaContainer+"/accepted/runtime.sqlite3", "/run/aiql-accepted/runtime.sqlite3"
 	}
@@ -181,12 +185,8 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 	}
 	premarketContainer := ""
 	if phase == "premarket" {
-		mode := "strict"
-		if daily {
-			mode = "candidate-isolated"
-		}
 		report.stage = "market_sync"
-		if roots, err = c.syncMarketRoots(ctx, roots, previous, mode, diag); err != nil {
+		if roots, err = c.syncMarketRoots(ctx, roots, previous, "candidate-isolated", diag); err != nil {
 			return report, report.failed(report.stage, "", err)
 		}
 	} else {
@@ -209,7 +209,7 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 	if phase == "intraday" {
 		capture = append(capture, "--decision", premarketContainer)
 	}
-	if phase == "premarket" && daily && len(roots.failed) > 0 {
+	if phase == "premarket" && len(roots.failed) > 0 {
 		capture = append(capture, "--failed-market-roots", marketRootList(roots.failed))
 	}
 	_ = os.Remove(inputHost + ".pending")
@@ -234,24 +234,19 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 		return report, report.failed(report.stage, "", fail("paper_rehearsal_storage_unavailable"))
 	}
 	_ = os.Remove(bundle)
-	// The isolated worker: the model first, the deterministic fallback only for
-	// the daily Context. A rehearsal has no systemd invocation, so each attempt
-	// owns a fresh cleanup scope.
+	// The isolated worker: the Runtime intents first, the deterministic fallback
+	// after. A rehearsal has no systemd invocation, so each attempt owns a fresh
+	// cleanup scope.
 	invocation := c.cfg.Configuration["INVOCATION_ID"]
 	if !controlInvocation(invocation) {
 		if invocation, err = capabilityNonce(16); err != nil {
 			return report, report.failed("worker", "", err)
 		}
 	}
-	// The daily roster is judged by the Runtime itself; only the
-	// single-strategy Trial still runs the Codex worker.
 	report.stage, report.mode = "worker", "runtime"
-	if !daily {
-		report.mode = "codex"
-	}
 	if _, err := c.runModelAs(ctx, invocation, 8*time.Minute, phase, report.mode, inputHost, outputRoot, premarketHost, contextHost); err != nil {
 		// A lost worker may still be writing its output; nothing runs beside it.
-		if modelCleanupFailure(err) || c.commandLost || !daily {
+		if modelCleanupFailure(err) || c.commandLost {
 			return report, report.failed("worker", "", fail("paper_rehearsal_worker_failed"))
 		}
 		report.mode = "fallback"
@@ -262,27 +257,6 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 	proposalHost := filepath.Join(outputRoot, "paper-decision.json")
 	if info, err := os.Lstat(proposalHost); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 		return report, report.failed("worker", "", fail("paper_rehearsal_proposal_missing"))
-	}
-	if !daily {
-		// Exercise the actual receiving gate on the isolated proposal. Development
-		// mode keeps this validation's logs out of the canonical Paper timeline;
-		// accept-decision validates only and does not publish to the trading inbox.
-		report.stage = "acceptance_runtime"
-		handoff := []string{runtimeEntrypoint, "quant-cloud-runtime", "paper-day", "accept-decision", "--environment", "development", "--repository-root", containerRepository, "--task-context", contextPath, "--require-runtime-image", "--input-snapshot", qaContainer + "/" + phase + ".input.json", "--decision", qaContainer + "/" + phase + "-output/paper-decision.json"}
-		if phase == "intraday" {
-			handoff = append(handoff, "--premarket-decision", premarketContainer)
-		}
-		result, runErr := c.paperExec(ctx, 170*time.Second, nil, handoff...)
-		if runErr != nil || result.ExitCode != 0 {
-			return report, report.failed(report.stage, string(result.Stderr)+string(result.Stdout), fail("paper_rehearsal_acceptance_failed"))
-		}
-		if phase == "intraday" {
-			report.stage = "cleanup"
-			if err := os.RemoveAll(qaRoot); err != nil {
-				return report, report.failed(report.stage, "", fail("paper_rehearsal_cleanup_failed"))
-			}
-		}
-		return report, nil
 	}
 	// The real isolated worker validates DailyProposal itself. Do not send this
 	// rehearsal to acceptance, the trading inbox, Risk, or Broker execution.
@@ -314,12 +288,6 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 				state = []string{"--premarket-decision", "/run/aiql-accepted/premarket.json"}
 			}
 		}
-		report.stage = "acceptance_configuration"
-		configuration, err := c.configurationMountArguments()
-		if err != nil {
-			return report, report.failed(report.stage, "", err)
-		}
-		run = append(run, configuration...)
 		report.stage = "acceptance_market_roots"
 		accepted, err := c.readMarketRoots(ctx, contextHost, inputHost, "")
 		if err != nil {
@@ -449,11 +417,6 @@ func (c *Controller) rehearseOffsession(ctx context.Context, contextHost, releas
 	}
 	defer release()
 	run := c.isolatedRunArguments(image, contextHost, source)
-	configuration, err := c.configurationMountArguments()
-	if err != nil {
-		return nil, err
-	}
-	run = append(run, configuration...)
 	for _, root := range roots.roots {
 		host := filepath.Join(c.paperRoot(), filepath.FromSlash(root))
 		if info, err := os.Lstat(host); err == nil && info.IsDir() {

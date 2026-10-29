@@ -18,9 +18,7 @@ type deploymentFixture struct {
 	timers                                    map[string]bool
 	mounts                                    []deploymentMount
 	finmind, healthy                          bool
-	selector                                  []byte
 	metadata                                  recoveryObject
-	trialRequest                              recoveryObject
 	failure                                   string
 	releaseTimeout, unsafeBroker, foreignUnit bool
 	crash                                     string
@@ -54,14 +52,11 @@ func newDeploymentFixture(t *testing.T) *deploymentFixture {
 		}
 	}
 	p.oldUnits, _ = p.d.unitFiles()
-	f.write("paper-selector/current.json", []byte(`{"paper_selector_schema_version":1,"version":"1.0.0"}`))
 	p.prepareDaily()
-	p.prepareTrial()
 	f.override = p.run
 	return p
 }
 func (p *deploymentFixture) prepareDaily() {
-	p.selector = []byte(`{"paper_selector_schema_version":1,"version":"2.0.0"}`)
 	newImage := strings.Replace(recoveryTestImage, strings.Repeat("a", 64), strings.Repeat("c", 64), 1)
 	directory := filepath.Join(p.d.dailyCandidates, "daily-test")
 	refs := []any{}
@@ -80,65 +75,10 @@ func (p *deploymentFixture) prepareDaily() {
 	programRef := publish("contexts/daily-test-portfolio-program.json", program)
 	manifest := publish("releases/daily-test.yaml", recoveryObject{"release_id": "daily-test"})
 	entry := publish("experimental-paper-entries/daily-test.json", recoveryObject{"simulation": true})
-	p.metadata = recoveryObject{"portfolio_candidate_schema_version": 2, "release_id": "daily-test", "image_digest": newImage, "context_reference": contextRef, "portfolio_program": program, "portfolio_program_reference": programRef, "manifest_path": manifest["path"], "entry_path": entry["path"], "artifacts": refs, "selector": recoveryObject{"path": "selector.json", "sha256": recoveryHash(p.selector)}}
-	if err := repairWrite(filepath.Join(directory, "selector.json"), p.selector); err != nil {
-		p.f.t.Fatal(err)
-	}
+	p.metadata = recoveryObject{"portfolio_candidate_schema_version": 2, "release_id": "daily-test", "image_digest": newImage, "context_reference": contextRef, "portfolio_program": program, "portfolio_program_reference": programRef, "manifest_path": manifest["path"], "entry_path": entry["path"], "artifacts": refs}
 	if err := repairWrite(filepath.Join(directory, "prepared.json"), recoveryCanonical(p.metadata)); err != nil {
 		p.f.t.Fatal(err)
 	}
-}
-func (p *deploymentFixture) prepareTrial() {
-	ref := func(path string, raw []byte) recoveryObject {
-		return recoveryObject{"path": path, "sha256": recoveryHash(raw)}
-	}
-	signalPath, contractPath := "workspace/research/cycles/fixture/signal.yaml", "workspace/research/cycles/fixture/contract.yaml"
-	signal, contract := []byte("protective_stop_points: 380\n"), []byte("status: frozen\n")
-	signalRef, contractRef := ref(signalPath, signal), ref(contractPath, contract)
-	admission := recoveryCanonical(recoveryObject{"assessment": recoveryObject{"strategy_id": "sector", "version": "0.1.1", "paper_signal_config_reference": signalRef, "data_contract_reference": contractRef}})
-	admissionPath := "workspace/validation/provisional-paper/sector-0.1.1.json"
-	c := recoveryObject{"eligible_strategy_id": "sector", "eligible_strategy_version": "0.1.1", "trial_date": "2026-10-02", "exact_image_digest": recoveryTestImage, "operational_release_id": "paper-test", "qualification_reference": ref(admissionPath, admission), "paper_signal_config_reference": signalRef}
-	files := map[string][]byte{"strategies/library/sector/0.1.1.yaml": []byte("strategy_id: sector\nversion: 0.1.1\n"), "strategies/state/sector/0.1.1.json": []byte(`{"strategy_id":"sector","version":"0.1.1"}`), admissionPath: admission, signalPath: signal, contractPath: contract}
-	assets := []any{}
-	directory := filepath.Join(p.d.candidates, "paper-test", strings.Repeat("1", 32))
-	for path, raw := range files {
-		asset := ref(path, raw)
-		asset["content_base64"] = base64.StdEncoding.EncodeToString(raw)
-		assets = append(assets, asset)
-		if err := repairWrite(filepath.Join(directory, "assets", recoveryHash(raw)+".data"), raw); err != nil {
-			p.f.t.Fatal(err)
-		}
-	}
-	request := recoveryObject{"runtime_context": c, "strategy_assets": assets}
-	raw := recoveryCanonical(request)
-	contextRaw := recoveryCanonical(c)
-	if err := repairWrite(filepath.Join(directory, "request.json"), raw); err != nil {
-		p.f.t.Fatal(err)
-	}
-	if err := repairWrite(filepath.Join(directory, "runtime-control/contexts/paper-test.json"), contextRaw); err != nil {
-		p.f.t.Fatal(err)
-	}
-	// The host's verification record, the receipt that names it and the
-	// attestation that binds the frozen decision, as finalize-trial-candidate
-	// writes them.
-	result := filepath.Join(directory, "qa/evidence/native-trial/paper-test", strings.Repeat("1", 32))
-	verificationRaw := recoveryCanonical(recoveryObject{"candidate": "paper-test/" + strings.Repeat("1", 32), "request_sha256": recoveryHash(raw), "status": "candidate_verified"})
-	if err := repairWrite(filepath.Join(result, "verification.json"), verificationRaw); err != nil {
-		p.f.t.Fatal(err)
-	}
-	receipt := recoveryObject{"configuration_sha256": recoveryHash(raw), "active_context": recoveryObject{"path": "workspace/automation/runtime-control/contexts/paper-test.json", "sha256": recoveryHash(contextRaw)}, "image": recoveryObject{"bound_digest": recoveryTestImage}, "local_verification": recoveryObject{"path": "workspace/qa/evidence/native-trial/paper-test/" + strings.Repeat("1", 32) + "/verification.json", "sha256": recoveryHash(verificationRaw)}}
-	receiptRaw := recoveryCanonical(receipt)
-	if err := repairWrite(filepath.Join(result, "receipt.json"), receiptRaw); err != nil {
-		p.f.t.Fatal(err)
-	}
-	decisionRaw := recoveryCanonical(recoveryObject{})
-	accepted := recoveryObject{"state": "candidate_verified", "release_id": "paper-test", "timers_activated": false, "receipt_sha256": recoveryHash(receiptRaw), "qa_decision": "workspace/qa/decisions/test.json", "qa_decision_sha256": recoveryHash(decisionRaw)}
-	for relative, value := range map[string]any{"attestation/finalized.json": accepted, "finalize-results/test.json": recoveryObject{}, "finalize-decisions/test.json": recoveryObject{}} {
-		if err := repairWrite(filepath.Join(directory, relative), recoveryCanonical(value)); err != nil {
-			p.f.t.Fatal(err)
-		}
-	}
-	p.trialRequest = recoveryObject{"strategy_id": "sector", "strategy_version": "0.1.1", "trial_date": "2026-10-02"}
 }
 func (p *deploymentFixture) hit(phase string) (CommandResult, bool) {
 	if p.crash == phase {
@@ -169,14 +109,6 @@ func (p *deploymentFixture) applyPaper(d *Deployment, _ context.Context, image s
 		}
 		p.healthy = true
 		p.mounts = []deploymentMount{}
-		if recoveryExists(p.d.pointer) {
-			pointer, _ := repairObject(p.d.pointer)
-			mounts, err := p.d.configurationMounts(filepath.Join(p.d.candidates, filepath.FromSlash(recoveryString(pointer, "candidate"))))
-			if err != nil {
-				f.t.Fatal(err)
-			}
-			p.mounts = mounts
-		}
 		return nil
 	}
 	p.releases++
@@ -294,12 +226,6 @@ func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 	}
 	if strings.Contains(text, "/opt/aiql/tools/ops/bin/ops.py") {
 		data := recoveryObject{"state": "canary", "event_id": "fixture"}
-		if recoveryHas(c.Args, "switch-capability") {
-			data = recoveryObject{"configuration_switch_version": 1, "configuration_files": 5, "image_digest": f.image}
-			if out, ok := p.hit("capability"); ok {
-				return out, true
-			}
-		}
 		if recoveryHas(c.Args, "admit") || recoveryHas(c.Args, "activate-experimental-paper") {
 			if out, ok := p.hit("admit"); ok {
 				return out, true
@@ -353,9 +279,6 @@ func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 	if strings.Contains(text, "paper-portfolio flat-proof") {
 		return recoveryTestObject(recoveryObject{"status": "observed", "day_lane_flat": !f.dayHeld, "multi_day_held": f.multiHeld, "pending_order": f.pending, "ledger_initialized": true, "ledger_revision": 1, "transaction_authority": false, "simulation": true, "live_effect": "none"}), true
 	}
-	if strings.Contains(text, "sha256sum /opt/aiql/workspace/automation/selector/") {
-		return str(recoveryHash(p.selector) + "  /opt/aiql/workspace/automation/selector/paper-selector-2.0.0.json")
-	}
 	if c.Name == adapterTool {
 		if out, ok := p.hit(c.Args[0]); ok {
 			return out, true
@@ -368,7 +291,7 @@ func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 			}
 			return str(deploymentValidSelectorEvidence())
 		case "rehearse-offsession":
-			v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": deploymentDayBefore(c.Args[3]), "replay_anchor": c.Args[3], "replay_age_days": 1, "selector_version": "2.0.0", "regime_binding_version": "3.0.0", "decision_action": "cash", "strategy_eligibility_verified": true, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
+			v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": deploymentDayBefore(c.Args[3]), "replay_anchor": c.Args[3], "replay_age_days": 1, "regime_binding_version": "3.0.0", "decision_action": "cash", "strategy_eligibility_verified": true, "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
 			return recoveryTestObject(v), true
 		case "rehearse-night":
 			return recoveryTestObject(recoveryObject{"status": "night_input_rehearsal_passed", "image_digest": f.image, "signal_date": c.Args[1], "trading_date": "2026-10-01", "strategy_id": "tmf-day-price-shock-night-reversal", "strategy_version": "0.2.0", "signal": "flat", "evidence_mode": "historical-rehearsal", "regime_direction": "Bull", "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}), true
@@ -381,7 +304,7 @@ func deploymentDayBefore(day string) string {
 	return t.AddDate(0, 0, -1).Format(time.DateOnly)
 }
 func deploymentValidSelectorEvidence() string {
-	active := recoveryObject{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "selector_version": "2.0.0", "regime_spec_version": "3.0.0", "proposal_action": "cash", "decision_action": "cash", "active_regime_verified": false, "strategy_eligibility_verified": false, "cash_path_verified": true, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
+	active := recoveryObject{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "regime_spec_version": "3.0.0", "proposal_action": "cash", "decision_action": "cash", "active_regime_verified": false, "strategy_eligibility_verified": false, "cash_path_verified": true, "proposal_sha256": strings.Repeat("b", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
 	observation := recoveryObject{"regime_shadow_observation_schema_version": 1, "status": "not_observed", "reason": "shadow_indicators_unavailable", "trading_date": "2026-10-01", "source_product": "TX", "active_regime_observed": false, "spec_id": "", "spec_version": "", "spec_sha256": "", "selector_effect": "none", "paper_effect": "none", "live_effect": "none"}
 	regime := recoveryObject{"status": "not_observed", "observation": observation, "transaction_authority": false, "live_effect": "none"}
 	return string(recoveryCanonical(recoveryObject{"active_selector_rehearsal": active, "regime_shadow_rehearsal": regime}))
@@ -414,7 +337,7 @@ func (p *deploymentFixture) positionAtPause() func() {
 }
 
 func TestDeploymentRefusesNonFlatAccountBeforeAnyPause(t *testing.T) {
-	for _, operation := range []string{"migrate", "switch", "release", "upgrade"} {
+	for _, operation := range []string{"migrate", "release", "upgrade"} {
 		t.Run(operation, func(t *testing.T) {
 			var p *deploymentFixture
 			var run func() (DeploymentResult, error)
@@ -422,11 +345,6 @@ func TestDeploymentRefusesNonFlatAccountBeforeAnyPause(t *testing.T) {
 			case "migrate":
 				p = newDeploymentFixture(t)
 				run = func() (DeploymentResult, error) { return p.d.Migrate(context.Background(), "daily-test") }
-			case "switch":
-				p = newDeploymentFixture(t)
-				run = func() (DeploymentResult, error) {
-					return p.d.Switch(context.Background(), recoveryCanonical(p.trialRequest))
-				}
 			case "release":
 				p, _, _ = newUpgradeFixture(t)
 				run = func() (DeploymentResult, error) { return p.d.Release(context.Background(), recoveryTestImage) }

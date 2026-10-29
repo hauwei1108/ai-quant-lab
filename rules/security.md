@@ -12,20 +12,16 @@
 
 ## 主機秘密檔
 
-Paper 主機（Owner 的 Linux 機器）上的秘密只來自 root 專用目錄 `SECRETS_DIR`（`/etc/aiql/host-control.conf` 指定，預設 `/etc/aiql/secrets`；目錄 0700、檔 0400），由 Owner 親自放置：`FINMIND_TOKEN`、`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY`、`OPENAI_API_KEY`、`DASHBOARD_GOOGLE_OAUTH`。
+Paper 主機（Owner 的 Linux 機器）上的秘密只來自 root 專用目錄 `SECRETS_DIR`（`/etc/aiql/host-control.conf` 指定，預設 `/etc/aiql/secrets`；目錄 0700、檔 0400），由 Owner 親自放置：`FINMIND_TOKEN`、`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY`、`DASHBOARD_GOOGLE_OAUTH`。`OPENAI_API_KEY` 已隨單日試跑與 Codex 退役（`workspace/decisions/2026-10-29-retire-single-day-trial-and-codex.md`），沒有服務再讀它；新 Release 上線後 Owner 可刪檔並在 OpenAI 撤銷。
 
 - `aiql-agent-paper refresh-secrets`（開機時由 `aiql-boot-secrets.service` 執行，Owner 改檔後手動再執行）把 Shioaji 金鑰與 FinMind token 複製到 tmpfs `/run/aiql-secrets`，owner 是各自的讀者（Shioaji 金鑰 `aiql-broker`、FinMind token Runtime 使用者）；結果只回報每個檔 `present`／`missing`／`invalid`，不回顯值。Shioaji 金鑰的來源檔被刪除時同時撤掉 tmpfs 的舊副本（與重開機相同），所以撤換金鑰後一次 refresh 就生效；來源檔存在但不合格（symlink、空白、超過 4 KiB、讀取途中被換掉）時保留舊副本繼續服務並回 `invalid`，由 Owner 修檔。FinMind token 的副本不由 refresh 撤掉：執行中的 Paper 容器以 bind mount 掛著它，少了掛載來源容器就起不來；要移除就先停容器再刪 tmpfs 檔，或重開機。Host Broker gateway 從 tmpfs 讀 Shioaji 金鑰；Paper 容器只 bind mount `FINMIND_TOKEN`。
-- `OPENAI_API_KEY` 與 `DASHBOARD_GOOGLE_OAUTH` 由 root 的啟動程序在用到時讀檔，只經 stdin 交給對應容器，不落地、不進 argv，也不進 journal。
-- 檔案缺少時對應能力 fail closed：沒有 Shioaji 金鑰則 Broker 不可用（`refresh-secrets` 回 `secrets_unavailable`，Paper 容器不建立）、沒有 FinMind token 則新建的 Paper 容器不掛載它、只能 cash（已掛載它的既有容器重開機後起不來，補檔並 `refresh-secrets` 後再重啟）、沒有 OpenAI key 則決策退回 fallback 選擇器、沒有 OAuth 檔則 Dashboard 不啟動。沒有任何服務會自行取得或產生秘密。
+- `DASHBOARD_GOOGLE_OAUTH` 由 root 的啟動程序在用到時讀檔，只經 stdin 交給對應容器，不落地、不進 argv，也不進 journal。
+- 檔案缺少時對應能力 fail closed：沒有 Shioaji 金鑰則 Broker 不可用（`refresh-secrets` 回 `secrets_unavailable`，Paper 容器不建立）、沒有 FinMind token 則新建的 Paper 容器不掛載它、只能 cash（已掛載它的既有容器重開機後起不來，補檔並 `refresh-secrets` 後再重啟）、沒有 OAuth 檔則 Dashboard 不啟動。沒有任何服務會自行取得或產生秘密。
 - 互動式開發 Agent 不得讀取、列印或複製這個目錄與 tmpfs 的內容；外洩只能由 Owner 撤銷重發。
 
-## Agent Paper 決策容器的 OpenAI key
+## Agent Paper 決策容器
 
-隔離的 Agent Paper decision container 有一個額外例外：
-
-- 專用 `OPENAI_API_KEY` 只可存在主機秘密目錄的 root 專用檔 `OPENAI_API_KEY`。Host 只可透過 stdin 將它交給固定版本的官方 `codex-responses-api-proxy` companion container；官方 Codex CLI container 本身不得取得 key。
-- Proxy 與 Codex container 都不得掛載 Broker socket、Shioaji／FinMind secrets、SQLite、主機秘密目錄或 Live capability；兩者只共用當次 container network namespace。Codex shell 子程序必須排除 `OPENAI_API_KEY`、`AWS_*`、`SHIOAJI_*` 與 `FINMIND_TOKEN`（`internal/paperday/worker.go` 的 exclude 清單）。
-- 交易 Runtime、GitHub Actions、其他 Action 與其他任何 Agent（包括互動式開發 Agent）都不得取得此 key。key 不得放在 Docker command line、Repository、log 或 Paper 決策輸出，也不得與交易、研究或開發用途共用。
+決策容器以 `--network none` 執行，不掛載 Broker socket、Shioaji／FinMind secrets、SQLite、主機秘密目錄或 Live capability，也不取得任何 API key。
 
 ## AWS（已撤除）
 
@@ -51,7 +47,6 @@ Agent 不從正式 Secret Store 或登入流程取出密碼、MFA 備援碼、AP
 - 在報告、交接、log、Git、SQLite、截圖、QA Evidence、記憶或其他永久 Artifact 中保存秘密。
 - 回顯秘密是否符合特定前綴或長度。
 - 讓 Agent 直接取得或傳遞券商憑證。
-- 把專用 OpenAI key 與交易、研究或開發用途共用。
 
 CLI 可以判斷秘密是否存在，但只能回傳「可用／不可用」。
 

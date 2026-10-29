@@ -9,13 +9,12 @@ import (
 )
 
 // ExecutionProfile concentrates the Paper-day choices that vary by an already
-// validated Context. Runtime callers use its Plan and Prompt instead of
-// learning whether the Context is the daily selection or a one-day Trial.
+// validated Context. Runtime callers use its Plan instead of
+// learning which Context kind they hold.
 type ExecutionProfile struct {
-	plan       Plan
-	planSHA    string
-	promptRoot string
-	session    string
+	plan    Plan
+	planSHA string
+	session string
 }
 
 type SessionSchedule struct {
@@ -26,11 +25,6 @@ type SessionSchedule struct {
 	CloseAt     time.Time
 }
 
-type PromptSpec struct {
-	Name    string
-	Version string
-}
-
 // LoadDefaultExecutionProfile is the daily plan without a Context: the only
 // callers are observation without a valid Context and the emergency safety
 // path, neither of which can open exposure.
@@ -39,7 +33,7 @@ func LoadDefaultExecutionProfile(repositoryRoot string) (ExecutionProfile, error
 	if err != nil {
 		return ExecutionProfile{}, err
 	}
-	return ExecutionProfile{plan: plan, planSHA: sha, promptRoot: "agent-paper-daily", session: "day"}, nil
+	return ExecutionProfile{plan: plan, planSHA: sha, session: "day"}, nil
 }
 
 func LoadExecutionProfile(repositoryRoot string, context agentpaper.ExecutionContext) (ExecutionProfile, error) {
@@ -48,14 +42,7 @@ func LoadExecutionProfile(repositoryRoot string, context agentpaper.ExecutionCon
 		if err != nil {
 			return ExecutionProfile{}, err
 		}
-		return ExecutionProfile{plan: plan, planSHA: sha, promptRoot: "agent-paper-daily", session: context.ExecutionSession()}, nil
-	}
-	if context.ProfileKind() == agentpaper.ExecutionProfileTrial {
-		plan, sha, err := LoadTrial(repositoryRoot)
-		if err != nil {
-			return ExecutionProfile{}, err
-		}
-		return ExecutionProfile{plan: plan, planSHA: sha, promptRoot: "agent-paper-trial", session: context.ExecutionSession()}, nil
+		return ExecutionProfile{plan: plan, planSHA: sha, session: context.ExecutionSession()}, nil
 	}
 	return LoadDefaultExecutionProfile(repositoryRoot)
 }
@@ -105,22 +92,6 @@ func (p ExecutionProfile) SessionSchedule(tradingDate string, calendar *tradingc
 	return result, nil
 }
 
-func (p ExecutionProfile) Prompt(phase agentpaper.Phase) (PromptSpec, error) {
-	if phase != agentpaper.PhasePremarket && phase != agentpaper.PhaseIntraday {
-		return PromptSpec{}, fmt.Errorf("%w: unsupported prompt phase", ErrPlanInvalid)
-	}
-	if p.promptRoot == "agent-paper-trial" {
-		return PromptSpec{Name: p.promptRoot + "-" + string(phase) + "-1.1.0.md", Version: "1.1.0"}, nil
-	}
-	if p.promptRoot == "agent-paper-daily" {
-		return PromptSpec{Name: p.promptRoot + "-" + string(phase) + "-1.0.0.md", Version: "1.0.0"}, nil
-	}
-	return PromptSpec{}, fmt.Errorf("%w: prompt profile", ErrPlanInvalid)
-}
-
-func (p Plan) ValidateForContext(context agentpaper.ExecutionContext) error {
-	if context.ProfileKind() == agentpaper.ExecutionProfileTrial {
-		return p.ValidateTrial()
-	}
+func (p Plan) ValidateForContext(agentpaper.ExecutionContext) error {
 	return p.Validate()
 }

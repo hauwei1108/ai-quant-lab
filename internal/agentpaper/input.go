@@ -30,7 +30,6 @@ type InputSnapshot struct {
 	Candidates              []DailyCandidate     `json:"candidates,omitempty"`
 	Selection               DailySelectionSource `json:"selection,omitempty"`
 	CashOnlyReason          string               `json:"cash_only_reason,omitempty"`
-	SelectorSHA256          string               `json:"selector_sha256,omitempty"`
 	MarketRoots             []MarketEvidenceRoot `json:"market_roots"`
 	FailedMarketRoots       []string             `json:"failed_market_roots,omitempty"`
 	MarketBundleSHA256      string               `json:"market_bundle_sha256"`
@@ -147,7 +146,7 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 		if snapshot.Phase == PhasePremarket && failed[ActiveDailyRegimeMarketRoot] && (snapshot.NewRiskPermitted || snapshot.CashOnlyReason != "market_data_unavailable") {
 			return fmt.Errorf("%w: common Regime data unavailable", ErrInvalidDecision)
 		}
-		if snapshot.CashOnlyReason != "" && (snapshot.Phase != PhasePremarket || snapshot.NewRiskPermitted || snapshot.CashOnlyReason != "manual_cash" && snapshot.CashOnlyReason != "selector_unavailable" && snapshot.CashOnlyReason != "market_data_unavailable" && snapshot.CashOnlyReason != "no_proven_strategy" && snapshot.CashOnlyReason != "manual_strategy_unavailable") {
+		if snapshot.CashOnlyReason != "" && (snapshot.Phase != PhasePremarket || snapshot.NewRiskPermitted || snapshot.CashOnlyReason != "manual_cash" && snapshot.CashOnlyReason != "market_data_unavailable" && snapshot.CashOnlyReason != "no_proven_strategy" && snapshot.CashOnlyReason != "manual_strategy_unavailable") {
 			return fmt.Errorf("%w: cash-only input", ErrInvalidDecision)
 		}
 		if snapshot.Phase == PhasePremarket && snapshot.Strategy != (StrategyBinding{}) {

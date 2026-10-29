@@ -621,7 +621,7 @@ func (s evidenceSnapshot) project(date string, in dayInputs) dashboardData {
 	if s.canceled() {
 		return dashboardData{}
 	}
-	data.selection = dailySelection(ctx, in.selection, date, s.repositoryRoot)
+	data.selection = dailySelection(ctx, in.selection, date)
 	data.decision = data.agent.decision
 	data.position = data.choosePosition()
 	return data

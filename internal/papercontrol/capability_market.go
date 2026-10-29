@@ -59,8 +59,8 @@ func contextIsDaily(contextHost string) bool {
 
 // readMarketRoots resolves the frozen market roots of one Context: the daily
 // Context asks the Runtime (which also reports which roots an existing input
-// or the premarket decision found available), the legacy and Trial Contexts
-// carry them directly. Every root must be in the supported scope.
+// or the premarket decision found available), the legacy Context carries
+// them directly. Every root must be in the supported scope.
 func (c *Controller) readMarketRoots(ctx context.Context, contextHost, inputHost, premarketDecision string) (marketRoots, error) {
 	raw, err := readBounded(contextHost, 1024*1024)
 	if err != nil {
@@ -113,8 +113,6 @@ func (c *Controller) readMarketRoots(ctx context.Context, contextHost, inputHost
 		}
 	} else if schema, ok := recoveryInt(value["context_schema_version"]); ok && schema == 3 {
 		listed = []any{marketRootTMF, marketRootTXInstitute}
-	} else if schema, ok := recoveryInt(value["trial_context_schema_version"]); ok && schema == 1 {
-		listed, _ = value["market_evidence_roots"].([]any)
 	} else {
 		return marketRoots{}, fail("paper_market_roots_context_invalid")
 	}

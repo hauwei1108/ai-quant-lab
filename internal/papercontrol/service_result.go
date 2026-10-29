@@ -16,15 +16,6 @@ func serviceIdentity(action string) (unit, component string) {
 	case "decide-premarket", "decide-intraday":
 		phase := strings.TrimPrefix(action, "decide-")
 		return "aiql-agent-paper-decision-" + phase + ".service", phase
-	case "trial-decide-premarket", "trial-decide-intraday":
-		phase := strings.TrimPrefix(action, "trial-decide-")
-		return "aiql-qualified-paper-trial-decision-" + phase + ".service", phase
-	case "trial-run-session":
-		return "aiql-qualified-paper-trial-session.service", "session"
-	case "trial-eod-safety":
-		return "aiql-qualified-paper-trial-eod.service", "eod"
-	case "trial-failure-safety":
-		return "aiql-qualified-paper-trial-failure-safety.service", "eod"
 	}
 	return "", ""
 }

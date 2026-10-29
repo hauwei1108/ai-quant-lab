@@ -82,26 +82,6 @@ func TestPlanCannotGrantLiveSwitchingOrMoreRisk(t *testing.T) {
 	}
 }
 
-func TestSessionSystemdTimeoutIsDerivedFromThePlan(t *testing.T) {
-	plan, _, err := LoadTrial(repositoryRoot(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	timers, err := plan.Timers()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, timer := range timers {
-		if timer.Action == ActionSession {
-			if timer.TimeoutSeconds != 18_840 {
-				t.Fatalf("session timeout=%d", timer.TimeoutSeconds)
-			}
-			return
-		}
-	}
-	t.Fatal("session timer missing")
-}
-
 func validTestPlan(t *testing.T) Plan {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)
@@ -122,17 +102,5 @@ func TestCanonicalPlanExistsAtTheOnlyRuntimePath(t *testing.T) {
 	// The fixed daily Paper plan is retired; nothing in the Runtime reads it.
 	if _, err := os.Stat(filepath.Join(root, "workspace", "automation", "definitions", "tmf-agent-paper-day-plan-2.0.0.yaml")); !os.IsNotExist(err) {
 		t.Fatalf("the retired fixed day plan must not come back: %v", err)
-	}
-}
-
-func TestTrialPlanIsSeparateAndAlwaysPausesAfterOneDay(t *testing.T) {
-	_, source, _, _ := runtime.Caller(0)
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
-	plan, _, err := LoadTrial(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if plan.Strategy.SelectionMode != "trial_context" || plan.Limits.MaximumPlannedLossTWD != 6000 || plan.Operation.Duration != "single_trading_day_then_paused" || plan.Operation.SafeDayKeepsFutureSchedules {
-		t.Fatalf("invalid trial plan: %+v", plan)
 	}
 }

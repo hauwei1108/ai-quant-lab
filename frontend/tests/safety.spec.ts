@@ -13,7 +13,7 @@ test("incomplete data does not become a completed day or zero profit", async ({ 
   await expect(page.locator('[data-metric="today-realized"]')).toHaveText("—");
   await expect(page.locator('[data-metric="today-net"] .pnl-tag')).toHaveText("—");
   await expect(page.locator('[data-section="decision"]')).toContainText("TX 市場狀態");
-  await expect(page.locator('[data-section="decision"]')).toContainText("Selector 2.0.0");
+  await expect(page.locator('[data-section="decision"]')).toContainText("盤前判斷");
   // 30 history days are complete; today is not counted as one.
   await expect(page.locator('[data-metric="observations"]')).toContainText("30 已完成日盤");
   // The system line is not shown as normal, and its unknowns are named on the line.

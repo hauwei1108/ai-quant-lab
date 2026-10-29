@@ -91,23 +91,12 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertNotIn("paper-decisions/$trading_date/$phase.json", worker)
         self.assertNotIn("paper-inputs/$trading_date/$phase/input.json", worker)
 
-    def test_isolated_codex_home_tmpfs_is_writable_by_runtime_user(self):
+    def test_isolated_worker_home_tmpfs_is_writable_by_runtime_user(self):
         template = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
         self.assertIn(
             '"--tmpfs", "/home/aiql:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m"',
             template,
         )
-
-    def test_isolated_codex_uses_the_outer_container_as_its_sandbox(self):
-        decision_script = (ROOT / "internal/paperday/worker.go").read_text(
-            encoding="utf-8"
-        )
-        template = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
-        self.assertIn('"--sandbox", "danger-full-access"', decision_script)
-        self.assertNotIn('"--sandbox", "workspace-write"', decision_script)
-        self.assertIn('"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true"', template)
-        self.assertNotIn("/run/aiql-broker", template)
-
 
     def test_decision_containers_bind_host_context_paths(self):
         model = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
@@ -169,10 +158,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
     def test_rehearsal_adapter_stays_outside_operational_inboxes(self):
         rehearsal = (ROOT / "internal/papercontrol/capability_rehearsal.go").read_text(encoding="utf-8")
         for contract in (
-            '"paper-day", "accept-decision", "--environment", "development"',
             '"--operation-log-db", qaContainer + "/capture-trace.sqlite3"',
-            '"--decision", qaContainer + "/" + phase + "-output/paper-decision.json"',
-            'handoff = append(handoff, "--premarket-decision", premarketContainer)',
             '"--tmpfs", containerWorkspace + "/automation/agent-paper-inbox:',
             'qaRoot := filepath.Join(paper, "exports", "agent-paper-inputs", "qa", qaID)',
             '"type=bind,source="+filepath.Join(qaRoot, "accepted")+",target=/run/aiql-accepted,readonly"',
@@ -184,10 +170,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
 
     def test_runtime_control_artifacts_use_the_existing_automation_mount(self):
         daily = (ROOT / "tools/ops/lib/daily_release.py").read_text(encoding="utf-8")
-        trial = (ROOT / "tools/ops/lib/paper_trial_candidate.py").read_text(encoding="utf-8")
-        for source in (daily, trial):
-            self.assertIn("workspace/automation/runtime-control/releases/", source)
-            self.assertNotIn('"workspace/releases/', source)
+        self.assertIn("workspace/automation/runtime-control/releases/", daily)
+        self.assertNotIn('"workspace/releases/', daily)
         self.assertIn("workspace/automation/runtime-control/experimental-paper-entries/", daily)
         self.assertNotIn('"workspace/experimental-paper/entries/', daily)
 

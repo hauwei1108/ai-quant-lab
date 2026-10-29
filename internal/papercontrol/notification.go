@@ -133,7 +133,7 @@ func (c *Controller) dispatchNotification(component, status string) {
 }
 
 func notificationForResult(action string, value any, resultErr error) (string, string) {
-	component := map[string]string{"decide-premarket": "premarket", "decide-intraday": "intraday", "trial-decide-premarket": "premarket", "trial-decide-intraday": "intraday", "portfolio-tick": "session", "portfolio-safety": "eod", "trial-run-session": "session", "trial-eod-safety": "eod", "trial-failure-safety": "eod", "daily-review": "review"}[action]
+	component := map[string]string{"decide-premarket": "premarket", "decide-intraday": "intraday", "portfolio-tick": "session", "portfolio-safety": "eod", "daily-review": "review"}[action]
 	if component == "" {
 		return "", ""
 	}
@@ -159,7 +159,7 @@ func notificationForResult(action string, value any, resultErr error) (string, s
 		}
 		return component, "ready"
 	}
-	if recoveryHas([]string{"safety_verified", "paused_after_single_trial_day", "paused_after_trial_failure_safety"}, out.Status) {
+	if recoveryHas([]string{"safety_verified"}, out.Status) {
 		return "eod", "safe"
 	}
 	for _, step := range out.Steps {

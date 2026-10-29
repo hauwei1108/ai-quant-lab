@@ -258,7 +258,7 @@ func TestReplayEntryKeepsHistoricalClockAndIndependentAttemptEvidence(t *testing
 	}
 }
 func TestReplayEntryAdmissionRejectsActiveOrUnknownStateBeforeReadingTheObject(t *testing.T) {
-	for _, scenario := range []string{"context", "mirror_context", "trial_context", "timers", "queued", "gate", "pending", "live", "broker_image"} {
+	for _, scenario := range []string{"context", "mirror_context", "timers", "queued", "gate", "pending", "live", "broker_image"} {
 		t.Run(scenario, func(t *testing.T) {
 			p := newReplayFixture(t)
 			switch scenario {
@@ -266,8 +266,6 @@ func TestReplayEntryAdmissionRejectsActiveOrUnknownStateBeforeReadingTheObject(t
 				p.f.write("paper/runtime/agent-paper-runtime-context.json", []byte(`{}`))
 			case "mirror_context":
 				p.f.write("mirror/agent-paper-runtime-context.json", []byte(`{}`))
-			case "trial_context":
-				p.f.write("paper/runtime/qualified-single-day-paper-trial-runtime-context.json", []byte(`{}`))
 			case "timers":
 				p.f.active = true
 			case "queued":

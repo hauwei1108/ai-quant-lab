@@ -51,10 +51,10 @@ func (c *Controller) runModelCapability(ctx context.Context, timeout time.Durati
 }
 
 // runModelAs runs one model attempt within the given invocation's cleanup
-// scope: the systemd worker's invocation for Decide and the Trial, a fresh
+// scope: the systemd worker's invocation for Decide, a fresh
 // nonce for an isolated rehearsal.
 func (c *Controller) runModelAs(ctx context.Context, invocation string, timeout time.Duration, args ...string) (result CommandResult, resultErr error) {
-	if c == nil || ctx == nil || c.cfg.Runner == nil || timeout <= 0 || timeout > 8*time.Minute || len(args) < 6 || len(args) > 7 || args[0] != "premarket" && args[0] != "intraday" || args[1] != "runtime" && args[1] != "codex" && args[1] != "fallback" {
+	if c == nil || ctx == nil || c.cfg.Runner == nil || timeout <= 0 || timeout > 8*time.Minute || len(args) < 6 || len(args) > 7 || args[0] != "premarket" && args[0] != "intraday" || args[1] != "runtime" && args[1] != "fallback" {
 		return result, fail("model_process_configuration_invalid")
 	}
 	if !controlInvocation(invocation) {
@@ -161,7 +161,7 @@ func (c *Controller) cleanupModelOperation(parent context.Context, invocation, o
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), modelCleanupBudget)
 	defer cancel()
 	var first error
-	for _, component := range []string{"decision", "proxy"} {
+	for _, component := range []string{"decision"} {
 		if err := c.removeOwnedModelContainer(ctx, modelContainerName(component, operation), invocation, operation, component); err != nil && first == nil {
 			first = err
 		}
@@ -170,7 +170,7 @@ func (c *Controller) cleanupModelOperation(parent context.Context, invocation, o
 }
 
 // CleanupWorker is the ExecStopPost path, including after SIGKILL. It does not
-// need a live Context and enumerates only the exact invocation's two components.
+// need a live Context and enumerates only the exact invocation's decision component.
 func (c *Controller) CleanupWorker(parent context.Context, invocation string) (Outcome, error) {
 	if c == nil || parent == nil || c.cfg.Runner == nil || !controlInvocation(invocation) {
 		return Outcome{}, fail("model_cleanup_invocation_invalid")
@@ -181,7 +181,7 @@ func (c *Controller) CleanupWorker(parent context.Context, invocation string) (O
 	type target struct{ id, component string }
 	targets := []target{}
 	seen := map[string]bool{}
-	for _, component := range []string{"decision", "proxy"} {
+	for _, component := range []string{"decision"} {
 		result, err := c.cfg.Runner.Run(ctx, Command{Name: "docker", Args: []string{"ps", "-a", "--no-trunc", "--filter", "label=aiql.paper.invocation=" + invocation, "--filter", "label=aiql.paper.component=" + component, "--format", "{{.ID}}"}, Timeout: 2 * time.Second})
 		if err != nil || result.ExitCode != 0 {
 			return out, fail("model_cleanup_inventory_unavailable")

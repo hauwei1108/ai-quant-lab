@@ -6,28 +6,25 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"runtime"
-	"sort"
 	"strings"
 	"time"
 )
 
 type Deployment struct {
-	cfg                                                                                                             Config
-	recovery                                                                                                        *Recovery
-	paper, runtime, mirror, deployments, candidates, dailyCandidates, pendingPath, gate, pointer, selector, systemd string
-	processStopped                                                                                                  func(recoveryObject) (bool, error)
-	mutationContainerID                                                                                             string
-	operationGate                                                                                                   *recoveryGateStamp
-	installerFactory                                                                                                func(Config) (*Installer, error)
-	pendingWrite                                                                                                    func(string, []byte) error
-	pendingRemove                                                                                                   func(string) error
-	idleWait, idlePoll                                                                                              time.Duration
+	cfg                                                                              Config
+	recovery                                                                         *Recovery
+	paper, runtime, mirror, deployments, dailyCandidates, pendingPath, gate, systemd string
+	processStopped                                                                   func(recoveryObject) (bool, error)
+	mutationContainerID                                                              string
+	operationGate                                                                    *recoveryGateStamp
+	installerFactory                                                                 func(Config) (*Installer, error)
+	pendingWrite                                                                     func(string, []byte) error
+	pendingRemove                                                                    func(string) error
+	idleWait, idlePoll                                                               time.Duration
 }
 type DeploymentResult map[string]any
 
@@ -56,8 +53,7 @@ func deploymentCode(err error) string {
 	return "paper_deployment_failed"
 }
 
-var deploymentContexts = []string{"agent-paper-runtime-context.json", "qualified-single-day-paper-trial-runtime-context.json"}
-var deploymentCandidatePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}/[a-f0-9]{32}$`)
+var deploymentContexts = []string{"agent-paper-runtime-context.json"}
 var deploymentStrategyID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 var deploymentVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
@@ -76,7 +72,7 @@ func NewDeployment(cfg Config) (*Deployment, error) {
 		systemd = "/etc/systemd/system"
 	}
 	paper := filepath.Join(cfg.Root, "paper")
-	return &Deployment{cfg: cfg, recovery: r, paper: paper, runtime: filepath.Join(paper, "runtime"), mirror: mirror, deployments: filepath.Join(cfg.Root, "deployments"), candidates: filepath.Join(cfg.Root, "candidates"), dailyCandidates: filepath.Join(cfg.Root, "daily-candidates"), pendingPath: filepath.Join(cfg.StateDir, "paper-switch.pending.json"), gate: r.gate, pointer: filepath.Join(cfg.Root, "deployments/paper.configuration"), selector: filepath.Join(cfg.Root, "paper-selector/current.json"), systemd: systemd, processStopped: deploymentProcessStopped, idleWait: 90 * time.Second, idlePoll: 2 * time.Second}, nil
+	return &Deployment{cfg: cfg, recovery: r, paper: paper, runtime: filepath.Join(paper, "runtime"), mirror: mirror, deployments: filepath.Join(cfg.Root, "deployments"), dailyCandidates: filepath.Join(cfg.Root, "daily-candidates"), pendingPath: filepath.Join(cfg.StateDir, "paper-switch.pending.json"), gate: r.gate, systemd: systemd, processStopped: deploymentProcessStopped, idleWait: 90 * time.Second, idlePoll: 2 * time.Second}, nil
 }
 func (d *Deployment) canonicalize() error {
 	info, err := os.Lstat(d.paper)
@@ -125,7 +121,7 @@ func (d *Deployment) write(path string, raw []byte) error {
 			break
 		}
 	}
-	rootOwned := path == d.pendingPath || path == d.pointer || path == d.selector
+	rootOwned := path == d.pendingPath
 	if rootOwned && runtime.GOOS == "windows" && recoveryExists(path) {
 		_ = os.Chmod(path, 0600)
 	}
@@ -134,12 +130,6 @@ func (d *Deployment) write(path string, raw []byte) error {
 	}
 	if rootOwned {
 		mode := os.FileMode(0600)
-		if path == d.pointer {
-			mode = 0640
-		}
-		if path == d.selector {
-			mode = 0440
-		}
 		if runtime.GOOS != "windows" && os.Geteuid() == 0 {
 			if err := os.Chown(path, 0, 10001); err != nil {
 				return fail("paper_installation_ownership_failed")
@@ -214,7 +204,7 @@ func (d *Deployment) object(ctx context.Context, args []string, input []byte, co
 }
 func (d *Deployment) ops(ctx context.Context, input []byte, args ...string) (recoveryObject, error) {
 	base := []string{"docker", "exec", "-i", d.cfg.Paper, "/opt/venv/bin/python", "-B", "/opt/aiql/tools/ops/bin/ops.py", "--db", "/var/lib/aiql/runtime.sqlite3"}
-	mutation := len(args) >= 2 && (args[0] == "release" && recoveryHas([]string{"create", "activate-experimental-paper"}, args[1]) || args[0] == "paper-trial" && recoveryHas([]string{"admit", "switch-event"}, args[1]))
+	mutation := len(args) >= 2 && (args[0] == "release" && recoveryHas([]string{"create", "activate-experimental-paper"}, args[1]))
 	value, err := d.object(ctx, append(base, args...), input, "paper_ops_rejected", mutation)
 	if err != nil {
 		return nil, err
@@ -577,10 +567,6 @@ func (d *Deployment) applyConfiguration(ctx context.Context) error {
 	}
 	return err
 }
-func (d *Deployment) recordSwitch(ctx context.Context, result DeploymentResult) error {
-	_, err := d.ops(ctx, recoveryCanonical(result), "paper-trial", "switch-event")
-	return err
-}
 func (d *Deployment) lock(ctx context.Context) (Unlock, error) {
 	return d.recovery.lock(ctx, "control.lock")
 }
@@ -619,34 +605,11 @@ func (d *Deployment) snapshot(ctx context.Context, daily bool) (recoveryObject, 
 	if _, err = d.call(ctx, []string{"docker", "exec", d.cfg.Paper, "test", "-S", "/run/aiql-broker/broker.sock"}, nil, "paper_broker_unavailable", false); err != nil {
 		return nil, unsafeDeployment("paper_broker_unavailable")
 	}
-	var configuration any
-	expected := []deploymentMount{}
-	if recoveryExists(d.pointer) {
-		raw, err := deploymentRead(d.pointer, 128*1024)
-		if err != nil {
-			return nil, err
-		}
-		configuration = string(raw)
-		pointer, err := recoveryJSON(raw)
-		candidate := recoveryString(pointer, "candidate")
-		if err != nil || !deploymentCandidatePattern.MatchString(candidate) {
-			return nil, unsafeDeployment("paper_configuration_pointer_invalid")
-		}
-		dir := filepath.Join(d.candidates, filepath.FromSlash(candidate))
-		requestRaw, err := deploymentRead(filepath.Join(dir, "request.json"), 128*1024)
-		if err != nil || recoveryHash(requestRaw) != pointer["request_sha256"] {
-			return nil, unsafeDeployment("paper_configuration_pointer_changed")
-		}
-		expected, err = d.configurationMounts(dir)
-		if err != nil {
-			return nil, err
-		}
-	}
 	actual, finmind, err := deploymentInspectMounts(paper)
 	if err != nil {
 		return nil, err
 	}
-	if !deploymentMountsEqual(actual, expected) {
+	if len(actual) != 0 {
 		return nil, unsafeDeployment("paper_configuration_mount_mismatch")
 	}
 	contexts := recoveryObject{}
@@ -678,18 +641,7 @@ func (d *Deployment) snapshot(ctx context.Context, daily bool) (recoveryObject, 
 		timers[name] = timer
 		active = active || timer["ActiveState"] == "active"
 	}
-	result := recoveryObject{"image": image, "configuration": configuration, "contexts": contexts, "timers": timers, "paper_was_active": active, "finmind_mounted": finmind}
-	if daily {
-		var selector any
-		if recoveryExists(d.selector) {
-			raw, err := deploymentRead(d.selector, 32768)
-			if err != nil {
-				return nil, err
-			}
-			selector = base64.StdEncoding.EncodeToString(raw)
-		}
-		result["selector"] = selector
-	}
+	result := recoveryObject{"image": image, "contexts": contexts, "timers": timers, "paper_was_active": active, "finmind_mounted": finmind}
 	files, err := d.unitFiles()
 	if err != nil {
 		return nil, err
@@ -724,50 +676,4 @@ func deploymentInspectMounts(paper recoveryObject) ([]deploymentMount, bool, err
 		}
 	}
 	return out, finmind, nil
-}
-func deploymentMountsEqual(a, b []deploymentMount) bool {
-	less := func(v []deploymentMount) {
-		sort.Slice(v, func(i, j int) bool {
-			if v[i].Target == v[j].Target {
-				return v[i].Source < v[j].Source
-			}
-			return v[i].Target < v[j].Target
-		})
-	}
-	less(a)
-	less(b)
-	return reflect.DeepEqual(a, b)
-}
-func (d *Deployment) copyTree(source, destination string) error {
-	if !recoveryExists(source) {
-		return nil
-	}
-	return filepath.WalkDir(source, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return fail("paper_candidate_tree_invalid")
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fail("paper_candidate_symlink")
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		raw, err := deploymentRead(path, 4*1024*1024)
-		if err != nil {
-			return err
-		}
-		relative, err := filepath.Rel(source, path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(destination, relative)
-		if recoveryExists(target) {
-			existing, err := deploymentRead(target, 4*1024*1024)
-			if err != nil || !bytes.Equal(existing, raw) {
-				return fail("paper_immutable_artifact_conflict")
-			}
-			return nil
-		}
-		return d.write(target, raw)
-	})
 }

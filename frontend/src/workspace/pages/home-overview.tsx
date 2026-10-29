@@ -144,7 +144,7 @@ export function TodayTab({ data }: { data: HomeData }) {
             note: decision ? `${decision.strategy_id ? strategyLabel(decision.strategy_id, decision.strategy_version) : "策略身分未確認"} · ${formatTime(decision.at)}`
               : failed ? "沒有有效決策紀錄；執行失敗與策略主動選擇空手是不同結果。" : "沒有有效決策紀錄；資料尚未齊備，不能判斷策略選擇。" },
           { name: "盤前 Selector", value: selection ? selectedText(selection) : "—",
-            note: selection ? `Selector ${selection.selector_version ?? "版本未知"} · ${humanize(selection.source)} · ${formatTime(selection.accepted_at)}` : "沒有 Selector 紀錄；不能從最終 cash 反推是否曾選過策略。" },
+            note: selection ? `盤前判斷 · ${humanize(selection.source)} · ${formatTime(selection.accepted_at)}` : "沒有盤前判斷紀錄；不能從最終 cash 反推是否曾選過策略。" },
           { name: "TX 市場狀態", value: selection?.regime ? `${selection.regime.direction} · ${selection.regime.volatility}` : "—",
             note: selection?.regime ? <>信心 {formatPercent(selection.regime.confidence)}（不是獲利機率）· {regimeAudit(selection)}</> : "未提供 Regime：可能是資料不足、人工 cash 或 Selector fallback。" },
         ]} />

@@ -2,7 +2,6 @@ package dashboard
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -241,40 +240,6 @@ func TestPerformanceOwnerConditionsEachFailAlone(t *testing.T) {
 				t.Fatalf("%s day route: %s %q, want %s", test.day, day.DataStatus, day.DataMessage, want)
 			}
 		})
-	}
-}
-
-// TestPerformanceTrialContextBlocksIdleDay: an active Trial context for the
-// day keeps it unknown; an expired one does not, and an undecodable file
-// blocks only the current cycle day.
-func TestPerformanceTrialContextBlocksIdleDay(t *testing.T) {
-	for name, test := range map[string]struct {
-		content string
-		want    dayEvidence
-	}{
-		"active":      {`{"trial_date":"2026-09-15","expires_at":"2026-09-30T00:00:00+08:00"}`, dayUnknown},
-		"expired":     {`{"trial_date":"2026-09-15","expires_at":"2026-09-15T14:00:00+08:00"}`, dayIdleFlat},
-		"other_day":   {`{"trial_date":"2026-09-16","expires_at":"2026-09-30T00:00:00+08:00"}`, dayIdleFlat},
-		"undecodable": {`{`, dayIdleFlat},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newLedgerFixture(t)
-			f.w.initial("2026-09-14", septemberAt(14, 8, 40))
-			f.dayRound(14, 23000, 23050, true)
-			f.dayRound(16, 23000, 23010, true)
-			reader := f.reader(septemberAt(17, 9, 0), ModePaper)
-			if err := os.WriteFile(filepath.Join(filepath.Dir(f.runtimePath), trialContextName), []byte(test.content), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			point := classesByDate(t, performanceOf(t, reader, septemberRange(14, 15)))["2026-09-15"]
-			if point.DayEvidence != string(test.want) {
-				t.Fatalf("%s: %s", name, point.DayEvidence)
-			}
-		})
-	}
-	state := trialContextState{present: true, undecodable: true}
-	if !state.activeOn("2026-09-17", "2026-09-17", septemberAt(17, 9, 0)) || state.activeOn("2026-09-15", "2026-09-17", septemberAt(17, 9, 0)) {
-		t.Fatal("an undecodable Trial context must block only the current cycle day")
 	}
 }
 

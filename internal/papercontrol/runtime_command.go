@@ -41,7 +41,7 @@ func readRuntimeCommandIntent(path string) (runtimeCommandIntent, []byte, os.Fil
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&value) != nil || value.SchemaVersion != 1 || !controlInvocation(value.InvocationID) || !recoverySHA.MatchString(value.ContainerID) || !recoveryHas([]string{"open", "open-daily", "trial-session", "replay-entry"}, value.Action) || value.IssuedAt.IsZero() {
+	if decoder.Decode(&value) != nil || value.SchemaVersion != 1 || !controlInvocation(value.InvocationID) || !recoverySHA.MatchString(value.ContainerID) || !recoveryHas([]string{"open", "open-daily", "replay-entry"}, value.Action) || value.IssuedAt.IsZero() {
 		return value, nil, nil, fail("runtime_command_intent_invalid")
 	}
 	var tail any
@@ -79,7 +79,7 @@ func removeRuntimeCommandIntent(path string, owned *recoveryGateStamp) error {
 
 func (c *Controller) beginRuntimeCommand(ctx context.Context, action string) (runtimeCommandIntent, []byte, os.FileInfo, error) {
 	var value runtimeCommandIntent
-	if !recoveryHas([]string{"open", "open-daily", "trial-session", "replay-entry"}, action) || !controlInvocation(c.cfg.Configuration["INVOCATION_ID"]) {
+	if !recoveryHas([]string{"open", "open-daily", "replay-entry"}, action) || !controlInvocation(c.cfg.Configuration["INVOCATION_ID"]) {
 		return value, nil, nil, fail("runtime_command_identity_invalid")
 	}
 	if recoveryExists(c.recovery.gate) {
@@ -178,9 +178,7 @@ func (c *Controller) markRuntimeUnknown(value runtimeCommandIntent, reason strin
 func (c *Controller) runTrackedRuntime(ctx context.Context, action string, command Command) (CommandResult, error) {
 	group := "paper-portfolio"
 	runtimeAction := action
-	if action == "trial-session" {
-		group, runtimeAction = "paper-day", "session"
-	} else if action == "replay-entry" {
+	if action == "replay-entry" {
 		group = "paper-day"
 	}
 	if command.Name != "docker" || len(command.Args) < 6 || command.Args[0] != "exec" || command.Args[1] != c.cfg.Paper || command.Args[2] != "/opt/aiql/bin/entrypoint" || command.Args[3] != "quant-cloud-runtime" || command.Args[4] != group || command.Args[5] != runtimeAction {
@@ -200,7 +198,7 @@ func (c *Controller) runTrackedRuntime(ctx context.Context, action string, comma
 			_ = c.finishRuntimeCommand(raw, owned)
 			return CommandResult{}, fail("open_deadline_expired")
 		}
-		if action != "trial-session" && remaining < command.Timeout {
+		if remaining < command.Timeout {
 			command.Timeout = remaining
 		}
 	}
@@ -217,9 +215,6 @@ func (c *Controller) runTrackedRuntime(ctx context.Context, action string, comma
 			}
 		}
 		valid = valid && replayID != "" && terminal["replay_id"] == replayID && terminal["final_flat"] == true && terminal["reconciled"] == true
-	} else if action == "trial-session" {
-		session := recoveryMap(terminal["session"])
-		valid = valid && session["end_of_day_flat"] == true && session["reconciled"] == true && session["intraday_rechecked"] == true
 	} else {
 		valid = valid && knownOpenTerminal(terminal)
 		// The open CLI exited on its own with an explicit proof that it

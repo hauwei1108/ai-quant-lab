@@ -26,12 +26,11 @@ HOST = (
     "cmd/quant-paper-control/", "internal/papercontrol/",
     "deploy/host/paper_candidate.py",
     "deploy/host/aiql-watchdog", "deploy/host/aiql-agent-deploy", "deploy/host/install-control",
-    "deploy/host/historical_market.py", "tools/ops/lib/paper_configuration.py",
+    "deploy/host/historical_market.py",
     "scripts/build-host-control.py", "deploy/host/aiql-daily-review.",
 )
 DASHBOARD = ("frontend/", "cmd/aiql-dashboard/", "internal/dashboard/",
              "deploy/host/aiql-dashboard")
-SELECTOR = ("workspace/automation/selector/",)
 DEVELOPMENT = ("tools/backtest/", "tools/research/", "tools/portfolio/",
                "workspace/research/", "workspace/backtests/")
 
@@ -50,8 +49,6 @@ def classify(path: str) -> set[str]:
         return {"runtime_image", "dashboard_image", "shared_dependency_review"}
     if path in {"deploy/container/entrypoint.sh", "tools/research-requirements.txt"}:
         return {"runtime_image"}
-    if path.startswith(SELECTOR):
-        return {"selector_update"}
     if path.startswith(DASHBOARD):
         return {"dashboard_image"}
     if path.endswith((".md", ".txt")) and not path.startswith("workspace/automation/prompts/"):

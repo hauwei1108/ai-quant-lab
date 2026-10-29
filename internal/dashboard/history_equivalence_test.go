@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -499,8 +498,7 @@ func openEquivalenceReader(t *testing.T, store equivalenceStore, cached bool) *R
 }
 
 type equivalenceWriter struct {
-	t           *testing.T
-	selectorSHA string
+	t *testing.T
 	// written counts the events already flushed, so appended event ids stay
 	// unique.
 	written    int
@@ -549,12 +547,7 @@ func forgeRealized(raw string) string {
 }
 
 func newEquivalenceWriter(t *testing.T, root string) *equivalenceWriter {
-	selector, err := os.ReadFile(filepath.Join(root, "workspace/automation/selector/paper-selector-2.0.0.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest := sha256.Sum256(selector)
-	return &equivalenceWriter{t: t, selectorSHA: hex.EncodeToString(digest[:]), ledger: newLedgerWriter(t)}
+	return &equivalenceWriter{t: t, ledger: newLedgerWriter(t)}
 }
 
 // flushed forgets the events and operations write has persisted.
@@ -697,7 +690,7 @@ func (w *equivalenceWriter) selectionDay(date string) {
 		if phase == agentpaper.PhaseIntraday {
 			accepted = at(11, 20)
 		}
-		input := agentpaper.InputSnapshot{SchemaVersion: 3, TradingDate: date, Phase: phase, IssuedAt: accepted.Add(-5 * time.Minute), ExpiresAt: accepted.Add(15 * time.Minute), OperationalReleaseID: "tmf-portfolio-paper-2026-09-15", Strategy: strategy, Candidates: candidates, Selection: agentpaper.DailySelectionSource{Mode: "selector", StrategyID: strategy.ID, StrategyVersion: strategy.Version}, SelectorSHA256: w.selectorSHA, Simulation: true, LiveEffect: "none"}
+		input := agentpaper.InputSnapshot{SchemaVersion: 3, TradingDate: date, Phase: phase, IssuedAt: accepted.Add(-5 * time.Minute), ExpiresAt: accepted.Add(15 * time.Minute), OperationalReleaseID: "tmf-portfolio-paper-2026-09-15", Strategy: strategy, Candidates: candidates, Selection: agentpaper.DailySelectionSource{Mode: "selector", StrategyID: strategy.ID, StrategyVersion: strategy.Version}, Simulation: true, LiveEffect: "none"}
 		proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: date, Phase: phase, Action: "enter", StrategyID: strategy.ID, StrategyVersion: strategy.Version, Rationale: "fixed rule"}
 		inputBytes, _ := json.Marshal(input)
 		proposalBytes, _ := json.Marshal(proposal)

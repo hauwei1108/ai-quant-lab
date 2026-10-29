@@ -32,7 +32,6 @@ type manualScope struct {
 	contexts                       []manualFile
 	program, broker                manualFile
 	programContainer, owner, image string
-	trial                          bool
 }
 
 func manualEntryPath(path string) (string, error) {
@@ -93,10 +92,9 @@ func (c *Controller) manualScope() (manualScope, error) {
 		mirror = "/var/lib/aiql"
 	}
 	paths := []string{c.recovery.contextPath, filepath.Join(mirror, "agent-paper-runtime-context.json")}
-	paths = append(paths, c.trialContextPaths()...)
 	seen := map[string]int{}
-	var normal, trial []byte
-	for i, path := range paths {
+	var active []byte
+	for _, path := range paths {
 		value, err := manualReadFile(path)
 		if err != nil {
 			return scope, err
@@ -108,23 +106,11 @@ func (c *Controller) manualScope() (manualScope, error) {
 		seen[value.path] = len(scope.contexts)
 		scope.contexts = append(scope.contexts, value)
 		if value.info != nil {
-			expected := &normal
-			if i >= 2 {
-				expected = &trial
-			}
-			if *expected != nil && !bytes.Equal(*expected, value.raw) {
+			if active != nil && !bytes.Equal(active, value.raw) {
 				return scope, fail("manual_context_mirror_mismatch")
 			}
-			*expected = value.raw
+			active = value.raw
 		}
-	}
-	if len(normal) > 0 && len(trial) > 0 {
-		return scope, fail("manual_context_scope_mixed")
-	}
-	active := normal
-	scope.trial = len(trial) > 0
-	if scope.trial {
-		active = trial
 	}
 	if len(active) > 0 {
 		var value recoveryObject
@@ -136,7 +122,7 @@ func (c *Controller) manualScope() (manualScope, error) {
 		}
 		scope.image = recoveryString(value, "exact_image_digest")
 		scope.owner = recoveryString(value, "task_id")
-		if !scope.trial && value["daily_context_schema_version"] == float64(1) {
+		if value["daily_context_schema_version"] == float64(1) {
 			release := recoveryString(value, "operational_release_id")
 			if !recoveryID.MatchString(release) {
 				return scope, fail("manual_program_unverified")
@@ -160,7 +146,7 @@ func (c *Controller) manualScope() (manualScope, error) {
 }
 
 func (c *Controller) stopManualProducers(ctx context.Context) error {
-	names := []string{"aiql-portfolio-paper-tick.service", "aiql-agent-paper-session.service", "aiql-agent-paper-decision-premarket.service", "aiql-agent-paper-decision-intraday.service", "aiql-qualified-paper-trial-session.service", "aiql-qualified-paper-trial-decision-premarket.service", "aiql-qualified-paper-trial-decision-intraday.service"}
+	names := []string{"aiql-portfolio-paper-tick.service", "aiql-agent-paper-session.service", "aiql-agent-paper-decision-premarket.service", "aiql-agent-paper-decision-intraday.service"}
 	units, err := c.recovery.units(ctx, names)
 	if err != nil {
 		return err
@@ -213,12 +199,9 @@ func (c *Controller) manualTimersPaused(ctx context.Context) error {
 	return nil
 }
 
-func (c *Controller) manualLegacyClose(ctx context.Context, trial bool) error {
+func (c *Controller) manualLegacyClose(ctx context.Context) error {
 	day := c.now().Format(time.DateOnly)
 	contextPath, inbox := "/var/lib/aiql/agent-paper-runtime-context.json", "agent-paper-inbox"
-	if trial {
-		contextPath, inbox = trialContextContainer, trialInboxName
-	}
 	base := "/opt/aiql/workspace/automation/" + inbox + "/" + day + "/"
 	result, err := c.runtime(ctx, "paper-day", "eod-safety", nil, "--environment", "paper", "--repository-root", "/opt/aiql", "--db", "/var/lib/aiql/runtime.sqlite3", "--task-context", contextPath, "--decision", base+"premarket.json", "--intraday-decision", base+"intraday.json", "--failure-triggered")
 	if err != nil {
@@ -264,8 +247,7 @@ func (c *Controller) ManualSafeClose(ctx context.Context) (out ManualSafeCloseRe
 	}
 	owned, gateErr := c.beginSafetyGate()
 	scope, scopeErr := c.manualScope()
-	pauseErr := c.Pause(ctx, false)
-	trialPauseErr := c.Pause(ctx, true)
+	pauseErr := c.Pause(ctx)
 	stopErr := c.stopManualProducers(ctx)
 	intent, _, pending, intentErr := runtimeCommandObservation(c.runtimeCommandPath())
 	if intentErr != nil {
@@ -279,7 +261,7 @@ func (c *Controller) ManualSafeClose(ctx context.Context) (out ManualSafeCloseRe
 	programSHA := ""
 	if scopeErr == nil && scope.programContainer != "" {
 		c.recovery.program, programSHA = scope.programContainer, recoveryHash(scope.program.raw)
-	} else if !scope.trial {
+	} else {
 		// An unreadable daily Context still leaves the ledger's own program
 		// to flatten every held lot; scopeErr keeps the result unsafe.
 		if path, sha, found, err := c.ledgerProgram(ctx); err == nil && found {
@@ -301,9 +283,9 @@ func (c *Controller) ManualSafeClose(ctx context.Context) (out ManualSafeCloseRe
 			closeErr = fail("manual_close_terminal_unverified")
 		}
 	} else {
-		closeErr = c.manualLegacyClose(ctx, scope.trial)
+		closeErr = c.manualLegacyClose(ctx)
 	}
-	for _, err := range []error{closeErr, gateErr, pauseErr, trialPauseErr, stopErr, scopeErr} {
+	for _, err := range []error{closeErr, gateErr, pauseErr, stopErr, scopeErr} {
 		if err != nil {
 			_ = c.markUnsafe()
 			out.Reason = safeReason(err, "manual_safety_unverified")

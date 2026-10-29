@@ -154,7 +154,7 @@ Development 或離線測試通過，不代表 `operational_ready`。
 
 ## 7. Agent 工作程序與 Runtime 的關係
 
-互動式開發 Agent 的研究、治理與投資工作程序寫在 `CLAUDE.md` 與 `.claude/`（skills、子 Agent、path-scoped rules）；Paper 主機決策容器的日常盤前選擇依 Release 綁定的 selector 定義（`workspace/automation/selector/paper-selector-2.0.0.json`，prompt 內嵌其中），模型不可用時走程式內明示的 deterministic fallback；`workspace/automation/prompts/` 只剩單日 Trial 線的 prompt。
+互動式開發 Agent 的研究、治理與投資工作程序寫在 `CLAUDE.md` 與 `.claude/`（skills、子 Agent、path-scoped rules）；Paper 主機每日 08:15 由程式對名單上每個合格策略算 Regime 與訊號、各自決定多空或不做（`workspace/plans/2026-10-29-independent-strategy-portfolio.md`），不經模型；單日 Trial 與 Codex 已退役（`workspace/decisions/2026-10-29-retire-single-day-trial-and-codex.md`）。
 
 當工作進入需要持續營運的階段時，不應把程序文件中的每一個步驟解讀為「LLM Agent 必須永遠常駐並逐步執行」。已批准的 Go Runtime 可以承接確定性的持續執行，但不能擴張 Release、Context 或 Policy 所授予的權限。
 
@@ -176,7 +176,7 @@ QA / Release Gate 保證「正式營運前有獨立證據」
 
 - 整體責任邊界：本文件。
 - 互動式開發 Agent 的行為與工作程序：`CLAUDE.md`、`.claude/skills/`、`.claude/agents/`、`.claude/rules/`。
-- Runtime 決策 Agent 的行為：Release 綁定的 selector 定義（`workspace/automation/selector/`）與 `internal/paperday` 的 fallback；Trial 線另見 `workspace/automation/prompts/`。
+- Runtime 盤前決策的行為：`internal/paperday` 的逐策略判斷與 fallback，以及 Release 綁定的名單與 Regime 規則。
 - Tool 能力與驗證狀態：`tools/REGISTRY.yaml` 與 `tools/*/CLI.md`。
 - Go Runtime 實作：當前 Go source、`go.mod`、`cmd/` 與實際 package 結構；主機操作方式見 `docs/operations/paper-host.md`。
 - 本次允許範圍：活動 Context／Policy／Decision。
