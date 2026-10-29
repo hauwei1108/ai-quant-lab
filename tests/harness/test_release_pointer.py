@@ -43,7 +43,7 @@ class ReleasePointerTest(unittest.TestCase):
                 self.assertIsNone(self.pointer[field], field)
             self.assertEqual(self.pointer["runtime_image"], {"image_id": None, "platform": None})
             return
-        self.assertRegex(self.pointer["release_id"], r"^paper-[a-z0-9-]+-\d{8}-[0-9a-f]{8}$")
+        self.assertRegex(self.pointer["release_id"], r"^paper-[a-z0-9-]+-\d{8}-(?:[a-z0-9]+-)*[0-9a-f]{8}$")
         self.assertRegex(self.pointer["source_sha"], r"^[0-9a-f]{8,40}$")
         self.assertTrue(self.pointer["release_id"].endswith(self.pointer["source_sha"][:8]))
         # The image identity is the Docker image ID of the local build, never a registry reference.
