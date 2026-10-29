@@ -331,7 +331,7 @@ Resources:
           argument:
             type: String
             default: ""
-            allowedPattern: "^[A-Za-z0-9_.:/=-]{0,8192}$"
+            allowedPattern: "^[A-Za-z0-9_.:/=-]*$"
         mainSteps:
           - action: aws:runShellScript
             name: agentPaperOps

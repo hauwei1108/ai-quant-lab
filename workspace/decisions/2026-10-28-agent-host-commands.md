@@ -42,7 +42,7 @@ live_effect: none
 - 2026-10-28 核對：AWS 連接器當時以帳號 root 登入（`GetCallerIdentity` 為 `arn:aws:iam::681311246911:root`），不是該 IAM 使用者。改登入前，任何 IAM 邊界都不約束連接器。
 - 既有缺口（不是本變更造成）：邊界允許 `ec2:CreateVolume`、`AttachVolume` 與 `RunInstances`，理論上能把每日快照掛到另一台機器讀到秘密檔。追蹤於 issue #168。
 - `run-tool` 的 Development container 環境有 FinMind token；目前沒找到會回顯它的工具路徑，但輸出會留在 Run Command 紀錄。追蹤於 issue #167。
-- `argument` 上限 8,192 字元；更長的 `update-selector` 請求送不出去，改由 Owner 在主機執行。
+- `argument` 長度只受 SSM 參數大小限制（SSM 以 Go regexp 編譯 `allowedPattern`，不接受超過 1000 的重複次數，所以不在 pattern 設上限）；送不出去的過長請求改由 Owner 在主機執行。
 
 ## 狀態
 

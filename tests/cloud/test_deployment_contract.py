@@ -255,7 +255,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertEqual(allowed, ["status", "recovery-status", "timeline", "verify-runtime", "run-tool",
                                    "deactivate", "safe-close", "heal", "acknowledge-alerts", "prepare-daily",
                                    "migrate-daily", "release", "update-selector"])
-        self.assertIn('allowedPattern: "^[A-Za-z0-9_.:/=-]{0,8192}$"', template)
+        # SSM compiles allowedPattern as a Go regexp, which rejects repeat counts over 1000.
+        self.assertIn('allowedPattern: "^[A-Za-z0-9_.:/=-]*$"', template)
+        self.assertIsNone(re.search(r"allowedPattern: [^\n]*\{\d*,?\d{4,}\}", template))
         self.assertIn("exec /usr/local/bin/aiql-agent-paper", template)
         # Acknowledging every pending alert at once would hide anomalies from the Owner: one named file only.
         self.assertIn("|update-selector|acknowledge-alerts) test -n \"$argument\" || { echo argument_required", template)
