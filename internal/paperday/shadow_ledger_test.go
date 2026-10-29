@@ -164,6 +164,17 @@ func TestShadowLedgerReportsMissingRegimeEvidenceAndFillAsNotObserved(t *testing
 	if records = ComputeStrategyShadows(context.Background(), inputs); records[0].Fill.Status != "blocked" || records[0].Fill.Reason != "opening_gap_guard" || records[0].Actual.ShadowMinusActualTWD != nil {
 		t.Fatalf("blocked fill: %+v", records[0].Fill)
 	}
+	// A day observed under an earlier specification is not evidence of 3.0.0.
+	inputs, evaluator, _ = shadowInputs(t, root)
+	inputs.Regime.SpecSHA256 = shadowTestSHA
+	for _, record := range ComputeStrategyShadows(context.Background(), inputs) {
+		if record.Regime.Status != "not_observed" || record.Regime.Reason != "regime_spec_superseded" || record.Signal.Status != "not_observed" {
+			t.Fatalf("superseded regime spec was labelled as current: %+v", record)
+		}
+	}
+	if len(evaluator.requests) != 0 {
+		t.Fatal("evaluation ran under a superseded regime specification")
+	}
 	inputs, evaluator, _ = shadowInputs(t, root)
 	tampered := evaluator.results["bank"]
 	tampered.Signal.ArtifactSHA256 = shadowTestSHA

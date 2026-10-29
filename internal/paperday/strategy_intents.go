@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -83,12 +85,19 @@ func writeRegimeArtifact(root, tradingDate string, regime *papercontract.MarketR
 	return filepath.ToSlash(relative), nil
 }
 
+// ErrIntentEvaluationUnavailable means one allowed strategy's frozen signal
+// could not be calculated. While the account trades the net of the intents as
+// one contract, a missing strategy could turn an offset day into exposure, so
+// the whole day fails closed to cash instead of trading the remainder.
+var ErrIntentEvaluationUnavailable = errors.New("strategy intent evaluation unavailable")
+
 // ComputeStrategyIntents evaluates every roster candidate the snapshot allows
 // against the deterministic regime. Each candidate yields exactly one intent:
-// an ineligible or excluded one is flat with its reason, a failed calculation
-// is flat with `evaluation_failed`, and only a Paper-eligible long or short
-// signal with a positive protective stop carries one contract. The order is
-// the roster order, which is also the order the representative is chosen in.
+// an ineligible or excluded one is flat with its reason, and only a
+// Paper-eligible long or short signal with a positive protective stop carries
+// one contract. A failed calculation returns ErrIntentEvaluationUnavailable.
+// The order is the roster order, which is also the order the representative
+// is chosen in.
 func ComputeStrategyIntents(ctx context.Context, in StrategyIntentInputs) ([]agentpaper.StrategyIntent, error) {
 	regime, ok := RegimeArtifact(in.Snapshot, in.Regime)
 	if !ok {
@@ -110,44 +119,45 @@ func ComputeStrategyIntents(ctx context.Context, in StrategyIntentInputs) ([]age
 		case in.Evaluate == nil || strings.TrimSpace(candidate.SignalConfig.Path) == "":
 			intent.Reason = "evaluation_unavailable"
 		default:
-			intent = evaluateIntent(ctx, in, candidate, regimePath)
+			intent, err = evaluateIntent(ctx, in, candidate, regimePath)
+			if err != nil {
+				return nil, err
+			}
 		}
 		intents = append(intents, intent)
 	}
 	return intents, nil
 }
 
-func evaluateIntent(ctx context.Context, in StrategyIntentInputs, candidate agentpaper.DailyCandidate, regimePath string) agentpaper.StrategyIntent {
+func evaluateIntent(ctx context.Context, in StrategyIntentInputs, candidate agentpaper.DailyCandidate, regimePath string) (agentpaper.StrategyIntent, error) {
 	intent := agentpaper.StrategyIntent{Strategy: candidate.Strategy, Side: "flat"}
 	if ctx.Err() != nil {
-		intent.Reason = "evaluation_budget_exhausted"
-		return intent
+		return intent, fmt.Errorf("%w: %s budget exhausted", ErrIntentEvaluationUnavailable, candidate.Strategy.ID)
 	}
 	identity := runtimeintegration.StrategyIdentity{ID: candidate.Strategy.ID, Version: candidate.Strategy.Version, DefinitionPath: filepath.ToSlash(filepath.Join("strategies", "library", candidate.Strategy.ID, candidate.Strategy.Version+".yaml"))}
 	evaluateCtx, cancel := context.WithTimeout(ctx, intentToolTimeout)
 	result, err := in.Evaluate.EvaluatePaper(evaluateCtx, runtimeintegration.PaperEvaluationRequest{EvaluationRequest: runtimeintegration.EvaluationRequest{Identity: identity, Product: "TMF", Session: "day", AsOf: in.Snapshot.TradingDate, ConfigPath: candidate.SignalConfig.Path}, MarketRegimePath: regimePath})
 	cancel()
 	if err != nil || result.Authority != runtimeintegration.PaperReadOnlyAuthority() || result.Identity != identity || result.AsOf != in.Snapshot.TradingDate {
-		intent.Reason = "evaluation_failed"
-		return intent
+		return intent, fmt.Errorf("%w: %s evaluation failed", ErrIntentEvaluationUnavailable, candidate.Strategy.ID)
 	}
 	signal := result.Signal
 	intent.SignalID, intent.ArtifactSHA256, intent.RawSignal = signal.ID, signal.ArtifactSHA256, signal.Raw
 	if !result.PortfolioEligible {
 		intent.Reason = "portfolio_ineligible"
-		return intent
+		return intent, nil
 	}
 	if signal.Effective != "long" && signal.Effective != "short" {
 		intent.Reason = "signal_not_triggered"
-		return intent
+		return intent, nil
 	}
 	if signal.OpeningGapGuard == nil && signal.Execution == nil || signal.ProtectiveStopDistancePoints <= 0 {
 		intent.Reason = "signal_binding_incomplete"
-		return intent
+		return intent, nil
 	}
 	intent.Side, intent.Contracts = signal.Effective, 1
 	intent.ProtectiveStopDistancePoints = math.Min(signal.ProtectiveStopDistancePoints, (candidate.MaximumPlannedLossTWD-candidate.RoundTripCostsTWD)/10)
-	return intent
+	return intent, nil
 }
 
 func firstReason(values ...string) string {

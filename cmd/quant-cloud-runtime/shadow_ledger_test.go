@@ -62,7 +62,7 @@ func TestDailyReviewShadowLedgerRecordsRosterCandidatesAndReadsBack(t *testing.T
 	if _, err = store.AcceptDailyDecision(ctx, p.binding.ReleaseID, decision, opsruntime.AcceptedDailyDecision{DecisionBytes: decisionRaw, InputBytes: inputRaw, ProposalBytes: proposalRaw}, p.f.at); err != nil {
 		t.Fatal(err)
 	}
-	observation := opsruntime.DailyRegimeShadowObservation{SchemaVersion: 1, Status: "observed", TradingDate: day, SourceProduct: "TX", SourceAsOf: "2026-10-09", SpecID: "tmf-daily-tx-source-two-dimensional", SpecVersion: "3.0.0", SpecSHA256: strings.Repeat("c", 64), Direction: "Sideway", Volatility: "Normal", EvidenceSHA256: strings.Repeat("d", 64), SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
+	observation := opsruntime.DailyRegimeShadowObservation{SchemaVersion: 1, Status: "observed", TradingDate: day, SourceProduct: "TX", SourceAsOf: "2026-10-09", SpecID: "tmf-daily-tx-source-two-dimensional", SpecVersion: "3.0.0", SpecSHA256: "9a5ae5cde8196a96228cc333ea5e4003de253c5680ca178faab3a73220ecc301", Direction: "Sideway", Volatility: "Normal", EvidenceSHA256: strings.Repeat("d", 64), SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
 	observationRaw, _ := json.Marshal(observation)
 	if _, err = store.RecordDailyRegimeShadow(ctx, day, proposalRaw, observationRaw, p.f.at); err != nil {
 		t.Fatal(err)

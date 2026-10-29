@@ -86,6 +86,11 @@ func (s *DailySelection) Build(ctx context.Context, execution agentpaper.Executi
 		if result.Authority != runtimeintegration.PaperReadOnlyAuthority() || result.Identity.ID != selected.Strategy.ID || result.Identity.Version != selected.Strategy.Version || result.AsOf != snapshot.TradingDate {
 			return agentpaper.Decision{}, agentpaper.ErrInvalidDecision
 		}
+		if intent, recorded := proposal.IntentFor(selected.Strategy); recorded && (intent.Side != result.Signal.Effective || intent.SignalID != result.Signal.ID || intent.ArtifactSHA256 != result.Signal.ArtifactSHA256 || !result.PortfolioEligible) {
+			// The Runtime's own intent and the receiver's recalculation must be
+			// the same frozen signal; anything else is a tampered or stale proposal.
+			return agentpaper.Decision{}, fmt.Errorf("%w: representative intent differs from the recalculated signal", agentpaper.ErrInvalidDecision)
+		}
 		if result.PortfolioEligible && (result.Signal.Effective == "long" || result.Signal.Effective == "short") {
 			signal := result.Signal
 			if signal.OpeningGapGuard == nil && signal.Execution == nil || signal.ProtectiveStopDistancePoints <= 0 {

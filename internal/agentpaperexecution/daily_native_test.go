@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 type dailySignalFixture struct {
 	calls int
 	root  string
+	fail  string
 }
 
 type dailyOwnedSafetyBroker struct {
@@ -36,6 +38,9 @@ func (b *dailyOwnedSafetyBroker) ExecutionTaskID() string                  { ret
 
 func (e *dailySignalFixture) EvaluatePaper(ctx context.Context, request runtimeintegration.PaperEvaluationRequest) (runtimeintegration.EvaluationResult, error) {
 	e.calls++
+	if e.fail != "" && request.Identity.ID == e.fail {
+		return runtimeintegration.EvaluationResult{}, errors.New("strategy evaluate failed")
+	}
 	// Cross the production caller/Tool seam before providing synthetic prices.
 	// The old fixture skipped this and hid invalid absolute-path requests.
 	runner, err := toolclient.NewProductionAdapter(e.root)
@@ -280,6 +285,22 @@ func TestDailyRuntimeWorkerLetsEveryStrategyJudgeTheDayThroughOneProposal(t *tes
 		t.Fatalf("fallback provenance lost: %v", err)
 	}
 	worker.FallbackReason = ""
+	// One strategy that cannot be evaluated fails the whole day closed: the
+	// other intents are never allowed to carry exposure on their own.
+	worker.Mode = paperday.ProposalModeRuntime
+	worker.ObserveRegime = func(context.Context, string, string) paperday.RegimeShadowObservation { return regime }
+	input.Selection = agentpaper.DailySelectionSource{Mode: "ai"}
+	raw, _ = json.Marshal(input)
+	_ = os.WriteFile(inputPath, raw, 0o640)
+	evaluator.fail = "daily-b"
+	if _, err = paperday.RunDecisionWorker(context.Background(), worker); err != nil {
+		t.Fatal(err)
+	}
+	proposal, _, err = agentpaper.LoadDailyProposal(output)
+	if err != nil || proposal.Action != "cash" || proposal.FallbackReason != "evaluation_unavailable" || len(proposal.Intents) != 0 {
+		t.Fatalf("evaluation failure did not fail closed: %+v err=%v", proposal, err)
+	}
+	evaluator.fail = ""
 	// Owner cash enters through the persisted source shape: runtime mode must
 	// not evaluate anything.
 	input.Selection = agentpaper.DailySelectionSource{Mode: "manual", StrategyID: "cash"}

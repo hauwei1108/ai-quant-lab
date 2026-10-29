@@ -98,6 +98,12 @@ func shadowRegime(in ShadowLedgerInputs) (string, opsruntime.StrategyShadowRegim
 		regime.Reason = "regime_shadow_" + in.Regime.Reason
 		return "", regime
 	}
+	if in.Regime.SpecSHA256 != regimeShadowSpecSHA256 {
+		// A day observed under an earlier specification cannot be labelled as
+		// evidence of the current one.
+		regime.Reason = "regime_spec_superseded"
+		return "", regime
+	}
 	artifact := papercontract.MarketRegime{SchemaVersion: 1, RegimeID: agentpaper.ActiveDailyRegimeID, AsOf: in.TradingDate, Product: "TMF", Session: "day", Direction: in.Regime.Direction, Volatility: in.Regime.Volatility, Confidence: agentpaper.ActiveDailyRegimeConfidence, FinalDecider: shadowRegimeDecider, Evidence: []papercontract.Evidence{{Type: "regime_shadow_spec", Path: regimeShadowSpecPath, SHA256: in.Regime.SpecSHA256}}}
 	raw, err := json.Marshal(artifact)
 	if err != nil || in.Root == "" {

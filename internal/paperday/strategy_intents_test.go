@@ -131,7 +131,12 @@ func TestIntentTamperingIsRejectedByTheSharedValidator(t *testing.T) {
 		"cash despite net exposure": func(p *agentpaper.DailyProposal) {
 			p.Action, p.StrategyID, p.StrategyVersion, p.Regime = "cash", "", "", nil
 		},
-		"missing stop": func(p *agentpaper.DailyProposal) { p.Intents[0].ProtectiveStopDistancePoints = 0 },
+		"missing stop":   func(p *agentpaper.DailyProposal) { p.Intents[0].ProtectiveStopDistancePoints = 0 },
+		"dropped intent": func(p *agentpaper.DailyProposal) { p.Intents = p.Intents[:1] },
+		"reordered intents": func(p *agentpaper.DailyProposal) {
+			p.Intents[0], p.Intents[1] = p.Intents[1], p.Intents[0]
+		},
+		"duplicated intent": func(p *agentpaper.DailyProposal) { p.Intents = append(p.Intents, p.Intents[1]) },
 	} {
 		proposal := base()
 		mutate(&proposal)
@@ -141,17 +146,20 @@ func TestIntentTamperingIsRejectedByTheSharedValidator(t *testing.T) {
 	}
 }
 
-func TestUnobservedRegimeOrFailedToolKeepsTheStrategyFlat(t *testing.T) {
+func TestUnobservedRegimeOrFailedToolFailsTheDayClosed(t *testing.T) {
 	root := t.TempDir()
 	snapshot := intentSnapshot("alpha", "beta")
 	if _, err := ComputeStrategyIntents(context.Background(), StrategyIntentInputs{Root: root, Snapshot: snapshot, Regime: RegimeShadowObservation{Status: "not_observed", Reason: "shadow_summary_unavailable"}, Evaluate: &intentEvaluator{}}); err == nil {
 		t.Fatal("strategies were evaluated without an observed regime")
 	}
+	// One failed evaluation fails the whole day closed: a partial roster could
+	// otherwise take exposure that an unseen strategy was meant to offset.
 	evaluator := &intentEvaluator{results: map[string]runtimeintegration.EvaluationResult{"beta": signalResult("long", 300)}, failures: map[string]bool{"alpha": true}}
 	intents, err := ComputeStrategyIntents(context.Background(), StrategyIntentInputs{Root: root, Snapshot: snapshot, Regime: observedRegime(), Evaluate: evaluator})
-	if err != nil || len(intents) != 2 || intents[0].Side != "flat" || intents[0].Reason != "evaluation_failed" || intents[1].Side != "long" {
+	if !errors.Is(err, ErrIntentEvaluationUnavailable) || intents != nil {
 		t.Fatalf("tool failure handling: %+v %v", intents, err)
 	}
+	evaluator.failures = nil
 	// The Owner's manual choice limits the evaluation to that one strategy.
 	snapshot.Selection = agentpaper.DailySelectionSource{Mode: "manual", StrategyID: "beta", StrategyVersion: "1.0.0"}
 	evaluator.requests = nil

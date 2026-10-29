@@ -203,7 +203,9 @@ func loadLatestOffsessionCanonicalSelection(ctx context.Context, db, anchorDate 
 		}
 		var input agentpaper.InputSnapshot
 		inputHash := sha256.Sum256(accepted.InputBytes)
-		compatible := json.Unmarshal(accepted.InputBytes, &input) == nil && input.SchemaVersion == 3 && input.Position.Verified && input.Position.Contracts == 0 && proposal.Validate(input, hex.EncodeToString(inputHash[:])) == nil
+		// Only a proposal the Runtime itself produced under the current Regime
+		// specification is replayable; an earlier selector's choice is not.
+		compatible := json.Unmarshal(accepted.InputBytes, &input) == nil && input.SchemaVersion == 3 && input.Position.Verified && input.Position.Contracts == 0 && len(proposal.Intents) > 0 && proposal.Regime != nil && proposal.Regime.FinalDecider == paperday.RuntimeRegimeDecider && proposal.Validate(input, hex.EncodeToString(inputHash[:])) == nil
 		return accepted, candidate, age, compatible, nil
 	}
 	return opsruntime.AcceptedDailyDecision{}, "", 0, false, fmt.Errorf("canonical accepted proposal is unavailable")

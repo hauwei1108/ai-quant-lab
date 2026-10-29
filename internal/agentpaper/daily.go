@@ -71,6 +71,16 @@ type DailyCandidate struct {
 	Reason   string `json:"reason,omitempty"`
 }
 
+// IntentFor returns the intent recorded for one strategy, if any.
+func (p DailyProposal) IntentFor(strategy StrategyBinding) (StrategyIntent, bool) {
+	for _, intent := range p.Intents {
+		if intent.Strategy == strategy {
+			return intent, true
+		}
+	}
+	return StrategyIntent{}, false
+}
+
 // StrategyIntent is one frozen roster strategy's own premarket judgement for
 // the trading date: long, short or flat, one contract at most, evaluated by the
 // Runtime against the deterministic Market Regime. It is evidence of what the
@@ -189,10 +199,11 @@ func (p DailyProposal) Validate(input InputSnapshot, inputSHA string) error {
 }
 
 // validateIntents checks the per-strategy intents against the same snapshot
-// the proposal binds: every intent names one distinct roster candidate, only an
-// eligible candidate can carry a contract, the net target is their sum, and a
-// select names the first strategy on the net side while a cash proposal with
-// intents has nothing left after offsetting.
+// the proposal binds: the intents are exactly the roster candidates in roster
+// order, only an eligible candidate can carry a contract, the net target is
+// their sum, and a select names the first strategy on the net side while a
+// cash proposal with intents has nothing left after offsetting. A dropped or
+// reordered intent would move the representative, so both are rejected.
 func (p DailyProposal) validateIntents(input InputSnapshot) error {
 	if len(p.Intents) == 0 {
 		if p.NetTarget != 0 {
@@ -200,21 +211,19 @@ func (p DailyProposal) validateIntents(input InputSnapshot) error {
 		}
 		return nil
 	}
-	if p.Phase != PhasePremarket || p.FallbackReason != "" || len(p.Intents) > len(input.Candidates) {
+	if p.Phase != PhasePremarket || p.FallbackReason != "" || len(p.Intents) != len(input.Candidates) {
 		return ErrInvalidDecision
 	}
 	seen := map[string]bool{}
 	representative := ""
 	net := NetIntentTarget(p.Intents)
-	for _, intent := range p.Intents {
+	for index, intent := range p.Intents {
 		key := intent.Strategy.ID + "@" + intent.Strategy.Version
-		var candidate *DailyCandidate
-		for index := range input.Candidates {
-			if input.Candidates[index].Strategy == intent.Strategy {
-				candidate = &input.Candidates[index]
-			}
+		candidate := &input.Candidates[index]
+		if candidate.Strategy != intent.Strategy {
+			return ErrInvalidDecision
 		}
-		if seen[key] || candidate == nil || intent.Side != "long" && intent.Side != "short" && intent.Side != "flat" || intent.Side == "flat" && intent.Contracts != 0 || intent.Side != "flat" && (intent.Contracts != 1 || !candidate.Eligible || !hashPattern.MatchString(intent.ArtifactSHA256) || intent.SignalID == "" || !finitePositive(intent.ProtectiveStopDistancePoints)) || len(intent.Reason) > 400 {
+		if seen[key] || intent.Side != "long" && intent.Side != "short" && intent.Side != "flat" || intent.Side == "flat" && intent.Contracts != 0 || intent.Side != "flat" && (intent.Contracts != 1 || !candidate.Eligible || !hashPattern.MatchString(intent.ArtifactSHA256) || intent.SignalID == "" || !finitePositive(intent.ProtectiveStopDistancePoints)) || len(intent.Reason) > 400 {
 			return ErrInvalidDecision
 		}
 		seen[key] = true
@@ -232,7 +241,7 @@ func (p DailyProposal) validateIntents(input InputSnapshot) error {
 }
 
 func ValidFallbackReason(value string) bool {
-	return value == "chooser_unavailable" || value == "selection_rejected" || value == "input_unavailable" || value == "deadline" || value == "regime_unavailable"
+	return value == "chooser_unavailable" || value == "selection_rejected" || value == "input_unavailable" || value == "deadline" || value == "regime_unavailable" || value == "evaluation_unavailable"
 }
 
 // DailySelectionSource changes only who chooses. Both modes use the same
