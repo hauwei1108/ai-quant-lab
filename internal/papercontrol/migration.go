@@ -156,21 +156,10 @@ func (d *Deployment) Migrate(ctx context.Context, value string) (DeploymentResul
 	if err != nil {
 		return nil, err
 	}
-	review, err := d.reviewState(ctx)
-	if err != nil {
-		return nil, err
-	}
-	before["review_timer"] = review
 	if d.migrationMatches(metadata, before, request.KeepPaused) {
 		if request.KeepPaused {
-			if err = d.pauseReview(ctx); err == nil {
-				err = d.verifyPausedTerminal(ctx, metadata)
-			}
-			if err == nil {
-				err = d.restoreReview(ctx, review)
-			}
-			if err != nil {
-				_ = d.hold(context.WithoutCancel(ctx), true)
+			if err = d.verifyPausedTerminal(ctx, metadata); err != nil {
+				_ = d.hold(context.WithoutCancel(ctx))
 				return nil, err
 			}
 		}
@@ -226,9 +215,6 @@ func (d *Deployment) applyMigration(ctx context.Context, metadata recoveryObject
 	if !request.Deadline.IsZero() && !d.recovery.now().Before(request.Deadline) {
 		return fail("paper_upgrade_request_expired")
 	}
-	if err := d.pauseReview(ctx); err != nil {
-		return err
-	}
 	if err := d.pause(ctx); err != nil {
 		return err
 	}
@@ -263,9 +249,6 @@ func (d *Deployment) applyMigration(ctx context.Context, metadata recoveryObject
 	}
 	if !d.migrationMatches(metadata, current, request.KeepPaused) {
 		return fail("paper_migration_terminal_mismatch")
-	}
-	if request.KeepPaused {
-		return d.restoreReview(ctx, before["review_timer"])
 	}
 	return nil
 }
@@ -319,9 +302,6 @@ func (d *Deployment) restoreMigration(ctx context.Context, before, owned recover
 	if err := d.validateUnitOwnership(before, owned); err != nil {
 		return err
 	}
-	if err := d.pauseReview(ctx); err != nil {
-		return err
-	}
 	if err := d.pause(ctx); err != nil {
 		return err
 	}
@@ -341,13 +321,6 @@ func (d *Deployment) restoreMigration(ctx context.Context, before, owned recover
 		}
 	}
 	if err = d.restoreConfiguration(ctx, before, owned, true); err != nil {
-		return err
-	}
-	review := before["review_timer"]
-	if review == nil {
-		review = recoveryObject{"UnitFileState": "disabled", "ActiveState": "inactive"}
-	}
-	if err = d.restoreReview(ctx, review); err != nil {
 		return err
 	}
 	return d.clearPending()

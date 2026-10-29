@@ -67,13 +67,10 @@ func (d *Deployment) holdOperation(ctx context.Context) error {
 		return err
 	}
 	if key, _ := deploymentOperation(pending); key == "" {
-		return d.hold(ctx, true)
+		return d.hold(ctx)
 	}
 	gateErr := d.claimOperationGate(ctx)
 	if err = d.pause(ctx); err != nil {
-		return err
-	}
-	if err = d.pauseReview(ctx); err != nil {
 		return err
 	}
 	return gateErr

@@ -7,8 +7,6 @@ import (
 	"context"
 	"net/http"
 	"time"
-
-	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 )
 
 const SchemaVersion = 2
@@ -318,17 +316,15 @@ type StrategyPoint struct {
 
 type HistoricalDayResponse struct {
 	ResponseMeta
-	DataStatus   APIDataStatus                   `json:"data_status"`
-	DataMessage  string                          `json:"data_message"`
-	Today        TodayResponse                   `json:"today"`
-	Position     PositionResponse                `json:"position"`
-	PNL          PNLResponse                     `json:"pnl"`
-	Trades       HistoricalTradesResponse        `json:"trades"`
-	Timeline     TimelineResponse                `json:"timeline"`
-	System       SystemStatusResponse            `json:"system_status"`
-	Session      TradingSessionView              `json:"session"`
-	Review       *opsruntime.DailyResearchReview `json:"review"`
-	LatestReview *opsruntime.DailyResearchReview `json:"latest_review"`
+	DataStatus  APIDataStatus            `json:"data_status"`
+	DataMessage string                   `json:"data_message"`
+	Today       TodayResponse            `json:"today"`
+	Position    PositionResponse         `json:"position"`
+	PNL         PNLResponse              `json:"pnl"`
+	Trades      HistoricalTradesResponse `json:"trades"`
+	Timeline    TimelineResponse         `json:"timeline"`
+	System      SystemStatusResponse     `json:"system_status"`
+	Session     TradingSessionView       `json:"session"`
 }
 
 type TradingSessionState string

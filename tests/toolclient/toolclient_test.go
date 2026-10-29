@@ -360,72 +360,16 @@ func array(values []any) string {
 	return "[]"
 }
 
-func TestProductionAdapterRunsOnlyFixedShadowFillShape(t *testing.T) {
+func TestProductionAdapterRejectsRetiredShadowFill(t *testing.T) {
 	repositoryRoot := fixtureRepository(t, `
-import json, sys
-arguments = sys.argv[1:]
-expected = ["shadow-fill", "--id", "alpha", "--version", "1", "--signal-artifact", "workspace/signals/2026-10-29/sig-01234567890123456789.json", "--session-evidence", "workspace/data/market/session-evidence/tmf-2026-10-29-rel.json"]
-if arguments == expected:
-    print(json.dumps({"schema_version":"1","tool":"strategy","command":"shadow-fill","run_id":"shadow-1","timestamp":"2026-10-30T07:45:00+08:00","status":"ok","data":{"strategy_id":"alpha","fill":{"status":"no_entry"}},"evidence":[],"warnings":[],"error":None}, separators=(",", ":")))
-    raise SystemExit(0)
-print("unexpected arguments: " + repr(arguments), file=sys.stderr)
-raise SystemExit(2)
+raise SystemExit(0)
 `)
-	for _, relative := range []string{"strategies/library/alpha/1.yaml", "workspace/signals/2026-10-29/sig-01234567890123456789.json", "workspace/data/market/session-evidence/tmf-2026-10-29-rel.json", "workspace/configs/outside.json"} {
-		path := filepath.Join(repositoryRoot, filepath.FromSlash(relative))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
 	runner, err := toolclient.NewProductionAdapter(repositoryRoot)
 	if err != nil {
 		t.Fatalf("NewProductionAdapter() error = %v", err)
 	}
-	request := toolclient.StrategyShadowFillRequest{StrategyID: "alpha", StrategyVersion: "1", SignalArtifactPath: "workspace/signals/2026-10-29/sig-01234567890123456789.json", SessionEvidencePath: "workspace/data/market/session-evidence/tmf-2026-10-29-rel.json"}
-	result, err := runner.ShadowFill(context.Background(), request)
-	if err != nil {
-		t.Fatalf("ShadowFill() error = %v", err)
-	}
-	if result.ExitCode != 0 || result.Envelope.Command != "shadow-fill" {
-		t.Fatalf("ShadowFill() result = %#v", result)
-	}
-	for name, call := range map[string]func() error{
-		"Artifact 必須在 workspace/signals": func() error {
-			r := request
-			r.SignalArtifactPath = "workspace/configs/outside.json"
-			_, err := runner.ShadowFill(context.Background(), r)
-			return err
-		},
-		"Session Evidence 必須在受治理目錄": func() error {
-			r := request
-			r.SessionEvidencePath = "workspace/configs/outside.json"
-			_, err := runner.ShadowFill(context.Background(), r)
-			return err
-		},
-		"路徑離開 repository": func() error {
-			r := request
-			r.SignalArtifactPath = "../signals/x.json"
-			_, err := runner.ShadowFill(context.Background(), r)
-			return err
-		},
-		"策略定義必須存在": func() error {
-			r := request
-			r.StrategyID = "missing"
-			_, err := runner.ShadowFill(context.Background(), r)
-			return err
-		},
-		"拒絕額外參數": func() error {
-			_, err := runner.Run(context.Background(), toolclient.Strategy, "shadow-fill", "--id", "alpha", "--version", "1", "--signal-artifact", request.SignalArtifactPath, "--session-evidence", request.SessionEvidencePath, "--output", "x.json")
-			return err
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if err := call(); !errors.Is(err, toolclient.ErrConfiguration) {
-				t.Fatalf("受限 shadow-fill 應拒絕，error = %v", err)
-			}
-		})
+	_, err = runner.Run(context.Background(), toolclient.Strategy, "shadow-fill", "--id", "alpha", "--version", "1", "--signal-artifact", "workspace/signals/x.json", "--session-evidence", "workspace/data/market/session-evidence/x.json")
+	if !errors.Is(err, toolclient.ErrConfiguration) {
+		t.Fatalf("retired shadow-fill must be rejected, error = %v", err)
 	}
 }

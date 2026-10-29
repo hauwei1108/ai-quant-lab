@@ -61,7 +61,7 @@ import (
 const dashboardLoadGate = "AIQL_DASHBOARD_LOAD"
 
 // Bump when the generator changes so a cached fixture is never reused.
-const dashboardLoadFixtureVersion = "v1"
+const dashboardLoadFixtureVersion = "v2"
 
 type homeLoadScenario struct {
 	name string
@@ -555,10 +555,6 @@ func verifyHomeLoadFixture(t *testing.T, fixture homeLoadFixture, reader *Reader
 		t.Fatalf("synthetic ledger rejected: %+v %v", ledger, err)
 	}
 	day := homeLoadToday.Format(time.DateOnly)
-	binding, err := store.PortfolioReviewBindingForDate(ctx, day)
-	if err != nil || binding.ReleaseID != homeLoadRelease {
-		t.Fatalf("synthetic review binding rejected: %+v %v", binding, err)
-	}
 	for _, session := range []string{"day", "night"} {
 		value, err := reader.PaperSession(ctx, day, session)
 		if err != nil || !value.Evidence.IntegrityVerified || !value.Evidence.LedgerObserved {
@@ -1048,23 +1044,11 @@ func (w *homeLoadWriter) portfolioDay(day time.Time, era string, index int) {
 	if era == "go" {
 		finalizeUntil = homeLoadClock(day, 14, 59, 59)
 	}
-	w.review(day, homeLoadClock(day, 13, 46, 30))
 	for at := homeLoadClock(day, 13, 45, 3); at.Before(finalizeUntil) && !at.After(end); at = at.Add(time.Minute) {
 		w.ledger.snapshot(w, date, at)
 		w.ledger.completeDay(w, day, at.Add(time.Second))
 	}
 	w.flush(end)
-}
-
-func (w *homeLoadWriter) review(day time.Time, at time.Time) {
-	date := day.Format(time.DateOnly)
-	net := 230.0
-	subjects := []opsruntime.PortfolioReviewSubject{
-		{Kind: "day_session", Session: "day", ExchangeTradingDate: date, StrategyID: "tmf-day-price-shock-day", StrategyVersion: "1.0.0", Action: "enter", Result: "closed", RealizedNetPNLTWD: &net, Checks: []opsruntime.DailyResearchCheckResult{{Code: "entry_matches_signal", Question: "Did the entry follow the frozen rule?", Outcome: "passed", Observation: strings.Repeat("observation ", 8)}}},
-		{Kind: "night_session", Session: "night", ExchangeTradingDate: date, StrategyID: "tmf-day-price-shock-night", StrategyVersion: "1.0.0", Action: "cash", Result: "cash", Checks: []opsruntime.DailyResearchCheckResult{{Code: "signal_flat", Question: "Was the night signal flat?", Outcome: "passed", Observation: strings.Repeat("observation ", 8)}}},
-	}
-	review := opsruntime.DailyResearchReview{SchemaVersion: 2, ReviewID: "daily-review-" + date + "-r1", TradingDate: date, DayTradingDate: date, NightTradingDate: date, ReleaseID: homeLoadRelease, ProgramSHA256: w.ledger.source, StrategyKeys: []string{"tmf-day-price-shock-day@1.0.0", "tmf-day-price-shock-night@1.0.0"}, Subjects: subjects, Questions: []opsruntime.DailyResearchQuestion{}, MissingEvidence: []string{}, Status: "complete", SourceFingerprint: w.token("fingerprint"), Revision: 1, ReviewedAt: at}
-	w.later(dailyResearchReviewEventType, homeLoadRelease, homeLoadCycleID(day), "daily-review:"+date, map[string]any{"review": review}, at)
 }
 
 // nightSession models the night session that opens at 15:00 on previous and

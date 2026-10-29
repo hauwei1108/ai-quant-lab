@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
@@ -204,101 +203,6 @@ func nightSessionReconciliationRetry(ctx context.Context, tx *sql.Tx, original, 
 }
 
 func timeDateCompact(day string) string { return day[:4] + day[5:7] + day[8:10] }
-
-func (s *Store) PortfolioReviewSourceDate(ctx context.Context, targetHash string) (string, error) {
-	if s == nil || s.db == nil || !sha256Pattern.MatchString(targetHash) {
-		return "", ErrConflict
-	}
-	var eventType, payload string
-	if err := s.db.QueryRowContext(ctx, `SELECT event_type,payload_json FROM runtime_events WHERE event_hash=?`, targetHash).Scan(&eventType, &payload); err != nil {
-		return "", ErrConflict
-	}
-	if eventType != portfolioNightSignalEvent && eventType != portfolioNightSessionEvent {
-		return "", ErrConflict
-	}
-	var envelope struct {
-		Observation struct {
-			TradingDate string `json:"trading_date"`
-		} `json:"observation"`
-	}
-	if json.Unmarshal([]byte(payload), &envelope) != nil || !validReviewDate(envelope.Observation.TradingDate) {
-		return "", ErrConflict
-	}
-	return envelope.Observation.TradingDate, nil
-}
-
-func (s *Store) FollowingPortfolioReviewDates(ctx context.Context, day string) ([]string, error) {
-	if s == nil || s.db == nil || !validReviewDate(day) {
-		return nil, ErrConflict
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT schedule_id FROM runtime_events WHERE event_type=? AND schedule_id>? ORDER BY schedule_id LIMIT 4`, dailyResearchReviewEvent, "daily-review:"+day)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	result := []string{}
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			return nil, err
-		}
-		if len(key) != len("daily-review:")+len(day) || key[:len("daily-review:")] != "daily-review:" || !validReviewDate(key[len("daily-review:"):]) {
-			return nil, ErrConflict
-		}
-		result = append(result, key[len("daily-review:"):])
-	}
-	return result, rows.Err()
-}
-
-func (s *Store) PortfolioReviewRecorded(ctx context.Context, day string) (bool, error) {
-	if s == nil || s.db == nil || !validReviewDate(day) {
-		return false, ErrConflict
-	}
-	var count int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM runtime_events WHERE event_type=? AND schedule_id=?`, dailyResearchReviewEvent, "daily-review:"+day).Scan(&count); err != nil {
-		return false, err
-	}
-	return count > 0, nil
-}
-
-func (s *Store) PortfolioReviewBindingForDate(ctx context.Context, day string) (PortfolioReviewBinding, error) {
-	if s == nil || s.db == nil || !validReviewDate(day) {
-		return PortfolioReviewBinding{}, ErrConflict
-	}
-	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT payload_json FROM runtime_events WHERE event_type=? AND schedule_id=? ORDER BY event_sequence DESC LIMIT 1`, dailyResearchReviewEvent, "daily-review:"+day).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return PortfolioReviewBinding{}, nil
-	}
-	if err != nil {
-		return PortfolioReviewBinding{}, err
-	}
-	var envelope struct {
-		Review DailyResearchReview `json:"review"`
-	}
-	if json.Unmarshal([]byte(raw), &envelope) != nil || envelope.Review.TradingDate != day {
-		return PortfolioReviewBinding{}, ErrConflict
-	}
-	review := envelope.Review
-	if review.SchemaVersion != 2 || review.ReleaseID == "" && review.ProgramSHA256 == "" && len(review.StrategyKeys) == 0 {
-		return PortfolioReviewBinding{}, nil
-	}
-	if !validIdentifier(review.ReleaseID) || !sha256Pattern.MatchString(review.ProgramSHA256) || len(review.StrategyKeys) == 0 || len(review.StrategyKeys) > 7 {
-		return PortfolioReviewBinding{}, ErrConflict
-	}
-	binding := PortfolioReviewBinding{ReleaseID: review.ReleaseID, ProgramSHA256: review.ProgramSHA256, Strategies: make(map[string]bool, len(review.StrategyKeys))}
-	for _, key := range review.StrategyKeys {
-		if binding.Strategies[key] {
-			return PortfolioReviewBinding{}, ErrConflict
-		}
-		parts := strings.Split(key, "@")
-		if len(parts) != 2 || !validIdentifier(parts[0]) || !validIdentifier(parts[1]) {
-			return PortfolioReviewBinding{}, ErrConflict
-		}
-		binding.Strategies[key] = true
-	}
-	return binding, nil
-}
 
 // InvalidatePortfolioReviewSource appends a correction when a recorded review
 // source was wrong. The original event and its hash remain in SQLite.

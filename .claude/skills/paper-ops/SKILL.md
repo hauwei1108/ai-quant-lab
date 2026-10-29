@@ -55,7 +55,7 @@ effort: xhigh
 3. 部署成功與部署回滾都適用。除非 Owner 明確要求保持暫停，不得把 Paper 留在 `disabled`／`inactive`，也不得把重新啟用交給下一個 session 或下一個交易日。
 4. 不得盲目越過安全暫停：Broker、Risk、委託、部位、歸零或對帳任一安全終態不明時，Paper 保持暫停，先完成 Snapshot、Reconciliation、Recovery Gate 與必要的 Owner 批准；安全恢復後仍回到原任務完成恢復。
 
-記錄與恢復已由 Go 編排器執行（`internal/papercontrol` 的 `migration.go`、`deployment_upgrade.go`、`deployment_release.go`、`deployment_recover.go`）：已知失敗時恢復暫停前的原 snapshot；Migrate 成功時啟用目標 Release 的完整 timer set，不看暫停前的 `paper_was_active`；成對 Upgrade 則在原本未啟用時保持暫停。成功的 Migrate 與原本在跑的 Upgrade 都不恢復 review timer，要另經 `review-enable`；終態不明時保留 pending 與 Recovery Gate，只能由正式恢復入口收尾，而且結果一律是 paused，`paper_was_active=true` 時仍須在同一任務內完成 resume。精確行為、`KeepPaused` 的限制，以及 Paper 原本在跑而 Owner 要求部署後保持暫停時的入口，以 `.claude/rules/paper-runtime.md`「計畫性暫停與恢復」為準。Agent 的責任是核對它的輸出是否達到上述終態，不另寫一套。
+記錄與恢復已由 Go 編排器執行（`internal/papercontrol` 的 `migration.go`、`deployment_upgrade.go`、`deployment_release.go`、`deployment_recover.go`）：已知失敗時恢復暫停前的原 snapshot；Migrate 成功時啟用目標 Release 的完整 timer set，不看暫停前的 `paper_was_active`；成對 Upgrade 則在原本未啟用時保持暫停。終態不明時保留 pending 與 Recovery Gate，只能由正式恢復入口收尾，而且結果一律是 paused，`paper_was_active=true` 時仍須在同一任務內完成 resume。精確行為、`KeepPaused` 的限制，以及 Paper 原本在跑而 Owner 要求部署後保持暫停時的入口，以 `.claude/rules/paper-runtime.md`「計畫性暫停與恢復」為準。Agent 的責任是核對它的輸出是否達到上述終態，不另寫一套。
 
 ## 恢復時不補跑
 

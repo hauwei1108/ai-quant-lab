@@ -164,9 +164,14 @@ func TestRepairExternalCallsNeverHoldIndependentSafetyLock(t *testing.T) {
 }
 func TestRepairFinalCleanupKeepsIntentWhenIndependentSafetyChangesGate(t *testing.T) {
 	p := newRepairFixture(t)
-	p.f.before = func(c Command) {
-		if c.Name == "systemctl" && len(c.Args) > 0 && c.Args[0] == "enable" && recoveryHas(c.Args, repairReview) {
-			_ = os.WriteFile(p.f.r.gate, []byte("foreign safety changed after closure"), 0600)
+	// The final Safety lock is the last one taken; the Gate changes while it is
+	// being acquired, after every earlier guard passed.
+	taken := 0
+	p.f.locks.onLock = func(path string) {
+		if filepath.Base(path) == "agent-paper-safety.lock" {
+			if taken++; taken == 3 {
+				_ = os.WriteFile(p.f.r.gate, []byte("foreign safety changed after closure"), 0600)
+			}
 		}
 	}
 	_, err := p.execute()

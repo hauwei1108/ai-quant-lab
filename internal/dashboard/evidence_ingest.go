@@ -168,7 +168,7 @@ func (g *runtimeGeneration) position(sequence int64) (int, bool) {
 
 // retainedPayloadTypes are the event types whose payload a projection decodes
 // after ingest: agent data, audits, the timeline, daily selection and its
-// regime audit, and the daily reviews. Every other row keeps only its columns
+// regime audit. Every other row keeps only its columns
 // and its prepared projection.
 var retainedPayloadTypes = map[string]bool{
 	"tmf.audit":                      true,
@@ -178,7 +178,6 @@ var retainedPayloadTypes = map[string]bool{
 	"paper.agent_decision":           true,
 	dailyDecisionAcceptedEvent:       true,
 	dailyRegimeAuditEvent:            true,
-	dailyResearchReviewEventType:     true,
 }
 
 const portfolioLedgerEventType = "paper.portfolio_ledger"

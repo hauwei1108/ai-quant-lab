@@ -1739,61 +1739,6 @@ def command_evaluate(args: argparse.Namespace):
     ), 0
 
 
-def command_shadow_fill(args: argparse.Namespace):
-    """Delegate one read-only shadow fill to the Backtest Runtime; no state or artifact is written."""
-    registration, strategy_path, strategy_hash = get_registered(args.id, args.version)
-    state = load_state(args.id, args.version)
-    command = [
-        sys.executable,
-        "-B",
-        str(BACKTEST_CLI),
-        "shadow-fill",
-        "--strategy",
-        args.id,
-        "--version",
-        args.version,
-        "--signal-artifact",
-        args.signal_artifact,
-        "--session-evidence",
-        args.session_evidence,
-    ]
-    try:
-        completed = run_json_cli(command, cwd=ROOT, runner=subprocess.run)
-        raw_payload = completed.payload
-    except CliExecutionError as exc:
-        raise CliError(6, "shadow_fill_engine_invalid_output", "Backtest Shadow Fill Runtime 輸出無效") from exc
-    if completed.returncode != 0 or raw_payload.get("status") != "ok":
-        error = raw_payload.get("error") or {}
-        raise CliError(
-            completed.returncode or 4,
-            str(error.get("code", "shadow_fill_engine_failed")),
-            str(error.get("message", "Backtest Shadow Fill Runtime 失敗")),
-        )
-    data = raw_payload.get("data", {})
-    fill = data.get("fill")
-    if (
-        not isinstance(data, dict)
-        or data.get("strategy_id") != args.id
-        or data.get("strategy_version") != args.version
-        or not isinstance(fill, dict)
-        or fill.get("status") not in ("no_entry", "filled", "blocked", "not_observed", "not_supported")
-        or data.get("portfolio_decision") is not False
-        or data.get("risk_approved") is not False
-        or data.get("execution_authorized") is not False
-    ):
-        raise CliError(4, "shadow_fill_engine_invalid_output", "Backtest Shadow Fill Runtime 缺少身分或權限契約")
-    evidence = [{"type": "strategy", "path": str(strategy_path), "sha256": strategy_hash}]
-    for item in raw_payload.get("evidence", []):
-        if isinstance(item, dict) and item not in evidence:
-            evidence.append(item)
-    return wrap(
-        "shadow-fill",
-        data={**data, "strategy_stage": state.get("stage"), "selector_effect": "none", "paper_effect": "none"},
-        evidence=evidence,
-        warnings=list(raw_payload.get("warnings", [])),
-    ), 0
-
-
 @contextmanager
 def strategy_state_lock(strategy_id: str, version: str):
     """All CLI lifecycle writers share one kernel lock, released on process exit."""
@@ -2807,12 +2752,6 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--session-evidence")
     evaluate.add_argument("--dry-run", action="store_true")
     evaluate.set_defaults(handler=command_evaluate, label="evaluate")
-    shadow_fill = commands.add_parser("shadow-fill")
-    shadow_fill.add_argument("--id", required=True)
-    shadow_fill.add_argument("--version", required=True)
-    shadow_fill.add_argument("--signal-artifact", required=True)
-    shadow_fill.add_argument("--session-evidence", required=True)
-    shadow_fill.set_defaults(handler=command_shadow_fill, label="shadow-fill")
     transition = commands.add_parser("transition")
     transition.add_argument("--id", required=True)
     transition.add_argument("--version", required=True)

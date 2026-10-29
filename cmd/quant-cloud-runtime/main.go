@@ -81,7 +81,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 		arguments = append([]string{command}, arguments[2:]...)
 	} else if command == "paper-portfolio" {
-		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "flat-proof": true, "ledger": true, "ledger-program": true, "close-session": true, "status": true, "observe-night-session": true, "invalidate-review-source": true, "daily-review": true, "shadow-ledger": true, "resume-strategy": true, "record-night-diagnostic": true}
+		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "flat-proof": true, "ledger": true, "ledger-program": true, "close-session": true, "status": true, "observe-night-session": true, "invalidate-review-source": true, "record-night-diagnostic": true}
 		if len(arguments) < 2 || !actions[arguments[1]] {
 			fmt.Fprintln(stderr, "Paper portfolio action is invalid")
 			return 2
@@ -149,7 +149,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	var operationSQLite *operationlog.SQLiteRecorder
 	var operationFailure error
 	operationRecorder := operationlog.Recorder(operationlog.NewJSONRecorder(stderr))
-	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "flat-proof" && dispatchCommand != "ledger" && dispatchCommand != "ledger-program" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open" && dispatchCommand != "record-night-diagnostic" && dispatchCommand != "shadow-ledger" && dispatchCommand != "resume-strategy"
+	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "flat-proof" && dispatchCommand != "ledger" && dispatchCommand != "ledger-program" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open" && dispatchCommand != "record-night-diagnostic"
 	if (command == "paper-day" && dispatchCommand != "timeline" || logPortfolio) && *environment == cloudruntime.EnvironmentPaper {
 		path := *operationLogPath
 		if path == "" {
@@ -774,12 +774,12 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 
 		return encode(stdout, stderr, map[string]any{"status": "accepted", "receipt": receipt, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
-	case "observe-night-session", "invalidate-review-source", "daily-review", "shadow-ledger", "resume-strategy":
-		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *repositoryRoot == "" || *taskContextPath == "" && dispatchCommand != "daily-review" && dispatchCommand != "invalidate-review-source" && dispatchCommand != "shadow-ledger" && dispatchCommand != "resume-strategy" || dispatchCommand == "shadow-ledger" && *tradingDateValue == "" || dispatchCommand == "resume-strategy" && (*selectionStrategy == "" || *selectionVersion == "") {
+	case "observe-night-session", "invalidate-review-source":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *repositoryRoot == "" || *taskContextPath == "" && dispatchCommand != "invalidate-review-source" {
 			fmt.Fprintln(stderr, "Portfolio review observation requires active Paper Program and SQLite")
 			return 2
 		}
-		result, reviewErr := runPortfolioReviewCommand(ctx, portfolioReviewCommandConfig{Action: dispatchCommand, RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramPath: *taskContextPath, TradingDate: *tradingDateValue, ResultSHA: *portfolioResultSHA, TargetEventHash: *portfolioSourceEventHash, CorrectionReason: *portfolioCorrectionReason, StrategyID: *selectionStrategy, StrategyVersion: *selectionVersion, Now: runtimeNow})
+		result, reviewErr := runPortfolioReviewCommand(ctx, portfolioReviewCommandConfig{Action: dispatchCommand, RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramPath: *taskContextPath, TradingDate: *tradingDateValue, ResultSHA: *portfolioResultSHA, TargetEventHash: *portfolioSourceEventHash, CorrectionReason: *portfolioCorrectionReason, Now: runtimeNow})
 		if reviewErr != nil {
 			fmt.Fprintln(stderr, "Portfolio review observation failed:", reviewErr)
 			return 1

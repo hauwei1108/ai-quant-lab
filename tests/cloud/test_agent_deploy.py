@@ -168,18 +168,12 @@ class DocumentCommandTests(unittest.TestCase):
             script = script.replace("/usr/local/bin/", f"{stub}/")
             return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10)
 
-    def test_resume_strategy_takes_exactly_one_strategy_and_version(self) -> None:
-        result = self.run_document("resume-strategy", "tmf_breakout/1.2.0")
-        self.assertEqual(result.stdout, "aiql-agent-paper resume-strategy tmf_breakout 1.2.0\n", result.stderr)
-        for argument in ("tmf_breakout", "tmf_breakout/1/2", "/1.2.0", "tmf_breakout/", ""):
-            with self.subTest(argument=argument):
-                result = self.run_document("resume-strategy", argument)
-                self.assertEqual(result.returncode, 2)
-                self.assertEqual(result.stdout, "")
-
     def test_deploy_actions_go_to_the_deploy_script_and_others_are_refused(self) -> None:
         self.assertEqual(self.run_document("build-release", COMMIT).stdout, f"aiql-agent-deploy build-release {COMMIT}\n")
-        self.assertEqual(self.run_document("review-enable", "rel-1").stdout, "aiql-agent-paper review-enable rel-1\n")
+        self.assertEqual(self.run_document("migrate-daily", "rel-1").stdout, "aiql-agent-paper migrate-daily rel-1\n")
+        # The retired 07:45 review commands are no longer on the allowlist.
+        for retired in ("review-enable", "resume-strategy"):
+            self.assertEqual(self.run_document(retired, "rel-1").returncode, 2)
         self.assertEqual(self.run_document("install-control", "").returncode, 2)
         refused = self.run_document("complete-recovery", "")
         self.assertEqual((refused.returncode, refused.stdout), (2, ""))

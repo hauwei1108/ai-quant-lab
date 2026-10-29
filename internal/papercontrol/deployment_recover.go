@@ -325,7 +325,7 @@ func (d *Deployment) finishRestoredRollback(ctx context.Context, installer *Inst
 	}
 	paused["timers"], paused["paper_was_active"] = timers, false
 	current, err := d.snapshot(ctx, true)
-	if err != nil || !recoveryEqual(current, repairWithout(paused, "review_timer")) {
+	if err != nil || !recoveryEqual(current, paused) {
 		return nil, fail("paper_rollback_terminal_unknown")
 	}
 	ids := []string{}
@@ -348,9 +348,6 @@ func (d *Deployment) finishRestoredRollback(ctx context.Context, installer *Inst
 	}
 	err = d.completeOwnedDeployment(ctx)
 	if err != nil {
-		return nil, err
-	}
-	if err = d.restoreReview(ctx, before["review_timer"]); err != nil {
 		return nil, err
 	}
 	if err = installer.clear(intent); err != nil {
@@ -497,8 +494,5 @@ func (d *Deployment) rollbackReleasePaused(ctx context.Context, before, owned re
 		timers[name] = recoveryObject{"UnitFileState": "disabled", "ActiveState": "inactive"}
 	}
 	paused["timers"], paused["paper_was_active"] = timers, false
-	if err = d.restoreConfiguration(ctx, paused, owned, true); err != nil {
-		return err
-	}
-	return d.restoreReview(ctx, before["review_timer"])
+	return d.restoreConfiguration(ctx, paused, owned, true)
 }

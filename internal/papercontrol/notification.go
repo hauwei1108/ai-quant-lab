@@ -133,7 +133,7 @@ func (c *Controller) dispatchNotification(component, status string) {
 }
 
 func notificationForResult(action string, value any, resultErr error) (string, string) {
-	component := map[string]string{"decide-premarket": "premarket", "decide-intraday": "intraday", "portfolio-tick": "session", "portfolio-safety": "eod", "daily-review": "review"}[action]
+	component := map[string]string{"decide-premarket": "premarket", "decide-intraday": "intraday", "portfolio-tick": "session", "portfolio-safety": "eod"}[action]
 	if component == "" {
 		return "", ""
 	}
@@ -142,9 +142,6 @@ func notificationForResult(action string, value any, resultErr error) (string, s
 	}
 	out, ok := value.(Outcome)
 	if !ok {
-		if row, ok := value.(recoveryObject); ok && action == "daily-review" && row["notification_due"] == true {
-			return "review", "attention"
-		}
 		return "", ""
 	}
 	if out.Reason == "market_closed" {

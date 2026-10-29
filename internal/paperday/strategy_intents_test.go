@@ -49,7 +49,7 @@ func signalResult(side string, stop float64) runtimeintegration.EvaluationResult
 func TestEveryStrategyJudgesTheDayAndTheNetSideSelectsTheRepresentative(t *testing.T) {
 	root := t.TempDir()
 	snapshot := intentSnapshot("alpha", "beta", "gamma", "delta", "epsilon")
-	snapshot.Candidates[3].Eligible, snapshot.Candidates[3].Reason = false, "auto_suspended"
+	snapshot.Candidates[3].Eligible, snapshot.Candidates[3].Reason = false, "paper_observation_missing"
 	evaluator := &intentEvaluator{results: map[string]runtimeintegration.EvaluationResult{
 		"alpha":   signalResult("short", 500),
 		"beta":    signalResult("long", 300),
@@ -75,7 +75,7 @@ func TestEveryStrategyJudgesTheDayAndTheNetSideSelectsTheRepresentative(t *testi
 		"alpha":   {Side: "short", Contracts: 1, ProtectiveStopDistancePoints: 380},
 		"beta":    {Side: "long", Contracts: 1, ProtectiveStopDistancePoints: 300},
 		"gamma":   {Side: "long", Contracts: 1, ProtectiveStopDistancePoints: 380},
-		"delta":   {Side: "flat", Reason: "auto_suspended"},
+		"delta":   {Side: "flat", Reason: "paper_observation_missing"},
 		"epsilon": {Side: "flat", Reason: "signal_not_triggered"},
 	}
 	for _, intent := range intents {

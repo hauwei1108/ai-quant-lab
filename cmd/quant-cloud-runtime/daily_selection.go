@@ -331,13 +331,6 @@ func previewDailyRoster(ctx context.Context, root, db, beforeDate string) (agent
 				}
 			}
 			profile.PaperObservation = proof
-			if _, suspended, suspendErr := store.ActiveStrategySuspension(ctx, id, v); suspendErr != nil {
-				return roster, rejected, suspendErr
-			} else if suspended {
-				// The strategy stays on the roster so its shadow ledger keeps
-				// running; the daily candidate snapshot marks it ineligible.
-				rejected = append(rejected, map[string]string{"strategy": id + "@" + v, "reason": "auto_suspended_roster_ineligible"})
-			}
 			roster.Strategies = append(roster.Strategies, profile)
 		}
 	}

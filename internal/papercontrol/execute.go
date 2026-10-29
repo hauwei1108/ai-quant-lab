@@ -99,14 +99,6 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 			}
 			return d.ActivateDaily(ctx, values[0], option)
 		}
-	case "review-enable":
-		if count(1) {
-			d, err := NewDeployment(c.cfg)
-			if err != nil {
-				return nil, err
-			}
-			return d.ReviewEnable(ctx, values[0])
-		}
 	case "recover-stale-context":
 		if count(0) {
 			d, err := NewDeployment(c.cfg)
@@ -170,35 +162,9 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(0) {
 			return c.dayObject(ctx, "regime-shadow", "--trading-date", c.now().Format(time.DateOnly))
 		}
-	case "daily-review":
-		if count(0) {
-			if _, err := c.programPath(); err != nil {
-				return nil, err
-			}
-			return c.recovery.runtime(ctx, "daily-review")
-		}
 	case "timeline":
 		if count(1) {
 			return c.timeline(ctx, values[0])
-		}
-	case "resume-strategy":
-		// Owner-approved lift of a per-strategy auto-suspension (the Owner names
-		// the strategy each time; the agent may send it through the allowlist); the Runtime
-		// appends the resume record and the next roster can select the
-		// strategy again. No Program is needed and nothing else changes.
-		if count(2) {
-			if !repairIdent.MatchString(values[0]) || !repairIdent.MatchString(values[1]) {
-				return nil, fail("control_arguments_invalid")
-			}
-			r, err := c.runtime(ctx, "paper-portfolio", "resume-strategy", nil, "--environment", "paper", "--repository-root", "/opt/aiql", "--db", "/var/lib/aiql/runtime.sqlite3", "--strategy-id", values[0], "--strategy-version", values[1])
-			if err != nil {
-				return nil, err
-			}
-			var value recoveryObject
-			if DecodeLastObject(r.Stdout, &value) != nil {
-				return nil, fail("runtime_response_invalid")
-			}
-			return value, nil
 		}
 	case "rehearse":
 		if count(1) {
@@ -375,7 +341,7 @@ func (c *Controller) capabilityObject(ctx context.Context, action string, timeou
 	return value, nil
 }
 
-var timelineArgument = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:/([0-9]{1,9}|report|signal|shadow))?$`)
+var timelineArgument = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:/([0-9]{1,9}|report|signal))?$`)
 
 func (c *Controller) timeline(ctx context.Context, argument string) (any, error) {
 	m := timelineArgument.FindStringSubmatch(argument)
@@ -384,19 +350,6 @@ func (c *Controller) timeline(ctx context.Context, argument string) (any, error)
 	}
 	if m[2] == "report" {
 		return c.dayObject(ctx, "trade-report", "--task-context", "/var/lib/aiql/agent-paper-runtime-context.json", "--trading-date", m[1])
-	}
-	if m[2] == "shadow" {
-		// Read-only per-strategy shadow ledger for the day plus the cumulative
-		// per-strategy summary through that day; it needs no active Program.
-		r, err := c.runtime(ctx, "paper-portfolio", "shadow-ledger", nil, "--environment", "paper", "--repository-root", "/opt/aiql", "--db", "/var/lib/aiql/runtime.sqlite3", "--trading-date", m[1])
-		if err != nil {
-			return nil, err
-		}
-		var value recoveryObject
-		if DecodeLastObject(r.Stdout, &value) != nil {
-			return nil, fail("shadow_ledger_response_invalid")
-		}
-		return value, nil
 	}
 	if m[2] == "signal" {
 		raw, err := readBounded("/usr/local/bin/paper_signal_evidence.py", 128*1024)

@@ -211,35 +211,3 @@ func TestCandidateDataIsolationDoesNotBypassBrokerSafety(t *testing.T) {
 		t.Fatalf("Broker failure was downgraded to candidate unavailability: %v", err)
 	}
 }
-
-func TestAutoSuspendedCandidateStaysOnRosterButIneligible(t *testing.T) {
-	config, factory, profiles, clock := candidateCaptureFixture(t)
-	ctx := context.Background()
-	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	at := clock.AddDate(0, 0, -1)
-	day := at.Format(time.DateOnly)
-	decision := agentpaper.Decision{SchemaVersion: 2, TradingDate: day, CycleID: "agent-paper-" + at.Format("20060102"), Phase: agentpaper.PhasePremarket, Action: agentpaper.ActionCash, IssuedAt: at, ExpiresAt: at.Add(30 * time.Minute), Simulation: true, LiveEffect: "none", Rationale: "cash", Binding: agentpaper.InputBinding{OperationalReleaseID: "one-platform-release"}}
-	decisionRaw, _ := json.Marshal(decision)
-	inputRaw, _ := json.Marshal(agentpaper.InputSnapshot{SchemaVersion: 3, TradingDate: day, Phase: agentpaper.PhasePremarket, OperationalReleaseID: "one-platform-release"})
-	if _, err = store.AcceptDailyDecision(ctx, "one-platform-release", decision, opsruntime.AcceptedDailyDecision{DecisionBytes: decisionRaw, InputBytes: inputRaw}, at); err != nil {
-		t.Fatal(err)
-	}
-	suspension := opsruntime.StrategySuspension{StrategyID: profiles[0].Strategy.ID, StrategyVersion: profiles[0].Strategy.Version, TradingDate: day, Rule: "losing_streak", Reason: "losing_streak_exceeded", ObservedValue: 5, Threshold: 5, BaselineValue: 2, PolicyPath: "rules/strategy-suspension-tmf-day-1.0.0.yaml", PolicySHA256: agentTestSHA, LedgerSHA256: agentTestSHA, LedgerDays: 5}
-	if _, _, err = store.RecordStrategySuspension(ctx, suspension, at); err != nil {
-		t.Fatal(err)
-	}
-	store.Close()
-	input, _, err := captureAgentPaperInput(ctx, config, factory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(input.Candidates) != 2 || input.Candidates[0].Eligible || input.Candidates[0].Reason != "auto_suspended" || input.Candidates[1].Eligible || input.Candidates[1].Reason != "market_data_unavailable" {
-		t.Fatalf("suspended candidate stayed selectable: %+v", input.Candidates)
-	}
-	if input.NewRiskPermitted || input.CashOnlyReason == "" {
-		t.Fatalf("no eligible candidate must leave the day cash: %+v", input)
-	}
-}

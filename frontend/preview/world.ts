@@ -4,7 +4,7 @@
 // pre_ledger, future); only Portfolio round trips count, from the first unknown day on the
 // cumulative values are unknown, and unknown values stay null.
 import type {
-  APIDataStatus, DailyResearchReview, DayEvidence, HistoricalDayResponse, HistoricalPerformanceResponse,
+  APIDataStatus, DayEvidence, HistoricalDayResponse, HistoricalPerformanceResponse,
   HistoricalStrategiesResponse, HistoricalTrade, HistoricalTradesResponse, HistoryMeta, HistoryRange, IntegrityView, LogsResponse,
   PaperSessionObservation, PerformanceMetrics, PerformancePoint, PortfolioEquityResponse, PortfolioPositionsResponse, PositionView, ResearchTrial,
   StatusResponse, StrategyPerformance, StrategyProfile,
@@ -92,7 +92,7 @@ export interface PortfolioOverrides {
 }
 
 export interface WorldOptions {
-  today: string; now: string; latestReview: DailyResearchReview | null; library: StrategyProfile[]; trials: ResearchTrial[];
+  today: string; now: string; library: StrategyProfile[]; trials: ResearchTrial[];
   // The first trading day of the 200k model ledger (default: the first Paper day); earlier days are pre_ledger.
   ledgerStart?: string;
   portfolio?: PortfolioOverrides;
@@ -187,7 +187,7 @@ export function createWorld(records: DayRecord[], options: WorldOptions): World 
   };
 
   const world: World = {
-    day: (date) => byDate.get(date)?.day ?? emptyDay(date, options.latestReview, isTradingDate(date) ? classOf(date) : null,
+    day: (date) => byDate.get(date)?.day ?? emptyDay(date, isTradingDate(date) ? classOf(date) : null,
       historyMeta("custom", date, date, classesOf([date]), [], false, [])),
 
     performance(query) {
@@ -383,7 +383,7 @@ function strategyPerformance(entry: { id: string; version: string | null; usage:
 }
 
 // A date with no saved evidence (weekend, holiday, before Paper, or no record): everything unknown.
-function emptyDay(date: string, latestReview: DailyResearchReview | null, dayClass: DayClass | null, tradesMeta: HistoryMeta): HistoricalDayResponse {
+function emptyDay(date: string, dayClass: DayClass | null, tradesMeta: HistoryMeta): HistoricalDayResponse {
   const meta = { schema_version: DASHBOARD_SCHEMA_VERSION, mode: "paper" as const, trading_date: date, evidence_as_of: null, integrity: previewIntegrity };
   const position: PositionView = { product: null, contract: null, direction: null, contracts: null, entry_price_twd: null, current_price_twd: null,
     unrealized_pnl_twd: null, stop_price_twd: null, as_of: null, mark_reason: null, mark_captured_at: null, mark_basis: null, verified: false, source: "unknown" };
@@ -392,7 +392,7 @@ function emptyDay(date: string, latestReview: DailyResearchReview | null, dayCla
   const sessionUnknown = ["position.contracts", "session.state", "session.strategy", "session.eod_flat_at", "session.price_series"];
   return {
     ...meta, unknown_fields: ["position.contracts", ...pnlUnknown, ...sessionUnknown.slice(1), "history.day"],
-    data_status: dayClass ? pointStatus(dayClass, false) : "empty", data_message: dayClass ? dayMessage(dayClass) : "非交易日", review: null, latest_review: latestReview,
+    data_status: dayClass ? pointStatus(dayClass, false) : "empty", data_message: dayClass ? dayMessage(dayClass) : "非交易日",
     today: { ...meta, unknown_fields: ["position.contracts"], status: null, status_source: "unknown", selection: null, position, system_status: system,
       execution: { message: "尚無完整執行結果", failed_stage: null, error_code: null, as_of: null }, advice: null },
     position: { ...meta, unknown_fields: ["position.contracts"], position },

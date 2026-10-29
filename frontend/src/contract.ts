@@ -307,46 +307,8 @@ function selectionSummary(value: unknown, location: string): void {
   }
 }
 
-function dailyResearchReview(value: unknown, location: string): void {
-  if (value === null) return;
-  const review = record(value, location);
-  if (required(review, "daily_research_review_schema_version", location) !== 2) fail(location, "review schema 2");
-  for (const key of ["review_id", "trading_date", "day_trading_date", "night_trading_date", "release_id", "program_sha256", "status", "source_fingerprint", "reviewed_at"]) {
-    stringValue(required(review, key, location), location + "." + key);
-  }
-  if ("supersedes_review_id" in review) stringValue(review.supersedes_review_id, location + ".supersedes_review_id");
-  if ("strategy_keys" in review) stringArray(review.strategy_keys, location + ".strategy_keys");
-  if (typeof required(review, "revision", location) !== "number") fail(location + ".revision", "a number");
-  booleanValue(required(review, "notification_due", location), location + ".notification_due");
-  stringArray(required(review, "missing_evidence", location), location + ".missing_evidence");
-  const subjects = required(review, "subjects", location);
-  if (!Array.isArray(subjects) || subjects.length < 2) fail(location + ".subjects", "day and night subjects");
-  subjects.forEach((item, index) => {
-    const subject = record(item, `${location}.subjects[${index}]`);
-    for (const key of ["kind", "session", "exchange_trading_date", "action", "result"]) stringValue(required(subject, key, location + ".subjects"), location + ".subjects." + key);
-    for (const key of ["strategy_id", "strategy_version", "position_id"]) if (key in subject) stringValue(subject[key], location + ".subjects." + key);
-    nullableNumber(required(subject, "realized_net_pnl_twd", location + ".subjects"), location + ".subjects.realized_net_pnl_twd");
-    const checks = required(subject, "checks", location + ".subjects");
-    if (!Array.isArray(checks)) fail(location + ".subjects.checks", "an array");
-    checks.forEach((entry, checkIndex) => {
-      const check = record(entry, `${location}.subjects[${index}].checks[${checkIndex}]`);
-      for (const key of ["code", "question", "outcome", "observation"]) stringValue(required(check, key, location + ".subjects.checks"), location + ".subjects.checks." + key);
-    });
-  });
-  const questions = required(review, "questions", location);
-  if (!Array.isArray(questions)) fail(location + ".questions", "an array");
-  questions.forEach((item, index) => {
-    const question = record(item, `${location}.questions[${index}]`);
-    for (const key of ["strategy_id", "strategy_version", "lane", "code", "question", "outcome"]) stringValue(required(question, key, location + ".questions"), location + ".questions." + key);
-    if (typeof required(question, "occurrences", location + ".questions") !== "number") fail(location + ".questions.occurrences", "a number");
-    booleanValue(required(question, "repeated", location + ".questions"), location + ".questions.repeated");
-  });
-}
-
 function day(value: unknown): void {
   const result = responseMeta(value, "historical_day");
-  dailyResearchReview(required(result, "review", "historical_day"), "historical_day.review");
-  dailyResearchReview(required(result, "latest_review", "historical_day"), "historical_day.latest_review");
   dataStatus(required(result, "data_status", "historical_day"), "historical_day.data_status");
   stringValue(
     required(result, "data_message", "historical_day"),

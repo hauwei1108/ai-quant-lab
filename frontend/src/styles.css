@@ -431,18 +431,10 @@ input:hover, select:hover { border-color: var(--accent); }
 .risk-list > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; border-bottom: 1px solid var(--line); }
 .risk-list dt { color: var(--muted); }
 .risk-list dd { display: inline-flex; align-items: center; gap: 7px; margin: 0; font-weight: 700; text-align: right; }
-.daily-review-body, .daily-review-subjects { display: grid; gap: 10px; }
+.daily-review-subjects { display: grid; gap: 10px; }
 .daily-review-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
 .daily-review-checks { display: grid; gap: 6px; }
 .daily-review-checks > p { margin: 0; }
-.daily-review-check { display: flex; align-items: start; gap: 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 3px; }
-.daily-review-check > div { min-width: 0; }
-.daily-review-check p { margin: 2px 0 0; color: var(--muted); }
-.daily-review-clear, .daily-review-missing { margin: 0; }
-.daily-review-missing { color: var(--warn); }
-.daily-review-questions { padding: 8px 10px; border-left: 3px solid var(--warn); background: var(--surface-subtle); }
-.daily-review-questions ul { margin: 6px 0 0; padding-left: 20px; }
-.repeat-note { display: block; color: var(--muted); font-size: .9rem; }
 
 /* Strategies: the selector column (selected row teal) and the 5 + 4 / 9 right side. */
 .select-list { margin: 0; padding: 0; list-style: none; }
