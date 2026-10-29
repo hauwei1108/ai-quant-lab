@@ -165,7 +165,7 @@ Dashboard 另行建置與安裝：`docker buildx build --file deploy/container/D
 
    活動 Context 已被 safe-close 移除時，在 JSON 加上 `source_release_id`（前一個候選的 Release ID）。預期 `status=portfolio_candidate_prepared`、`paper_changed=false`。
 
-5. 切換：`sudo aiql-agent-paper migrate-daily <release-id>`，任何時間都可以執行（2026-10-29 Owner 決定拿掉 08:15–13:59 的時窗）；程式仍要求空手、沒有活動或未知委託、沒有 Gate 與 pending 操作。盤中切換時，當天已接受的盤前決策綁定舊 Release，新 Runtime 不會依它進場，隔天 daily review 會標 `day_source_release_mismatch`；若當天有選到策略，建議仍等收盤後再切。成功時 `status=portfolio_paper_configured`、`timers_enabled_active=true`；`<release-id>/paused-validation-YYYY-MM-DD` 成功時是 `portfolio_paper_configured_paused` 且 timers 保持 disabled。`runtime_started` 與 `full_cycle_completed` 一律是 `not_observed`。
+5. 切換：`sudo aiql-agent-paper migrate-daily <release-id>`，任何時間都可以執行（2026-10-29 Owner 決定拿掉 08:15–13:59 的時窗）；程式仍要求空手、沒有活動或未知委託、沒有 Gate 與 pending 操作。盤中切換時，當天已接受的盤前決策綁定舊 Release，新 Runtime 不會依它進場，隔天 daily review 會標 `day_source_release_mismatch`（08:15–08:35 舊版還沒接受決策就切換時，新版會自己做盤前決策並可能正常進場）；若當天有選到策略，建議仍等收盤後再切。`update-selector` 仍只在 08:15 前或 14:00 後。成功時 `status=portfolio_paper_configured`、`timers_enabled_active=true`；`<release-id>/paused-validation-YYYY-MM-DD` 成功時是 `portfolio_paper_configured_paused` 且 timers 保持 disabled。`runtime_started` 與 `full_cycle_completed` 一律是 `not_observed`。
 6. 再一次 `status` 核對，然後更新 `workspace/releases/paper-current.yaml`（schema 2：`installed: true`、`release_id`、`source_sha`、`runtime_image.image_id`、`runtime_image.platform`、`host_bundle_sha256`、`installed_at`）並 commit、push。
 7. review timer 不會自動恢復；需要時 `sudo aiql-agent-paper review-enable <release-id>`。
 
