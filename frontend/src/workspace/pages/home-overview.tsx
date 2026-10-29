@@ -4,7 +4,7 @@ import {
   codeLabel, dataStatusLabel, dayEvidenceLabel, dayEvidenceNote, formatMoney, formatNumber, formatPercent, formatShortDate, formatTime, formatWeekday, humanize, pnlClass, positionKind, sideName, strategyLabel, strategyName,
 } from "../../format";
 import { navigate, routeHash } from "../../router";
-import type { DailyResearchReview, DecisionSummary, HistoricalPerformanceResponse, PaperSessionObservation, PositionView, SelectionSummary, StatusAlert, StatusResponse } from "../../types";
+import type { DecisionSummary, HistoricalPerformanceResponse, PaperSessionObservation, PositionView, SelectionSummary, StatusAlert, StatusResponse } from "../../types";
 import type { StatusTone } from "../page-status";
 import { alertSeverityLabel, commandOutcomeLabel, corroborationText, ledgerText, pickRuntimeCommand, runtimeSummary, useRuntimeStatus } from "../runtime-status";
 import type { AsyncState } from "../types";
@@ -241,16 +241,11 @@ export function RiskTab({ data }: { data: HomeData }) {
   return <div className="panel-pad" data-section="risk"><RiskLimits risk={data.day.session.risk} /></div>;
 }
 
-// 覆盤: Paper day/night evidence and the latest daily review.
+// 覆盤: Paper day/night evidence. Per-strategy results are on the strategy page.
 export function ReviewTab({ data }: { data: HomeData }) {
-  const review = data.day.review ?? data.day.latest_review;
   return (
     <div className="panel-pad">
-      {data.day.mode === "paper" && <PaperSessionEvidence sessions={data.sessions} />}
-      <section className="overview-section daily-review" data-section="review">
-        <h4 className="overview-heading">每日覆盤</h4>
-        {review ? <DailyReviewSummary review={review} /> : <p className="tab-note"><strong>尚無 Portfolio 每日覆盤</strong>　日盤、夜盤及跨日持倉證據接入後，在次日盤前產生。</p>}
-      </section>
+      {data.day.mode === "paper" ? <PaperSessionEvidence sessions={data.sessions} /> : <p className="tab-note">這一天沒有 Paper 執行證據。</p>}
     </div>
   );
 }
@@ -284,24 +279,6 @@ function SessionEvidence({ name, observed }: { name: "day" | "night"; observed: 
       </>}
     </section>
   );
-}
-
-function DailyReviewSummary({ review }: { review: DailyResearchReview }) {
-  return <div className="daily-review-body">
-    <div className="daily-review-head"><strong>{review.trading_date} · Portfolio 覆盤</strong><StatusBadge tone={review.status === "complete" ? "positive" : "warning"}>{review.status === "complete" ? "證據已核對" : "證據尚未齊全"}</StatusBadge></div>
-    {review.subjects.map((subject, index) => <section key={`${subject.kind}-${subject.position_id ?? index}`} className="daily-review-checks" aria-label={subject.kind === "multiday_position" ? "跨日持倉" : subject.session === "day" ? "日盤" : "夜盤"}>
-      <div className="daily-review-head"><strong>{subject.kind === "multiday_position" ? "跨日持倉" : subject.session === "day" ? "日盤" : "夜盤"} · {subject.exchange_trading_date} · {subject.strategy_id ? strategyLabel(subject.strategy_id, subject.strategy_version) : subject.result === "cash" ? "Cash／未選策略" : "選擇未知"}</strong><span>{subject.result === "cash" ? "空手" : subject.result === "realized" ? <>已平倉 <PnlTag value={subject.realized_net_pnl_twd} /></> : subject.result === "not_observed" ? "退出尚未觀察" : "結果待核對"}</span></div>
-      {subject.position_id && <p className="tab-note">部位：{subject.position_id}</p>}
-      {subject.checks.map(check => <div key={check.code} className="daily-review-check">
-        <span className="selection-badges"><StatusBadge tone={check.outcome === "supported" ? "positive" : "warning"}>{check.outcome === "supported" ? "符合" : check.outcome === "questioned" ? "待研究" : check.outcome === "not_observed" ? "尚未觀察" : "待補證據"}</StatusBadge></span>
-        <div><strong>{check.question}</strong><p>{check.observation}</p></div>
-      </div>)}
-    </section>)}
-    {review.questions.length === 0 && review.missing_evidence.length === 0 ? <p className="daily-review-clear">今日條件已核對，暫無新疑點；單日結果不決定策略去留。</p> : null}
-    {review.questions.length > 0 && <div className="daily-review-questions"><strong>待驗證疑點</strong><ul>{review.questions.map((question, index) => <li key={`${question.lane}-${question.code}-${index}`}>{question.strategy_id ? `${strategyName(question.strategy_id)} · ` : ""}{question.question}{question.repeated && <span className="repeat-note">最近五份覆盤出現 {question.occurrences} 次</span>}</li>)}</ul></div>}
-    {review.missing_evidence.length > 0 && <p className="daily-review-missing">缺少必要證據：{review.missing_evidence.map((code, index) => <span key={code}>{index > 0 && "、"}<CodeLabel code={code} /></span>)}</p>}
-    <p className="tab-note">第 {review.revision} 版 · {formatTime(review.reviewed_at)} · 覆盤只提供研究線索，不改變交易權限。</p>
-  </div>;
 }
 
 // 一般: what this page is reading — strategy version, contract, Paper period and sources —

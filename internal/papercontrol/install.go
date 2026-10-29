@@ -72,7 +72,7 @@ type installBuild struct {
 // it only ever runs at boot, and disabled again when a rollback removes it.
 const bootSecretsUnit = "aiql-boot-secrets.service"
 
-var installBundleSources = map[string]string{"aiql-agent-paper": "/usr/local/bin/aiql-agent-paper", "market_input_diagnostics.py": "/usr/local/bin/market_input_diagnostics.py", "paper_candidate.py": "/usr/local/bin/paper_candidate.py", "historical_market.py": "/usr/local/bin/historical_market.py", "paper_signal_evidence.py": "/usr/local/bin/paper_signal_evidence.py", "aiql-watchdog": "/usr/local/bin/aiql-watchdog", "aiql-agent-deploy": "/usr/local/bin/aiql-agent-deploy", "aiql-watchdog.service": "/etc/systemd/system/aiql-watchdog.service", "aiql-watchdog.timer": "/etc/systemd/system/aiql-watchdog.timer", "aiql-daily-review.service": "/etc/systemd/system/aiql-daily-review.service", "aiql-daily-review.timer": "/etc/systemd/system/aiql-daily-review.timer", bootSecretsUnit: "/etc/systemd/system/" + bootSecretsUnit, hostBrokerUnit: "/etc/systemd/system/" + hostBrokerUnit, "paper-day-plan-3.0.0.yaml": InstalledDailyPlan, "host-control-build.json": "/usr/local/lib/aiql/paper-control/host-control-build.json"}
+var installBundleSources = map[string]string{"aiql-agent-paper": "/usr/local/bin/aiql-agent-paper", "market_input_diagnostics.py": "/usr/local/bin/market_input_diagnostics.py", "paper_candidate.py": "/usr/local/bin/paper_candidate.py", "historical_market.py": "/usr/local/bin/historical_market.py", "paper_signal_evidence.py": "/usr/local/bin/paper_signal_evidence.py", "aiql-watchdog": "/usr/local/bin/aiql-watchdog", "aiql-agent-deploy": "/usr/local/bin/aiql-agent-deploy", "aiql-watchdog.service": "/etc/systemd/system/aiql-watchdog.service", "aiql-watchdog.timer": "/etc/systemd/system/aiql-watchdog.timer", bootSecretsUnit: "/etc/systemd/system/" + bootSecretsUnit, hostBrokerUnit: "/etc/systemd/system/" + hostBrokerUnit, "paper-day-plan-3.0.0.yaml": InstalledDailyPlan, "host-control-build.json": "/usr/local/lib/aiql/paper-control/host-control-build.json"}
 var installRetired = []string{"/usr/local/bin/aiql-host", "/usr/local/bin/aiql-paper-tools", "/usr/local/bin/portfolio_recovery.py", "/usr/local/bin/portfolio_repair.py", "/usr/local/bin/paper_switch.py", "/usr/local/bin/daily_release.py", "/usr/local/bin/aiql-agent-paper-service", "/etc/aiql/agent-paper.env", "/usr/local/bin/aiql-agent-paper-log-uploader", "/var/lib/aiql-host/agent-paper-log-version"}
 var installRetiredPortfolio = []string{"day-open", "day-risk", "day-close", "day-finalize", "night-open", "night-risk", "night-close", "night-finalize"}
 
@@ -444,7 +444,7 @@ func (i *Installer) requirePaused(ctx context.Context) error {
 	return nil
 }
 func (i *Installer) infrastructureTimers(ctx context.Context) (map[string]map[string]string, error) {
-	states, err := i.units(ctx, []string{"aiql-watchdog.timer", repairReview})
+	states, err := i.units(ctx, []string{"aiql-watchdog.timer"})
 	if err != nil {
 		return nil, err
 	}
@@ -642,20 +642,15 @@ func (i *Installer) apply(ctx context.Context, intent installIntent) error {
 			return err
 		}
 	}
-	for _, name := range []string{"aiql-watchdog.timer", repairReview} {
-		if intent.Timers[name]["ActiveState"] != "active" {
-			continue
-		}
-		if _, err := i.deployment.call(ctx, []string{"systemctl", "stop", name}, nil, "install_timer_pause_failed", false); err != nil {
+	if intent.Timers["aiql-watchdog.timer"]["ActiveState"] == "active" {
+		if _, err := i.deployment.call(ctx, []string{"systemctl", "stop", "aiql-watchdog.timer"}, nil, "install_timer_pause_failed", false); err != nil {
 			return err
 		}
 	}
-	for _, name := range []string{"aiql-watchdog.service", "aiql-daily-review.service"} {
-		states, err := i.units(ctx, []string{name})
-		unit := states[name]
-		if err != nil || !recoveryHas([]string{"inactive", "failed"}, unit["ActiveState"]) || (unit["Job"] != "" && unit["Job"] != "0") {
-			return fail("install_infrastructure_service_running")
-		}
+	states, err := i.units(ctx, []string{"aiql-watchdog.service"})
+	unit := states["aiql-watchdog.service"]
+	if err != nil || !recoveryHas([]string{"inactive", "failed"}, unit["ActiveState"]) || (unit["Job"] != "" && unit["Job"] != "0") {
+		return fail("install_infrastructure_service_running")
 	}
 	for _, path := range installSorted(intent.Desired) {
 		target, _ := i.target(path)
@@ -714,7 +709,7 @@ func (i *Installer) stored(intent installIntent, item installFile) ([]byte, erro
 	return raw, nil
 }
 func (i *Installer) finishTimers(ctx context.Context, intent installIntent, success bool) error {
-	for _, name := range []string{"aiql-watchdog.timer", repairReview} {
+	for _, name := range []string{"aiql-watchdog.timer"} {
 		state := intent.Timers[name]
 		if len(state) != 2 {
 			return fail("install_saved_timer_invalid")
@@ -911,7 +906,7 @@ func (i *Installer) allowedTargets() map[string]bool {
 	for _, name := range deploymentUnitFiles() {
 		out["/etc/systemd/system/"+name] = true
 	}
-	for _, name := range []string{"aiql-agent-paper-log-uploader.service", "aiql-agent-paper-log-uploader.path", "aiql-agent-paper-regime-shadow.service"} {
+	for _, name := range append(append([]string{}, retiredRecoveryUnits...), "aiql-agent-paper-regime-shadow.service") {
 		out["/etc/systemd/system/"+name] = true
 	}
 	for _, phase := range installRetiredPortfolio {

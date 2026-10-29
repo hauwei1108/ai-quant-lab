@@ -15,9 +15,15 @@ import (
 	"time"
 )
 
-type recoveryTestLocks struct{ held map[string]int }
+type recoveryTestLocks struct {
+	held   map[string]int
+	onLock func(path string)
+}
 
 func (l *recoveryTestLocks) Lock(_ context.Context, path string, _ time.Duration) (Unlock, error) {
+	if l.onLock != nil {
+		l.onLock(path)
+	}
 	l.held[path]++
 	return func() error { l.held[path]--; return nil }, nil
 }
@@ -39,7 +45,7 @@ type recoveryFixture struct {
 	locks                                                                                  *recoveryTestLocks
 	now                                                                                    time.Time
 	image                                                                                  string
-	active, review, pending, dayHeld, multiHeld                                            bool
+	active, pending, dayHeld, multiHeld                                                    bool
 	positions, unknown, activeOrders                                                       int
 	rows                                                                                   any
 	invocation                                                                             string
@@ -59,7 +65,7 @@ const recoveryTestImage = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
 func newRecoveryFixture(t *testing.T) *recoveryFixture {
 	t.Helper()
-	f := &recoveryFixture{t: t, now: time.Date(2026, 10, 1, 19, 20, 0, 0, time.FixedZone("Asia/Taipei", 8*3600)), image: recoveryTestImage, review: true, invocation: "original", locks: &recoveryTestLocks{held: map[string]int{}}}
+	f := &recoveryFixture{t: t, now: time.Date(2026, 10, 1, 19, 20, 0, 0, time.FixedZone("Asia/Taipei", 8*3600)), image: recoveryTestImage, invocation: "original", locks: &recoveryTestLocks{held: map[string]int{}}}
 	adapterRoute(t)
 	root := t.TempDir()
 	var err error
@@ -133,7 +139,7 @@ func (f *recoveryFixture) run(ctx context.Context, c Command) (CommandResult, er
 			file := "disabled"
 			job := "0"
 			if strings.HasSuffix(unit, ".timer") {
-				active := f.active && recoveryHas(recoveryPortfolioTimers, unit) || f.trial && recoveryHas(retiredTrialTimers, unit) || unit == repairReview && f.review
+				active := f.active && recoveryHas(recoveryPortfolioTimers, unit) || f.trial && recoveryHas(retiredTrialTimers, unit)
 				if active {
 					state, file = "active", "enabled"
 				}
@@ -148,10 +154,6 @@ func (f *recoveryFixture) run(ctx context.Context, c Command) (CommandResult, er
 		return str("active")
 	}
 	if c.Name == "systemctl" && (c.Args[0] == "enable" || c.Args[0] == "disable") {
-		if c.Args[len(c.Args)-1] == repairReview {
-			f.review = c.Args[0] == "enable"
-			return str("")
-		}
 		f.active = c.Args[0] == "enable"
 		if f.active {
 			if f.changeEnable {

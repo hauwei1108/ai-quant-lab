@@ -1,6 +1,6 @@
 // The attribute lets Node (the pure tests import the scenarios) load the JSON as Vite does.
 import fixture from "../contract/dashboard-read-model-v2.json" with { type: "json" };
-import type { DailyResearchReview, HistoricalDayResponse, HistoricalTrade, TimelineEvent } from "../src/types";
+import type { HistoricalDayResponse, HistoricalTrade, TimelineEvent } from "../src/types";
 import { buildHistory, heldPosition, laneEvents, library, marksOn, ordersOn, selectionFor, sessionEvidence, strategies, tradeRow, trials, type Held, type History, type Outcome } from "./history";
 import { degraded, stoppedStatus, unknownDay } from "./degraded";
 import { at, holdingMarks, iso, previewToday } from "./market";
@@ -28,13 +28,12 @@ export function scenarioWorld(scenario: Scenario): World {
     const kind = todays[scenario];
     const history = buildHistory(kind === "holding", now);
     const today = kind === "holding" ? holdingToday(history, now) : fixtureToday(kind, history, now);
-    today.day.latest_review = today.day.review ?? history.latestReview;
     const options: Partial<WorldOptions> = scenario === "unknown-day" ? unknownDay(history)
       : scenario === "degraded" ? degraded(today)
       : scenario === "stopped" ? { portfolio: { status: stoppedStatus(null) } }
       : scenario === "stopped-cache" ? { portfolio: { status: stoppedStatus(scenarioWorld("holding").status().commands.items) } }
       : {};
-    world = createWorld([...history.records, today], { today: previewToday, now, latestReview: history.latestReview, library, trials, ...options });
+    world = createWorld([...history.records, today], { today: previewToday, now, library, trials, ...options });
     worlds.set(scenario, world);
   }
   return world;
@@ -90,22 +89,6 @@ function fixtureToday(scenario: Exclude<Today, "holding">, history: History, now
     return { cycle: "fixture-cycle", lane: "day", side: 1, entry, exit, exitReason: "eod_flat", stop: 44608, reconciled: true,
       marks: holdingMarks("fixture-cycle", [[entry.at, entry.price], [exit.at, exit.price]], 1, 44608) };
   })();
-  const reviewChecks = cash
-    ? [{ code: "cash_no_fill", question: "選擇 cash 後，當日是否確實沒有成交？", outcome: "supported" as const, observation: "Portfolio ledger 已核對零成交" }]
-    : [{ code: "net_pnl_nonnegative", question: "精確部位成本後結果是否非負？", outcome: "supported" as const, observation: "確認平倉與成本已核對" }];
-  const review: DailyResearchReview = {
-    daily_research_review_schema_version: 2, review_id: "daily-review-fixture", trading_date: day.trading_date,
-    day_trading_date: "2026-08-26", night_trading_date: day.trading_date,
-    release_id: "fixture-release", program_sha256: "a".repeat(64),
-    subjects: [
-      { kind: "day_choice", session: "day", exchange_trading_date: "2026-08-26", ...(cash ? {} : { strategy_id: strategies.day.id, strategy_version: strategies.day.version, position_id: "fixture-day-lot" }), action: cash ? "cash" : "enter", result: cash ? "cash" : "realized", realized_net_pnl_twd: cash ? null : net, checks: reviewChecks },
-      { kind: "night_choice", session: "night", exchange_trading_date: day.trading_date, strategy_id: strategies.night.id, strategy_version: strategies.night.version, action: "flat", result: "cash", realized_net_pnl_twd: null, checks: [{ code: "night_signal_respected", question: "夜盤訊號與實際成交是否一致？", outcome: "supported", observation: "夜盤空手且無成交" }] },
-    ],
-    questions: [], missing_evidence: [],
-    status: "complete", notification_due: false, source_fingerprint: "a".repeat(64), revision: 1,
-    reviewed_at: "2026-08-27T07:45:00+08:00",
-  };
-  day.review = review;
   const flat = { ...day.position.position, contract: "TMF202609", contracts: 0, direction: null, entry_price_twd: null, unrealized_pnl_twd: 0, stop_price_twd: null,
     mark_reason: null, mark_captured_at: null, mark_basis: null, verified: true };
   day.unknown_fields = [];

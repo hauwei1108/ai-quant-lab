@@ -31,8 +31,8 @@ func TestDeploymentMigrationFromOldThreeTimersToOneAndIdempotentReplay(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result["status"] != "portfolio_paper_configured" || result["paper_was_active"] != true || result["idempotent_replay"] != false || p.releases != 1 || p.f.review {
-		t.Fatal(result, p.releases, p.f.review)
+	if result["status"] != "portfolio_paper_configured" || result["paper_was_active"] != true || result["idempotent_replay"] != false || p.releases != 1 {
+		t.Fatal(result, p.releases)
 	}
 	for name, active := range p.timers {
 		if active != (name == "aiql-portfolio-paper-tick") {
@@ -71,7 +71,7 @@ func TestDeploymentMigrationFailuresRestoreExactOldThreeAndReview(t *testing.T) 
 			if err != nil || !recoveryEqual(before, after) {
 				t.Fatalf("original pair/timers not restored %v\nbefore=%s\nafter=%s", err, recoveryCanonical(before), recoveryCanonical(after))
 			}
-			if !p.f.review || recoveryExists(p.d.pendingPath) {
+			if recoveryExists(p.d.pendingPath) {
 				t.Fatal("review/pending not restored")
 			}
 			for _, name := range []string{"aiql-agent-paper-decision-premarket", "aiql-agent-paper-decision-intraday", "aiql-portfolio-paper-tick"} {
@@ -90,13 +90,13 @@ func TestDeploymentPausedValidationRequiresPausedBaselineAndVerifiesTerminal(t *
 	}
 	p.paused()
 	result, err := p.d.Migrate(context.Background(), "daily-test/paused-validation-2026-10-01")
-	if err != nil || result["safe_paused"] != true || result["timers_enabled_active"] != false || !p.f.review {
+	if err != nil || result["safe_paused"] != true || result["timers_enabled_active"] != false {
 		t.Fatal(result, err)
 	}
 	p.assertNoRisk(t)
 	p.failure = "terminal"
 	_, err = p.d.Migrate(context.Background(), "daily-test/paused-validation-2026-10-01")
-	if err == nil || !recoveryExists(p.d.gate) || p.f.review {
+	if err == nil || !recoveryExists(p.d.gate) {
 		t.Fatal("paused replay skipped terminal evidence", err)
 	}
 }
@@ -114,7 +114,7 @@ func TestDeploymentUnknownBrokerAndReleaseTimeoutNeverRollBackRisk(t *testing.T)
 				p.foreignUnit = true
 			}
 			result, err := p.d.Migrate(context.Background(), "daily-test")
-			if err == nil || result["original_restored"] != false || !recoveryExists(p.d.gate) || !recoveryExists(p.d.pendingPath) || p.f.review {
+			if err == nil || result["original_restored"] != false || !recoveryExists(p.d.gate) || !recoveryExists(p.d.pendingPath) {
 				t.Fatal(result, err)
 			}
 			p.assertNoRisk(t)
@@ -162,18 +162,13 @@ func TestDeploymentMigrationInterruptionRequiresExplicitGenerationRecovery(t *te
 		})
 	}
 }
-func TestDeploymentPendingMigrationRejectsDifferentTargetAndEarlyReview(t *testing.T) {
+func TestDeploymentPendingMigrationRejectsDifferentTarget(t *testing.T) {
 	p := newDeploymentFixture(t)
 	p.crash = "timer"
 	func() { defer func() { _ = recover() }(); _, _ = p.d.Migrate(context.Background(), "daily-test") }()
 	_, err := p.d.Migrate(context.Background(), "daily-test/paused-validation-2026-10-01")
 	if err == nil {
 		t.Fatal("pending target changed")
-	}
-	p.f.review = true
-	_, err = p.d.Migrate(context.Background(), "daily-test")
-	if err == nil || !recoveryExists(p.d.gate) {
-		t.Fatal("early review enabled accepted", err)
 	}
 }
 func TestDeploymentHistoricalNightRehearsalFailureCannotEnableTimer(t *testing.T) {

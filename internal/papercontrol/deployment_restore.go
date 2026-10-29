@@ -121,7 +121,7 @@ func (d *Deployment) restoreConfiguration(ctx context.Context, before, owned rec
 	if err != nil {
 		return err
 	}
-	wanted := repairWithout(before, "review_timer", "installed_units", "daily_target", "commit_proof")
+	wanted := repairWithout(before, "installed_units", "daily_target", "commit_proof")
 	if !recoveryEqual(after, wanted) {
 		return unsafeDeployment("paper_restore_terminal_mismatch")
 	}

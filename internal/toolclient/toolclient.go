@@ -90,26 +90,11 @@ type StrategyPaperEvaluateRunner interface {
 	EvaluatePaper(context.Context, StrategyPaperEvaluateRequest) (Result, error)
 }
 
-// StrategyShadowFillRequest is the read-only shadow ledger fill contract: an
-// existing purpose=paper Signal Artifact plus the day's operational Session
-// Evidence.  The CLI writes nothing and has no order, Risk or Broker authority.
-type StrategyShadowFillRequest struct {
-	StrategyID          string
-	StrategyVersion     string
-	SignalArtifactPath  string
-	SessionEvidencePath string
-}
-
-type StrategyShadowFillRunner interface {
-	ShadowFill(context.Context, StrategyShadowFillRequest) (Result, error)
-}
-
-// ProductionAdapter 同時提供既有唯讀查詢及固定的 evaluate／shadow-fill 呼叫。
+// ProductionAdapter 同時提供既有唯讀查詢及固定的 evaluate 呼叫。
 type ProductionAdapter interface {
 	Runner
 	StrategyEvaluateRunner
 	StrategyPaperEvaluateRunner
-	StrategyShadowFillRunner
 }
 
 type productionAdapter struct {
@@ -158,11 +143,6 @@ func (adapter *productionAdapter) Run(ctx context.Context, tool Tool, args ...st
 	}
 	if command == "evaluate" {
 		if _, err := adapter.validateEvaluateArgs(args); err != nil {
-			return Result{}, err
-		}
-	}
-	if command == "shadow-fill" {
-		if err := adapter.validateShadowFillArgs(args); err != nil {
 			return Result{}, err
 		}
 	}
@@ -271,21 +251,6 @@ func (adapter *productionAdapter) EvaluatePaper(ctx context.Context, request Str
 		args = append(args, "--session-evidence", sessionPath)
 	}
 	return adapter.Run(ctx, Strategy, args...)
-}
-
-// ShadowFill runs the fixed shadow-fill shape: one registered strategy, one
-// existing Signal Artifact and one Session Evidence file, both repository
-// relative.  The caller cannot add arguments, choose a purpose or write output.
-func (adapter *productionAdapter) ShadowFill(ctx context.Context, request StrategyShadowFillRequest) (Result, error) {
-	artifactPath, err := adapter.repositoryRelativeFile(request.SignalArtifactPath)
-	if err != nil {
-		return Result{}, err
-	}
-	evidencePath, err := adapter.repositoryRelativeFile(request.SessionEvidencePath)
-	if err != nil {
-		return Result{}, err
-	}
-	return adapter.Run(ctx, Strategy, "shadow-fill", "--id", request.StrategyID, "--version", request.StrategyVersion, "--signal-artifact", artifactPath, "--session-evidence", evidencePath)
 }
 
 // fixedUTF8Process 建立固定 Python `-B` 腳本的無 shell 程序，並覆寫大小寫不分的
@@ -475,9 +440,6 @@ func permittedCommand(tool Tool, args []string) (string, error) {
 		if matchesStrategyPaperEvaluate(args) || matchesStrategyEvaluate(args) {
 			return "evaluate", nil
 		}
-		if matchesStrategyShadowFill(args) {
-			return "shadow-fill", nil
-		}
 	case Market:
 		if matchesOptions(args, "data", []string{"--product"}, map[string][]string{"--product": {"TX", "TMF"}}) {
 			return "data status", nil
@@ -498,7 +460,7 @@ func permittedCommand(tool Tool, args []string) (string, error) {
 func isPermittedIdentity(tool Tool, command string) bool {
 	switch tool {
 	case Strategy:
-		return command == "list" || command == "show" || command == "evaluate" || command == "shadow-fill"
+		return command == "list" || command == "show" || command == "evaluate"
 	case Market:
 		return command == "data status" || command == "summary" || command == "indicators"
 	default:
@@ -539,21 +501,6 @@ func matchesStrategyPaperEvaluate(args []string) bool {
 	return len(args) == 15 || (args[15] == "--session-evidence" && len(args) == 17)
 }
 
-func matchesStrategyShadowFill(args []string) bool {
-	if len(args) != 9 || args[0] != "shadow-fill" || args[1] != "--id" || args[3] != "--version" || args[5] != "--signal-artifact" || args[7] != "--session-evidence" {
-		return false
-	}
-	if !safeIdentityPart(args[2]) || !safeIdentityPart(args[4]) {
-		return false
-	}
-	for _, path := range []string{args[6], args[8]} {
-		if strings.TrimSpace(path) == "" || strings.TrimSpace(path) != path || strings.ContainsRune(path, '\x00') {
-			return false
-		}
-	}
-	return true
-}
-
 func safeIdentityPart(value string) bool {
 	return strings.TrimSpace(value) == value && value != "" && value != "." && value != ".." && !strings.ContainsAny(value, `/\\`) && !strings.ContainsRune(value, '\x00')
 }
@@ -567,25 +514,6 @@ func (adapter *productionAdapter) validateEvaluateArgs(args []string) (string, e
 		return "", fmt.Errorf("%w: strategy 定義不可驗證", ErrConfiguration)
 	}
 	return adapter.repositoryRelativeFile(args[8])
-}
-
-func (adapter *productionAdapter) validateShadowFillArgs(args []string) error {
-	if !matchesStrategyShadowFill(args) {
-		return fmt.Errorf("%w: shadow-fill 必須是固定的影子成交契約", ErrConfiguration)
-	}
-	strategyPath := filepath.ToSlash(filepath.Join("strategies", "library", args[2], args[4]+".yaml"))
-	if _, err := adapter.repositoryRelativeFile(strategyPath); err != nil {
-		return fmt.Errorf("%w: strategy 定義不可驗證", ErrConfiguration)
-	}
-	if !strings.HasPrefix(filepath.ToSlash(filepath.Clean(args[6])), "workspace/signals/") || !strings.HasPrefix(filepath.ToSlash(filepath.Clean(args[8])), "workspace/data/market/session-evidence/") {
-		return fmt.Errorf("%w: shadow-fill 只接受 workspace/signals 與 session-evidence 內的檔案", ErrConfiguration)
-	}
-	for _, path := range []string{args[6], args[8]} {
-		if _, err := adapter.repositoryRelativeFile(path); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (adapter *productionAdapter) repositoryRelativeFile(value string) (string, error) {

@@ -22,7 +22,7 @@ type installFixture struct {
 	reloadFailure, crash, foreign bool
 	selfCheckBad                  bool
 	syntaxBad                     bool
-	startFailure                  string // the unit whose next `systemctl start` fails once
+	startFailure                  string // the unit whose next `systemctl start` activates it yet exits non-zero, once
 	stopIgnored                   string // a unit whose `systemctl stop` returns 0 but leaves it active
 	revision, selfRevision        string
 	reloads                       int
@@ -105,12 +105,11 @@ func newInstallFixture(t *testing.T) *installFixture {
 		p.write(path, []byte("old-program-or-config\n"))
 	}
 	// The host ran the previous bundle: every unit the install retires exists.
-	for _, name := range append(append(deploymentUnitFiles(), retiredRecoveryUnits...), "aiql-watchdog.service", "aiql-watchdog.timer", "aiql-daily-review.service", "aiql-daily-review.timer", bootSecretsUnit) {
+	for _, name := range append(append(deploymentUnitFiles(), retiredRecoveryUnits...), "aiql-watchdog.service", "aiql-watchdog.timer", bootSecretsUnit) {
 		path, _ := p.i.target("/etc/systemd/system/" + name)
 		p.write(path, []byte("[Unit]\nDescription=old "+name+"\n"))
 	}
 	p.states["aiql-watchdog.timer"] = map[string]string{"UnitFileState": "enabled", "ActiveState": "inactive"}
-	p.states[repairReview] = map[string]string{"UnitFileState": "disabled", "ActiveState": "inactive"}
 	return p
 }
 func (p *installFixture) write(path string, raw []byte) {
@@ -187,14 +186,15 @@ func (p *installFixture) run(_ context.Context, c Command) (CommandResult, error
 			// systemd: "Unit file <name> does not exist." and exit 1.
 			return CommandResult{ExitCode: 1}, nil
 		}
-		if c.Args[0] == "start" && name == p.startFailure {
-			p.startFailure = ""
-			return CommandResult{ExitCode: 1, Stderr: []byte("Job for " + name + " failed.")}, nil
-		}
 		state := p.states[name]
 		if state == nil {
 			state = map[string]string{"UnitFileState": "disabled", "ActiveState": "inactive"}
 			p.states[name] = state
+		}
+		if c.Args[0] == "start" && name == p.startFailure {
+			p.startFailure = ""
+			state["ActiveState"] = "active"
+			return CommandResult{ExitCode: 1, Stderr: []byte("Job for " + name + " failed.")}, nil
 		}
 		switch c.Args[0] {
 		case "enable":
@@ -329,16 +329,21 @@ func TestInstallBundleAtomicallyReplacesBinaryAndRetiresControlEntrypoints(t *te
 			t.Fatal("retired entry remains", target)
 		}
 	}
-	for _, name := range []string{"aiql-agent-paper-decision-premarket.timer", "aiql-agent-paper-decision-intraday.timer", "aiql-agent-paper-session.service"} {
+	for _, name := range []string{"aiql-agent-paper-decision-premarket.timer", "aiql-agent-paper-decision-intraday.timer", "aiql-agent-paper-session.service", "aiql-daily-review.timer", "aiql-daily-review.service"} {
 		path, _ := p.i.target("/etc/systemd/system/" + name)
 		if recoveryExists(path) {
 			t.Fatal("retired unit remains", name)
 		}
 	}
+	// The retired 07:45 review timer is disabled before its file goes, so no
+	// enable link is left behind in timers.target.wants.
+	if calls := strings.Join(p.systemctlCalls("aiql-daily-review.timer"), ","); calls != "disable" {
+		t.Fatalf("review timer calls: %q", calls)
+	}
 	if recoveryExists(p.i.pending) {
 		t.Fatal("pending remains")
 	}
-	if p.states[repairReview]["ActiveState"] != "inactive" || p.states["aiql-watchdog.timer"]["ActiveState"] != "active" {
+	if p.states["aiql-watchdog.timer"]["ActiveState"] != "active" {
 		t.Fatal(p.states)
 	}
 }
@@ -505,11 +510,8 @@ func TestInstallRollbackStopsTheUnitsThisInstallStarted(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(p.states, "aiql-watchdog.timer")
-	// The review timer existed and was running before the install: it is paused
-	// for the install and restarted after the watchdog timer when it finishes.
-	p.states[repairReview] = map[string]string{"UnitFileState": "enabled", "ActiveState": "active"}
 	before := p.snapshot()
-	p.startFailure = repairReview
+	p.startFailure = "aiql-watchdog.timer"
 	result, err := p.i.InstallBundle(context.Background(), p.bundle, p.config)
 	recoveryWantCode(t, err, "install_timer_restore_failed")
 	if result.Status != "install_failed" || !result.OriginalRestored || result.RecoveryRequired {
@@ -522,9 +524,6 @@ func TestInstallRollbackStopsTheUnitsThisInstallStarted(t *testing.T) {
 	}
 	if state := p.states["aiql-watchdog.timer"]; state["UnitFileState"] != "disabled" || state["ActiveState"] != "inactive" {
 		t.Fatalf("watchdog timer left %v after the rollback", state)
-	}
-	if p.states[repairReview]["UnitFileState"] != "enabled" || p.states[repairReview]["ActiveState"] != "active" {
-		t.Fatalf("review timer not restored: %v", p.states[repairReview])
 	}
 	// Units that existed before the install (a paused trading timer among them)
 	// are never disabled or stopped by the rollback.
@@ -546,8 +545,7 @@ func TestInstallRollbackFailsClosedWhenARemovedUnitIsStillActive(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(p.states, "aiql-watchdog.timer")
-	p.states[repairReview] = map[string]string{"UnitFileState": "enabled", "ActiveState": "active"}
-	p.startFailure = repairReview
+	p.startFailure = "aiql-watchdog.timer"
 	p.stopIgnored = "aiql-watchdog.timer"
 	result, err := p.i.InstallBundle(context.Background(), p.bundle, p.config)
 	if err == nil || result.Status != "install_failed" || result.OriginalRestored || !result.RecoveryRequired {
@@ -646,8 +644,7 @@ func TestInstallRollbackNeverStopsTheHostBroker(t *testing.T) {
 	if recoveryExists(broker) {
 		t.Fatal("fixture host already had the Broker unit")
 	}
-	p.states[repairReview] = map[string]string{"UnitFileState": "enabled", "ActiveState": "active"}
-	p.startFailure = repairReview
+	p.startFailure = "aiql-watchdog.timer"
 	result, err := p.i.InstallBundle(context.Background(), p.bundle, p.config)
 	recoveryWantCode(t, err, "install_timer_restore_failed")
 	if result.Status != "install_failed" || !result.OriginalRestored || result.RecoveryRequired {

@@ -52,22 +52,18 @@ func (r *Reader) PaperSession(ctx context.Context, day, session string) (paperda
 		return paperday.PortfolioSessionObservation{}, ErrDatabaseUnavailable
 	}
 	defer store.Close()
-	binding, err := store.PortfolioReviewBindingForDate(ctx, day)
-	if err != nil {
-		return unknown("review_binding")
+	// Sessions are observed against the active Program; a day run by an
+	// earlier Release does not match it and reads as unknown.
+	current := r.contextCache.read(r.runtimeDBPath)
+	if !current.bound {
+		return unknown("active_program_binding")
 	}
-	if binding.ReleaseID == "" {
-		current := r.contextCache.read(r.runtimeDBPath)
-		if !current.bound {
-			return unknown("active_program_binding")
-		}
-		programPath := filepath.Join(r.repositoryRoot, "workspace/automation/runtime-control/contexts", current.releaseID+"-portfolio-program.json")
-		program, err := agentpaperexecution.LoadActivePortfolioProgramContext(programPath, r.repositoryRoot, current.image, now)
-		if err != nil || program.OperationalReleaseID != current.releaseID {
-			return unknown("active_program_binding")
-		}
-		binding = opsruntime.PortfolioReviewBinding{ReleaseID: program.OperationalReleaseID, ProgramSHA256: program.SHA256(), Strategies: program.StrategyKeys()}
+	programPath := filepath.Join(r.repositoryRoot, "workspace/automation/runtime-control/contexts", current.releaseID+"-portfolio-program.json")
+	program, err := agentpaperexecution.LoadActivePortfolioProgramContext(programPath, r.repositoryRoot, current.image, now)
+	if err != nil || program.OperationalReleaseID != current.releaseID {
+		return unknown("active_program_binding")
 	}
+	binding := opsruntime.PortfolioReviewBinding{ReleaseID: program.OperationalReleaseID, ProgramSHA256: program.SHA256(), Strategies: program.StrategyKeys()}
 	// The binding lookup and the session observation share this one read-only
 	// Store, so the request opens the Runtime database once.
 	return r.portfolioSession(ctx, store, opsruntime.PortfolioSessionQuery{TradingDate: day, Session: session, Calendar: calendar, Binding: binding}, nil)

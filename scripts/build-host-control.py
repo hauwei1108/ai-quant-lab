@@ -28,7 +28,7 @@ DAILY_PLAN = "paper-day-plan-3.0.0.yaml"
 FILES = (BINARY, "market_input_diagnostics.py",
          "paper_candidate.py", "historical_market.py",
          "paper_signal_evidence.py", "aiql-watchdog", "aiql-agent-deploy", "aiql-watchdog.service",
-         "aiql-watchdog.timer", "aiql-daily-review.service", "aiql-daily-review.timer", "aiql-boot-secrets.service", "aiql-host-broker.service",
+         "aiql-watchdog.timer", "aiql-boot-secrets.service", "aiql-host-broker.service",
          DAILY_PLAN, BUILD, "install-control")
 # ELF e_machine of the two Linux architectures a Paper host may have.
 MACHINES = {"amd64": 62, "arm64": 183}

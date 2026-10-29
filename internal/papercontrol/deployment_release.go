@@ -64,11 +64,6 @@ func (d *Deployment) Release(ctx context.Context, image string) (DeploymentResul
 	if gate != nil && before["paper_was_active"] == true {
 		return nil, unsafeDeployment("paper_recovery_requires_paused")
 	}
-	review, err := d.reviewState(ctx)
-	if err != nil {
-		return nil, err
-	}
-	before["review_timer"] = review
 	if err = d.requireFlatBeforePause(ctx); err != nil {
 		return nil, err
 	}
@@ -82,9 +77,6 @@ func (d *Deployment) Release(ctx context.Context, image string) (DeploymentResul
 		return nil, err
 	}
 	apply := func() error {
-		if err := d.pauseReview(ctx); err != nil {
-			return err
-		}
 		if err := d.pause(ctx); err != nil {
 			return err
 		}
@@ -124,7 +116,7 @@ func (d *Deployment) Release(ctx context.Context, image string) (DeploymentResul
 				return err
 			}
 		}
-		return d.restoreReview(ctx, review)
+		return nil
 	}
 	err = apply()
 	if err == nil {

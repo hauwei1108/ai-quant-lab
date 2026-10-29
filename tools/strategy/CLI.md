@@ -15,7 +15,6 @@ strategy list [--status <stage>]
 strategy show --id <strategy_id> --version <version>
 strategy evidence --id <strategy_id> --version <version>
 strategy evaluate --id <strategy_id> --version <version> --data <product> --config <file> --as-of <date> [--purpose research|paper|live] [--market-regime <artifact>] [--session-evidence <artifact>] [--dry-run]
-strategy shadow-fill --id <strategy_id> --version <version> --signal-artifact <workspace/signals/<date>/sig-*.json> --session-evidence <workspace/data/market/session-evidence/*.json>
 strategy transition --id <strategy_id> --version <version> --to backtested --evidence <run_id>
 strategy activate-experimental --id <strategy_id> --version <version> --qualification <qualification.yaml> [--dry-run]
 strategy admit-provisional --id <strategy_id> --version <version> --admission <workspace/validation/provisional-paper/...json> [--dry-run]
@@ -25,8 +24,6 @@ strategy record-validation --id <strategy_id> --version <version> --validation <
 ```
 
 `idea → backtested` 必須提供內容相符的 Backtest Run。
-
-`shadow-fill` 是影子帳本的唯讀成交模擬：讀一份既有的 `purpose=paper` Signal Artifact 與同日的營運 Session Evidence，把 Development 回測用的同一份成交程式（公股銀行／借券費率：`day_flat_fixed_stop_fill`；類股相對強弱：`_relative_minute_exit` 與開盤跳空濾網）套在近月分鐘 K 上，回傳 `fill.status` 為 `no_entry`、`filled`、`blocked`、`not_observed` 或 `not_supported`，以及進出價、出場原因與扣成本後的點數與元。Session Evidence 的 K 棒以起始分鐘標示，模擬前會平移成回測的結束分鐘標示（`label_convention: source_minute_end_label`）。它只委派 Backtest Runtime，不寫入策略狀態或 Signal Artifact，不選策略、不配置資金、不下單，也沒有 Risk、Broker 或 Live 權限。
 
 `admit-provisional` 只將既有 `ops provisional-paper assess` 的 pending 准入登記到同版 Library／state；重算既有政策並核對候選、Development 結果摘要（`development` 或 2026-10-22 前的 `aws_development`）、Signal 與安全契約的 SHA、策略身分及一口／4,000 元上限。只能從未啟用的 idea／backtested 進入 provisional_paper，同一 admission 冪等，不改寫既有實驗／Live 策略。這不是正式 Qualification，也不啟用 Paper timers、Risk、Broker 或 Live。
 

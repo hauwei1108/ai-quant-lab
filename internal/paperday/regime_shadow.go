@@ -238,12 +238,6 @@ func priorTradingDate(root string, tradingDate time.Time) (time.Time, error) {
 	return time.Time{}, os.ErrNotExist
 }
 
-// PriorTradingDate uses the versioned TAIFEX calendar rather than calendar-day
-// arithmetic. Read-only review callers can share the selector's date mapping.
-func PriorTradingDate(root string, tradingDate time.Time) (time.Time, error) {
-	return priorTradingDate(root, tradingDate)
-}
-
 func validRegimeShadowSpec(spec regimeShadowSpec) bool {
 	required := strings.Split(toolclient.TXRegimeShadowIndicators, ",")
 	return spec.ID == "tmf-daily-tx-source-two-dimensional" && spec.Version == RegimeSpecVersion && spec.Status == "paper_active" && spec.Market.Product == "TMF" && spec.Market.Session == "day" && spec.Market.SourceProduct == "TX" && spec.Purpose.ActiveSelectorEffect == "tx_derived_regime_gates_each_frozen_strategy_independently" && spec.Purpose.StrategyEligibilityEffect == "preserve_strategy_specific_hard_gates" && spec.Purpose.PaperEffect == "premarket_strategy_intents" && spec.Purpose.LiveEffect == "none" && spec.Active.Evaluator == "deterministic_runtime" && spec.Active.FinalDecider == "Runtime" && spec.Active.CompleteEvidenceConfidence == 0.80 && !spec.Active.ConfidenceIsProfit && spec.Active.HardGatesRequired && spec.Active.NoMatchResult == "cash" && spec.Active.MissingResult == "cash" && spec.Active.IntradaySwitch == "forbidden" && spec.Active.MaximumSwitches == 0 && spec.Dimensions.Direction.SMAWindow > 1 && spec.Dimensions.Direction.ReturnLookback > 0 && spec.Dimensions.Direction.Bull.Minimum > 0 && spec.Dimensions.Direction.Bear.Maximum < 0 && spec.Dimensions.Volatility.Window > 1 && spec.Dimensions.Volatility.ReferenceWindow > 1 && spec.Dimensions.Volatility.LowPercentile >= 0 && spec.Dimensions.Volatility.LowPercentile < spec.Dimensions.Volatility.HighPercentile && spec.Dimensions.Volatility.HighPercentile <= 1 && slices.Equal(spec.Integrity.RequiredIndicators, required) && spec.Integrity.MaximumSourceCalendarGap == 4 && spec.Shadow.Evaluator == "deterministic_runtime_recomputation" && spec.Shadow.ActiveSelectorEffect == "none" && !spec.Shadow.SelectionAuthority && !spec.Shadow.QualificationAuthority && !spec.Shadow.RiskAuthority && !spec.Shadow.BrokerAuthority

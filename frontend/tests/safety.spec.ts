@@ -81,10 +81,11 @@ test("completed cash stays flat and carries no invented trade", async ({ page })
   await expect(page.locator('[data-section="trade-detail"]')).toContainText("今日沒有交易，也沒有持倉");
   await expect(page.locator('[data-section="trades"]')).toContainText("今日沒有交易紀錄");
   await openOverviewTab(page, "覆盤");
-  const review = page.locator('[data-section="review"]');
-  await expect(review).toContainText("日盤");
-  await expect(review).toContainText("夜盤");
-  await expect(review).toContainText("空手");
+  const evidence = page.locator('[data-section="evidence"]');
+  await expect(evidence).toContainText("日盤");
+  await expect(evidence).toContainText("夜盤");
+  // The 07:45 daily review is retired; per-strategy results live on the strategies page.
+  await expect(page.locator('[data-section="review"]')).toHaveCount(0);
   await navLink(page, "交易紀錄").click();
   await expect(page.locator("#page-trades")).toContainText("完整 28 · 部分 1");
   await expect(page.locator("#page-trades tbody tr", { hasText: "2026/08/26" })).toHaveCount(0);
@@ -98,8 +99,8 @@ test("completed trade shows net PnL, supports navigation and trade details", asy
   await expect(page.locator('[data-section="pnl"]')).toContainText("成交與費稅報告");
   await expect(page.locator('[data-section="decision"]')).toContainText("Sideway");
   await openOverviewTab(page, "覆盤");
-  await expect(page.locator('[data-section="review"]')).toContainText("已平倉 +2,320 TWD");
-  await expect(page.locator('[data-section="review"]')).toContainText("條件已核對，暫無新疑點");
+  await expect(page.locator('[data-section="evidence"]')).toContainText("日盤");
+  await expect(page.locator('[data-section="review"]')).toHaveCount(0);
   await navLink(page, "交易紀錄").click();
   await expect(page.locator("#page-trades")).toContainText("完整 29 · 部分 1");
   // Newest first: today's winning round trip, selected and shown in the detail beside the list.

@@ -170,14 +170,10 @@ func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 			name := strings.TrimSuffix(unit, ".timer")
 			active, file, load := "inactive", "disabled", "loaded"
 			if strings.HasSuffix(unit, ".timer") {
-				if unit == repairReview {
-					if f.review {
-						active, file = "active", "enabled"
-					}
-				} else if p.timers[name] {
+				if p.timers[name] {
 					active, file = "active", "enabled"
 				}
-				if unit != repairReview && !recoveryExists(filepath.Join(p.d.systemd, unit)) {
+				if !recoveryExists(filepath.Join(p.d.systemd, unit)) {
 					load = "not-found"
 				}
 			} else if unit == "aiql-host-broker.service" {
@@ -190,11 +186,7 @@ func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 	if c.Name == "systemctl" && (c.Args[0] == "enable" || c.Args[0] == "disable") {
 		enable := c.Args[0] == "enable"
 		for i, unit := range c.Args[2:] {
-			if unit == repairReview {
-				f.review = enable
-			} else {
-				p.timers[strings.TrimSuffix(unit, ".timer")] = enable
-			}
+			p.timers[strings.TrimSuffix(unit, ".timer")] = enable
 			if enable && i == 0 {
 				if out, ok := p.hit("timer"); ok {
 					return out, true

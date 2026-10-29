@@ -110,7 +110,7 @@ window shown.
   is flagged by its class: unknown with its reason, in progress, before the
   ledger, or a proven day after the first unknown one); 風險 with the system-level
   limits only (contracts, daily loss, EOD flat, broker connection); 覆盤 with
-  the Paper day/night evidence and the daily review; 一般 with the mode,
+  the Paper day/night evidence; 一般 with the mode,
   strategy version, contract, Paper period and data sources, then the Runtime
   rows of `/api/status` (the newest command with its outcome and the host
   UNKNOWN, the Paper Release, the model ledger, the alerts) and one footnote that

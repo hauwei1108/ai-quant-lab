@@ -503,8 +503,6 @@ func (r *Reader) historicalDay(ctx context.Context, snapshot evidenceSnapshot, d
 		Timeline:     timeline,
 		System:       system,
 		Session:      session,
-		Review:       dailyReviewForDate(snapshot.source.records(), date),
-		LatestReview: latestDailyReview(snapshot.source.records()),
 	}, ctx.Err()
 }
 

@@ -21,7 +21,7 @@ var dashboardTokenPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,6
 // health endpoint, files, classified journal and schema probe) and the
 // diagnostics recorder. It only reads; a row whose source does not answer says
 // so for itself and never fails the status.
-var hostStatusUnits = []string{"aiql-daily-review.timer", "aiql-daily-review.service", dashboardUnit, "aiql-watchdog.timer", "aiql-watchdog.service", bootSecretsUnit, hostBrokerUnit}
+var hostStatusUnits = []string{dashboardUnit, "aiql-watchdog.timer", "aiql-watchdog.service", bootSecretsUnit, hostBrokerUnit}
 
 // dashboardSchemaProbe is the read-only SQLite probe the retired host ran in
 // the Paper container: table presence, journal mode and the WAL sidecars.

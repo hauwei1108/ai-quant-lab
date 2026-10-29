@@ -125,7 +125,7 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 		}
 		for index, candidate := range snapshot.Candidates {
 			dataAvailable := CandidateMarketDataAvailable(profiles[index], failed)
-			availabilityValid := candidate.Eligible && candidate.Reason == "" || !candidate.Eligible && (candidate.Reason == "paper_observation_missing" || candidate.Reason == "auto_suspended")
+			availabilityValid := candidate.Eligible && candidate.Reason == "" || !candidate.Eligible && candidate.Reason == "paper_observation_missing"
 			if !dataAvailable {
 				availabilityValid = !candidate.Eligible && candidate.Reason == "market_data_unavailable"
 			}
