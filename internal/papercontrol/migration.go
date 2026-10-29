@@ -45,10 +45,9 @@ func (d *Deployment) migrationRequest(value string) (migrationRequest, error) {
 		result.KeepPaused = match[2] == "paused-validation"
 		return result, nil
 	}
-	clock := now.Format("15:04")
-	if !(clock < "08:15" || clock > "13:59") {
-		return result, fail("paper_migration_window_invalid")
-	}
+	// No clock window: the Owner decided on 2026-10-29 that a daily migration
+	// may run at any time (workspace/decisions/2026-10-29-paper-migration-window-removed.md).
+	// Safety stays with the flat, no-order, no-Gate and no-pending checks.
 	return result, nil
 }
 func (d *Deployment) dailyMetadata(release string) (recoveryObject, error) {
