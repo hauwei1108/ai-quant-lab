@@ -34,9 +34,18 @@ Owner 親自放置 root 專用目錄 `/etc/aiql/secrets`（0700），每個檔 0
 
 ### Agent 指令單
 
-範本另有一份 SSM Command Document `ai-quant-lab-agent-paper-ops`。AWS 連接器以 IAM 使用者 `ai-quant-lab-codex-development` 登入（不用 root）；它的 permissions boundary（`deploy/aws-access/codex-development-access.yaml`，stack `ai-quant-lab-codex-development-access`，由 Owner 在主控台更新）只放行這份 Document＋這台主機的 `ssm:SendCommand`。換主機時，更新該 stack 的參數 `PaperHostInstanceId`。`action` 限 `status`、`recovery-status`、`timeline`、`verify-runtime`、`run-tool`、`deactivate`、`safe-close`、`heal`、`acknowledge-alerts`（只能帶單一告警檔名）、`prepare-daily`、`migrate-daily`、`release`、`update-selector`，`argument` 只接受 `[A-Za-z0-9_.:/=-]`；以 root 執行 `/usr/local/bin/aiql-agent-paper <action> [argument]`。同一邊界拒絕 Session Manager、EC2 Instance Connect、修改 Document 與 IAM 寫入。執行紀錄在 Systems Manager → Run Command。方案見 `workspace/plans/2026-10-28-agent-host-commands.md`。
+範本另有一份 SSM Command Document `ai-quant-lab-agent-paper-ops`。AWS 連接器以 IAM 使用者 `ai-quant-lab-codex-development` 登入（不用 root）；它的 permissions boundary（`deploy/aws-access/codex-development-access.yaml`，stack `ai-quant-lab-codex-development-access`，由 Owner 在主控台更新）只放行這份 Document＋這台主機的 `ssm:SendCommand`。換主機時，更新該 stack 的參數 `PaperHostInstanceId`。`action` 限 `status`、`recovery-status`、`timeline`、`verify-runtime`、`run-tool`、`deactivate`、`safe-close`、`heal`、`acknowledge-alerts`（只能帶單一告警檔名）、`prepare-daily`、`migrate-daily`、`release`、`update-selector`、`review-enable`、`resume-strategy <策略>/<版本>`，以 root 執行 `/usr/local/bin/aiql-agent-paper`；另有 `build-release`、`install-control`、`upgrade-paired`、`upgrade-paired-recover` 交給隨控制包安裝的 `/usr/local/bin/aiql-agent-deploy`（見下）。`argument` 只接受 `[A-Za-z0-9_.:/=-]`。同一邊界拒絕 Session Manager、EC2 Instance Connect、修改 Document 與 IAM 寫入。執行紀錄在 Systems Manager → Run Command。方案見 `workspace/plans/2026-10-28-agent-host-commands.md`。
 
 Agent 的呼叫方式（連接器 `run_script`）：`ssm` `SendCommand`，`DocumentName=ai-quant-lab-agent-paper-ops`、`InstanceIds=[<InstanceId>]`、`Parameters={"action":[…],"argument":[…]}`；再以 `GetCommandInvocation` 讀 `Status` 與 `StandardOutputContent`（上限約 24,000 字元，結果 JSON 在最後一行）。同一時間只送一個指令，另一個工作串正在主機操作時先協調。`prepare-daily`、`migrate-daily`、`release`、`update-selector` 仍要先有 Owner 對該次換版的核准；Agent 只是代替 Owner 在主機執行。`deactivate` 留下的 Recovery Gate 只由 Owner 以 `complete-recovery` 清除。
+
+`aiql-agent-deploy`（`deploy/host/aiql-agent-deploy`）取代上面「發布」與「更新 Host 控制包」中 Owner 手動的 clone、建置、解包與寫設定檔：
+
+- `build-release <40 字元 commit>`：`/opt/ai-quant-lab` 先 `git fetch`，commit 不在 `origin/main` 上就拒絕；平日 08:00–13:59（台北）拒絕。在 `/opt/aiql-paper-build-<sha12>` 建 worktree，跑 `build-runtime-image.sh` 與 `build-host-control.py`，控制包解到 `/opt/aiql-host-control-<sha8>`，`host-control.conf` 由主機現有的 `/etc/aiql/host-control.conf` 只換 `CONTROL_BUNDLE_SHA256`。結果（`image_id`、`source_sha`、`bundle_sha256`）存在 build 目錄的 `agent-build.json`，同一 commit 再送只回傳既有結果。不改變 Paper。
+- `install-control <bundle sha256>`：核對壓縮檔與設定檔的 sha256 後執行 `install-control host-control.conf`。
+- `upgrade-paired <before release>/<before context sha256>/<before program sha256>/<before image>/<target release>/<target image>/<bundle sha256>`：以該控制包 build 目錄的 `paper-upgrade-request.py` 在 `/var/lib/aiql-host/agent-requests/` 寫請求檔（stderr 印出 `request_file=`），再執行成對升級。
+- `upgrade-paired-recover <bundle sha256>/<request_file>`：終態不明時以同一份請求 `recover`，不產生新請求。
+
+第一次要由 Owner 照「更新 Host 控制包」親自安裝含 `aiql-agent-deploy` 的控制包；之後都由 Agent 經指令單完成。`install-control`、`upgrade-paired` 與 `resume-strategy` 都要先有 Owner 在對話中對該次動作的核准。
 
 ### 建立
 
