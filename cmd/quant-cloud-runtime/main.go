@@ -21,7 +21,6 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/cloudruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
-	"github.com/hauwei1108/ai-quant-lab/internal/papercontract"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
@@ -71,7 +70,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			"plan": true, "propose": true, "capture-input": true, "validate-input": true,
 			"validate-proposal": true, "accept-decision": true, "notification": true,
 			"selection-source": true, "restore-decision": true, "market-roots": true, "accept-selection": true, "ensure-decision": true,
-			"roster-preview": true, "roster-check": true, "rehearse-selection": true, "rehearse-active-selection": true, "rehearse-offsession-selection": true, "regime-shadow": true,
+			"roster-preview": true, "roster-check": true, "rehearse-selection": true, "rehearse-active-selection": true, "rehearse-offsession-selection": true,
 			"status": true, "timeline": true, "trade-report": true, "replay-entry": true, "rehearse-control": true, "activate": true, "session": true, "eod-safety": true,
 		}
 		dispatchCommand = arguments[1]
@@ -104,14 +103,12 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	repositoryRoot := flags.String("repository-root", "", "repository root for immutable bindings")
 	decisionPath := flags.String("decision", "", "Agent Paper decision JSON")
 	proposalPath := flags.String("proposal", "", "daily manual/AI selection proposal JSON")
-	premarketDecisionPath := flags.String("premarket-decision", "", "same-day premarket Agent Paper decision JSON")
 	inputSnapshotPath := flags.String("input-snapshot", "", "sanitized Agent Paper input snapshot JSON")
 	requireRuntimeImage := flags.Bool("require-runtime-image", false, "require the running Runtime image to match the input snapshot")
 	failureTriggered := flags.Bool("failure-triggered", false, "run risk-reducing safety after a failed Paper session")
 	taskContextPath := flags.String("task-context", "", "active Agent Paper Runtime Context JSON")
 	installContextPath := flags.String("install-context", "", "canonical installed Agent Paper Runtime Context JSON")
 	intradayDecisionPath := flags.String("intraday-decision", "", "same-day intraday Agent decision JSON")
-	intradayInputSnapshotPath := flags.String("intraday-input-snapshot", "", "same-day intraday Agent input snapshot JSON")
 	phaseValue := flags.String("phase", "", "Agent Paper phase")
 	outputPath := flags.String("output", "", "immutable output path")
 	marketBundleSHA := flags.String("market-bundle-sha256", "", "sanitized market bundle SHA-256")
@@ -219,84 +216,6 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			return 1
 		}
 		return encode(stdout, stderr, result)
-
-	case "regime-shadow":
-		if *repositoryRoot == "" || *tradingDateValue == "" || *environment != cloudruntime.EnvironmentDevelopment && *environment != cloudruntime.EnvironmentPaper || *environment == cloudruntime.EnvironmentPaper && *dbPath == "" {
-			fmt.Fprintln(stderr, "Regime shadow rehearsal configuration is incomplete")
-			return 2
-		}
-		var activeRegime *papercontract.MarketRegime
-		var proposalBytes []byte
-		if *proposalPath != "" {
-			proposal, raw, err := agentpaper.LoadDailyProposal(*proposalPath)
-			if err != nil || proposal.TradingDate != *tradingDateValue || proposal.Phase != agentpaper.PhasePremarket {
-				fmt.Fprintln(stderr, "Regime shadow proposal is invalid")
-				return 2
-			}
-			activeRegime, proposalBytes = proposal.Regime, raw
-		}
-		var shadow paperday.RegimeShadowObservation
-		canonicalReplay := false
-		if *environment == cloudruntime.EnvironmentPaper {
-			store, openErr := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: *dbPath})
-			if openErr != nil {
-				fmt.Fprintln(stderr, "Regime shadow canonical SQLite is unavailable")
-				return 1
-			}
-			if *proposalPath == "" {
-				accepted, found, readErr := store.AcceptedDailyDecision(ctx, *tradingDateValue, agentpaper.PhasePremarket)
-				var proposal agentpaper.DailyProposal
-				decoder := json.NewDecoder(bytes.NewReader(accepted.ProposalBytes))
-				decoder.DisallowUnknownFields()
-				var trailing any
-				if readErr != nil || !found || len(accepted.ProposalBytes) == 0 || len(accepted.ProposalBytes) > 32*1024 || decoder.Decode(&proposal) != nil || decoder.Decode(&trailing) != io.EOF || proposal.SchemaVersion != 1 || proposal.TradingDate != *tradingDateValue || proposal.Phase != agentpaper.PhasePremarket {
-					_ = store.Close()
-					fmt.Fprintln(stderr, "Regime shadow accepted premarket proposal is unavailable or invalid")
-					return 1
-				}
-				// Keep the canonical bytes; re-encoding would change the proposal
-				// hash used by DailyRegimeShadow/RecordDailyRegimeShadow.
-				activeRegime, proposalBytes = proposal.Regime, accepted.ProposalBytes
-			}
-			canonicalObservation, found, readErr := store.DailyRegimeShadow(ctx, *tradingDateValue, proposalBytes)
-			openErr = readErr
-			canonicalReplay = found
-			if openErr == nil && canonicalReplay {
-				canonicalBytes, marshalErr := json.Marshal(canonicalObservation)
-				if marshalErr != nil || json.Unmarshal(canonicalBytes, &shadow) != nil {
-					openErr = opsruntime.ErrConflict
-				}
-			}
-			if openErr == nil && !canonicalReplay {
-				shadowContext, cancelShadow := context.WithTimeout(ctx, 15*time.Second)
-				shadow = paperday.ObserveRegimeShadow(shadowContext, *repositoryRoot, *tradingDateValue, activeRegime, nil)
-				cancelShadow()
-				observationBytes, marshalErr := json.Marshal(shadow)
-				if marshalErr != nil {
-					_ = store.Close()
-					fmt.Fprintln(stderr, "Regime shadow could not be encoded")
-					return 1
-				}
-				canonicalReplay, openErr = store.RecordDailyRegimeShadow(ctx, *tradingDateValue, proposalBytes, observationBytes, runtimeNow())
-			}
-			_ = store.Close()
-			if openErr != nil {
-				fmt.Fprintln(stderr, "Regime shadow was not bound to the accepted premarket proposal")
-				return 1
-			}
-			status := "skipped"
-			if shadow.Status == "observed" {
-				status = "succeeded"
-			}
-			details := shadow.Details()
-			details["canonical_replay"] = canonicalReplay
-			operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: *tradingDateValue, CycleID: "agent-paper-" + strings.ReplaceAll(*tradingDateValue, "-", ""), Component: "market", Stage: "market.regime-shadow", Status: status, OccurredAt: runtimeNow().In(paperday.Taipei()), Details: details})
-		} else {
-			shadowContext, cancelShadow := context.WithTimeout(ctx, 15*time.Second)
-			shadow = paperday.ObserveRegimeShadow(shadowContext, *repositoryRoot, *tradingDateValue, activeRegime, nil)
-			cancelShadow()
-		}
-		return encode(stdout, stderr, map[string]any{"status": shadow.Status, "observation": shadow, "canonical_replay": canonicalReplay, "transaction_authority": false, "live_effect": "none"})
 
 	case "exchange-date":
 		if command != "paper-portfolio" || *repositoryRoot == "" || *portfolioSession == "" {
@@ -429,7 +348,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			fmt.Fprintln(stderr, "isolated active daily selection rehearsal configuration is incomplete")
 			return 2
 		}
-		result, err := rehearseActiveDailySelectionWithState(ctx, *repositoryRoot, *dbPath, *taskContextPath, *inputSnapshotPath, *proposalPath, *outputPath, *premarketDecisionPath)
+		result, err := rehearseActiveDailySelection(ctx, *repositoryRoot, *dbPath, *taskContextPath, *inputSnapshotPath, *proposalPath)
 		if err != nil {
 			fmt.Fprintln(stderr, "active daily selection rehearsal failed:", err)
 			return 1
@@ -509,26 +428,6 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 				for _, root := range snapshot.MarketRoots {
 					available = append(available, root.Path)
 				}
-			} else if agentpaper.Phase(*phaseValue) == agentpaper.PhaseIntraday {
-				if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || !execution.IsDailySelection() {
-					fmt.Fprintln(stderr, "canonical intraday input source is required")
-					return 2
-				}
-				store, openErr := opsruntime.OpenReadOnly(ctx, *dbPath)
-				if openErr != nil {
-					fmt.Fprintln(stderr, "canonical intraday input source is unavailable")
-					return 1
-				}
-				defer store.Close()
-				snapshot, loadErr := agentpaperexecution.AcceptedPremarketInput(ctx, store, agentpaperexecution.AgentInputConfig{PremarketDecision: *decisionPath, RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST")}, runtimeNow().In(paperday.Taipei()).Format(time.DateOnly), contextSHA)
-				if loadErr != nil || snapshot.OperationalReleaseID != execution.ReleaseID() || agentpaper.ValidateInputSnapshotForContext(*repositoryRoot, snapshot, execution, snapshot.IssuedAt) != nil {
-					fmt.Fprintln(stderr, "canonical premarket data binding is invalid")
-					return 1
-				}
-				available = []string{}
-				for _, root := range snapshot.MarketRoots {
-					available = append(available, root.Path)
-				}
 			}
 			return encode(stdout, stderr, map[string]any{"market_roots": execution.MarketEvidenceRoots(), "available_market_roots": available, "daily_selection": execution.IsDailySelection()})
 		}
@@ -554,7 +453,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			return 1
 		}
 		defer store.Close()
-		replayed, sourceErr := store.RequestDailySelection(ctx, execution.ReleaseID(), *tradingDateValue, agentpaper.DailySelectionSource{Mode: *selectionMode, StrategyID: *selectionStrategy, StrategyVersion: *selectionVersion}, execution.DailyStrategies(), runtimeNow())
+		replayed, sourceErr := store.RequestDailySelection(ctx, execution.ReleaseID(), *tradingDateValue, agentpaper.DailySelectionSource{Mode: *selectionMode, StrategyID: *selectionStrategy, StrategyVersion: *selectionVersion}, runtimeNow())
 		if sourceErr != nil {
 			fmt.Fprintln(stderr, "daily selection source rejected:", sourceErr)
 			return 1
@@ -591,8 +490,8 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 				state = "open"
 			}
 			return encode(stdout, stderr, map[string]any{"status": "planned", "trading_date": now.Format(time.DateOnly), "market": state, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
-		case "premarket", "intraday", "session", "eod-safety", "failure-safety":
-			action := map[string]paperday.Action{"premarket": paperday.ActionPremarketDecision, "intraday": paperday.ActionIntradayDecision, "session": paperday.ActionSession, "eod-safety": paperday.ActionEODSafety, "failure-safety": paperday.ActionFailureSafety}[*phaseValue]
+		case "signal", "session", "eod-safety", "failure-safety":
+			action := map[string]paperday.Action{"signal": paperday.ActionSignal, "session": paperday.ActionSession, "eod-safety": paperday.ActionEODSafety, "failure-safety": paperday.ActionFailureSafety}[*phaseValue]
 			directive, resolveErr := plan.Resolve(action, runtimeNow())
 			if resolveErr != nil {
 				fmt.Fprintln(stderr, "Paper day action is outside its approved window")
@@ -609,7 +508,6 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			TaskContextPath:    *taskContextPath,
 			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"),
 			InputPath:          *inputSnapshotPath,
-			PremarketPath:      *decisionPath,
 			OutputPath:         *outputPath,
 			Phase:              agentpaper.Phase(*phaseValue),
 			Mode:               paperday.ProposalMode(*proposalMode),
@@ -633,7 +531,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 		snapshot, snapshotSHA, err := agentpaperexecution.CaptureAgentPaperInput(ctx, agentpaperexecution.AgentInputConfig{
 			RepositoryRoot: *repositoryRoot, WorkspaceRoot: filepath.Join(*repositoryRoot, "workspace"), TaskContextPath: *taskContextPath,
-			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), Phase: agentpaper.Phase(*phaseValue), PremarketDecision: *decisionPath, MarketBundleSHA256: *marketBundleSHA, Output: *outputPath, PreserveBrokerContext: *preserveBrokerContext, Now: runtimeNow, OperationLog: operationRecorder,
+			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), Phase: agentpaper.Phase(*phaseValue), MarketBundleSHA256: *marketBundleSHA, Output: *outputPath, PreserveBrokerContext: *preserveBrokerContext, Now: runtimeNow, OperationLog: operationRecorder,
 			DBPath: *dbPath, CashOnlyReason: *cashOnlyReason, FailedMarketRoots: failedRoots,
 		})
 		if err != nil {
@@ -691,7 +589,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			fmt.Fprintln(stderr, "canonical Paper environment is required")
 			return 2
 		}
-		receipt, replayed, err := acceptDailySelection(ctx, *repositoryRoot, *dbPath, *taskContextPath, *inputSnapshotPath, *proposalPath, *premarketDecisionPath, runtimeNow, nil)
+		receipt, replayed, err := acceptDailySelection(ctx, *repositoryRoot, *dbPath, *taskContextPath, *inputSnapshotPath, *proposalPath, runtimeNow, nil)
 		if err != nil {
 			fmt.Fprintln(stderr, "daily selection rejected:", err)
 			return 1
@@ -767,7 +665,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			fmt.Fprintln(stderr, "Paper day decision handoff is unavailable")
 			return 1
 		}
-		receipt, err := handoff.Accept(*inputSnapshotPath, *decisionPath, *taskContextPath, *premarketDecisionPath)
+		receipt, err := handoff.Accept(*inputSnapshotPath, *decisionPath, *taskContextPath)
 		if err != nil {
 			fmt.Fprintln(stderr, "Paper day decision failed closed:", err)
 			return 1
@@ -786,7 +684,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 		return encode(stdout, stderr, result)
 	case "notification":
-		components := map[string]bool{"premarket": true, "intraday": true, "session": true, "eod": true, "market-closed": true, "review": true}
+		components := map[string]bool{"premarket": true, "session": true, "eod": true, "market-closed": true, "review": true}
 		statuses := map[string]bool{"ready": true, "runtime": true, "fallback": true, "safe": true, "failed": true, "closed": true, "attention": true}
 		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || !components[*notificationComponent] || !statuses[*notificationStatus] || *notificationOperation != "check" && *notificationOperation != "mark" {
 			fmt.Fprintln(stderr, "Paper day notification configuration is invalid")
@@ -959,39 +857,6 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			return 1
 		}
 		return encode(stdout, stderr, replayResult)
-	case "session":
-		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *repositoryRoot == "" || *decisionPath == "" || *inputSnapshotPath == "" || *intradayDecisionPath == "" || *intradayInputSnapshotPath == "" || *taskContextPath == "" {
-			fmt.Fprintln(stderr, "Agent Paper session configuration is incomplete")
-			return 2
-		}
-		now := runtimeNow().In(time.FixedZone("Asia/Taipei", 8*60*60))
-		calendar, err := tradingcalendar.Load(filepath.Join(*repositoryRoot, "rules", "calendars", "taifex-"+now.Format("2006")+".json"))
-		if err != nil {
-			fmt.Fprintln(stderr, "Agent Paper calendar is unavailable")
-			return 1
-		}
-		tradable, err := calendar.IsTradingDate(now)
-		if err != nil || !tradable {
-			fmt.Fprintln(stderr, "Agent Paper entry window is unavailable")
-			return 1
-		}
-		tradingDates, err := recentTradingDates(calendar, now, 3)
-		if err != nil {
-			fmt.Fprintln(stderr, "Agent Paper trading-date sequence is unavailable")
-			return 1
-		}
-		result, err := agentpaperexecution.RunAgentSession(ctx, agentpaperexecution.AgentSessionConfig{
-			RepositoryRoot: *repositoryRoot, WorkspaceRoot: filepath.Join(*repositoryRoot, "workspace"), DBPath: *dbPath,
-			TaskContextPath: *taskContextPath, PremarketDecision: *decisionPath, PremarketInputSnapshot: *inputSnapshotPath,
-			IntradayDecision: *intradayDecisionPath, IntradayInputSnapshot: *intradayInputSnapshotPath,
-			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), TradingDates: tradingDates, OperationLog: operationRecorder, OperationMode: "paper", Now: runtimeNow,
-		})
-		if err != nil {
-			fmt.Fprintln(stderr, "Agent Paper session failed closed:", err)
-			_ = encode(stdout, stderr, result)
-			return 1
-		}
-		return encode(stdout, stderr, result)
 	case "eod-safety":
 		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *repositoryRoot == "" || *decisionPath == "" || *taskContextPath == "" {
 			fmt.Fprintln(stderr, "Agent Paper end-of-day safety configuration is incomplete")
@@ -1063,26 +928,6 @@ func installAgentPaperContext(source, target string) error {
 		return err
 	}
 	return nil
-}
-
-func recentTradingDates(calendar tradingcalendar.Calendar, now time.Time, count int) ([]string, error) {
-	result := []string{}
-	for day, attempts := now, 0; len(result) < count && attempts < 31; day, attempts = day.AddDate(0, 0, -1), attempts+1 {
-		trading, err := calendar.IsTradingDate(day)
-		if err != nil {
-			return nil, err
-		}
-		if trading {
-			result = append(result, day.Format(time.DateOnly))
-		}
-	}
-	if len(result) != count {
-		return nil, fmt.Errorf("insufficient official trading dates")
-	}
-	for left, right := 0, len(result)-1; left < right; left, right = left+1, right-1 {
-		result[left], result[right] = result[right], result[left]
-	}
-	return result, nil
 }
 
 func operationResultDetails(exitCode int, failure error) map[string]any {

@@ -87,19 +87,6 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	if !contextValue.IsDailySelection() && len(config.FailedMarketRoots) != 0 {
 		return agentpaper.InputSnapshot{}, "", ErrInvalidRequest
 	}
-	if contextValue.IsDailySelection() && config.Phase == agentpaper.PhaseIntraday {
-		stage = "premarket_load"
-		premarket, loadErr := agentpaper.LoadDecision(config.PremarketDecision)
-		if loadErr != nil {
-			return agentpaper.InputSnapshot{}, "", loadErr
-		}
-		stage = "premarket_validate"
-		// The daily premarket Decision names one leg per strategy, so the
-		// intraday read stays bound to the shared daily Context.
-		if err = contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, premarket.IssuedAt); err != nil {
-			return agentpaper.InputSnapshot{}, "", err
-		}
-	}
 	cycleID := "agent-paper-" + now.Format("20060102")
 	stage = "broker_context"
 	readOnly := contextValue.IsDailySelection()
@@ -131,20 +118,6 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 			return agentpaper.InputSnapshot{}, "", err
 		}
 		defer store.Close()
-		if config.Phase == agentpaper.PhaseIntraday {
-			if len(config.FailedMarketRoots) != 0 {
-				return agentpaper.InputSnapshot{}, "", ErrInvalidRequest
-			}
-			var original agentpaper.InputSnapshot
-			original, err = AcceptedPremarketInput(ctx, store, config, now.Format(time.DateOnly), contextSHA)
-			if err != nil {
-				return agentpaper.InputSnapshot{}, "", err
-			}
-			failedRoots = append([]string(nil), original.FailedMarketRoots...)
-			if original.CashOnlyReason == "market_data_unavailable" && len(failedRoots) == 0 {
-				failedRoots = contextValue.MarketEvidenceRoots()
-			}
-		}
 	}
 	failed, err := agentpaper.FailedMarketRootSet(contextValue.MarketEvidenceRoots(), failedRoots)
 	if err != nil {
@@ -215,7 +188,7 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 			if !agentpaper.CandidateMarketDataAvailable(profile, failed) {
 				candidate.Eligible, candidate.Reason = false, "market_data_unavailable"
 			}
-			if candidate.Eligible && (snapshot.Selection.Mode == "ai" || snapshot.Selection.StrategyID == profile.Strategy.ID && snapshot.Selection.StrategyVersion == profile.Strategy.Version) {
+			if candidate.Eligible {
 				eligible++
 			}
 			snapshot.Candidates = append(snapshot.Candidates, candidate)
@@ -224,9 +197,6 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 			cashReason = "no_proven_strategy"
 			if len(failedRoots) > 0 {
 				cashReason = "market_data_unavailable"
-			}
-			if snapshot.Selection.Mode == "manual" {
-				cashReason = "manual_strategy_unavailable"
 			}
 		}
 		if config.Phase == agentpaper.PhasePremarket {
@@ -237,26 +207,7 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 			snapshot.NewRiskPermitted = cashReason == "" && position.Position == 0
 		}
 	}
-	if config.Phase == agentpaper.PhaseIntraday {
-		stage = "intraday_quote"
-		snapshot.ExpiresAt = now.Add(10 * time.Minute)
-		snapshot.IntradayQuote, err = broker.IntradayQuote(ctx)
-		if err != nil {
-			return agentpaper.InputSnapshot{}, "", err
-		}
-		stage = "premarket_binding"
-		premarket, loadErr := agentpaper.LoadDecision(config.PremarketDecision)
-		if loadErr != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != snapshot.TradingDate || contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, premarket.IssuedAt) != nil {
-			return agentpaper.InputSnapshot{}, "", fmt.Errorf("valid same-day premarket decision required")
-		}
-		if contextValue.IsDailySelection() {
-			snapshot.Strategy = premarket.Strategy
-		}
-		snapshot.PremarketDecisionSHA256, err = fileSHA(config.PremarketDecision)
-		if err != nil {
-			return agentpaper.InputSnapshot{}, "", err
-		}
-	} else if config.Phase != agentpaper.PhasePremarket {
+	if config.Phase != agentpaper.PhasePremarket {
 		return agentpaper.InputSnapshot{}, "", ErrInvalidRequest
 	}
 	// The Broker snapshot is captured after the input issuance timestamp. Use a
@@ -278,30 +229,6 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	}
 	value := sha256.Sum256(raw)
 	return snapshot, hex.EncodeToString(value[:]), nil
-}
-
-// AcceptedPremarketInput reads only the immutable accepted bytes. The original
-// timestamp is evidence of that capture, never a fresh trading authorization.
-func AcceptedPremarketInput(ctx context.Context, store *opsruntime.Store, config AgentInputConfig, day, contextSHA string) (agentpaper.InputSnapshot, error) {
-	accepted, found, err := store.AcceptedDailyDecision(ctx, day, agentpaper.PhasePremarket)
-	if err != nil || !found {
-		return agentpaper.InputSnapshot{}, fmt.Errorf("canonical premarket input required")
-	}
-	decision, err := agentpaper.LoadDecision(config.PremarketDecision)
-	if err != nil {
-		return agentpaper.InputSnapshot{}, err
-	}
-	inputHash := sha256.Sum256(accepted.InputBytes)
-	decisionHash := sha256.Sum256(accepted.DecisionBytes)
-	actualDecisionHash, err := fileSHA(config.PremarketDecision)
-	var original agentpaper.InputSnapshot
-	if err != nil || actualDecisionHash != hex.EncodeToString(decisionHash[:]) ||
-		decision.Binding.InputSnapshotSHA256 != hex.EncodeToString(inputHash[:]) || json.Unmarshal(accepted.InputBytes, &original) != nil ||
-		original.SchemaVersion != 3 || original.Phase != agentpaper.PhasePremarket || original.TradingDate != day ||
-		original.TaskContextSHA256 != contextSHA || original.ExactImageDigest != config.RunningImageDigest {
-		return agentpaper.InputSnapshot{}, fmt.Errorf("canonical premarket input binding differs")
-	}
-	return original, nil
 }
 
 func agentInputStrategy(root string, contextValue agentpaper.ExecutionContext) (agentpaper.StrategyBinding, error) {

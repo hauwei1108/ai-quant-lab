@@ -36,9 +36,9 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(0) {
 			return c.Tick(ctx)
 		}
-	case "decide-premarket", "decide-intraday":
+	case "decide-signal":
 		if count(0) {
-			return c.Decide(ctx, strings.TrimPrefix(action, "decide-"))
+			return c.Decide(ctx, "premarket")
 		}
 	case "cleanup-worker":
 		if count(1) {
@@ -158,10 +158,6 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 				return d.Migrate(ctx, values[0])
 			}
 		}
-	case "regime-shadow":
-		if count(0) {
-			return c.dayObject(ctx, "regime-shadow", "--trading-date", c.now().Format(time.DateOnly))
-		}
 	case "timeline":
 		if count(1) {
 			return c.timeline(ctx, values[0])
@@ -201,7 +197,7 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 			return c.outcome(action, "completed", "", Binding{}), err
 		}
 	case "prepare-input":
-		if count(1) && (values[0] == "premarket" || values[0] == "intraday") {
+		if count(1) && values[0] == "premarket" {
 			_, err := c.capability(ctx, "prepare-input", 4*time.Minute, values[0], "/var/lib/aiql/agent-paper-runtime-context.json", filepath.Join(c.cfg.Root, "paper/workspace/automation/agent-paper-inbox"))
 			return c.outcome(action, "completed", "", Binding{}), err
 		}
@@ -210,7 +206,7 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 			return c.Notify(ctx, values[0], values[1])
 		}
 	case "alert":
-		if count(1) && recoveryHas([]string{"premarket", "intraday", "session", "eod", "review"}, values[0]) {
+		if count(1) && recoveryHas([]string{"premarket", "session", "eod", "review"}, values[0]) {
 			return c.Alert(ctx, values[0])
 		}
 	case "heal":

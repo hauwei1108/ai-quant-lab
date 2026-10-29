@@ -15,7 +15,7 @@ func TestPortfolioScheduleNeverReplaysAnExpiredEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ at, kind, session, day string }{
-		{"2026-10-16T08:15:00+08:00", "premarket-decision", "day", "2026-10-16"},
+		{"2026-10-16T08:15:00+08:00", "signal", "day", "2026-10-16"},
 		{"2026-10-16T08:47:00+08:00", "open", "day", "2026-10-16"},
 		{"2026-10-16T08:48:00+08:00", "poll-risk", "day", "2026-10-16"},
 		{"2026-10-16T12:38:00+08:00", "poll-risk", "day", "2026-10-16"},
@@ -70,10 +70,17 @@ func TestPortfolioDecisionWorkDoesNotOwnTheRiskWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	at, _ := time.Parse(time.RFC3339, "2026-10-16T11:00:00+08:00")
+	at, _ := time.Parse(time.RFC3339, "2026-10-16T08:15:00+08:00")
 	work, err := p.PortfolioWork(calendar, at)
-	if err != nil || len(work) != 2 || work[0].Kind != "intraday-decision" || !work[0].Independent || work[1].Kind != "poll-risk" {
-		t.Fatalf("decision must be independently dispatched: %+v %v", work, err)
+	if err != nil || len(work) != 1 || work[0].Kind != string(ActionSignal) || !work[0].Independent {
+		t.Fatalf("signal must be independently dispatched: %+v %v", work, err)
+	}
+	// The retired 11:00 intraday step dispatches nothing; only the Risk
+	// worker runs mid-session.
+	at, _ = time.Parse(time.RFC3339, "2026-10-16T11:00:00+08:00")
+	work, err = p.PortfolioWork(calendar, at)
+	if err != nil || len(work) != 1 || work[0].Kind != "poll-risk" {
+		t.Fatalf("11:00 must dispatch only the Risk worker: %+v %v", work, err)
 	}
 	timers, err := p.PortfolioTimers()
 	if err != nil || len(timers) != 1 || timers[0].Persistent || timers[0].Unit != "aiql-portfolio-paper-tick" {

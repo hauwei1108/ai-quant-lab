@@ -20,7 +20,7 @@ func (c *Controller) Alert(ctx context.Context, component string) (Outcome, erro
 // answers, a receipt in Runtime SQLite that keeps the same alert from being
 // recorded twice on one trading day. There is no outbound delivery.
 func (c *Controller) Notify(ctx context.Context, component, status string) (Outcome, error) {
-	if !recoveryHas([]string{"premarket", "intraday", "session", "eod", "review", "market-closed"}, component) || !recoveryHas([]string{"ready", "runtime", "fallback", "safe", "closed", "attention", "failed"}, status) {
+	if !recoveryHas([]string{"premarket", "session", "eod", "review", "market-closed"}, component) || !recoveryHas([]string{"ready", "runtime", "fallback", "safe", "closed", "attention", "failed"}, status) {
 		return Outcome{}, fail("notification_component_invalid")
 	}
 	out := c.outcome("alert", "recorded", "", Binding{})
@@ -124,7 +124,7 @@ func (c *Controller) dispatchNotification(component, status string) {
 	if component == "portfolio-safety" {
 		component = "eod"
 	}
-	if !recoveryHas([]string{"premarket", "intraday", "session", "eod", "review", "market-closed"}, component) {
+	if !recoveryHas([]string{"premarket", "session", "eod", "review", "market-closed"}, component) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
@@ -133,7 +133,7 @@ func (c *Controller) dispatchNotification(component, status string) {
 }
 
 func notificationForResult(action string, value any, resultErr error) (string, string) {
-	component := map[string]string{"decide-premarket": "premarket", "decide-intraday": "intraday", "portfolio-tick": "session", "portfolio-safety": "eod"}[action]
+	component := map[string]string{"decide-signal": "premarket", "portfolio-tick": "session", "portfolio-safety": "eod"}[action]
 	if component == "" {
 		return "", ""
 	}

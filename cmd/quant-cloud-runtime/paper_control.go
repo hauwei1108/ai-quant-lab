@@ -159,7 +159,7 @@ func runPaperControl(arguments []string, stdin io.Reader, stdout, stderr io.Writ
 	flags.StringVar(&f.expected.ImageDigest, "image-digest", "", "")
 	flags.BoolVar(&f.input, "input-stdin", false, "")
 	environment := flags.String("environment", "paper", "")
-	if flags.Parse(arguments[1:]) != nil || flags.NArg() != 0 || *environment != "paper" || f.session != "day" && f.session != "night" || f.phase != "" && f.phase != "premarket" && f.phase != "intraday" {
+	if flags.Parse(arguments[1:]) != nil || flags.NArg() != 0 || *environment != "paper" || f.session != "day" && f.session != "night" || f.phase != "" && f.phase != "premarket" {
 		return fail("invalid_flags", 2)
 	}
 	if f.day != "" {
@@ -274,13 +274,10 @@ func runPaperControl(arguments []string, stdin io.Reader, stdout, stderr io.Writ
 		if workerRuntimeBinding(input) != bound.metadata || input.TradingDate != now.Format(time.DateOnly) || input.StartedAt.After(now.Add(2*time.Second)) || now.Sub(input.StartedAt) > 30*time.Second || f.day != "" && f.day != input.TradingDate || f.phase != "" && f.phase != input.Phase || f.invocation != "" && f.invocation != input.InvocationID {
 			return fail("worker_start_binding_invalid", 1)
 		}
-		action := paperday.ActionPremarketDecision
-		if input.Phase == "intraday" {
-			action = paperday.ActionIntradayDecision
-		} else if input.Phase != "premarket" {
+		if input.Phase != "premarket" {
 			return fail("worker_phase_invalid", 2)
 		}
-		directive, err := bound.plan.Resolve(action, now)
+		directive, err := bound.plan.Resolve(paperday.ActionSignal, now)
 		if err != nil || !input.ScheduledAt.Equal(directive.DueAt) || !input.DeadlineAt.Equal(directive.DeadlineAt) {
 			return fail("worker_not_due", 1)
 		}

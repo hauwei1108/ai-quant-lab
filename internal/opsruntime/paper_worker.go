@@ -34,7 +34,7 @@ type PaperWorkerReceipt struct {
 }
 
 func workerKey(release, day, phase string) (string, error) {
-	if !validIdentifier(release) || !validReviewDate(day) || phase != "premarket" && phase != "intraday" {
+	if !validIdentifier(release) || !validReviewDate(day) || phase != "premarket" {
 		return "", ErrConflict
 	}
 	return "paper-decision-worker:" + release + ":" + day + ":" + phase, nil

@@ -57,7 +57,7 @@ func TestHostLifecycleChild(t *testing.T) {
 		t.Fatal("missing private action")
 	}
 	if args[0] == "render-units" {
-		daily, e1 := os.ReadFile(filepath.Join(p.Source, "workspace/automation/definitions/paper-day-plan-3.0.0.yaml"))
+		daily, e1 := os.ReadFile(filepath.Join(p.Source, "workspace/automation/definitions/paper-day-plan-4.0.0.yaml"))
 		if e1 != nil {
 			t.Fatal("missing canonical Plan")
 		}

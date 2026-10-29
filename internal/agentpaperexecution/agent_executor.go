@@ -395,29 +395,6 @@ func (e *AgentExecutor) exitClientOrderID(ctx context.Context) (string, error) {
 	}
 }
 
-func (e *AgentExecutor) HasPosition(ctx context.Context) (bool, error) {
-	if e == nil {
-		return false, ErrInvalidRequest
-	}
-	if err := e.refreshPending(ctx); err != nil {
-		return false, err
-	}
-	e.record("broker.position_poll", "started", "", nil)
-	snapshot, err := readSnapshot(ctx, func(readCtx context.Context) (AccountSnapshot, error) {
-		return e.config.Broker.Snapshot(readCtx, e.config.CycleID)
-	}, e.observeSnapshotRead)
-	if err != nil {
-		e.record("broker.position_poll", "failed", snapshotFailureCode(snapshot, e.now(), err), nil)
-		return false, errors.Join(ErrBrokerStateUnknown, err)
-	}
-	if !validSnapshot(snapshot, e.now()) {
-		e.record("broker.position_poll", "failed", snapshotFailureCode(snapshot, e.now(), nil), nil)
-		return false, ErrBrokerStateUnknown
-	}
-	e.record("broker.position_poll", "succeeded", "", e.snapshotDetails(snapshot))
-	return snapshot.Position != 0, nil
-}
-
 func (e *AgentExecutor) observeSnapshotRead(attempt int, failure error) {
 	status, code := "succeeded", ""
 	if failure != nil {
@@ -429,37 +406,6 @@ func (e *AgentExecutor) observeSnapshotRead(attempt int, failure error) {
 	}
 	details["read_attempt"] = attempt
 	e.record("broker.snapshot_read", status, code, details)
-}
-
-func snapshotFailureCode(snapshot AccountSnapshot, at time.Time, err error) string {
-	var toolError *brokerToolFailure
-	if errors.As(err, &toolError) {
-		return "broker_" + toolError.Code
-	}
-	if err != nil {
-		if snapshotTransportFailure(err) {
-			return "broker_snapshot_transport"
-		}
-		for fragment, code := range map[string]string{"artifact path mismatch": "broker_snapshot_path", "artifact invalid": "broker_snapshot_schema", "timestamp invalid": "broker_snapshot_timestamp", "position invalid": "broker_snapshot_position", "position total mismatch": "broker_snapshot_position_total", "margin invalid": "broker_snapshot_margin", "contract invalid": "broker_response_contract"} {
-			if strings.Contains(err.Error(), fragment) {
-				return code
-			}
-		}
-		return "broker_snapshot_invalid"
-	}
-	if !snapshot.Verified {
-		return "broker_snapshot_unverified"
-	}
-	if snapshot.AsOf.IsZero() {
-		return "broker_snapshot_time_missing"
-	}
-	if snapshot.AsOf.After(at) {
-		return "broker_snapshot_future"
-	}
-	if at.Sub(snapshot.AsOf) > 15*time.Minute {
-		return "broker_snapshot_stale"
-	}
-	return "broker_snapshot_numbers_invalid"
 }
 
 func (e *AgentExecutor) CancelPending(ctx context.Context, reason string) error {
@@ -484,53 +430,6 @@ func (e *AgentExecutor) CancelPending(ctx context.Context, reason string) error 
 		return err
 	}
 	e.pendingOrderID = ""
-	return nil
-}
-
-func (e *AgentExecutor) ObservedFillCount() int {
-	if e == nil {
-		return 0
-	}
-	return e.fillsObserved
-}
-
-// IntradayCheck makes the fixed strategy's midday checks without consulting
-// AI advice. Unknown position identity or stale price evidence fails closed.
-func (e *AgentExecutor) IntradayCheck(ctx context.Context, decision agentpaper.Decision) error {
-	if e == nil {
-		return ErrInvalidRequest
-	}
-	snapshot, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
-	if err != nil || !validSnapshot(snapshot, e.now()) {
-		return ErrBrokerStateUnknown
-	}
-	if snapshot.Position == 0 {
-		return nil
-	}
-	expected := 1
-	if decision.Side == agentpaper.SideSell {
-		expected = -1
-	}
-	if decision.Action != agentpaper.ActionEnter || (decision.Side != agentpaper.SideBuy && decision.Side != agentpaper.SideSell) || snapshot.Position != expected {
-		return ErrBrokerStateUnknown
-	}
-	source, ok := e.config.Broker.(interface {
-		IntradayQuote(context.Context) (agentpaper.MarketQuote, error)
-	})
-	if !ok {
-		return ErrBrokerStateUnknown
-	}
-	quote, err := source.IntradayQuote(ctx)
-	for _, price := range []float64{quote.Open, quote.High, quote.Low, quote.Last} {
-		if price <= 0 || math.IsNaN(price) || math.IsInf(price, 0) {
-			return ErrBrokerStateUnknown
-		}
-	}
-	month, monthErr := time.Parse("200601", quote.DeliveryMonth)
-	if err != nil || !quote.Verified || quote.Contract != "TMFR1" || monthErr != nil || month.Format("200601") != quote.DeliveryMonth || quote.DeliveryMonth != decision.Signal.ExecutionIdentity().Contract || quote.ObservedAt.IsZero() || quote.ObservedAt.After(e.now()) || e.now().Sub(quote.ObservedAt) > 5*time.Minute || quote.High < quote.Low || quote.Last < quote.Low || quote.Last > quote.High || quote.Open < quote.Low || quote.Open > quote.High {
-		return ErrBrokerStateUnknown
-	}
-	e.record("risk.intraday_check", "succeeded", "", map[string]any{"position": snapshot.Position, "observed_at": quote.ObservedAt})
 	return nil
 }
 
@@ -581,28 +480,6 @@ func (e *AgentExecutor) refreshPending(ctx context.Context) error {
 	default:
 		return ErrBrokerStateUnknown
 	}
-}
-
-func (e *AgentExecutor) LossExceeded(ctx context.Context, maximumLossTWD float64) (bool, error) {
-	if e == nil || maximumLossTWD != e.config.MaximumPlannedLossTWD {
-		return false, ErrInvalidRequest
-	}
-	e.record("risk.protective_stop_check", "started", "", nil)
-	snapshot, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
-	if err != nil || !validSnapshot(snapshot, e.now()) {
-		e.record("risk.protective_stop_check", "failed", "broker_snapshot_invalid", nil)
-		return false, ErrBrokerStateUnknown
-	}
-	threshold := e.protectiveMarketLossTWD
-	if threshold <= 0 || threshold > maximumLossTWD-e.config.RoundTripCostsTWD {
-		threshold = maximumLossTWD - e.config.RoundTripCostsTWD
-	}
-	exceeded := snapshot.Position != 0 && snapshot.DailyUnrealizedPNLTWD <= -threshold
-	details := e.snapshotDetails(snapshot)
-	details["loss_exceeded"] = exceeded
-	details["threshold_twd"] = threshold
-	e.record("risk.protective_stop_check", "succeeded", "", details)
-	return exceeded, nil
 }
 
 // AdoptForRiskReducingClose restores only enough validated state to close an

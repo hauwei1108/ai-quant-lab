@@ -56,9 +56,7 @@ func TestAgentExecutorUsesRiskBrokerStatusAndReconciliationForOpenAndClose(t *te
 func TestProvisionalExecutorPreservesFrozenStopAndStressCosts(t *testing.T) {
 	at := time.Date(2026, 8, 14, 8, 47, 0, 0, taipei())
 	for _, bound := range []bool{false, true} {
-		loss := snapshotFixture(at, 1, 0)
-		loss.DailyUnrealizedPNLTWD = -3800
-		broker := &recordingBroker{snapshots: []AccountSnapshot{snapshotFixture(at, 0, 0), snapshotFixture(at, 1, 0), loss, snapshotFixture(at, 1, 0), snapshotFixture(at, 0, -3800)}}
+		broker := &recordingBroker{snapshots: []AccountSnapshot{snapshotFixture(at, 0, 0), snapshotFixture(at, 1, 0), snapshotFixture(at, 1, 0), snapshotFixture(at, 0, -3800)}}
 		config := AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "qualified-single-day-paper-trial-20260814", Broker: broker, Journal: &recordingJournal{}, OpeningObservationAt: at.Add(-time.Minute), Now: func() time.Time { return at }, MaximumPlannedLossTWD: 3960, RoundTripCostsTWD: 160}
 		if bound {
 			config.EligibleStrategyStage = "provisional_paper"
@@ -81,9 +79,6 @@ func TestProvisionalExecutorPreservesFrozenStopAndStressCosts(t *testing.T) {
 		request, err := executor.riskRequest(decision)
 		if err != nil || request.ProtectiveStopLossTWD != 3960 || protectiveStopPrice(request, Buy, 45000) != 44620 {
 			t.Fatalf("frozen cost or stop changed: %+v %v", request, err)
-		}
-		if exceeded, err := executor.LossExceeded(context.Background(), 3960); err != nil || !exceeded {
-			t.Fatalf("380-point stop was not enforced: %v %v", exceeded, err)
 		}
 		if _, err := executor.Close(context.Background(), "protective_stop"); err != nil {
 			t.Fatal(err)
@@ -176,7 +171,7 @@ func TestAgentExecutorTracePinpointsInitialBrokerSnapshotFailure(t *testing.T) {
 	}
 }
 
-func TestAgentExecutorPersistsReadOnlyActiveTradeMarketEvidence(t *testing.T) {
+func TestAgentExecutorRecordsTheOpenedTradeRiskStop(t *testing.T) {
 	at := time.Date(2026, 9, 3, 8, 47, 0, 0, taipei())
 	active := snapshotFixture(at, -1, -1050)
 	active.PositionProduct = "TMF"
@@ -198,17 +193,10 @@ func TestAgentExecutorPersistsReadOnlyActiveTradeMarketEvidence(t *testing.T) {
 	if _, err = executor.Open(context.Background(), decision); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = executor.HasPosition(context.Background()); err != nil {
-		t.Fatal(err)
-	}
 
 	risk := operationEvent(t, trace.events, "risk.evaluate")
 	if risk.Details["stop_price_twd"] != float64(22_707) || risk.Details["planned_loss_twd"] != float64(4000) {
 		t.Fatalf("risk details=%+v", risk.Details)
-	}
-	poll := operationEvent(t, trace.events, "broker.position_poll")
-	if poll.Details["product"] != "TMF" || poll.Details["contract"] != "TMF202609" || poll.Details["entry_price_twd"] != float64(22_315) || poll.Details["mark_price_twd"] != float64(22_210) || poll.Details["unrealized_pnl_twd"] != float64(1_050) || poll.Details["stop_price_twd"] != float64(22_707) {
-		t.Fatalf("position details=%+v", poll.Details)
 	}
 }
 
@@ -248,27 +236,6 @@ func TestAgentExecutorRejectsLateOpeningObservationInsteadOfBackfillingEntry(t *
 	}
 	if len(broker.orders) != 0 {
 		t.Fatalf("late observation submitted orders: %+v", broker.orders)
-	}
-}
-
-func TestAgentExecutorProtectiveStopReservesRoundTripCosts(t *testing.T) {
-	at := time.Date(2026, 8, 14, 8, 47, 0, 0, taipei())
-	broker := &recordingBroker{snapshots: []AccountSnapshot{
-		snapshotFixture(at, 0, 0),
-		snapshotFixture(at, 1, 0),
-		{Verified: true, AsOf: at, EquityTWD: 317_715, AccountHighWaterTWD: 320_000, AvailableMarginTWD: 285_915, Position: 1, OrdersVerified: true, DailyUnrealizedPNLTWD: -2_285},
-	}}
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, OpeningObservationAt: at.Add(-time.Minute), Now: func() time.Time { return at }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	decision := agentpaper.Decision{SchemaVersion: 2, TradingDate: "2026-08-14", Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Strategy: agentpaper.StrategyBinding{ID: "qualified", Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: agentTestSHA, StateSHA256: agentTestSHA}, Signal: agentpaper.SignalBinding{SignalID: "sig-test", ArtifactSHA256: agentTestSHA, RawSignal: "long", EffectiveSignal: "long", OpeningGapGuard: agentpaper.OpeningGapGuard{ExecutionDate: "2026-08-14", Contract: "202608", PriorClose: 44_900, MaximumDirectionalGapReturn: 0.02}, StrategyStopDistancePoints: 228.5, ProtectiveStopDistancePoints: 228.5}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
-	if _, err = executor.Open(context.Background(), decision); err != nil {
-		t.Fatal(err)
-	}
-	exceeded, err := executor.LossExceeded(context.Background(), 4000)
-	if err != nil || !exceeded {
-		t.Fatalf("exceeded=%v err=%v", exceeded, err)
 	}
 }
 
@@ -450,39 +417,6 @@ type intradayTestBroker struct {
 
 func (b *intradayTestBroker) IntradayQuote(context.Context) (agentpaper.MarketQuote, error) {
 	return b.quote, nil
-}
-
-func TestIntradayCheckRejectsWrongPositionStaleQuoteAndWrongDelivery(t *testing.T) {
-	at := time.Date(2026, 9, 7, 11, 0, 0, 0, taipei())
-	for _, name := range []string{"valid", "opposite_position", "stale", "wrong_delivery", "invalid_delivery"} {
-		t.Run(name, func(t *testing.T) {
-			position := 1
-			quote := agentpaper.MarketQuote{Contract: "TMFR1", DeliveryMonth: "202609", ObservedAt: at, Open: 100, High: 102, Low: 98, Last: 101, Verified: true}
-			switch name {
-			case "opposite_position":
-				position = -1
-			case "stale":
-				quote.ObservedAt = at.Add(-6 * time.Minute)
-			case "wrong_delivery":
-				quote.DeliveryMonth = "202610"
-			case "invalid_delivery":
-				quote.DeliveryMonth = "202613"
-			}
-			broker := &intradayTestBroker{recordingBroker: &recordingBroker{snapshots: []AccountSnapshot{snapshotFixture(at, position, 0)}}, quote: quote}
-			executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260907", TaskID: "test", Broker: broker, Journal: &recordingJournal{}, Now: func() time.Time { return at }})
-			if err != nil {
-				t.Fatal(err)
-			}
-			decision := agentpaper.Decision{Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Signal: agentpaper.SignalBinding{OpeningGapGuard: agentpaper.OpeningGapGuard{Contract: "202609"}}}
-			err = executor.IntradayCheck(context.Background(), decision)
-			if (err == nil) != (name == "valid") {
-				t.Fatalf("err=%v", err)
-			}
-			if len(broker.orders) != 0 {
-				t.Fatal("checking safety submitted an order")
-			}
-		})
-	}
 }
 
 type recordingBroker struct {

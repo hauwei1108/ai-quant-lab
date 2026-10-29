@@ -302,12 +302,9 @@ func validMaximumPlannedLoss(proposal TMFProposalIdentity, value float64) bool {
 	if proposal.StrategyStatus == "provisional_paper" && value > 4000 {
 		return false
 	}
-	// A stricter bound never needs a special task name. The historical Trial
-	// exception below remains the only route above the normal absolute cap.
-	if finitePositive(value) && value <= TMFMaxPlannedLossPerTradeTWD {
-		return true
-	}
-	return strings.HasPrefix(string(proposal.TaskID), "qualified-single-day-paper-trial-") && finitePositive(value) && value <= 6000
+	// A stricter bound never needs a special task name, and no task name lifts
+	// the absolute cap.
+	return finitePositive(value) && value <= TMFMaxPlannedLossPerTradeTWD
 }
 
 func decision(reason string, evidence EvidenceIdentity) Decision {

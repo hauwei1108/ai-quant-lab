@@ -49,7 +49,7 @@ func TestTickDispatchesDecisionWithoutWaitingOrHoldingSafetyLock(t *testing.T) {
 	started := 0
 	f.c.cfg.Runner = recoveryTestRunner(func(ctx context.Context, c Command) (CommandResult, error) {
 		if c.Name == "systemctl" {
-			if strings.Join(c.Args, " ") != "start --no-block aiql-agent-paper-decision-premarket.service" {
+			if strings.Join(c.Args, " ") != "start --no-block aiql-agent-paper-signal.service" {
 				t.Fatal(c.Args)
 			}
 			for _, n := range f.locks.held {

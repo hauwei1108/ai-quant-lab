@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
-	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
@@ -93,7 +92,7 @@ func rehearseDailySelection(ctx context.Context, root, db, contextPath, proposal
 	if err != nil {
 		return nil, err
 	}
-	decision, err := selector.Build(ctx, execution, contextSHA, input, inputSHA, proposal, nil)
+	decision, err := selector.Build(ctx, execution, contextSHA, input, inputSHA, proposal)
 	if err != nil {
 		return nil, fmt.Errorf("real Strategy evaluation failed: %w", err)
 	}
@@ -121,7 +120,7 @@ func rehearseDailySelection(ctx context.Context, root, db, contextPath, proposal
 	if err = os.WriteFile(decisionPath, decisionRaw, 0o600); err != nil {
 		return nil, err
 	}
-	receipt, err := handoff.Accept(inputPath, decisionPath, contextPath, "")
+	receipt, err := handoff.Accept(inputPath, decisionPath, contextPath)
 	if err != nil {
 		return nil, fmt.Errorf("real receiving gate failed: %w", err)
 	}
@@ -228,10 +227,6 @@ func validActiveRehearsalProposal(proposal agentpaper.DailyProposal) bool {
 }
 
 func rehearseActiveDailySelection(ctx context.Context, root, db, contextPath, inputPath, proposalPath string) (map[string]any, error) {
-	return rehearseActiveDailySelectionWithState(ctx, root, db, contextPath, inputPath, proposalPath, "", "")
-}
-
-func rehearseActiveDailySelectionWithState(ctx context.Context, root, db, contextPath, inputPath, proposalPath, stateOutput, premarketPath string) (map[string]any, error) {
 	if os.Getenv("AIQL_DAILY_REHEARSAL_ISOLATED") != "1" {
 		return nil, fmt.Errorf("isolated candidate is required")
 	}
@@ -244,9 +239,6 @@ func rehearseActiveDailySelectionWithState(ctx context.Context, root, db, contex
 		}
 	}
 	proposal, proposalRaw, err := agentpaper.LoadDailyProposal(proposalPath)
-	if err == nil && proposal.Phase == agentpaper.PhaseIntraday && stateOutput == "" {
-		return rehearseIntradayDailySelection(ctx, root, db, contextPath, inputPath, proposalPath, premarketPath)
-	}
 	if err != nil || !validActiveRehearsalProposal(proposal) {
 		return nil, fmt.Errorf("fresh bounded premarket proposal is required")
 	}
@@ -288,7 +280,7 @@ func rehearseActiveDailySelectionWithState(ctx context.Context, root, db, contex
 	if err != nil {
 		return nil, err
 	}
-	decision, err := selector.Build(ctx, execution, contextSHA, input, inputSHA, proposal, nil)
+	decision, err := selector.Build(ctx, execution, contextSHA, input, inputSHA, proposal)
 	if err != nil {
 		return nil, fmt.Errorf("fresh selector receiver failed: %w", err)
 	}
@@ -330,40 +322,13 @@ func rehearseActiveDailySelectionWithState(ctx context.Context, root, db, contex
 	if err = os.WriteFile(isolatedDecision, decisionRaw, 0o600); err != nil {
 		return nil, err
 	}
-	receipt, err := handoff.Accept(isolatedInput, isolatedDecision, contextPath, "")
+	receipt, err := handoff.Accept(isolatedInput, isolatedDecision, contextPath)
 	if err != nil {
 		return nil, fmt.Errorf("fresh selector receiving gate failed: %w", err)
 	}
 	cashPathVerified := proposal.Action == "cash" && decision.Action == agentpaper.ActionCash && receipt.Action == agentpaper.ActionCash
 	if proposal.Action == "cash" && !cashPathVerified {
 		return nil, fmt.Errorf("cash rehearsal did not remain cash through the receiver")
-	}
-	if stateOutput != "" {
-		// Mkdir refuses an existing target, including canonical runtime paths.
-		// Only the dedicated QA mount is writable in the caller's container.
-		if err = os.Mkdir(stateOutput, 0o700); err != nil {
-			return nil, err
-		}
-		isolated, openErr := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: filepath.Join(stateOutput, "runtime.sqlite3")})
-		if openErr != nil {
-			return nil, openErr
-		}
-		reboundProposal, marshalErr := json.Marshal(proposal)
-		if marshalErr != nil {
-			isolated.Close()
-			return nil, marshalErr
-		}
-		err = isolated.RecordDailyRehearsalInput(ctx, store, opsruntime.AcceptedDailyDecision{InputBytes: inputRaw, DecisionBytes: decisionRaw, ProposalBytes: reboundProposal}, replayAt)
-		closeErr := isolated.Close()
-		if err != nil {
-			return nil, err
-		}
-		if closeErr != nil {
-			return nil, closeErr
-		}
-		if err = os.WriteFile(filepath.Join(stateOutput, "premarket.json"), decisionRaw, 0o600); err != nil {
-			return nil, err
-		}
 	}
 	proposalHash := sha256.Sum256(proposalRaw)
 	availableCandidates, unavailableCandidates := 0, 0
@@ -376,74 +341,4 @@ func rehearseActiveDailySelectionWithState(ctx context.Context, root, db, contex
 		}
 	}
 	return map[string]any{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "regime_spec_version": paperday.RegimeSpecVersion, "proposal_action": proposal.Action, "active_regime_verified": regimeVerified, "strategy_eligibility_verified": eligible, "cash_path_verified": cashPathVerified, "decision_action": decision.Action, "proposal_sha256": hex.EncodeToString(proposalHash[:]), "receipt": receipt, "available_candidate_count": availableCandidates, "data_unavailable_candidate_count": unavailableCandidates, "failed_market_root_count": len(input.FailedMarketRoots), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}, nil
-}
-
-func rehearseIntradayDailySelection(ctx context.Context, root, db, contextPath, inputPath, proposalPath, premarketPath string) (map[string]any, error) {
-	input, inputSHA, err := agentpaper.LoadInputSnapshot(inputPath)
-	if err != nil || input.SchemaVersion != 3 || input.Phase != agentpaper.PhaseIntraday {
-		return nil, agentpaper.ErrInvalidDecision
-	}
-	// Capture records IssuedAt before the sequential quote read finishes.
-	// Replay after every observation is available, while the normal validators
-	// still enforce the input expiry, date and observation freshness bounds.
-	replayAt := input.IssuedAt
-	for _, observedAt := range []time.Time{input.Position.AsOf, input.IntradayQuote.ObservedAt} {
-		if observedAt.After(replayAt) {
-			replayAt = observedAt
-		}
-	}
-	clock := func() time.Time { return replayAt.Add(time.Second) }
-	execution, contextSHA, err := agentpaper.LoadExecutionContext(contextPath, root, os.Getenv("AIQL_IMAGE_DIGEST"), clock())
-	if err != nil || !execution.IsDailySelection() {
-		return nil, agentpaper.ErrInvalidDecision
-	}
-	store, err := opsruntime.OpenReadOnly(ctx, db)
-	if err != nil {
-		return nil, err
-	}
-	defer store.Close()
-	if _, err = agentpaperexecution.AcceptedPremarketInput(ctx, store, agentpaperexecution.AgentInputConfig{PremarketDecision: premarketPath, RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST")}, input.TradingDate, contextSHA); err != nil {
-		return nil, err
-	}
-	premarket, err := agentpaper.LoadDecision(premarketPath)
-	if err != nil {
-		return nil, err
-	}
-	proposal, _, err := agentpaper.LoadDailyProposal(proposalPath)
-	if err != nil {
-		return nil, err
-	}
-	selector, err := paperday.NewDailySelection(root, clock)
-	if err != nil {
-		return nil, err
-	}
-	decision, err := selector.Build(ctx, execution, contextSHA, input, inputSHA, proposal, &premarket)
-	if err != nil {
-		return nil, err
-	}
-	directory, err := os.MkdirTemp("", "intraday-acceptance-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(directory)
-	decisionPath := filepath.Join(directory, "decision.json")
-	raw, err := json.Marshal(decision)
-	if err != nil {
-		return nil, err
-	}
-	if err = os.WriteFile(decisionPath, raw, 0o600); err != nil {
-		return nil, err
-	}
-	profile, err := paperday.LoadExecutionProfile(root, execution)
-	if err != nil {
-		return nil, err
-	}
-	handoff, err := paperday.NewHandoff(profile.Plan(), execution, contextSHA, root, os.Getenv("AIQL_IMAGE_DIGEST"), clock)
-	if err != nil {
-		return nil, err
-	}
-	if _, err = handoff.Accept(inputPath, decisionPath, contextPath, premarketPath); err != nil {
-		return nil, err
-	}
-	return map[string]any{"status": "passed", "execution_scope": "isolated_intraday_selection_and_acceptance", "decision_action": decision.Action, "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}, nil
 }

@@ -69,32 +69,15 @@ func TestDeploymentControlFilesDoNotUseRuntimeOwnershipCallback(t *testing.T) {
 		t.Fatal("runtime owns control state", seen)
 	}
 }
-func TestDeploymentRehearsalReceiptsRejectAuthorityAndProviderFields(t *testing.T) {
+func TestDeploymentRehearsalReceiptsRejectBrokerAccess(t *testing.T) {
 	raw := []byte(deploymentValidSelectorEvidence())
 	active, err := deploymentActiveEvidence(raw)
 	if err != nil || active["cash_path_verified"] != true {
 		t.Fatal(active, err)
 	}
-	regime, err := deploymentRegimeEvidence(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, exists := regime["private"]; exists {
-		t.Fatal("private field")
-	}
 	value, _ := deploymentEvidence(raw, "active_selector_rehearsal")
 	value["broker_access"] = true
 	if _, err = deploymentActiveEvidence(recoveryCanonical(recoveryObject{"active_selector_rehearsal": value})); err == nil {
 		t.Fatal("Broker-enabled rehearsal accepted")
-	}
-	envelope, _ := deploymentEvidence(raw, "regime_shadow_rehearsal")
-	recoveryMap(envelope["observation"])["spec_id"] = "PRIVATE_SECRET"
-	if _, err = deploymentRegimeEvidence(recoveryCanonical(recoveryObject{"regime_shadow_rehearsal": envelope})); err == nil {
-		t.Fatal("private unregistered spec projected")
-	}
-	envelope, _ = deploymentEvidence(raw, "regime_shadow_rehearsal")
-	recoveryMap(envelope["observation"])["reason"] = map[string]any{"private": "SECRET"}
-	if _, err = deploymentRegimeEvidence(recoveryCanonical(recoveryObject{"regime_shadow_rehearsal": envelope})); err == nil {
-		t.Fatal("malformed reason projected")
 	}
 }

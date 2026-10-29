@@ -27,7 +27,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         cls.wheelhouse_locks = {arch: (ROOT / f"deploy/host-broker/wheelhouse-{arch}.sha256").read_text(encoding="utf-8") for arch in ("amd64", "arm64")}
         cls.container = (ROOT / "internal/papercontrol/container.go").read_text(encoding="utf-8")
         cls.agent_runtime_definition = yaml.safe_load(
-            (ROOT / "workspace/automation/definitions/paper-day-plan-3.0.0.yaml").read_bytes()
+            (ROOT / "workspace/automation/definitions/paper-day-plan-4.0.0.yaml").read_bytes()
         )
 
 
@@ -503,7 +503,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertEqual(definition["timezone"], "Asia/Taipei")
         self.assertEqual(definition["phases"]["session"]["start_at"], "08:35")
         self.assertNotIn("recovery_override", definition)
-        self.assertEqual(definition["phases"]["intraday_decision"]["apply_at"], "11:20")
+        self.assertEqual(definition["phases"]["signal"]["due_at"], "08:15")
+        self.assertNotIn("intraday_decision", definition["phases"])
         self.assertEqual(definition["phases"]["close"]["primary_flatten_at"], "13:43")
         self.assertEqual(definition["phases"]["close"]["independent_safety_at"], "13:44")
         self.assertEqual(definition["limits"]["maximum_total_contracts"], 1)

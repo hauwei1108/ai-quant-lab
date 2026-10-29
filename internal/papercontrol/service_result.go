@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
 
 func serviceIdentity(action string) (unit, component string) {
@@ -13,9 +15,8 @@ func serviceIdentity(action string) (unit, component string) {
 		return "aiql-portfolio-paper-tick.service", "portfolio-tick"
 	case "portfolio-safety":
 		return "aiql-portfolio-paper-failure-safety.service", "portfolio-safety"
-	case "decide-premarket", "decide-intraday":
-		phase := strings.TrimPrefix(action, "decide-")
-		return "aiql-agent-paper-decision-" + phase + ".service", phase
+	case "decide-signal":
+		return paperday.SignalUnit + ".service", "premarket"
 	}
 	return "", ""
 }

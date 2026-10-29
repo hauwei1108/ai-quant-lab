@@ -1014,7 +1014,7 @@ func (w *homeLoadWriter) acceptedDecision(day time.Time, phase agentpaper.Phase,
 	w.later(dailyDecisionAcceptedEvent, homeLoadRelease, cycleID, key, map[string]any{"decision_bytes": decisionBytes, "input_bytes": inputBytes, "proposal_bytes": proposalBytes, "review_plan": agentpaper.DailyReviewPlan{SchemaVersion: 1, Source: "selector"}}, at)
 	if phase == agentpaper.PhasePremarket {
 		digest := sha256.Sum256(proposalBytes)
-		w.later(dailyRegimeAuditEvent, homeLoadRelease, cycleID, "paper-regime-shadow-"+date, map[string]any{"proposal_sha256": hex.EncodeToString(digest[:]), "observation": opsruntime.DailyRegimeShadowObservation{SchemaVersion: 1, Status: "matched", TradingDate: date}}, at.Add(30*time.Second))
+		w.later(dailyRegimeAuditEvent, homeLoadRelease, cycleID, "paper-regime-shadow-"+date, map[string]any{"proposal_sha256": hex.EncodeToString(digest[:]), "observation": map[string]any{"regime_shadow_observation_schema_version": 1, "status": "matched", "trading_date": date}}, at.Add(30*time.Second))
 	}
 }
 
@@ -1030,7 +1030,7 @@ func (w *homeLoadWriter) portfolioDay(day time.Time, era string, index int) {
 	w.later("paper.daily_selection.requested", homeLoadRelease, "", "paper-selection-"+date, map[string]any{"source": agentpaper.DailySelectionSource{Mode: "selector"}, "trading_date": date}, homeLoadClock(day, 8, 16, 0))
 	w.acceptedDecision(day, agentpaper.PhasePremarket, homeLoadClock(day, 8, 21, 0), trade)
 	w.worker(day, "intraday", homeLoadClock(day, 11, 0, 0), homeLoadClock(day, 11, 0, 4), homeLoadClock(day, 11, 21, 0))
-	w.acceptedDecision(day, agentpaper.PhaseIntraday, homeLoadClock(day, 11, 20, 30), false)
+	w.acceptedDecision(day, agentpaper.Phase("intraday"), homeLoadClock(day, 11, 20, 30), false)
 	w.ledger.snapshot(w, date, homeLoadClock(day, 8, 47, 3))
 	if trade {
 		w.ledger.open(w, date, homeLoadClock(day, 8, 47, 20), "day")

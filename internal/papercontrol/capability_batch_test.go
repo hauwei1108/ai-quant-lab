@@ -14,7 +14,6 @@ import (
 func batchHost(t *testing.T) (*rehearsalFake, *Controller, string) {
 	t.Helper()
 	r, c := newRehearsalFake(t)
-	r.acceptanceWritesPremarket = true
 	f := r.f
 	f.marketDir(marketRootTXInstitute)
 	expected := strings.TrimPrefix(f.image, "sha256:")
@@ -67,7 +66,7 @@ func TestValidationBatchRunsEveryGroupAndRemovesItsOwnQADirectory(t *testing.T) 
 		t.Fatalf("value=%v err=%v", recoveryCanonical(value), err)
 	}
 	groups := recoveryMap(value["groups"])
-	if recoveryMap(groups["premarket_input"])["model_service"] != "observed" || recoveryMap(groups["intraday_input"])["model_service"] != "observed" || recoveryMap(groups["binding"])["status"] != "passed" {
+	if recoveryMap(groups["premarket_input"])["model_service"] != "observed" || groups["intraday_input"] != nil || recoveryMap(groups["binding"])["status"] != "passed" {
 		t.Fatalf("groups=%v", recoveryCanonical(groups))
 	}
 	native := ""
@@ -88,8 +87,8 @@ func TestValidationBatchRunsEveryGroupAndRemovesItsOwnQADirectory(t *testing.T) 
 	r.f.assertNoPrivateOutput()
 }
 
-func TestValidationBatchKeepsIndependentGroupsAndNeverInventsTheDependentIntraday(t *testing.T) {
-	for _, failure := range []string{"native", "snapshot", "capture", "intraday_acceptance", "regime", "drift", "setup"} {
+func TestValidationBatchKeepsIndependentGroups(t *testing.T) {
+	for _, failure := range []string{"native", "snapshot", "capture", "regime", "drift", "setup"} {
 		r, c, expected := batchHost(t)
 		r.f.cwd = filepath.Join(r.f.brokerDir, "releases", expected)
 		switch failure {
@@ -105,8 +104,6 @@ func TestValidationBatchKeepsIndependentGroupsAndNeverInventsTheDependentIntrada
 				t.Fatal(err)
 			}
 		case "snapshot":
-		case "intraday_acceptance":
-			r.intradayAcceptance = recoveryObject{"status": "passed", "execution_scope": "isolated_intraday_selection_and_acceptance", "decision_action": "enter", "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
 		case "regime":
 			r.failure = "acceptance"
 			r.acceptanceStderr = "active daily selection rehearsal failed: fresh proposal differs from the deterministic v3 Regime"
@@ -133,10 +130,10 @@ func TestValidationBatchKeepsIndependentGroupsAndNeverInventsTheDependentIntrada
 			t.Fatalf("%s: value=%s err=%v", failure, recoveryCanonical(value), err)
 		}
 		groups := recoveryMap(value["groups"])
-		premarket, intraday := recoveryMap(groups["premarket_input"]), recoveryMap(groups["intraday_input"])
+		premarket := recoveryMap(groups["premarket_input"])
 		switch failure {
 		case "native":
-			if recoveryMap(groups["native"])["status"] != "failed" || premarket["status"] != "passed" || intraday["status"] != "passed" {
+			if recoveryMap(groups["native"])["status"] != "failed" || premarket["status"] != "passed" {
 				t.Fatalf("native: %s", recoveryCanonical(groups))
 			}
 		case "snapshot":
@@ -144,15 +141,11 @@ func TestValidationBatchKeepsIndependentGroupsAndNeverInventsTheDependentIntrada
 				t.Fatalf("snapshot: %s", recoveryCanonical(groups))
 			}
 		case "capture":
-			if premarket["status"] != "failed" || premarket["failure_stage"] != "capture.premarket_validate" || premarket["error_code"] != "decision_context_mismatch" || premarket["model_service"] != "not_observed" || intraday["status"] != "not_run" || intraday["reason"] != "premarket_rehearsal_failed" {
+			if premarket["status"] != "failed" || premarket["failure_stage"] != "capture.context" || premarket["error_code"] != "decision_context_mismatch" || premarket["model_service"] != "not_observed" {
 				t.Fatalf("capture: %s", recoveryCanonical(groups))
 			}
-		case "intraday_acceptance":
-			if premarket["status"] != "passed" || intraday["status"] != "failed" || intraday["failure_stage"] != "acceptance_receipt" || intraday["model_service"] != "observed" {
-				t.Fatalf("intraday: %s", recoveryCanonical(groups))
-			}
 		case "regime":
-			if premarket["failure_stage"] != "acceptance_runtime" || premarket["error_code"] != "selector_regime_mismatch" || intraday["status"] != "not_run" {
+			if premarket["failure_stage"] != "acceptance_runtime" || premarket["error_code"] != "selector_regime_mismatch" {
 				t.Fatalf("regime: %s", recoveryCanonical(groups))
 			}
 		case "drift":
@@ -160,7 +153,7 @@ func TestValidationBatchKeepsIndependentGroupsAndNeverInventsTheDependentIntrada
 				t.Fatalf("drift: %s", recoveryCanonical(groups))
 			}
 		case "setup":
-			if recoveryMap(groups["native"])["status"] != "passed" || recoveryMap(groups["broker_snapshot"])["status"] != "passed" || premarket["status"] != "failed" || premarket["reason"] != "input_setup_failed" || premarket["model_service"] != "not_observed" || intraday["status"] != "not_run" || intraday["reason"] != "premarket_rehearsal_failed" {
+			if recoveryMap(groups["native"])["status"] != "passed" || recoveryMap(groups["broker_snapshot"])["status"] != "passed" || premarket["status"] != "failed" || premarket["reason"] != "input_setup_failed" || premarket["model_service"] != "not_observed" {
 				t.Fatalf("setup: %s", recoveryCanonical(groups))
 			}
 		}
@@ -179,7 +172,7 @@ func TestValidationBatchRecordsTheFallbackWorkerAndRefusesActiveServices(t *test
 	r.failure = "model"
 	value, err := c.portfolioValidationBatch(context.Background(), expected)
 	groups := recoveryMap(value["groups"])
-	if err != nil || value["status"] != "passed" || recoveryMap(groups["premarket_input"])["model_service"] != "unavailable_fallback_used" || recoveryMap(groups["intraday_input"])["model_service"] != "unavailable_fallback_used" {
+	if err != nil || value["status"] != "passed" || recoveryMap(groups["premarket_input"])["model_service"] != "unavailable_fallback_used" {
 		t.Fatalf("value=%s err=%v", recoveryCanonical(value), err)
 	}
 	// A Paper service still running is not a paused Paper: nothing starts.
@@ -212,7 +205,7 @@ func TestValidationBatchRefusesAnActiveOrUnknownRuntimeAndAStaleBroker(t *testin
 	}
 	value, err := c.portfolioValidationBatch(context.Background(), expected)
 	groups := recoveryMap(value["groups"])
-	if err == nil || recoveryMap(groups["native"])["status"] != "passed" || recoveryMap(groups["premarket_input"])["status"] != "not_run" || recoveryMap(groups["premarket_input"])["reason"] != "active_context_missing" || recoveryMap(groups["intraday_input"])["reason"] != "active_context_missing" {
+	if err == nil || recoveryMap(groups["native"])["status"] != "passed" || recoveryMap(groups["premarket_input"])["status"] != "not_run" || recoveryMap(groups["premarket_input"])["reason"] != "active_context_missing" {
 		t.Fatalf("value=%s err=%v", recoveryCanonical(value), err)
 	}
 }

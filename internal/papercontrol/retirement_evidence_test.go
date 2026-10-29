@@ -75,28 +75,6 @@ func TestDeploymentRetirementOffsessionAndNightEvidenceStayReadOnly(t *testing.T
 	}
 }
 
-func TestDeploymentRetirementObservedRegimeMustMatchItsEvidence(t *testing.T) {
-	v := recoveryObject{"regime_shadow_observation_schema_version": 1, "status": "observed", "trading_date": "2026-09-23", "source_product": "TX", "source_as_of": "2026-09-22", "spec_id": "tmf-daily-tx-source-two-dimensional", "spec_version": "3.0.0", "spec_sha256": "9a5ae5cde8196a96228cc333ea5e4003de253c5680ca178faab3a73220ecc301", "direction": "Bull", "volatility": "Normal", "evidence_sha256": strings.Repeat("a", 64), "active_regime_observed": true, "active_direction": "Bull", "active_volatility": "High", "direction_match": true, "volatility_match": false, "selector_effect": "none", "paper_effect": "none", "live_effect": "none", "private": "PRIVATE_ACCOUNT"}
-	envelope := recoveryObject{"status": "observed", "transaction_authority": false, "live_effect": "none", "observation": v}
-	read := func() (recoveryObject, error) {
-		return deploymentRegimeEvidence(recoveryCanonical(recoveryObject{"regime_shadow_rehearsal": envelope}))
-	}
-	out, err := read()
-	if err != nil || strings.Contains(string(recoveryCanonical(out)), "PRIVATE") {
-		t.Fatal(out, err)
-	}
-	v["direction_match"] = false
-	if _, err = read(); err == nil {
-		t.Fatal("contradictory observed regime accepted")
-	}
-	if _, err = deploymentRegimeEvidence([]byte("worker succeeded without evidence")); err == nil {
-		t.Fatal("exit-zero text was accepted as regime evidence")
-	}
-	if _, err = deploymentRegimeEvidence(recoveryCanonical(recoveryObject{"active_selector_rehearsal": recoveryObject{"status": "passed"}})); err == nil {
-		t.Fatal("a result without the regime observation was accepted")
-	}
-}
-
 func TestTimelineReportRetirementUsesCanonicalReadOnlyRuntime(t *testing.T) {
 	f := newDecisionFixture(t)
 	calls := 0

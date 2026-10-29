@@ -59,9 +59,9 @@ func contextIsDaily(contextHost string) bool {
 
 // readMarketRoots resolves the frozen market roots of one Context: the daily
 // Context asks the Runtime (which also reports which roots an existing input
-// or the premarket decision found available), the legacy Context carries
-// them directly. Every root must be in the supported scope.
-func (c *Controller) readMarketRoots(ctx context.Context, contextHost, inputHost, premarketDecision string) (marketRoots, error) {
+// found available), the legacy Context carries them directly. Every root must
+// be in the supported scope.
+func (c *Controller) readMarketRoots(ctx context.Context, contextHost, inputHost string) (marketRoots, error) {
 	raw, err := readBounded(contextHost, 1024*1024)
 	if err != nil {
 		return marketRoots{}, fail("paper_market_roots_context_invalid")
@@ -85,8 +85,6 @@ func (c *Controller) readMarketRoots(ctx context.Context, contextHost, inputHost
 				return marketRoots{}, fail("paper_market_roots_input_invalid")
 			}
 			args = append(args, "--input-snapshot", inputContainer)
-		} else if premarketDecision != "" {
-			args = append(args, "--environment", "paper", "--db", containerState+"/runtime.sqlite3", "--phase", "intraday", "--decision", premarketDecision)
 		}
 		result, err := c.paperExec(ctx, time.Minute, nil, args...)
 		if err != nil || result.ExitCode != 0 {
@@ -97,7 +95,7 @@ func (c *Controller) readMarketRoots(ctx context.Context, contextHost, inputHost
 			return marketRoots{}, fail("paper_market_roots_invalid")
 		}
 		listed, _ = response["market_roots"].([]any)
-		if inputHost != "" || premarketDecision != "" {
+		if inputHost != "" {
 			available, ok := response["available_market_roots"].([]any)
 			if !ok {
 				return marketRoots{}, fail("paper_market_roots_invalid")

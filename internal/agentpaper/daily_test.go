@@ -24,7 +24,7 @@ func dailyFixture(t *testing.T) (string, string, string, DailyRuntimeContext, []
 		return EvidenceReference{Path: path, SHA256: digest(raw)}
 	}
 	decisionRef := write("workspace/decisions/2026-09-10-independent-component-releases.md", []byte("approved daily roster fixture"))
-	planRef := write("workspace/automation/definitions/paper-day-plan-3.0.0.yaml", []byte("frozen plan fixture"))
+	planRef := write("workspace/automation/definitions/paper-day-plan-4.0.0.yaml", []byte("frozen plan fixture"))
 	profiles := []DailyStrategy{}
 	for index, id := range []string{"strategy-a", "strategy-b"} {
 		writeStrategy(t, root, id, "1.0.0", "experimental_paper")
@@ -122,32 +122,33 @@ func TestDailyContextAllowsDifferentDaysWithoutChangingReleaseOrContext(t *testi
 	}
 }
 
-func TestDailyManualAndAIChoicesShareMembershipChecks(t *testing.T) {
+// Every roster strategy judges the day on its own rules; the Owner can only
+// make a day cash, and a cash day accepts no strategy decision.
+func TestDailySelectionSourceIsAllStrategiesOrCash(t *testing.T) {
 	_, _, _, _, profiles := dailyFixture(t)
-	for _, source := range []DailySelectionSource{{Mode: "ai"}, {Mode: "manual", StrategyID: profiles[0].Strategy.ID, StrategyVersion: profiles[0].Strategy.Version}} {
-		if source.Validate(profiles) != nil {
-			t.Fatal("valid selection source rejected")
+	for _, source := range []DailySelectionSource{{Mode: "ai"}, {Mode: "manual", StrategyID: "cash"}} {
+		if source.Validate() != nil {
+			t.Fatal("valid selection source rejected", source)
 		}
 	}
-	if (DailySelectionSource{Mode: "manual", StrategyID: "outside", StrategyVersion: "1.0.0"}).Validate(profiles) == nil {
-		t.Fatal("manual mode bypassed roster")
+	for _, source := range []DailySelectionSource{{Mode: "manual", StrategyID: profiles[0].Strategy.ID, StrategyVersion: profiles[0].Strategy.Version}, {Mode: "ai", StrategyID: profiles[0].Strategy.ID}, {Mode: "manual", StrategyID: "cash", StrategyVersion: "1.0.0"}, {}} {
+		if source.Validate() == nil {
+			t.Fatal("retired single-strategy or malformed source accepted", source)
+		}
 	}
-	input := InputSnapshot{SchemaVersion: 3, TradingDate: "2026-08-14", Phase: PhasePremarket, IssuedAt: taipeiTime(t, "2026-08-14T08:15:00+08:00"), ExpiresAt: taipeiTime(t, "2026-08-14T08:35:00+08:00"), OperationalReleaseID: "release", TaskContextSHA256: testSHA, NewRiskPermitted: true, Selection: DailySelectionSource{Mode: "manual", StrategyID: profiles[0].Strategy.ID, StrategyVersion: "1.0.0"}}
+	input := InputSnapshot{SchemaVersion: 3, TradingDate: "2026-08-14", Phase: PhasePremarket, IssuedAt: taipeiTime(t, "2026-08-14T08:15:00+08:00"), ExpiresAt: taipeiTime(t, "2026-08-14T08:35:00+08:00"), OperationalReleaseID: "release", TaskContextSHA256: testSHA, NewRiskPermitted: true, Selection: DailySelectionSource{Mode: "ai"}}
 	for _, profile := range profiles {
 		input.Candidates = append(input.Candidates, DailyCandidate{DailyStrategy: profile, Eligible: true})
 	}
-	decision := Decision{TradingDate: input.TradingDate, Phase: PhasePremarket, IssuedAt: input.IssuedAt, Action: ActionEnter, Strategy: profiles[0].Strategy, Binding: InputBinding{OperationalReleaseID: "release", TaskContextSHA256: testSHA, InputSnapshotSHA256: testSHA}}
+	decision := Decision{TradingDate: input.TradingDate, Phase: PhasePremarket, IssuedAt: input.IssuedAt, Action: ActionEnter, Strategy: profiles[1].Strategy, Binding: InputBinding{OperationalReleaseID: "release", TaskContextSHA256: testSHA, InputSnapshotSHA256: testSHA}}
 	if ValidateDecisionInput(input, testSHA, decision) != nil {
-		t.Fatal("manual A was rejected")
+		t.Fatal("roster B was rejected")
 	}
-	decision.Strategy = profiles[1].Strategy
+	input.Selection = DailySelectionSource{Mode: "manual", StrategyID: "cash"}
 	if ValidateDecisionInput(input, testSHA, decision) == nil {
-		t.Fatal("manual A changed to B")
+		t.Fatal("a strategy decision on a cash day was accepted")
 	}
 	input.Selection = DailySelectionSource{Mode: "ai"}
-	if ValidateDecisionInput(input, testSHA, decision) != nil {
-		t.Fatal("AI B was rejected")
-	}
 	input.Candidates[1].Eligible = false
 	if ValidateDecisionInput(input, testSHA, decision) == nil {
 		t.Fatal("unproven B was accepted")

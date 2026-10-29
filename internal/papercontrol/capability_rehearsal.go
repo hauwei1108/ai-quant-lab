@@ -2,7 +2,6 @@ package papercontrol
 
 import (
 	"context"
-	"database/sql"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,7 +16,7 @@ import (
 // isolated acceptance in a container with no network, no Broker socket and no
 // canonical SQLite write. Nothing here reaches the trading inbox, Risk or
 // Broker execution; every output stays in a private QA directory that is
-// removed once its paired phase has used it.
+// removed when the rehearsal ends.
 
 var (
 	rosterPath         = regexp.MustCompile(`^workspace/automation/runtime-control/rosters/[A-Za-z0-9._-]+[.]json$`)
@@ -30,9 +29,9 @@ var (
 // evidence, and on failure the fixed stage and error classification the
 // validation batch publishes (never the Tool's own output).
 type rehearsalReport struct {
-	stage, mode              string
-	active, regime, accepted recoveryObject
-	failureStage, errorCode  string
+	stage, mode             string
+	active                  recoveryObject
+	failureStage, errorCode string
 }
 
 // rehearsalFailureCode reduces a failed step's output to one of the fixed
@@ -52,15 +51,10 @@ func rehearsalFailureCode(output string) string {
 		{"agent Paper decision invalid: strategy state drift", "strategy_state_drift"},
 		{"agent Paper decision invalid: hard limits", "decision_hard_limits_invalid"},
 		{"agent Paper decision invalid: stale or future decision", "decision_stale_or_future"},
-		{"agent Paper decision invalid: intraday input binding", "intraday_input_binding_invalid"},
-		{"agent Paper decision invalid: intraday quote identity", "intraday_quote_identity_invalid"},
-		{"agent Paper decision invalid: intraday quote freshness", "intraday_quote_stale_or_future"},
-		{"agent Paper decision invalid: intraday quote prices", "intraday_quote_prices_invalid"},
 		{"agent Paper decision invalid: market evidence drift", "market_evidence_drift"},
 		{"agent Paper decision invalid: candidate availability", "candidate_availability_invalid"},
 		{"fresh proposal differs from the deterministic v3 Regime", "selector_regime_mismatch"},
 		{"market input binding is invalid", "market_input_invalid"},
-		{"canonical premarket input", "premarket_binding_invalid"},
 		{"agent Paper decision invalid", "invalid_decision"},
 	} {
 		if strings.Contains(output, rule.needle) {
@@ -79,7 +73,7 @@ func rehearsalFailureCode(output string) string {
 
 // rehearsalCaptureStage names the capture sub-stage the Runtime rejected.
 func rehearsalCaptureStage(output string) string {
-	for _, stage := range []string{"configuration", "calendar", "context", "premarket_load", "premarket_validate", "premarket_select_context", "broker_context", "broker_snapshot", "market_evidence", "strategy_binding", "intraday_quote", "premarket_binding", "validation", "write"} {
+	for _, stage := range []string{"configuration", "calendar", "context", "broker_context", "broker_snapshot", "market_evidence", "strategy_binding", "validation", "write"} {
 		if strings.Contains(output, "input capture "+stage+":") {
 			return "capture." + stage
 		}
@@ -112,15 +106,6 @@ func activeAcceptanceValid(value recoveryObject) bool {
 	return value["status"] == "passed" && value["execution_scope"] == "isolated_active_selection_and_acceptance" && value["regime_spec_version"] == "3.0.0" && (selected || cash) && value["broker_access"] == false && deploymentZero(value["orders_submitted"]) && value["canonical_decision_changed"] == false && value["simulation"] == true && value["live_effect"] == "none"
 }
 
-func intradayAcceptanceValid(value recoveryObject) bool {
-	return value["status"] == "passed" && value["execution_scope"] == "isolated_intraday_selection_and_acceptance" && recoveryHas([]string{"hold", "flatten"}, recoveryString(value, "decision_action")) && value["broker_access"] == false && deploymentZero(value["orders_submitted"]) && value["canonical_decision_changed"] == false && value["simulation"] == true && value["live_effect"] == "none"
-}
-
-func regimeShadowValid(value recoveryObject) bool {
-	observation := recoveryMap(value["observation"])
-	return recoveryHas([]string{"observed", "not_observed"}, recoveryString(value, "status")) && observation["selector_effect"] == "none" && observation["paper_effect"] == "none" && observation["live_effect"] == "none" && value["transaction_authority"] == false && value["live_effect"] == "none"
-}
-
 // rehearsalSource writes a snapshot of the Paper runtime's SQLite for one
 // isolated acceptance container; release removes it after the run.
 func (c *Controller) rehearsalSource(ctx context.Context) (string, func(), error) {
@@ -145,13 +130,13 @@ func (c *Controller) isolatedRunArguments(image, contextHost, source string) []s
 		"--mount", "type=bind,source=" + contextHost + ",target=/run/aiql-context.json,readonly"}
 }
 
-// rehearseDecision runs one phase of the zero-order decision rehearsal for the
-// Context at contextHost (contextPath is the same file as the Paper container
-// sees it). keepOutputs retains the premarket outputs for the paired intraday
-// rehearsal of the validation batch under qaID.
-func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, contextHost, releaseID string, keepOutputs bool, qaID string) (report rehearsalReport, err error) {
+// rehearseDecision runs the zero-order 08:15 signal rehearsal for the Context
+// at contextHost (contextPath is the same file as the Paper container sees
+// it) under qaID. Its outputs never outlive the rehearsal.
+func (c *Controller) rehearseDecision(ctx context.Context, contextPath, contextHost, releaseID, qaID string) (report rehearsalReport, err error) {
 	report = rehearsalReport{stage: "setup", mode: "unknown"}
-	if phase != "premarket" && phase != "intraday" || !rehearsalReleaseID.MatchString(releaseID) || !rehearsalReleaseID.MatchString(qaID) {
+	const phase = "premarket"
+	if !rehearsalReleaseID.MatchString(releaseID) || !rehearsalReleaseID.MatchString(qaID) {
 		return report, fail("paper_rehearsal_arguments_invalid")
 	}
 	paper := c.paperRoot()
@@ -161,7 +146,7 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 		return report, fail("paper_rehearsal_context_invalid")
 	}
 	report.stage = "market_roots"
-	roots, err := c.readMarketRoots(ctx, contextHost, "", "")
+	roots, err := c.readMarketRoots(ctx, contextHost, "")
 	if err != nil {
 		return report, report.failed(report.stage, "", err)
 	}
@@ -172,29 +157,18 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 	qaContainer := containerWorkspace + "/exports/agent-paper-inputs/qa/" + qaID
 	inputHost := filepath.Join(qaRoot, phase+".input.json")
 	outputRoot := filepath.Join(qaRoot, phase+"-output")
+	// The model process still takes a premarket.json path in its fifth
+	// argument; the signal worker never reads it.
 	premarketHost := filepath.Join(qaRoot, "premarket-output", "paper-decision.json")
 	captureDB, acceptanceDB := containerState+"/runtime.sqlite3", "/run/aiql-source/runtime.sqlite3"
-	if phase == "intraday" && keepOutputs {
-		premarketHost = filepath.Join(qaRoot, "accepted", "premarket.json")
-		captureDB, acceptanceDB = qaContainer+"/accepted/runtime.sqlite3", "/run/aiql-accepted/runtime.sqlite3"
-	}
 	for _, dir := range []string{qaRoot, outputRoot} {
 		if err := ownedDirectory(paper, dir, 0o770, runtimeImageUID, runtimeImageUID); err != nil {
 			return report, report.failed(report.stage, "", fail("paper_rehearsal_storage_unavailable"))
 		}
 	}
-	premarketContainer := ""
-	if phase == "premarket" {
-		report.stage = "market_sync"
-		if roots, err = c.syncMarketRoots(ctx, roots, previous, "candidate-isolated", diag); err != nil {
-			return report, report.failed(report.stage, "", err)
-		}
-	} else {
-		if info, err := os.Lstat(premarketHost); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-			return report, report.failed(report.stage, "", fail("paper_rehearsal_premarket_missing"))
-		}
-		relative, _ := filepath.Rel(qaRoot, premarketHost)
-		premarketContainer = qaContainer + "/" + filepath.ToSlash(relative)
+	report.stage = "market_sync"
+	if roots, err = c.syncMarketRoots(ctx, roots, previous, "candidate-isolated", diag); err != nil {
+		return report, report.failed(report.stage, "", err)
 	}
 	bundle := filepath.Join(qaRoot, "market-data-"+phase+".tar.gz")
 	_ = os.Remove(bundle)
@@ -206,10 +180,7 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 	}
 	roots = archived
 	capture := []string{runtimeEntrypoint, "quant-cloud-runtime", "paper-day", "capture-input", "--environment", "paper", "--db", captureDB, "--repository-root", containerRepository, "--task-context", contextPath, "--phase", phase, "--market-bundle-sha256", bundleSHA, "--operation-log-db", qaContainer + "/capture-trace.sqlite3", "--output", qaContainer + "/" + phase + ".input.json.pending"}
-	if phase == "intraday" {
-		capture = append(capture, "--decision", premarketContainer)
-	}
-	if phase == "premarket" && len(roots.failed) > 0 {
+	if len(roots.failed) > 0 {
 		capture = append(capture, "--failed-market-roots", marketRootList(roots.failed))
 	}
 	_ = os.Remove(inputHost + ".pending")
@@ -260,7 +231,7 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 	}
 	// The real isolated worker validates DailyProposal itself. Do not send this
 	// rehearsal to acceptance, the trading inbox, Risk, or Broker execution.
-	if phase == "premarket" || keepOutputs {
+	{
 		report.stage = "acceptance_setup"
 		image, err := deploymentPointer(c.cfg, "paper")
 		if err != nil || image == "" {
@@ -274,22 +245,8 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 		run := append(c.isolatedRunArguments(image, contextHost, source),
 			"--mount", "type=bind,source="+inputHost+",target=/run/aiql-input.json,readonly",
 			"--mount", "type=bind,source="+proposalHost+",target=/run/aiql-proposal.json,readonly")
-		state := []string{}
-		if keepOutputs {
-			if phase == "premarket" {
-				run = append(run, "--mount", "type=bind,source="+qaRoot+",target=/run/aiql-qa")
-				state = []string{"--output", "/run/aiql-qa/accepted"}
-			} else {
-				report.stage = "acceptance_database"
-				if err := c.prepareReadonlyRehearsalDatabase(qaRoot); err != nil {
-					return report, report.failed(report.stage, "", err)
-				}
-				run = append(run, "--mount", "type=bind,source="+filepath.Join(qaRoot, "accepted")+",target=/run/aiql-accepted,readonly")
-				state = []string{"--premarket-decision", "/run/aiql-accepted/premarket.json"}
-			}
-		}
 		report.stage = "acceptance_market_roots"
-		accepted, err := c.readMarketRoots(ctx, contextHost, inputHost, "")
+		accepted, err := c.readMarketRoots(ctx, contextHost, inputHost)
 		if err != nil {
 			return report, report.failed(report.stage, "", err)
 		}
@@ -312,7 +269,6 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 		run = append(run, roster...)
 		report.stage = "acceptance_runtime"
 		run = append(run, image, runtimeEntrypoint, "quant-cloud-runtime", "paper-day", "rehearse-active-selection", "--environment", "development", "--repository-root", containerRepository, "--db", acceptanceDB, "--task-context", "/run/aiql-context.json", "--input-snapshot", "/run/aiql-input.json", "--proposal", "/run/aiql-proposal.json")
-		run = append(run, state...)
 		result, runErr := c.runContainerCommand(ctx, Command{Name: "docker", Args: run, Timeout: 15 * time.Minute, ExtraFiles: []*os.File{}})
 		if runErr != nil || result.ExitCode != 0 {
 			return report, report.failed(report.stage, string(result.Stderr)+string(result.Stdout), fail("paper_rehearsal_acceptance_failed"))
@@ -322,78 +278,16 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 		if err != nil {
 			return report, report.failed(report.stage, "", fail("paper_rehearsal_acceptance_invalid"))
 		}
-		if phase == "intraday" {
-			if !intradayAcceptanceValid(acceptance) {
-				return report, report.failed(report.stage, "", fail("paper_rehearsal_acceptance_invalid"))
-			}
-			report.accepted = acceptance
-		} else {
-			if !activeAcceptanceValid(acceptance) {
-				return report, report.failed(report.stage, "", fail("paper_rehearsal_acceptance_invalid"))
-			}
-			report.active = acceptance
-			report.stage = "regime_shadow"
-			shadowResult, runErr := c.paperExec(ctx, 170*time.Second, nil, runtimeEntrypoint, "quant-cloud-runtime", "paper-day", "regime-shadow", "--environment", "development", "--repository-root", containerRepository, "--trading-date", tradingDate, "--proposal", qaContainer+"/"+phase+"-output/paper-decision.json")
-			if runErr != nil || shadowResult.ExitCode != 0 {
-				return report, report.failed(report.stage, string(shadowResult.Stderr)+string(shadowResult.Stdout), fail("paper_rehearsal_regime_shadow_failed"))
-			}
-			shadow, err := receiptObject(shadowResult.Stdout)
-			if err != nil || !regimeShadowValid(shadow) {
-				return report, report.failed(report.stage, "", fail("paper_rehearsal_regime_shadow_invalid"))
-			}
-			report.regime = shadow
+		if !activeAcceptanceValid(acceptance) {
+			return report, report.failed(report.stage, "", fail("paper_rehearsal_acceptance_invalid"))
 		}
+		report.active = acceptance
 	}
 	report.stage = "cleanup"
-	if !keepOutputs || phase == "intraday" {
-		if err := os.RemoveAll(qaRoot); err != nil {
-			return report, report.failed(report.stage, "", fail("paper_rehearsal_cleanup_failed"))
-		}
+	if err := os.RemoveAll(qaRoot); err != nil {
+		return report, report.failed(report.stage, "", fail("paper_rehearsal_cleanup_failed"))
 	}
 	return report, nil
-}
-
-// prepareReadonlyRehearsalDatabase closes the WAL of the disposable QA database
-// the premarket rehearsal accepted into, so the intraday acceptance can read it
-// from a read-only mount. Only this nonce-bound QA database changes journal
-// format; the canonical SQLite is never touched and a busy writer stops it.
-func (c *Controller) prepareReadonlyRehearsalDatabase(qaRoot string) error {
-	base := filepath.Join(c.paperRoot(), "exports", "agent-paper-inputs", "qa")
-	if filepath.Dir(filepath.Clean(qaRoot)) != base || !validationQARoot.MatchString(filepath.Base(qaRoot)) {
-		return fail("paper_rehearsal_database_path_invalid")
-	}
-	database := filepath.Join(qaRoot, "accepted", "runtime.sqlite3")
-	for _, path := range []string{qaRoot, filepath.Dir(database)} {
-		info, err := os.Lstat(path)
-		if err != nil || !info.IsDir() {
-			return fail("paper_rehearsal_database_path_invalid")
-		}
-	}
-	if info, err := os.Lstat(database); err != nil || !info.Mode().IsRegular() {
-		return fail("paper_rehearsal_database_path_invalid")
-	}
-	db, err := sql.Open("sqlite", "file:"+database+"?mode=rw&_time_format=sqlite&_pragma=busy_timeout(2000)")
-	if err != nil {
-		return fail("paper_rehearsal_database_unavailable")
-	}
-	defer db.Close()
-	var busy, logged, checkpointed int
-	if err := db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logged, &checkpointed); err != nil || busy != 0 || logged != checkpointed {
-		return fail("paper_rehearsal_database_busy")
-	}
-	var mode string
-	if err := db.QueryRow("PRAGMA journal_mode=DELETE").Scan(&mode); err != nil || mode != "delete" {
-		return fail("paper_rehearsal_database_busy")
-	}
-	if err := db.Close(); err != nil {
-		return fail("paper_rehearsal_database_unavailable")
-	}
-	for _, suffix := range []string{"-wal", "-shm"} {
-		if _, err := os.Lstat(database + suffix); err == nil {
-			return fail("paper_rehearsal_database_busy")
-		}
-	}
-	return nil
 }
 
 // rehearseOffsession replays the daily selection for a past trading date in
@@ -407,7 +301,7 @@ func (c *Controller) rehearseOffsession(ctx context.Context, contextHost, releas
 	if err != nil || image == "" {
 		return nil, fail("paper_image_unavailable")
 	}
-	roots, err := c.readMarketRoots(ctx, contextHost, "", "")
+	roots, err := c.readMarketRoots(ctx, contextHost, "")
 	if err != nil {
 		return nil, err
 	}

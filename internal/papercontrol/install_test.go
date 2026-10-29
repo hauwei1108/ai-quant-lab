@@ -9,8 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
 
 type installFixture struct {
@@ -35,7 +38,7 @@ func installerPlan(t *testing.T) []byte {
 	if root == "" {
 		_, source, _, _ := runtime.Caller(0)
 		root = filepath.Clean(filepath.Join(filepath.Dir(source), "../.."))
-		if _, err := os.Stat(filepath.Join(root, "workspace/automation/definitions/paper-day-plan-3.0.0.yaml")); err != nil {
+		if _, err := os.Stat(filepath.Join(root, "workspace/automation/definitions/paper-day-plan-4.0.0.yaml")); err != nil {
 			cwd, e := os.Getwd()
 			if e != nil {
 				t.Fatal(e)
@@ -43,7 +46,7 @@ func installerPlan(t *testing.T) []byte {
 			root = filepath.Clean(filepath.Join(cwd, "../.."))
 		}
 	}
-	daily, err := os.ReadFile(filepath.Join(root, "workspace/automation/definitions/paper-day-plan-3.0.0.yaml"))
+	daily, err := os.ReadFile(filepath.Join(root, "workspace/automation/definitions/paper-day-plan-4.0.0.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,8 +311,32 @@ func TestInstallUnitsDeriveOneNormalTimerAndRetainIndependentSafety(t *testing.T
 	if !units["aiql-agent-paper-decision-premarket.timer"].Remove || !units["aiql-agent-paper-session.service"].Remove || !units["aiql-qualified-paper-trial-eod.service"].Remove || !units["aiql-qualified-paper-trial-session.timer"].Remove {
 		t.Fatal("legacy timer retained")
 	}
-	if len(units["aiql-agent-paper-regime-shadow.service"].Content) == 0 {
-		t.Fatal("read-only regime worker missing")
+	// The whole installed trading set: one tick timer, the tick, the signal
+	// worker it dispatches and the failure safety. Nothing is dispatched at 11:00 and no regime-shadow
+	// worker remains; the retired units are removed at install.
+	installed := []string{}
+	for name, unit := range units {
+		if !unit.Remove {
+			installed = append(installed, name)
+		}
+	}
+	slices.Sort(installed)
+	if !slices.Equal(installed, []string{paperday.SignalUnit + ".service", "aiql-portfolio-paper-failure-safety.service", "aiql-portfolio-paper-tick.service", "aiql-portfolio-paper-tick.timer"}) {
+		t.Fatal("installed trading units", installed)
+	}
+	signal := string(units[paperday.SignalUnit+".service"].Content)
+	if !strings.Contains(signal, " decide-signal") || strings.Contains(signal, "intraday") {
+		t.Fatal(signal)
+	}
+	for _, retired := range []string{"aiql-agent-paper-regime-shadow.service", "aiql-agent-paper-decision-premarket.service", "aiql-agent-paper-decision-intraday.service"} {
+		if !units[retired].Remove {
+			t.Fatal("retired worker kept", retired)
+		}
+	}
+	for name, unit := range units {
+		if !unit.Remove && (strings.Contains(name, "intraday") || strings.Contains(name, "regime") || strings.Contains(string(unit.Content), "decide-intraday") || strings.Contains(string(unit.Content), "regime-shadow")) {
+			t.Fatal("retired step installed", name)
+		}
 	}
 }
 func TestInstallBundleAtomicallyReplacesBinaryAndRetiresControlEntrypoints(t *testing.T) {

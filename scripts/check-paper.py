@@ -19,7 +19,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 PLAN = "PAPER_VALIDATION_PLAN "
 CASE = "PAPER_VALIDATION_CASE "
-NATIVE_REQUIRED_TESTS = ("TestPortfolioValidationBatch", "TestActiveRehearsalFeedsRealIntradayCaptureAndReceiver", "TestPortfolioCloseAllCLI", "TestPortfolioRiskRejectionCLI")
+NATIVE_REQUIRED_TESTS = ("TestPortfolioValidationBatch", "TestRehearsedPremarketEnterKeepsTheCanonicalDatabase", "TestPortfolioCloseAllCLI", "TestPortfolioRiskRejectionCLI")
 REPLAY_TESTS = "^(" + "|".join(NATIVE_REQUIRED_TESTS) + ")$"
 
 HOST_TESTS = ("TestTickRetainsLateCloseAndPostPollCatchup", "TestFileLockerLinuxInheritedDescriptors", "TestExecRunnerLinuxTimeoutKillsGroupAndReleasesLocks", "TestRuntimeCommandRetainsEveryUnknownTerminalAndTargetsCapturedID", "TestRecoveryResumeUsesInjectedClockAcrossRealSQLiteWakeReceipt")

@@ -12,8 +12,8 @@ import (
 )
 
 // The same-runtime validation batch: the native lifecycle tests in an isolated
-// container, a real read-only Broker snapshot, and the paired premarket and
-// intraday input rehearsals against the running Paper's own Context, with the
+// container, a real read-only Broker snapshot, and the 08:15 signal input
+// rehearsal against the running Paper's own Context, with the
 // runtime binding (Context bytes, image pointer, running image, Broker
 // release, pause) proven unchanged before and after. It never grants
 // transaction authority and never completes a cycle.
@@ -107,8 +107,7 @@ func (c *Controller) portfolioValidationBatch(ctx context.Context, expected stri
 			snapshot = recoveryObject(object)
 		}
 	}
-	premarket, intraday := "not_run", "not_run"
-	premarketMode, intradayMode := "unknown", "unknown"
+	premarket, premarketMode := "not_run", "unknown"
 	inputReason := ""
 	diagnostics := recoveryObject{}
 	if contextBefore != "absent" {
@@ -128,22 +127,12 @@ func (c *Controller) portfolioValidationBatch(ctx context.Context, expected stri
 					_ = os.RemoveAll(qaRoot)
 				}
 			}()
-			for _, phase := range []string{"premarket", "intraday"} {
-				if phase == "intraday" && premarket != "passed" {
-					continue
-				}
-				report, err := c.rehearseDecision(ctx, phase, decisionContextPath, contextHost, release, true, qaID)
-				result := "passed"
-				if err != nil {
-					result = "failed"
-				}
-				diagnostics[phase] = recoveryObject{"failure_stage": report.failureStage, "error_code": report.errorCode}
-				if phase == "premarket" {
-					premarket, premarketMode = result, report.mode
-				} else {
-					intraday, intradayMode = result, report.mode
-				}
+			report, err := c.rehearseDecision(ctx, decisionContextPath, contextHost, release, qaID)
+			premarket, premarketMode = "passed", report.mode
+			if err != nil {
+				premarket = "failed"
 			}
+			diagnostics["premarket"] = recoveryObject{"failure_stage": report.failureStage, "error_code": report.errorCode}
 		} else {
 			premarket, inputReason = "failed", "input_setup_failed"
 		}
@@ -177,24 +166,11 @@ func (c *Controller) portfolioValidationBatch(ctx context.Context, expected stri
 	case premarket == "failed":
 		premarketReason = "input_rehearsal_failed"
 	}
-	intradayReason := ""
-	switch {
-	case intraday == "not_run" && premarket == "failed":
-		intradayReason = "premarket_rehearsal_failed"
-	case intraday == "not_run":
-		intradayReason = "active_context_missing"
-	case intraday == "failed":
-		intradayReason = "input_rehearsal_failed"
-	}
 	premarketGroup := recoveryObject{"status": premarket, "model_service": validationModelService(premarketMode), "reason": premarketReason}
-	intradayGroup := recoveryObject{"status": intraday, "model_service": validationModelService(intradayMode), "reason": intradayReason}
 	for key, value := range recoveryMap(diagnostics["premarket"]) {
 		premarketGroup[key] = value
 	}
-	for key, value := range recoveryMap(diagnostics["intraday"]) {
-		intradayGroup[key] = value
-	}
-	groups := recoveryObject{"native": native, "broker_snapshot": snapshot, "binding": recoveryObject{"status": binding, "reason": bindingReason}, "premarket_input": premarketGroup, "intraday_input": intradayGroup}
+	groups := recoveryObject{"native": native, "broker_snapshot": snapshot, "binding": recoveryObject{"status": binding, "reason": bindingReason}, "premarket_input": premarketGroup}
 	status := "passed"
 	for _, group := range groups {
 		if recoveryMap(group)["status"] != "passed" {

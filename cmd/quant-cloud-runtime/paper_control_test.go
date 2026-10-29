@@ -88,7 +88,7 @@ func (p *paperControlTestFixture) expected() []string {
 }
 func (p *paperControlTestFixture) receipt(t *testing.T) opsruntime.PaperWorkerReceipt {
 	t.Helper()
-	directive, err := p.plan.Resolve(paperday.ActionPremarketDecision, p.f.at)
+	directive, err := p.plan.Resolve(paperday.ActionSignal, p.f.at)
 	if err != nil {
 		t.Fatal(err)
 	}

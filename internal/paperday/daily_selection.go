@@ -31,7 +31,7 @@ func NewDailySelection(root string, now func() time.Time) (*DailySelection, erro
 	return &DailySelection{Root: root, Evaluate: strategypapereval.NewAdapter(runner), Now: now}, nil
 }
 
-func (s *DailySelection) Build(ctx context.Context, execution agentpaper.ExecutionContext, contextSHA string, snapshot agentpaper.InputSnapshot, inputSHA string, proposal agentpaper.DailyProposal, premarket *agentpaper.Decision) (agentpaper.Decision, error) {
+func (s *DailySelection) Build(ctx context.Context, execution agentpaper.ExecutionContext, contextSHA string, snapshot agentpaper.InputSnapshot, inputSHA string, proposal agentpaper.DailyProposal) (agentpaper.Decision, error) {
 	if s == nil || s.Now == nil || !execution.IsDailySelection() || proposal.Validate(snapshot, inputSHA) != nil || agentpaper.ValidateInputSnapshotForContext(s.Root, snapshot, execution, s.Now()) != nil {
 		return agentpaper.Decision{}, agentpaper.ErrInvalidDecision
 	}
@@ -39,22 +39,13 @@ func (s *DailySelection) Build(ctx context.Context, execution agentpaper.Executi
 	if err != nil {
 		return agentpaper.Decision{}, err
 	}
-	if proposal.Phase == agentpaper.PhaseIntraday {
-		if premarket == nil || premarket.TradingDate != proposal.TradingDate || execution.ValidateDecision(s.Root, contextSHA, *premarket, premarket.IssuedAt) != nil {
-			return agentpaper.Decision{}, agentpaper.ErrInvalidDecision
-		}
-	}
 	now := s.Now().In(Taipei())
 	decision := agentpaper.Decision{SchemaVersion: 3, CycleID: "agent-paper-" + now.Format("20060102"), TradingDate: snapshot.TradingDate, Phase: proposal.Phase, IssuedAt: now, ExpiresAt: snapshot.ExpiresAt, AutomationID: agentpaper.PremarketAutomationID, Action: agentpaper.ActionCash, Rationale: proposal.Rationale, Origin: snapshot.Selection.Mode, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: execution.MaximumPlannedLossTWD()}, Simulation: true, LiveEffect: "none", Binding: agentpaper.InputBinding{OperationalReleaseID: execution.ReleaseID(), TaskContextSHA256: contextSHA, InputSnapshotSHA256: inputSHA, PremarketDecisionSHA256: snapshot.PremarketDecisionSHA256}}
 	if proposal.FallbackReason != "" {
 		decision.Origin = "fallback"
 	}
-	if proposal.Phase == agentpaper.PhaseIntraday {
-		// Every strategy holds its own lot under its own stop; the intraday
-		// record is advice only and never names a strategy.
-		decision.SchemaVersion, decision.AutomationID, decision.Action = 2, agentpaper.IntradayAutomationID, agentpaper.ActionFlatten
-	} else if proposal.Action == "select" {
-		if s.Evaluate == nil || !now.Before(profile.Plan().Phases.PremarketDecision.DeadlineAt.On(now, Taipei())) {
+	if proposal.Action == "select" {
+		if s.Evaluate == nil || !now.Before(profile.Plan().Phases.Signal.DeadlineAt.On(now, Taipei())) {
 			return agentpaper.Decision{}, fmt.Errorf("daily selection deadline closed")
 		}
 		wanted := proposal.Intents
@@ -87,7 +78,7 @@ func (s *DailySelection) Build(ctx context.Context, execution agentpaper.Executi
 			decision.Rationale = fmt.Sprintf("%d strateg%s had no eligible recalculated signal and stay flat. %s", dropped, map[bool]string{true: "y", false: "ies"}[dropped == 1], proposal.Rationale)
 		}
 	}
-	if decision.Action == agentpaper.ActionEnter && !s.Now().Before(profile.Plan().Phases.PremarketDecision.DeadlineAt.On(s.Now(), Taipei())) {
+	if decision.Action == agentpaper.ActionEnter && !s.Now().Before(profile.Plan().Phases.Signal.DeadlineAt.On(s.Now(), Taipei())) {
 		return agentpaper.Decision{}, fmt.Errorf("daily selection calculation finished after the deadline")
 	}
 	if err = execution.ValidateDecision(s.Root, contextSHA, decision, s.Now()); err != nil {

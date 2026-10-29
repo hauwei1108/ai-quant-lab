@@ -4481,7 +4481,7 @@ def validate_experimental_paper_entry(
     }
     if portfolio_paper:
         expected_operation = {
-            "agent_decision_times": ["08:15", "11:00"],
+            "signal_time": "08:15",
             "continuous_agent_market_redecision": False,
             "aws_protective_poll_seconds": 60,
             "day_primary_flat_time": "13:43",
@@ -8476,8 +8476,8 @@ def command_paper_daily_prepare(args):
         raise CliError(5,"daily_candidate_not_isolated","Candidate preparation requires no Broker or credentials")
     # Exercise the changed execution and safety path in the candidate's exact
     # ARM64 Runtime. All Broker responses and trading days are isolated fixtures.
-    native=subprocess.run([str(ROOT/"bin/qa-agentpaperexecution.test"),"-test.v","-test.run","^(TestDaily|TestObservation|TestIntradayQuote|TestSnapshotErrorEnvelope|TestPositionPoll|TestActivePortfolio|TestPortfolioRuntime)"],cwd=ROOT/"tools/ops",capture_output=True,text=True,encoding="utf-8",timeout=90)
-    required={"TestDailyManualSelectionRunsACashBThroughOneExecutionPath","TestDailyRuntimeWorkerLetsEveryStrategyJudgeTheDayThroughOneProposal","TestDailySessionRejectsValidButUnacceptedTransportBeforeBroker","TestDailySafetyResolvesBrokerOwnerWithoutDecisionOrSQLite","TestDailySelectionConvertsWithoutChangingStrategySideOrRegime","TestActivePortfolioProgramBindsOnlyExactActiveStrategyContexts","TestPortfolioRuntimeDayClosePreservesAndAgesMultiDayLane","TestPortfolioRuntimeNightCloseUsesExchangeDateAndDoesNotAgeMultiDayLane","TestPortfolioRuntimeProtectivePollClosesOnlyTriggeredLane","TestPortfolioRuntimePollAcceptsSnapshotCapturedAfterBrokerDelay","TestPortfolioRuntimeRehearsalStopsBeforeBrokerOrderAndCleansIntent","TestSnapshotErrorEnvelopePreservesSafeFailureCode","TestPositionPollRetriesOnlyOneTransportRead","TestPositionPollNeverRetriesCancellationOrFutureEvidence"}
+    native=subprocess.run([str(ROOT/"bin/qa-agentpaperexecution.test"),"-test.v","-test.run","^(TestDaily|TestObservation|TestIntradayQuote|TestSnapshotErrorEnvelope|TestActivePortfolio|TestPortfolioRuntime)"],cwd=ROOT/"tools/ops",capture_output=True,text=True,encoding="utf-8",timeout=90)
+    required={"TestDailySelectionRunsACashBThroughOneExecutionPath","TestDailyRuntimeWorkerLetsEveryStrategyJudgeTheDayThroughOneProposal","TestDailySafetyResolvesBrokerOwnerWithoutDecisionOrSQLite","TestDailySelectionConvertsWithoutChangingStrategySideOrRegime","TestActivePortfolioProgramBindsOnlyExactActiveStrategyContexts","TestPortfolioRuntimeDayClosePreservesAndAgesMultiDayLane","TestPortfolioRuntimeNightCloseUsesExchangeDateAndDoesNotAgeMultiDayLane","TestPortfolioRuntimeProtectivePollClosesOnlyTriggeredLane","TestPortfolioRuntimePollAcceptsSnapshotCapturedAfterBrokerDelay","TestPortfolioRuntimeRehearsalStopsBeforeBrokerOrderAndCleansIntent","TestSnapshotErrorEnvelopePreservesSafeFailureCode","TestPortfolioRuntimeSnapshotReadRetriesOnlyOneTransportRead","TestPortfolioRuntimeSnapshotReadNeverRetriesCancellationOrPermission"}
     required.update({"TestDailyInputCapturePreservesPortfolioContext", "TestObservationBrokerCannotMutateExecution", "TestObservationContextsAndArtifactsAreOwnedPerInvocation", "TestIntradayQuoteReadsTheRegisteredMarketEnvelope", "TestPortfolioRuntimeLateDayCloseKeepsMarketBoundaryAndRealEventTime"})
     if native.returncode or set(re.findall(r"(?m)^--- PASS: ([A-Za-z0-9_]+) ",native.stdout)) != required:
         raise CliError(5,"daily_native_rehearsal_failed","Candidate daily execution/safety rehearsal failed")

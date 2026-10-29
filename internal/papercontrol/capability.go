@@ -67,14 +67,14 @@ func (c *Controller) runHostCapability(ctx context.Context, name string, args []
 			return object(c.portfolioRehearsal(ctx, args[0]))
 		}
 	case "rehearse-selector":
-		// The premarket selector rehearsal of a release activation: its
-		// acceptance evidence and the regime shadow observation.
+		// The 08:15 signal rehearsal of a release activation: its acceptance
+		// evidence.
 		if len(args) == 3 {
-			report, err := c.rehearseDecision(ctx, "premarket", args[0], args[1], args[2], false, args[2])
+			report, err := c.rehearseDecision(ctx, args[0], args[1], args[2], args[2])
 			if err != nil {
 				return CommandResult{ExitCode: 1}, err
 			}
-			return CommandResult{Stdout: recoveryCanonical(recoveryObject{"active_selector_rehearsal": report.active, "regime_shadow_rehearsal": report.regime})}, nil
+			return CommandResult{Stdout: recoveryCanonical(recoveryObject{"active_selector_rehearsal": report.active})}, nil
 		}
 	case "rehearse-offsession":
 		if len(args) == 3 {

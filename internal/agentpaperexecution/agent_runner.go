@@ -2,8 +2,6 @@ package agentpaperexecution
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -13,38 +11,27 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
-	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
 
 type AgentSessionConfig struct {
-	RepositoryRoot         string
-	WorkspaceRoot          string
-	DBPath                 string
-	TaskContextPath        string
-	PremarketDecision      string
-	PremarketInputSnapshot string
-	IntradayDecision       string
-	IntradayInputSnapshot  string
-	RunningImageDigest     string
-	FailureTriggered       bool
-	newSafetyBroker        func(ShioajiBrokerConfig) (agentSafetyBroker, error)
-	TradingDates           []string
-	Now                    func() time.Time
-	OperationLog           operationlog.Recorder
-	OperationMode          string
-	Replay                 bool
+	RepositoryRoot     string
+	WorkspaceRoot      string
+	DBPath             string
+	TaskContextPath    string
+	PremarketDecision  string
+	IntradayDecision   string
+	RunningImageDigest string
+	FailureTriggered   bool
+	newSafetyBroker    func(ShioajiBrokerConfig) (agentSafetyBroker, error)
+	Now                func() time.Time
+	OperationLog       operationlog.Recorder
+	OperationMode      string
+	Replay             bool
 }
 
 type agentSafetyBroker interface {
 	Broker
 	Cleanup() error
-}
-
-type AgentSessionResult struct {
-	Session    agentpaper.SessionResult `json:"session"`
-	Progress   agentpaper.Progress      `json:"progress"`
-	Simulation bool                     `json:"simulation"`
-	LiveEffect string                   `json:"live_effect"`
 }
 
 type AgentEODSafetyResult struct {
@@ -55,153 +42,6 @@ type AgentEODSafetyResult struct {
 	Reconciled            bool   `json:"reconciled"`
 	Simulation            bool   `json:"simulation"`
 	LiveEffect            string `json:"live_effect"`
-}
-
-// sessionEntryGuard is the session's evidence gate. The entry is the session's
-// only path that adds risk, so it is refused while the canonical evidence
-// chain is recorded invalid or fails verification; the reduce-only paths
-// (close, Safety, Snapshot, Reconcile) never consult it.
-func sessionEntryGuard(dbPath string) func(context.Context) error {
-	return func(ctx context.Context) error { return opsruntime.RequireVerifiedEvidence(ctx, dbPath) }
-}
-
-func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessionResult, error) {
-	if config.RepositoryRoot == "" || config.WorkspaceRoot == "" || config.DBPath == "" || config.TaskContextPath == "" || config.PremarketDecision == "" || config.PremarketInputSnapshot == "" || config.IntradayDecision == "" || config.IntradayInputSnapshot == "" {
-		return AgentSessionResult{}, ErrInvalidRequest
-	}
-	if config.Now == nil {
-		config.Now = time.Now
-	}
-	now := config.Now().In(agentTaipei())
-	contextValue, contextSHA, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
-	if err != nil {
-		return AgentSessionResult{}, fmt.Errorf("active Agent Paper context required")
-	}
-	profile, err := paperday.LoadExecutionProfile(config.RepositoryRoot, contextValue)
-	if err != nil {
-		return AgentSessionResult{}, err
-	}
-	plan := profile.Plan()
-	if _, err = plan.Resolve(paperday.ActionSession, now); err != nil {
-		return AgentSessionResult{}, err
-	}
-	premarket, premarketSHA, err := agentpaper.LoadDecisionWithSHA(config.PremarketDecision)
-	if err != nil || contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, now) != nil || premarket.Phase != agentpaper.PhasePremarket {
-		return AgentSessionResult{}, fmt.Errorf("valid premarket Agent decision required")
-	}
-	if err = validateRuntimeDecisionInput(config.RepositoryRoot, config.PremarketInputSnapshot, config.RunningImageDigest, "", contextValue, contextSHA, premarket); err != nil {
-		return AgentSessionResult{}, fmt.Errorf("valid premarket Agent input binding required")
-	}
-	contextValue, err = contextValue.ForDecision(premarket)
-	if err != nil {
-		return AgentSessionResult{}, err
-	}
-	var calendar *tradingcalendar.Calendar
-	if profile.ExecutionSession() == "night" {
-		loaded, calendarErr := tradingcalendar.Load(filepath.Join(config.RepositoryRoot, "rules", "calendars", "taifex-"+premarket.TradingDate[0:4]+".json"))
-		if calendarErr != nil {
-			return AgentSessionResult{}, calendarErr
-		}
-		calendar = &loaded
-	}
-	schedule, err := profile.SessionSchedule(premarket.TradingDate, calendar)
-	if err != nil {
-		return AgentSessionResult{}, err
-	}
-	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
-	if err != nil {
-		return AgentSessionResult{}, err
-	}
-	defer store.Close()
-	if contextValue.IsDailySelection() {
-		accepted, found, readErr := store.AcceptedDailyDecision(ctx, premarket.TradingDate, premarket.Phase)
-		decisionDigest, inputDigest := sha256.Sum256(accepted.DecisionBytes), sha256.Sum256(accepted.InputBytes)
-		if readErr != nil || !found || hex.EncodeToString(decisionDigest[:]) != premarketSHA || hex.EncodeToString(inputDigest[:]) != premarket.Binding.InputSnapshotSHA256 {
-			return AgentSessionResult{}, fmt.Errorf("canonical daily decision is required before opening the execution path")
-		}
-	}
-	operationalCycle, err := store.OpenAgentPaperCycle(ctx, opsruntime.CycleInput{ReleaseID: contextValue.ReleaseID(), TradingDate: premarket.TradingDate, At: now})
-	if err != nil {
-		return AgentSessionResult{}, err
-	}
-	claim, err := store.Claim(ctx, opsruntime.ClaimInput{CycleID: operationalCycle.CycleID, ScheduleID: plan.Schedules.RuntimeID, Claimant: "aws-systemd", Attempt: 1, ScheduledAt: plan.Phases.Session.StartAt.On(now, agentTaipei()), At: now, Lease: 15 * time.Minute})
-	if err != nil {
-		return AgentSessionResult{}, err
-	}
-	journal := &agentRuntimeJournal{store: store, releaseID: contextValue.ReleaseID(), cycleID: premarket.CycleID, contextSHA: contextSHA}
-	if err = journal.Record(ctx, "premarket_decision_accepted", map[string]any{"action": premarket.Action, "strategy_id": premarket.Strategy.ID, "strategy_version": premarket.Strategy.Version, "context_sha256": contextSHA}, now); err != nil {
-		return AgentSessionResult{}, err
-	}
-	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: premarket.CycleID, TaskID: contextValue.TaskID(), Now: config.Now})
-	if err != nil {
-		return AgentSessionResult{}, err
-	}
-	entryGuard := sessionEntryGuard(config.DBPath)
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: premarket.CycleID, TaskID: contextValue.TaskID(), Broker: broker, Journal: journal, OpeningObservationAt: plan.Phases.Session.OpeningObservationAt.On(now, agentTaipei()), TradingDate: premarket.TradingDate, OperationLog: config.OperationLog, OperationMode: config.OperationMode, Replay: config.Replay, Now: config.Now, MaximumPlannedLossTWD: contextValue.MaximumPlannedLossTWD(), RoundTripCostsTWD: contextValue.RoundTripCostsTWD(), EligibleStrategyStage: contextValue.StrategyStage(), OpeningGapFilter: contextValue.OpeningGapFilter(), EntryGuard: entryGuard})
-	if err != nil {
-		return AgentSessionResult{}, err
-	}
-	review := fileReview{path: config.IntradayDecision, inputPath: config.IntradayInputSnapshot, premarketPath: config.PremarketDecision, runningImageDigest: config.RunningImageDigest, repositoryRoot: config.RepositoryRoot, runtimeContext: contextValue, contextSHA: contextSHA, now: config.Now}
-	clock := &leaseClock{store: store, cycleID: operationalCycle.CycleID, scheduleID: plan.Schedules.RuntimeID, token: claim.Token, attempt: 1, now: config.Now}
-	session, err := agentpaper.NewSession(agentpaper.SessionDependencies{Executor: executor, Review: review, Clock: clock, Observer: journal})
-	if err != nil {
-		return AgentSessionResult{}, err
-	}
-	openAt, reviewAt, closeAt := schedule.OpenAt, schedule.ReviewAt, schedule.CloseAt
-	pollInterval := time.Duration(plan.Phases.Session.ProtectiveStopPollSeconds) * time.Second
-	recordAgentSessionSchedule(config, premarket, openAt, reviewAt, closeAt, now)
-	sessionResult, runErr := session.Run(ctx, agentpaper.SessionRequest{Premarket: premarket, OpenAt: openAt, ReviewAt: reviewAt, CloseAt: closeAt, PollInterval: pollInterval, IntradayAdviceOnly: plan.Phases.IntradayDecision.AdviceOnly, ExecutionSession: schedule.Session, Calendar: calendar})
-	day := agentpaper.DayResult{TradingDate: sessionResult.TradingDate, IntradayRechecked: sessionResult.IntradayRechecked, EndOfDayFlat: sessionResult.EndOfDayFlat, Reconciled: sessionResult.Reconciled, FillCount: sessionResult.FillCount}
-	if sessionResult.EndOfDayFlat && sessionResult.Reconciled {
-		if archiveErr := broker.ArchiveExecutionEvidence(ctx, journal); archiveErr != nil && runErr == nil {
-			runErr = archiveErr
-		}
-		if recordErr := store.RecordAgentPaperDayResult(ctx, opsruntime.AgentPaperDayResultInput{ReleaseID: contextValue.ReleaseID(), CycleID: premarket.CycleID, Result: day, At: config.Now()}); recordErr != nil && runErr == nil {
-			runErr = recordErr
-		}
-	}
-	results, progressErr := store.AgentPaperDayResults(ctx, contextValue.ReleaseID())
-	if progressErr != nil && runErr == nil {
-		runErr = progressErr
-	}
-	progress := agentpaper.EvaluateProgress(config.TradingDates, results)
-	outcome := "completed"
-	transactionState := "flat_reconciled"
-	governanceState := "completed"
-	if runErr != nil {
-		outcome, transactionState, governanceState = "failed_closed", "unsafe_or_unknown", "failed_closed"
-	}
-	if _, terminalErr := store.Terminal(ctx, opsruntime.TerminalInput{CycleID: operationalCycle.CycleID, ScheduleID: plan.Schedules.RuntimeID, Attempt: 1, Token: claim.Token, Outcome: outcome, TransactionState: transactionState, GovernanceState: governanceState, At: config.Now()}); terminalErr != nil && runErr == nil {
-		runErr = terminalErr
-	}
-	// Shared execution files remain available to concurrent independent safety.
-	// The Host owns final cleanup after durable safety evidence and stopped services.
-	return AgentSessionResult{Session: sessionResult, Progress: progress, Simulation: true, LiveEffect: "none"}, runErr
-}
-
-func recordAgentSessionSchedule(config AgentSessionConfig, decision agentpaper.Decision, openAt, reviewAt, closeAt, at time.Time) {
-	recorder := config.OperationLog
-	if recorder == nil {
-		recorder = operationlog.Noop()
-	}
-	mode := config.OperationMode
-	if mode == "" {
-		mode = "paper"
-	}
-	recorder.Record(operationlog.Event{
-		Mode: mode, TradingDate: decision.TradingDate, CycleID: decision.CycleID,
-		Component: "runtime", Stage: "runtime.session_schedule", Status: "succeeded",
-		OccurredAt: at, Replay: config.Replay,
-		Details: map[string]any{
-			"entry_window_at":          openAt.Format(time.RFC3339),
-			"intraday_review_at":       reviewAt.Format(time.RFC3339),
-			"eod_flat_at":              closeAt.Format(time.RFC3339),
-			"strategy_id":              decision.Strategy.ID,
-			"strategy_version":         decision.Strategy.Version,
-			"maximum_contracts":        decision.Limits.MaximumContracts,
-			"maximum_planned_loss_twd": decision.Limits.MaximumPlannedLossTWD,
-		},
-	})
 }
 
 // A position found by failure safety while no Context is valid belongs to no
@@ -530,78 +370,8 @@ func (j *agentRuntimeJournal) Record(ctx context.Context, state string, details 
 	return j.store.RecordAgentPaperState(ctx, opsruntime.AgentPaperStateInput{ReleaseID: j.releaseID, CycleID: j.cycleID, State: state, Details: details, At: at})
 }
 
-type fileReview struct {
-	path               string
-	inputPath          string
-	premarketPath      string
-	runningImageDigest string
-	repositoryRoot     string
-	runtimeContext     agentpaper.ExecutionContext
-	contextSHA         string
-	now                func() time.Time
-}
-
-func (r fileReview) Decision(_ context.Context, _ time.Time) (agentpaper.Decision, error) {
-	decision, err := agentpaper.LoadDecision(r.path)
-	if err != nil {
-		return agentpaper.Decision{}, err
-	}
-	if err = r.runtimeContext.ValidateDecision(r.repositoryRoot, r.contextSHA, decision, r.now()); err != nil {
-		return agentpaper.Decision{}, err
-	}
-	if err = validateRuntimeDecisionInput(r.repositoryRoot, r.inputPath, r.runningImageDigest, r.premarketPath, r.runtimeContext, r.contextSHA, decision); err != nil {
-		return agentpaper.Decision{}, err
-	}
-	return decision, nil
-}
-
-func validateRuntimeDecisionInput(repositoryRoot, inputPath, runningImageDigest, premarketPath string, runtimeContext agentpaper.ExecutionContext, contextSHA string, decision agentpaper.Decision) error {
-	snapshot, snapshotSHA, err := agentpaper.LoadInputSnapshot(inputPath)
-	if err != nil || agentpaper.ValidateInputSnapshotForContext(repositoryRoot, snapshot, runtimeContext, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, snapshotSHA, decision) != nil || agentpaper.ValidateInputRuntime(snapshot, runningImageDigest) != nil {
-		return agentpaper.ErrInvalidDecision
-	}
-	if decision.Phase == agentpaper.PhaseIntraday {
-		premarket, premarketErr := agentpaper.LoadDecision(premarketPath)
-		premarketSHA, digestErr := fileSHA(premarketPath)
-		if premarketErr != nil || digestErr != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != decision.TradingDate || runtimeContext.ValidateDecision(repositoryRoot, contextSHA, premarket, premarket.IssuedAt) != nil || premarketSHA != snapshot.PremarketDecisionSHA256 {
-			return agentpaper.ErrInvalidDecision
-		}
-	}
-	return nil
-}
-
 func agentPaperDecisionPath(root, tradingDate, phase string) string {
 	return filepath.Join(root, "automation", "agent-paper-inbox", tradingDate, phase+".json")
-}
-
-type leaseClock struct {
-	store      *opsruntime.Store
-	cycleID    string
-	scheduleID string
-	token      string
-	attempt    int
-	now        func() time.Time
-}
-
-func (c *leaseClock) Now() time.Time { return c.now().In(agentTaipei()) }
-func (c *leaseClock) Wait(ctx context.Context, until time.Time) error {
-	for c.Now().Before(until) {
-		delay := until.Sub(c.Now())
-		if delay > 5*time.Minute {
-			delay = 5 * time.Minute
-		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
-		}
-		if _, err := c.store.Heartbeat(ctx, opsruntime.HeartbeatInput{CycleID: c.cycleID, ScheduleID: c.scheduleID, Token: c.token, Attempt: c.attempt, At: c.Now(), Lease: 15 * time.Minute}); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func agentTaipei() *time.Location { return time.FixedZone("Asia/Taipei", 8*60*60) }

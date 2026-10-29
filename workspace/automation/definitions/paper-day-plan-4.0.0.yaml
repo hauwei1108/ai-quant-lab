@@ -1,21 +1,23 @@
 paper_day_plan_schema_version: 2
 plan_id: paper-day-plan
-version: 3.0.0
+version: 4.0.0
 timezone: Asia/Taipei
 mode: paper
 simulation: true
 live_effect: none
 strategy:
-  selection_mode: daily_decision
+  selection_mode: independent_strategies
   id: ''
   version: ''
   required_stage: paper_roster
+# Each strategy's own limits (one lot, TWD 4,000); the field names are kept.
+# The account limits are the Portfolio Policy's.
 limits:
   maximum_total_contracts: 1
   maximum_planned_loss_twd: 4000
   maximum_switches_per_day: 0
 phases:
-  premarket_decision:
+  signal:
     due_at: 08:15
     deadline_at: 08:35
     allowed_actions:
@@ -27,16 +29,6 @@ phases:
     opening_observation_at: 08:46
     earliest_entry_at: 08:47
     protective_stop_poll_seconds: 60
-  intraday_decision:
-    advice_only: true
-    due_at: '11:00'
-    deadline_at: '11:20'
-    apply_at: '11:20'
-    allowed_actions:
-    - hold
-    - flatten
-    missing_with_position_effect: record_unavailable
-    missing_without_position_effect: record_unavailable
   close:
     primary_flatten_at: '13:43'
     independent_safety_at: '13:44'

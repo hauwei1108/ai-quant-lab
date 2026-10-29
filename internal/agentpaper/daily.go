@@ -19,6 +19,10 @@ const ActiveDailyRegimeMarketRoot = "workspace/data/market/finmind/TaiwanFutures
 
 // DailyRuntimeContext authorizes a bounded roster for an execution release.
 // Individual trading dates and selections belong to Decision, not this file.
+// DailyRuntimeContext keeps its activated field names. The context_id
+// "paper-daily-selection" no longer means one strategy is chosen per day, and
+// MaximumTotalContracts and MaximumPlannedLossTWD are each strategy's own
+// limits (one lot, TWD 4,000); the account limits are the Portfolio Policy's.
 type DailyRuntimeContext struct {
 	SchemaVersion         int               `json:"daily_context_schema_version"`
 	ContextID             string            `json:"context_id"`
@@ -172,32 +176,26 @@ func LoadDailyProposal(path string) (DailyProposal, []byte, error) {
 
 func (p DailyProposal) Validate(input InputSnapshot, inputSHA string) error {
 	if p.FallbackReason != "" {
-		if p.Action != "cash" && p.Action != "flatten" || !ValidFallbackReason(p.FallbackReason) {
+		if p.Action != "cash" || !ValidFallbackReason(p.FallbackReason) {
 			return ErrInvalidDecision
 		}
 	}
 	if p.SchemaVersion != 1 || input.SchemaVersion != 3 || p.TradingDate != input.TradingDate || p.Phase != input.Phase || p.InputSHA256 != inputSHA || !hashPattern.MatchString(inputSHA) || len(p.Rationale) == 0 || len(p.Rationale) > 4000 {
 		return ErrInvalidDecision
 	}
-	if p.Phase == PhasePremarket && p.Action != "select" && p.Action != "cash" || p.Phase == PhaseIntraday && p.Action != "hold" && p.Action != "flatten" {
+	if p.Phase != PhasePremarket || p.Action != "select" && p.Action != "cash" {
 		return ErrInvalidDecision
 	}
 	if err := p.validateIntents(input); err != nil {
 		return err
 	}
-	if p.Action == "cash" || p.Action == "flatten" {
+	if p.Action == "cash" {
 		if p.StrategyID != "" || p.StrategyVersion != "" || p.Regime != nil {
 			return ErrInvalidDecision
 		}
 		return nil
 	}
-	if p.Action == "hold" {
-		if p.Regime != nil || input.Strategy.ID == "" || p.StrategyID != input.Strategy.ID || p.StrategyVersion != input.Strategy.Version {
-			return ErrInvalidDecision
-		}
-		return nil
-	}
-	if !input.NewRiskPermitted || input.CashOnlyReason != "" || input.Selection.Mode == "manual" && (p.StrategyID != input.Selection.StrategyID || p.StrategyVersion != input.Selection.StrategyVersion) {
+	if !input.NewRiskPermitted || input.CashOnlyReason != "" || input.Selection.IsCash() {
 		return ErrInvalidDecision
 	}
 	found := false
@@ -264,27 +262,18 @@ func ValidFallbackReason(value string) bool {
 	return value == "chooser_unavailable" || value == "selection_rejected" || value == "input_unavailable" || value == "deadline" || value == "regime_unavailable" || value == "evaluation_unavailable"
 }
 
-// DailySelectionSource changes only who chooses. Both modes use the same
-// snapshot, Decision validator and execution path. Cash remains available.
+// DailySelectionSource is "ai" by default: every roster strategy judges the
+// day on its own rules (the name predates the retired AI chooser and stays
+// because recorded snapshots carry it). The Owner may only make a day cash.
 type DailySelectionSource struct {
 	Mode            string `json:"mode"`
 	StrategyID      string `json:"strategy_id,omitempty"`
 	StrategyVersion string `json:"strategy_version,omitempty"`
 }
 
-func (s DailySelectionSource) Validate(profiles []DailyStrategy) error {
-	if s.IsCash() {
+func (s DailySelectionSource) Validate() error {
+	if s.IsCash() || s.Mode == "ai" && s.StrategyID == "" && s.StrategyVersion == "" {
 		return nil
-	}
-	if s.Mode == "ai" && s.StrategyID == "" && s.StrategyVersion == "" {
-		return nil
-	}
-	if s.Mode == "manual" {
-		for _, profile := range profiles {
-			if profile.Strategy.ID == s.StrategyID && profile.Strategy.Version == s.StrategyVersion {
-				return nil
-			}
-		}
 	}
 	return ErrInvalidDecision
 }
@@ -331,7 +320,7 @@ func loadDailyContext(path, root, image string, now time.Time, controlOnly bool)
 		}
 		return content, nil
 	}
-	if value.PlanReference.Path != "workspace/automation/definitions/paper-day-plan-3.0.0.yaml" {
+	if value.PlanReference.Path != "workspace/automation/definitions/paper-day-plan-4.0.0.yaml" {
 		return ExecutionContext{}, "", ErrSessionInvalid
 	}
 	if _, err = read(value.PlanReference); err != nil {

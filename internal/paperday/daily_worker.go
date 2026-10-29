@@ -17,8 +17,8 @@ import (
 // evaluated and the day is cash.
 const regimeObservationTimeout = 60 * time.Second
 
-// runDailySelectionWorker produces the premarket or intraday proposal for the
-// daily roster. In runtime mode the Runtime itself observes the deterministic
+// runDailySelectionWorker produces the 08:15 signal proposal for the daily
+// roster. In runtime mode the Runtime itself observes the deterministic
 // regime and lets every allowed strategy judge the day; the fallback mode
 // writes the bounded cash (or flatten) proposal with its explicit reason. No
 // mode can reach the Broker, Risk or the canonical SQLite.
@@ -45,35 +45,20 @@ func runDailySelectionWorker(ctx context.Context, config WorkerConfig, snapshot 
 		rationale = "No accepted selection at the daily deadline; remain cash."
 	}
 	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: snapshot.TradingDate, Phase: config.Phase, Action: "cash", Rationale: rationale, InputSHA256: inputSHA, FallbackReason: reason}
-	if config.Phase == agentpaper.PhaseIntraday {
-		proposal.Action = "flatten"
-		proposal.Rationale = "Intraday advice unavailable; execution still follows the frozen strategy."
-	}
 	if snapshot.CashOnlyReason != "" {
 		config.Mode = ProposalModeFallback
 		proposal.Rationale = "No new risk: " + snapshot.CashOnlyReason + "."
 		proposal.FallbackReason = "input_unavailable"
 	}
-	if snapshot.Selection.IsCash() && config.Phase == agentpaper.PhasePremarket {
+	if snapshot.Selection.IsCash() {
 		config.Mode = ProposalModeFallback
 		proposal.Rationale = "Owner selected cash for this trading day."
 		proposal.FallbackReason = ""
 	}
 	if config.Mode == ProposalModeRuntime {
-		switch config.Phase {
-		case agentpaper.PhaseIntraday:
-			// Independent strategies hold their own frozen signal through the
-			// session; there is no intraday chooser to advise otherwise.
-			proposal.FallbackReason = ""
-			proposal.Rationale = "Independent strategies hold through the session; no intraday advice exists."
-			if snapshot.Strategy.ID != "" {
-				proposal.Action, proposal.StrategyID, proposal.StrategyVersion = "hold", snapshot.Strategy.ID, snapshot.Strategy.Version
-			}
-		default:
-			proposal, err = runtimeIntentProposal(ctx, config, snapshot, inputSHA)
-			if err != nil {
-				return ProposalResult{}, err
-			}
+		proposal, err = runtimeIntentProposal(ctx, config, snapshot, inputSHA)
+		if err != nil {
+			return ProposalResult{}, err
 		}
 	}
 	if err = proposal.Validate(snapshot, inputSHA); err != nil {

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -54,8 +53,6 @@ func deploymentCode(err error) string {
 }
 
 var deploymentContexts = []string{"agent-paper-runtime-context.json"}
-var deploymentStrategyID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-var deploymentVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
 func NewDeployment(cfg Config) (*Deployment, error) {
 	r, err := NewRecovery(cfg)

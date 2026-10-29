@@ -19,23 +19,19 @@ import (
 	"time"
 )
 
-const (
-	PremarketAutomationID = "ai-quant-lab-paper-premarket"
-	IntradayAutomationID  = "ai-quant-lab-paper-intraday"
-)
+const PremarketAutomationID = "ai-quant-lab-paper-premarket"
 
 type Phase string
 type Action string
 type Side string
 
 const (
+	// PhasePremarket is the 08:15 signal. The persisted name stays as it was
+	// so Evidence already in SQLite keeps reading the same.
 	PhasePremarket Phase = "premarket"
-	PhaseIntraday  Phase = "intraday"
 
-	ActionCash    Action = "cash"
-	ActionEnter   Action = "enter"
-	ActionHold    Action = "hold"
-	ActionFlatten Action = "flatten"
+	ActionCash  Action = "cash"
+	ActionEnter Action = "enter"
 
 	SideBuy  Side = "Buy"
 	SideSell Side = "Sell"
@@ -237,10 +233,6 @@ func validatePhase(decision Decision) error {
 		if decision.AutomationID != PremarketAutomationID || decision.Action != ActionCash && decision.Action != ActionEnter {
 			return fmt.Errorf("%w: premarket action", ErrInvalidDecision)
 		}
-	case PhaseIntraday:
-		if decision.AutomationID != IntradayAutomationID || decision.Action != ActionHold && decision.Action != ActionFlatten {
-			return fmt.Errorf("%w: intraday action", ErrInvalidDecision)
-		}
 	default:
 		return fmt.Errorf("%w: phase", ErrInvalidDecision)
 	}
@@ -248,7 +240,7 @@ func validatePhase(decision Decision) error {
 }
 
 func requiresStrategy(action Action) bool {
-	return action == ActionEnter || action == ActionHold
+	return action == ActionEnter
 }
 
 func validateStrategyBinding(root string, binding StrategyBinding) error {
