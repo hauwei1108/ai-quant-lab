@@ -191,11 +191,6 @@ func (d *Deployment) Upgrade(ctx context.Context, bundleRoot, configSource strin
 			return nil, fail("paper_upgrade_trial_active")
 		}
 	}
-	review, err := d.reviewState(ctx)
-	if err != nil {
-		return nil, err
-	}
-	before["review_timer"] = review
 	if err = d.requireFlatBeforePause(ctx); err != nil {
 		return nil, err
 	}
@@ -215,9 +210,6 @@ func (d *Deployment) Upgrade(ctx context.Context, bundleRoot, configSource strin
 	}
 	installer.pairedRequest = request.sha
 	apply := func() error {
-		if err := d.pauseReview(ctx); err != nil {
-			return err
-		}
 		if err := d.pause(ctx); err != nil {
 			return err
 		}
@@ -311,9 +303,6 @@ func (d *Deployment) rollbackUpgrade(ctx context.Context, installer *Installer, 
 			return err
 		}
 	}
-	if err = d.restoreReview(ctx, before["review_timer"]); err != nil {
-		return err
-	}
 	// Old timers can run only after the original Host executable/wrappers exist.
 	if resume {
 		for name, value := range recoveryMap(before["timers"]) {
@@ -332,7 +321,7 @@ func (d *Deployment) rollbackUpgrade(ctx context.Context, installer *Installer, 
 	if !resume {
 		want = paused
 	}
-	if !recoveryEqual(after, repairWithout(want, "review_timer")) {
+	if !recoveryEqual(after, want) {
 		return unsafeDeployment("paper_restore_terminal_mismatch")
 	}
 	if resume {

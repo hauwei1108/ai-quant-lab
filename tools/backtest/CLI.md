@@ -53,19 +53,15 @@ backtest drift-diagnostic --plan <frozen_benchmark_plan.yaml> --run <bt-id> --ou
 backtest run --strategy <id> --version <version> --data <product> --config <file>
 backtest run --hypothesis-file <frozen_research_hypothesis.yaml> --data <product> --config <file>
 backtest signal --strategy <id> --version <version> --data <product> --config <file> --as-of <YYYY-MM-DD> [--allow-prospective-as-of] [--session-evidence <artifact>]
-backtest shadow-fill --strategy <id> --version <version> --signal-artifact <workspace/signals/<date>/sig-*.json> --session-evidence <workspace/data/market/session-evidence/*.json>
 backtest compare --runs <run_id,run_id,...>
 backtest portfolio-compare --runs <run_id,run_id,...> --plan <multi_strategy_assessment.yaml>
 backtest result --run <run_id>
 backtest exit-reasons --run <run_id>
-backtest suspension-baseline --run <run_id>
 backtest export --run <run_id> --chunk <0-based_chunk_index>
 backtest validate --run <run_id> --plan <validation_plan.yaml>
 backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <paper_readiness_plan.yaml>
 backtest bias-check --run <run_id> [--max-cuts 12] [--start-shift-days 30,90] [--tail-observations 60]
 ```
-
-`shadow-fill` 只對一份既有的 `purpose=paper` Signal Artifact 做事後成交模擬：`effective_signal` 為 `flat` 時回報 `no_entry` 與不進場原因；為 `long`／`short` 時驗證同日營運 Session Evidence（與 `signal --session-evidence` 相同的契約），取近月 300 根分鐘 K，將起始分鐘標示平移為回測的結束分鐘標示，再呼叫該 Engine 在 Development 回測用的同一份成交程式（`tmf-government-bank-support-paper`、`tmf-securities-lending-fee-paper`：`strategy_api.day_flat_fixed_stop_fill`，08:48 進場、380 點停損、13:42 收盤歸零；`tmf-twse-sector-relative-strength-sideway-reversal-intraday`：日開盤進場、`opening_gap_guard` 擋跳空、`_relative_minute_exit` 13:43 前歸零）。來回成本固定每邊 6 點、每點 10 元、1 口。Session Evidence 近月與 Artifact `execution_binding.contract` 不同時回報 `not_observed: session_contract_mismatch`；其他 Engine 回報 `not_supported`。它不寫任何檔案，也不產生 Strategy、Paper、Risk、Broker、Automation 或 Live 效果。
 
 `drift-coverage` 是研究方法專用的唯讀計算器：它只能讀取一份凍結的市場結構變質計畫與資料範圍本身不跨過封存終點的不可變 TX／US-RISK Snapshot。輸出只統計需要空手的市場結構變質日期；不計算 PnL、不預測方向、不調整部位，且不會產生 Signal、Strategy、Paper、Risk、Broker、Automation 或 Live 效果。
 
@@ -81,8 +77,6 @@ range的中位數差。兩個命令都禁止策略報酬、PnL、成本、勝率
 建立Strategy、Paper、Risk、Broker、Automation、Deployment或Live效果。
 
 `exit-reasons` 是已完成 Run 的唯讀出場原因統計（對應 Freqtrade 的 Exit Reason Stats）。它讀取 `round_trip_log`（沒有時才用 `trade_log`），依每筆往返交易既有的 `exit_reason` 分組，輸出筆數、佔比、勝／平／負、勝率，以及 `net_pnl_points` 的合計、平均、最佳與最差；Run 的 `parameters.point_value_twd` 存在時另列每口新台幣合計。沒有記錄原因的交易歸入 `UNKNOWN` 並標 `exit_reason_complete=false`；任何一筆缺少有限數值 `net_pnl_points` 則整批以 `net_pnl_missing` 拒絕，不補值。輸出也核對筆數是否等於 `metrics.round_trips`。命令不重算價格、不篩選交易、不寫檔，也不改變 Strategy、Paper、Risk、Broker 或 Live 狀態。
-
-`suspension-baseline` 是已完成 Run 的唯讀自動停用基準：把 `round_trip_log`（沒有時才用 `trade_log`）依 `exit_date`、`entry_date`、記錄順序排序，用 Run 的 `point_value_twd` 換算新台幣後算出累計淨損益的最大峰谷回撤（`max_drawdown_twd`）與最長連續虧損筆數（`longest_losing_streak`），輸出筆數、淨損益、首末出場日與 Run 的 SHA-256；缺 `exit_date`、`net_pnl_points` 或 `point_value_twd`，或筆數與 `metrics.round_trips` 不符就拒絕，不補值。這兩個數字由 Owner 寫進 `rules/strategy-suspension-tmf-day-<版本>.yaml` 的 `baselines`，Paper 日審用它乘以政策倍數判斷是否自動停用該策略。命令不重算價格、不寫檔，也不改變 Strategy、Paper、Risk、Broker 或 Live 狀態。
 
 `export` 是 Development Qualification Artifact 的唯讀取回介面。它只接受正式的
 `bt-` 加 20 位十六進位 Run ID，只能讀取 `workspace/backtests/runs/` 內身分相符且

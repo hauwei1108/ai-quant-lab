@@ -996,7 +996,7 @@ func TestHostStatusReportsContainersUnitsDashboardAndControlIdentity(t *testing.
 		t.Fatalf("control row: %s", recoveryCanonical(host))
 	}
 	units := recoveryMap(host["units"])
-	if recoveryMap(units[dashboardUnit])["ActiveState"] != "active" || recoveryMap(units["aiql-daily-review.timer"])["ActiveState"] != "inactive" || recoveryMap(units["aiql-daily-review.timer"])["Result"] != "success" {
+	if recoveryMap(units[dashboardUnit])["ActiveState"] != "active" || recoveryMap(units["aiql-watchdog.timer"])["ActiveState"] != "inactive" || recoveryMap(units["aiql-watchdog.timer"])["Result"] != "success" {
 		t.Fatalf("units: %s", recoveryCanonical(units))
 	}
 	dashboard := recoveryMap(host["dashboard"])
@@ -1039,7 +1039,7 @@ func TestHostStatusReportsContainersUnitsDashboardAndControlIdentity(t *testing.
 // A unit query that fails, or that leaves a unit unanswered, marks that unit
 // unknown instead of inventing a state; the status never fails over it.
 func TestHostUnitsMarkEveryUnansweredUnitUnknown(t *testing.T) {
-	names := []string{"aiql-daily-review.timer", dashboardUnit}
+	names := []string{"aiql-watchdog.timer", dashboardUnit}
 	failing := Config{Runner: recoveryTestRunner(func(context.Context, Command) (CommandResult, error) {
 		return CommandResult{ExitCode: 1, Stderr: []byte("PRIVATE_SYSTEMD_TRACE")}, nil
 	})}
@@ -1056,7 +1056,7 @@ func TestHostUnitsMarkEveryUnansweredUnitUnknown(t *testing.T) {
 		return CommandResult{ExitCode: 4, Stdout: []byte("Id=" + dashboardUnit + "\nLoadState=loaded\nActiveState=active\nResult=success\nExecMainStatus=0\n\nId=aiql-foreign.service\nLoadState=loaded\n")}, nil
 	})}
 	units = hostUnits(context.Background(), partial, names)
-	if recoveryMap(units[dashboardUnit])["ActiveState"] != "active" || recoveryMap(units["aiql-daily-review.timer"])["LoadState"] != "unknown" || units["aiql-foreign.service"] != nil {
+	if recoveryMap(units[dashboardUnit])["ActiveState"] != "active" || recoveryMap(units["aiql-watchdog.timer"])["LoadState"] != "unknown" || units["aiql-foreign.service"] != nil {
 		t.Fatalf("partial answer: %s", recoveryCanonical(units))
 	}
 	// A failed query never mutates a unit: show and is-active are the only verbs.

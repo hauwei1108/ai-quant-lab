@@ -9,8 +9,6 @@
     ],
     "data_status": "partial",
     "data_message": "交易日進行中",
-    "review": null,
-    "latest_review": null,
     "today": {
       "schema_version": 2,
       "mode": "paper",

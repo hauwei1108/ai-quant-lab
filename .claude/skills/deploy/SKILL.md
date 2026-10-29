@@ -80,7 +80,7 @@ Paper 正在跑、Host 與 Runtime 必須一起換時使用。Go 端是 `interna
 - 先記錄原活動 binding、完整 timer set 與 `paper_was_active`，完成候選準備與驗證。
 - `python -B scripts/paper-upgrade-request.py …` 產生七欄位請求檔（效期最多 30 分鐘），Owner 執行 `sudo bash ./install-control host-control.conf <request.json>`；整個 apply 必須在效期內完成，逾期視為已知失敗並回滾。
 - 終態不明時保留 Gate 與 pending，以同一份請求執行 `sudo bash ./install-control host-control.conf <request.json> recover`；不得重送 create／admit／activate。
-- 成功是單向的：Go 清除自己的復原紀錄。成功的 Upgrade 不恢復 review timer，要另外以 `review-enable` 啟用。切換或安全恢復若停在 paused，原本活動 Paper 的同任務恢復責任仍未完成（`paper-ops`）。
+- 成功是單向的：Go 清除自己的復原紀錄。切換或安全恢復若停在 paused，原本活動 Paper 的同任務恢復責任仍未完成（`paper-ops`）。
 
 ## 主機操作
 

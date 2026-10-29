@@ -112,37 +112,6 @@ export interface SelectionSummary {
   accepted_at: string;
 }
 
-export interface DailyResearchReview {
-  daily_research_review_schema_version: 2;
-  review_id: string;
-  trading_date: string;
-  day_trading_date: string;
-  night_trading_date: string;
-  release_id: string;
-  program_sha256: string;
-  strategy_keys?: string[];
-  subjects: {
-    kind: "day_choice" | "night_choice" | "multiday_position";
-    session: "day" | "night" | "multiday";
-    exchange_trading_date: string;
-    strategy_id?: string;
-    strategy_version?: string;
-    position_id?: string;
-    action: string;
-    result: "cash" | "realized" | "not_observed" | "unknown";
-    realized_net_pnl_twd: Nullable<number>;
-    checks: { code: string; question: string; outcome: "supported" | "questioned" | "unknown" | "not_observed"; observation: string }[];
-  }[];
-  questions: { strategy_id: string; strategy_version: string; lane: string; code: string; question: string; outcome: "questioned" | "unknown"; occurrences: number; repeated: boolean }[];
-  missing_evidence: string[];
-  status: "complete" | "partial";
-  notification_due: boolean;
-  source_fingerprint: string;
-  revision: number;
-  supersedes_review_id?: string;
-  reviewed_at: string;
-}
-
 export interface SystemStatusView {
   status: SystemState;
   reasons: string[];
@@ -363,8 +332,6 @@ export interface HistoricalDayResponse extends ResponseMeta {
   timeline: TimelineResponse;
   system_status: { status: SystemState; reasons: string[] } & ResponseMeta;
   session: TradingSessionView;
-  review: Nullable<DailyResearchReview>;
-  latest_review: Nullable<DailyResearchReview>;
 }
 
 export type TradingSessionState =

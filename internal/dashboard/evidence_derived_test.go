@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 )
 
 // These tests hold the derived structures of a generation (evidence_ingest.go)
@@ -217,18 +215,6 @@ func TestDerivedAggregatesMatchReferenceAcrossAppends(t *testing.T) {
 	store.flush()
 	store.rawOperation(t, "empty-date-entry", "paper", "", "entry.result", equivalenceAt(25, 9, 30).Format(time.RFC3339Nano), 0, `{"state":"filled","position":1}`)
 	assertCacheMatchesUncached(t, "superseding report and multi-date cycle", store, handler, true)
-	for _, revision := range []int{1, 2} {
-		net := 230.0 * float64(revision)
-		review := opsruntime.DailyResearchReview{SchemaVersion: 2, ReviewID: "daily-review-2026-09-23", TradingDate: "2026-09-23", DayTradingDate: "2026-09-23", NightTradingDate: "2026-09-23", ReleaseID: "tmf-portfolio-paper-2026-09-15", ProgramSHA256: strings.Repeat("9", 64), StrategyKeys: []string{"tmf-agent-swing@1.0.0"},
-			Subjects: []opsruntime.PortfolioReviewSubject{
-				{Kind: "day_session", Session: "day", ExchangeTradingDate: "2026-09-23", StrategyID: "tmf-agent-swing", StrategyVersion: "1.0.0", Action: "enter", Result: "closed", RealizedNetPNLTWD: &net, Checks: []opsruntime.DailyResearchCheckResult{{Code: "entry_matches_signal", Question: "Did the entry follow the rule?", Outcome: "passed", Observation: "yes"}}},
-				{Kind: "night_session", Session: "night", ExchangeTradingDate: "2026-09-23", StrategyID: "tmf-night", StrategyVersion: "1.0.0", Action: "cash", Result: "cash", Checks: []opsruntime.DailyResearchCheckResult{}},
-			},
-			Questions: []opsruntime.DailyResearchQuestion{}, MissingEvidence: []string{}, Status: "complete", SourceFingerprint: strings.Repeat("8", 64), Revision: revision, ReviewedAt: equivalenceAt(23, 14, 10+revision)}
-		w.event(dailyResearchReviewEventType, "agent-paper-20260923", map[string]any{"review": review}, equivalenceAt(23, 14, 10+revision))
-	}
-	store.flush()
-	assertCacheMatchesUncached(t, "daily research reviews", store, handler, false)
 	if cold := reader.cache.runtime.coldBuilds.Load(); cold != 1 {
 		t.Fatalf("appends rebuilt the generation: %d", cold)
 	}

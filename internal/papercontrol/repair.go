@@ -13,8 +13,6 @@ import (
 	"time"
 )
 
-const repairReview = "aiql-daily-review.timer"
-
 var repairReferencePattern = regexp.MustCompile(`^workspace/automation/runtime-control/(contexts|rosters|releases|experimental-paper-entries)/[A-Za-z0-9._-]+\.(json|yaml)$`)
 var repairIdent = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 var repairBindingKeys = []string{"release_id", "context_sha256", "program_sha256", "image_digest"}
@@ -663,14 +661,6 @@ func (r *Recovery) repair(ctx context.Context, encoded string) (RecoveryResult, 
 		if err = r.repairGuardState(ctx, services, gate); err != nil {
 			return nil, err
 		}
-		states, err := r.units(ctx, []string{repairReview})
-		if err != nil {
-			return nil, err
-		}
-		review := states[repairReview]
-		if !(review["UnitFileState"] == "enabled" && review["ActiveState"] == "active") && !(review["UnitFileState"] == "disabled" && review["ActiveState"] == "inactive") {
-			return nil, fail("repair_review_state_invalid")
-		}
 		source, err := repairRead(r.contextPath)
 		if err != nil {
 			return nil, err
@@ -679,7 +669,7 @@ func (r *Recovery) repair(ctx context.Context, encoded string) (RecoveryResult, 
 		if err != nil {
 			return nil, err
 		}
-		saved = recoveryObject{"schema": 1, "request": repairWithout(body, "issued_at", "expires_at"), "metadata_sha256": selected.metadataSHA, "context": base64.StdEncoding.EncodeToString(source), "gate": gate, "phase": "prepared", "ledger_sha256": recoveryHash(recoveryCanonical(ledger)), "entry_identity": identity, "review_enabled": review["UnitFileState"] == "enabled"}
+		saved = recoveryObject{"schema": 1, "request": repairWithout(body, "issued_at", "expires_at"), "metadata_sha256": selected.metadataSHA, "context": base64.StdEncoding.EncodeToString(source), "gate": gate, "phase": "prepared", "ledger_sha256": recoveryHash(recoveryCanonical(ledger)), "entry_identity": identity}
 		process, err := deploymentCurrentProcess()
 		if err != nil {
 			return nil, err
@@ -737,17 +727,7 @@ func (r *Recovery) repairGuardState(ctx context.Context, services recoveryUnits,
 	return nil
 }
 func (r *Recovery) repairTransition(ctx context.Context, body, saved recoveryObject, selected repairCandidate, pendingPath string, guard func() error, phase func(string) error) (RecoveryResult, error) {
-	if _, err := r.command(ctx, []string{"systemctl", "disable", "--now", repairReview}, "recovery_command_failed", 10*time.Second); err != nil {
-		return nil, err
-	}
-	states, err := r.units(ctx, []string{"aiql-daily-review.service"})
-	if err != nil {
-		return nil, err
-	}
-	review := states["aiql-daily-review.service"]
-	if !recoveryHas([]string{"inactive", "failed"}, review["ActiveState"]) || review["Job"] != "" && review["Job"] != "0" {
-		return nil, fail("repair_review_busy")
-	}
+	var err error
 	if saved["phase"] == "prepared" || saved["phase"] == "image_started" {
 		if err = guard(); err != nil {
 			return nil, err
@@ -831,11 +811,6 @@ func (r *Recovery) repairCompleteSafety(ctx context.Context, body, saved recover
 	if err = guard(); err != nil {
 		return nil, err
 	}
-	if saved["review_enabled"] == true {
-		if err = r.repairRestoreReview(ctx); err != nil {
-			return nil, err
-		}
-	}
 	unlock, err := r.lock(ctx, "agent-paper-safety.lock")
 	if err != nil {
 		return nil, err
@@ -910,10 +885,6 @@ func (r *Recovery) repairSafety(ctx context.Context, body, saved recoveryObject,
 	}
 	return guard()
 }
-func (r *Recovery) repairRestoreReview(ctx context.Context) error {
-	_, err := r.command(ctx, []string{"systemctl", "enable", "--now", repairReview}, "recovery_command_failed", 10*time.Second)
-	return err
-}
 func (r *Recovery) repairRollback(ctx context.Context, body, saved recoveryObject, pending string, services recoveryUnits, cause error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Minute)
 	defer cancel()
@@ -925,9 +896,6 @@ func (r *Recovery) repairRollback(ctx context.Context, body, saved recoveryObjec
 	}
 	switch saved["phase"] {
 	case "prepared":
-		if saved["review_enabled"] == true && r.repairRestoreReview(ctx) != nil {
-			return
-		}
 		_ = os.Remove(pending)
 	case "image_started":
 		if code == "repair_release_terminal_unknown" {
@@ -962,9 +930,6 @@ func (r *Recovery) repairRollback(ctx context.Context, body, saved recoveryObjec
 			}
 		}
 		if r.paused(ctx) != nil {
-			return
-		}
-		if saved["review_enabled"] == true && r.repairRestoreReview(ctx) != nil {
 			return
 		}
 		_ = os.Remove(pending)

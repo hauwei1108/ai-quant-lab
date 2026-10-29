@@ -155,7 +155,7 @@ without an unknown field, when the calendar cannot resolve it; the frontend
 always sends a date). It composes,
 from one evidence snapshot, the views `today`, `position`, `pnl`, `timeline`,
 `system_status` and `session`, the date's rows in the historical trade shape
-(`trades`, with its own history meta) and the daily reviews. The day's
+(`trades`, with its own history meta). The day's
 `system_status` takes the Operation Log mode-mismatch warnings from the whole
 retained history.
 

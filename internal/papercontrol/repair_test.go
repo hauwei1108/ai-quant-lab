@@ -250,7 +250,7 @@ func TestRepairPairedClosureRetainsGateAndNeverResumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result["status"] != "portfolio_repaired_paused" || result["safe_for_resume"] != false || result["current_total_contracts"] != int64(0) || p.closeCalls != 1 || p.releases != 1 || !p.f.review {
+	if result["status"] != "portfolio_repaired_paused" || result["safe_for_resume"] != false || result["current_total_contracts"] != int64(0) || p.closeCalls != 1 || p.releases != 1 {
 		t.Fatal(result, p.closeCalls, p.releases)
 	}
 	p.assertPausedAndGate(t)
@@ -274,7 +274,7 @@ func TestRepairNonzeroDockerMutationRetainsUnknownPair(t *testing.T) {
 	_, err := p.execute()
 	recoveryWantCode(t, err, "repair_release_terminal_unknown")
 	old, _ := os.ReadFile(p.f.r.contextPath)
-	if string(old) != string(p.beforeContext) || p.f.image == recoveryTestImage || p.releases != 1 || p.closeCalls != 0 || p.f.review {
+	if string(old) != string(p.beforeContext) || p.f.image == recoveryTestImage || p.releases != 1 || p.closeCalls != 0 {
 		t.Fatal("unknown pair was rolled back", p.releases, p.closeCalls, p.f.image)
 	}
 	p.assertPausedAndGate(t)

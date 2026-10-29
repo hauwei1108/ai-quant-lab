@@ -42,7 +42,6 @@ func newUpgradeFixtureAt(t *testing.T, now time.Time, night string) (*deployment
 			t.Fatal(err)
 		}
 	}
-	host.states[repairReview] = map[string]string{"UnitFileState": "enabled", "ActiveState": "active"}
 	installed, _ := NewInstaller(p.d.cfg)
 	for target := range installed.allowedTargets() {
 		if strings.HasPrefix(target, "/etc/systemd/system/") {
@@ -109,9 +108,6 @@ func newUpgradeFixtureAt(t *testing.T, now time.Time, night string) (*deployment
 				case "stop":
 					state["ActiveState"] = "inactive"
 				}
-				if name == repairReview {
-					p.f.review = state["ActiveState"] == "active"
-				}
 				return CommandResult{}, true
 			}
 			if c.Args[0] == "show" {
@@ -123,9 +119,6 @@ func newUpgradeFixtureAt(t *testing.T, now time.Time, night string) (*deployment
 				for index, block := range blocks {
 					lines := strings.Split(block, "\n")
 					name := strings.TrimPrefix(lines[0], "Id=")
-					if name == repairReview {
-						continue
-					}
 					if state, exists := host.states[name]; exists {
 						for n, line := range lines {
 							if strings.HasPrefix(line, "ActiveState=") {

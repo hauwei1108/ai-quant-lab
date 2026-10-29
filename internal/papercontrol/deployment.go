@@ -308,7 +308,15 @@ func (d *Deployment) pending() (recoveryObject, error) {
 	if err != nil {
 		return nil, err
 	}
-	return recoveryJSON(raw)
+	value, err := recoveryJSON(raw)
+	if err != nil {
+		return nil, err
+	}
+	// A binary from before the 07:45 review was retired saved the review timer
+	// state too; no snapshot carries it now, so it is not part of the terminal
+	// a recovery compares against.
+	delete(value, "review_timer")
+	return value, nil
 }
 func (d *Deployment) savePending(value recoveryObject) error {
 	if d.pendingWrite != nil {
@@ -333,7 +341,7 @@ func (d *Deployment) clearPending() error {
 	}
 	return nil
 }
-func (d *Deployment) hold(ctx context.Context, review bool) error {
+func (d *Deployment) hold(ctx context.Context) error {
 	var first error
 	if recoveryExists(d.gate) {
 		if _, err := d.recovery.gateObservation(); err != nil {
@@ -351,47 +359,7 @@ func (d *Deployment) hold(ctx context.Context, review bool) error {
 	if err := d.pause(ctx); err != nil && first == nil {
 		first = err
 	}
-	if review {
-		if err := d.pauseReview(ctx); err != nil && first == nil {
-			first = err
-		}
-	}
 	return first
-}
-func (d *Deployment) reviewState(ctx context.Context) (recoveryObject, error) {
-	unit, err := d.unit(ctx, repairReview)
-	if err != nil {
-		return nil, err
-	}
-	return deploymentTimerState(unit)
-}
-func (d *Deployment) pauseReview(ctx context.Context) error {
-	_, err := d.call(ctx, []string{"systemctl", "disable", "--now", repairReview}, nil, "paper_review_pause_failed", false)
-	if err != nil {
-		return err
-	}
-	state, err := d.reviewState(ctx)
-	if err != nil || state["UnitFileState"] != "disabled" || state["ActiveState"] != "inactive" {
-		return unsafeDeployment("paper_review_pause_unverified")
-	}
-	return nil
-}
-func (d *Deployment) restoreReview(ctx context.Context, value any) error {
-	state := recoveryMap(value)
-	action := "disable"
-	if state["UnitFileState"] == "enabled" && state["ActiveState"] == "active" {
-		action = "enable"
-	} else if state["UnitFileState"] != "disabled" || state["ActiveState"] != "inactive" {
-		return unsafeDeployment("paper_review_saved_state_invalid")
-	}
-	if _, err := d.call(ctx, []string{"systemctl", action, "--now", repairReview}, nil, "paper_review_restore_failed", false); err != nil {
-		return err
-	}
-	current, err := d.reviewState(ctx)
-	if err != nil || !recoveryEqual(current, state) {
-		return unsafeDeployment("paper_review_restore_unverified")
-	}
-	return nil
 }
 func (d *Deployment) verifyFlat(ctx context.Context) error {
 	snapshot, err := d.recovery.snapshot(ctx)

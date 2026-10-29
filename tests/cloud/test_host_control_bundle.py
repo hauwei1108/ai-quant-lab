@@ -189,10 +189,8 @@ class HostControlBundleTests(unittest.TestCase):
         self.assertFalse(hasattr(bundle, "TRIAL_PLAN"))
 
 
-    def test_review_remains_read_only_and_normal_build_never_deploys(self):
-        service = (ROOT / "deploy/host/aiql-daily-review.service").read_text(encoding="utf-8")
-        self.assertIn("aiql-agent-paper daily-review", service)
-        self.assertNotIn("failure-safety", service)
+    def test_normal_build_never_deploys(self):
+        self.assertFalse((ROOT / "deploy/host/aiql-daily-review.service").exists())
         # The bundle is built and installed by the Owner; no workflow deploys it.
         self.assertFalse((ROOT / ".github/workflows/cloud-runtime.yml").exists())
 

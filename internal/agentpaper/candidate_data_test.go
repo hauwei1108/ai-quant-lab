@@ -40,9 +40,11 @@ func TestCandidateOnlyDataFailureKeepsOtherCandidateAvailable(t *testing.T) {
 	}
 	expected := []string{ActiveDailyRegimeMarketRoot, optionalGovernmentRoot}
 	for name, mutate := range map[string]func(*InputSnapshot){
-		"reactivate unavailable":  func(s *InputSnapshot) { s.Candidates[1].Eligible, s.Candidates[1].Reason = true, "" },
-		"eligible yet suspended":  func(s *InputSnapshot) { s.Candidates[0].Eligible, s.Candidates[0].Reason = true, "auto_suspended" },
-		"suspended data-missing":  func(s *InputSnapshot) { s.Candidates[1].Eligible, s.Candidates[1].Reason = false, "auto_suspended" },
+		"reactivate unavailable": func(s *InputSnapshot) { s.Candidates[1].Eligible, s.Candidates[1].Reason = true, "" },
+		"eligible with a reason": func(s *InputSnapshot) {
+			s.Candidates[0].Eligible, s.Candidates[0].Reason = true, "paper_observation_missing"
+		},
+		"unknown reason":          func(s *InputSnapshot) { s.Candidates[1].Eligible, s.Candidates[1].Reason = false, "unlisted_reason" },
 		"unreported missing root": func(s *InputSnapshot) { s.FailedMarketRoots = nil },
 		"duplicate failure":       func(s *InputSnapshot) { s.FailedMarketRoots = append(s.FailedMarketRoots, optionalGovernmentRoot) },
 		"outside Context":         func(s *InputSnapshot) { s.FailedMarketRoots = []string{"workspace/data/market/not-approved"} },

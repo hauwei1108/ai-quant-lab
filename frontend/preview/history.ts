@@ -1,7 +1,7 @@
 // Seven weeks of synthetic Paper history before the preview date, built per exchange trading
 // date the way the Go reader would project it. Synthetic only: no account, database or network.
 import type {
-  DailyResearchReview, DecisionSummary, HistoricalDayResponse, HistoricalTrade, PositionView, ResearchTrial, SelectionSummary,
+  DecisionSummary, HistoricalDayResponse, HistoricalTrade, PositionView, ResearchTrial, SelectionSummary,
   SessionOrderView, SessionPricePoint, StrategyProfile, TimelineEvent, TimelineStage, TodayStatus, TradingSessionState,
 } from "../src/types";
 import { at, between, calendarDates, firstPaperDate, frontContract, holdingMarks, isTradingDate, iso, previewToday, previousTradingDate, random, sessionWindow, tradingDateAt, type Mark, type Session } from "./market";
@@ -213,44 +213,6 @@ export function selectionFor(date: string, outcome: Outcome): SelectionSummary |
   };
 }
 
-type Subject = DailyResearchReview["subjects"][number];
-type Check = Subject["checks"][number];
-
-function subjectFor(kind: Subject["kind"], session: Subject["session"], date: string, outcome: Outcome | null, held: Held | null): Subject {
-  const net = held?.exit && held.reconciled ? (realizedOf(held) ?? 0) - (feesOf(held) ?? 0) : null;
-  const strategy = held ? strategies[held.lane] : outcome?.kind === "refused" ? strategies.day : null;
-  const identity = strategy ? { strategy_id: strategy.id, strategy_version: strategy.version, ...(held ? { position_id: held.cycle + "-lot" } : {}) } : {};
-  const check = (code: string, question: string, outcome: Check["outcome"], observation: string): Check[] => [{ code, question, outcome, observation }];
-  const result = (action: string, result: Subject["result"], checks: Check[]): Subject =>
-    ({ kind, session, exchange_trading_date: date, ...identity, action, result, realized_net_pnl_twd: result === "realized" ? net : null, checks });
-  if (held && !held.exit) return result("hold", "not_observed", check("exit_rule_respected", "持倉是否仍符合凍結的持有規則？", "not_observed", "部位仍在持有中，退出尚未觀察"));
-  if (held && !held.reconciled) return result("enter", "unknown", check("fee_report_reconciled", "成交費用與券商損益報告是否已核對？", "unknown", "券商費稅報告尚未取得，損益暫不計入"));
-  if (held) return result(held.lane === "swing" ? "exit" : "enter", "realized", check("net_pnl_nonnegative", "精確部位成本後結果是否非負？", (net ?? 0) >= 0 ? "supported" : "questioned",
-    held.exitReason === "protective_stop" ? "停損依凍結條件觸發，成本已核對" : (net ?? 0) >= 0 ? "確認平倉與成本已核對" : "扣費後虧損，平倉與成本已核對"));
-  if (outcome?.kind === "refused") return result("enter", "cash", check("risk_refusal_respected", "Risk 拒絕後是否確實沒有送出委託？", "supported", "已核對沒有委託與成交"));
-  if (outcome?.kind === "failed") return result("not_observed", "unknown", check("run_failed_closed", "流程失敗後是否確認沒有部位？", "supported", "已確認空手；當日沒有有效決策"));
-  if (outcome?.kind === "unreconciled") return result("cash", "unknown", check("cash_no_fill", "選擇 cash 後，當日是否確實沒有成交？", "unknown", "尚未取得券商損益報告"));
-  return result("cash", "cash", check("cash_no_fill", "選擇 cash 後，當日是否確實沒有成交？", "supported",
-    outcome?.kind === "cash" && outcome.insufficient ? "參考資料暖機不足，依規則空手且零成交" : "Portfolio ledger 已核對零成交"));
-}
-
-function reviewFor(date: string, subjects: Subject[], earlier: DailyResearchReview[]): DailyResearchReview {
-  const reviewedOn = calendarDates(date, "2026-12-31").slice(1).find(isTradingDate) ?? date;
-  const recent = earlier.slice(-4);
-  const questions = subjects.flatMap(subject => subject.checks.filter(check => check.outcome === "questioned").map(check => {
-    const occurrences = 1 + recent.filter(review => review.subjects.some(other => other.strategy_id === subject.strategy_id && other.checks.some(item => item.code === check.code && item.outcome === "questioned"))).length;
-    return { strategy_id: subject.strategy_id ?? "", strategy_version: subject.strategy_version ?? "", lane: subject.session, code: check.code, question: check.question,
-      outcome: "questioned" as const, occurrences, repeated: occurrences >= 2 };
-  }));
-  const missing = subjects.some(subject => subject.checks.some(check => check.code === "fee_report_reconciled" || (check.code === "cash_no_fill" && check.outcome === "unknown"))) ? ["broker_profit_loss_report"] : [];
-  return {
-    daily_research_review_schema_version: 2, review_id: "daily-review-fixture-" + date, trading_date: date, day_trading_date: date, night_trading_date: date,
-    release_id: "fixture-release", program_sha256: "a".repeat(64), subjects, questions, missing_evidence: missing,
-    status: missing.length || subjects.some(subject => subject.result === "unknown") ? "partial" : "complete", notification_due: questions.some(question => question.repeated),
-    source_fingerprint: "b".repeat(64), revision: 1, reviewed_at: iso(at(reviewedOn, "07:45:00")),
-  };
-}
-
 // A flat book's 0 is proven by the ledger, so it names no mark; a held book is priced
 // by the account snapshot captured at its latest mark.
 const flatPosition = (date: string, price: number | null, asOf: number): PositionView => ({ product: "TMF", contract: frontContract(date), direction: null, contracts: 0,
@@ -266,7 +228,6 @@ export function heldPosition(held: Held, date: string, mark: Mark): PositionView
 export interface History {
   records: DayRecord[];
   swing: Held;
-  latestReview: DailyResearchReview;
   // Known realized P&L and fees through the last history date (the preview date adds to it).
   totals: { realized: number; fees: number };
 }
@@ -275,7 +236,6 @@ export interface History {
 export function buildHistory(open: boolean, now: string): History {
   const swing = swingPosition(open, Date.parse(now));
   const records: DayRecord[] = [];
-  const reviews: DailyResearchReview[] = [];
   const totals = { realized: 0, fees: 0 };
   const dates = tradingDays.filter(date => date < previewToday);
   for (const date of dates) {
@@ -328,13 +288,9 @@ export function buildHistory(open: boolean, now: string): History {
       : status === "flat" ? "flat" : status === "cash" ? "no_active_position" : "completed";
     const riskBroker = dayOutcome.kind !== "failed";
     const sessionUnknown = [...(eodAt ? [] : ["session.eod_flat_at"]), ...(series.length ? [] : ["session.price_series"]), ...(decision?.strategy_id ? [] : ["session.strategy"])];
-    const subjects = [subjectFor("day_choice", "day", date, dayOutcome, dayHeld), subjectFor("night_choice", "night", date, nightOutcome, nightHeld),
-      ...(swingHeld ? [subjectFor("multiday_position", "multiday", date, null, swingOpen ? { ...swingHeld, exit: null } : swingHeld)] : [])];
-    const review = reviewFor(date, subjects, reviews);
-    reviews.push(review);
 
     const day: HistoricalDayResponse = {
-      ...meta, unknown_fields: [...pnlUnknown, ...sessionUnknown], data_status: "complete", data_message: "", review, latest_review: null,
+      ...meta, unknown_fields: [...pnlUnknown, ...sessionUnknown], data_status: "complete", data_message: "",
       today: { ...meta, unknown_fields: [], status, status_source: "runtime_evidence", cycle_id: `fixture-cycle-${date}-day`, selection: selectionFor(date, dayOutcome),
         ...(decision ? { decision } : {}), position, system_status: system,
         execution: executionFor(status, asOf), advice: dayHeld ? { status: "recorded", action: "hold", rationale: "合成情境：價格仍在計畫區間內，建議依固定規則續抱。",
@@ -370,9 +326,7 @@ export function buildHistory(open: boolean, now: string): History {
       sessions: { day: laneEvidence(date, "day", dayOutcome, dayHeld, now), night: laneEvidence(date, "night", nightOutcome, nightHeld, now) },
     });
   }
-  const latestReview = reviews[reviews.length - 1];
-  for (const record of records) record.day.latest_review = latestReview;
-  return { records, swing, latestReview, totals };
+  return { records, swing, totals };
 }
 
 function decisionFor(date: string, outcome: Outcome, dayHeld: Held | null, swing: Held | null): DecisionSummary | undefined {
