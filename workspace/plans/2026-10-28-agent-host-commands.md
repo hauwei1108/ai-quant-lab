@@ -25,7 +25,7 @@
 
 ## 3. 設計
 
-- **SSM Command Document** `ai-quant-lab-agent-paper-ops`：參數 `action`（固定清單：`status`、`recovery-status`、`timeline`、`verify-runtime`、`run-tool`、`deactivate`、`safe-close`、`heal`、`acknowledge-alerts`、`prepare-daily`、`migrate-daily`、`release`、`update-selector`）與 `argument`（`^[A-Za-z0-9_.:/=-]{0,8192}$`），腳本再依子指令檢查參數有無，然後 `exec /usr/local/bin/aiql-agent-paper`。
+- **SSM Command Document** `ai-quant-lab-agent-paper-ops`：參數 `action`（固定清單：`status`、`recovery-status`、`timeline`、`verify-runtime`、`run-tool`、`deactivate`、`safe-close`、`heal`、`acknowledge-alerts`、`prepare-daily`、`migrate-daily`、`release`、`update-selector`）與 `argument`（`^[A-Za-z0-9_.:/=-]*$`），腳本再依子指令檢查參數有無，然後 `exec /usr/local/bin/aiql-agent-paper`。
 - **IAM**：連接器使用者 `ai-quant-lab-codex-development` 已有 permissions boundary（stack `ai-quant-lab-codex-development-access`），它對所有主機拒絕 `ssm:SendCommand`。改成只放行這份 Document＋這台主機（`deploy/aws-access/codex-development-access.yaml`，Sid `Floor1DenyHostCommandsOutsideAllowlist`）。原本規劃另掛一份 managed policy，查證後發現邊界的 explicit deny 會蓋過它，所以改為修改邊界本身；效果更嚴格（其他 Document 與其他主機一律拒絕）。
 - **為什麼不用 Remote Control**：要 Owner 的電腦開著，而且用的是 Owner 本機的管理員憑證，範圍比白名單大。
 - **為什麼不直接給 `AWS-RunShellScript`**：那等於 root shell，能讀 `/etc/aiql/secrets`，違反秘密規則。
