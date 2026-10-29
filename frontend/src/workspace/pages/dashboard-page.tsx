@@ -132,9 +132,9 @@ export function DashboardPage({ refreshNonce }: { refreshNonce: number }) {
             </tbody>
             <tfoot>
               <tr className="bot-total">
-                <td />
+                <td className="bot-empty" />
                 <th scope="row" className="bot-name">帳戶合計</th>
-                <td />
+                <td className="bot-empty" />
                 <td data-label="目前持倉">{accountHolding(data.positions)}</td>
                 <td data-label="未實現">{data.positions === "not_read" ? "—" : <PnlTag value={accountUnrealized(data.positions)} />}</td>
                 <td data-label="已實現淨損益"><PnlTag value={metrics?.net_realized_pnl_twd ?? null} /></td>
@@ -142,7 +142,7 @@ export function DashboardPage({ refreshNonce }: { refreshNonce: number }) {
                 <td data-label="勝率">{metrics?.verified_trades ? formatPercent(metrics.win_rate) : "—"}</td>
                 <td data-label="Profit Factor">{formatNumber(metrics?.profit_factor ?? null)}</td>
                 <td data-label="最大回撤">{formatMoney(metrics?.max_realized_drawdown_twd ?? null, false)}</td>
-                <td />
+                <td className="bot-empty" />
               </tr>
             </tfoot>
           </table>

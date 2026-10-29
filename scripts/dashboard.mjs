@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync, mkdtempSync, rmSync, realpathSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, readdirSync, mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -129,6 +129,62 @@ export async function probe(request = fetch, origin = publicDashboardURL) {
   };
 }
 
+// Every navbar page and Settings, on a wide screen and a phone: what the Owner would
+// see, from the synthetic fixture only (the preview never reads a database or a Broker).
+export const screenshotRoutes = ["#/", "#/dashboard", "#/performance", "#/trades", "#/strategies", "#/logs", "#/settings"];
+export const screenshotViewports = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } };
+const screenshotPort = 4176;
+
+// Starts the fixture preview, opens each page and saves a full-page PNG per page and
+// width to outDirectory. A page that throws, logs a console error or fails a request is
+// a problem, so an agent can check its own change before asking the Owner to look.
+export async function screenshots(outDirectory, scenario = "") {
+  const { chromium } = require("@playwright/test");
+  const server = spawn(process.execPath, [bin("vite", "vite"), "--mode", "fixture", "--host", "127.0.0.1", "--port", String(screenshotPort), "--strictPort"], { cwd: frontend, stdio: "ignore", windowsHide: true });
+  const origin = "http://127.0.0.1:" + screenshotPort;
+  const problems = [];
+  const files = [];
+  try {
+    await waitForServer(origin);
+    mkdirSync(outDirectory, { recursive: true });
+    const browser = await chromium.launch();
+    try {
+      for (const [width, viewport] of Object.entries(screenshotViewports)) {
+        for (const route of screenshotRoutes) {
+          const page = await browser.newPage({ viewport });
+          const name = (route.replace(/^#\/?/, "") || "home") + "-" + width;
+          page.on("pageerror", error => problems.push(name + ": " + error.message));
+          page.on("console", message => { if (message.type() === "error") problems.push(name + ": console " + message.text()); });
+          // A read the page itself cancels (a re-render or the next page) is not a failure.
+          page.on("requestfailed", request => { if (!/ERR_ABORTED/.test(request.failure()?.errorText ?? "")) problems.push(name + ": request " + request.url() + " failed"); });
+          await page.goto(origin + "/" + (scenario ? "?scenario=" + encodeURIComponent(scenario) : "") + route, { waitUntil: "networkidle" });
+          // The charts draw on the next frames after the data arrives.
+          await page.waitForTimeout(800);
+          const file = join(outDirectory, name + ".png");
+          await page.screenshot({ path: file, fullPage: true });
+          files.push(file);
+          await page.close();
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    server.kill();
+  }
+  return { files, problems };
+}
+
+async function waitForServer(origin) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try {
+      if ((await fetch(origin, { signal: AbortSignal.timeout(1000) })).ok) return;
+    } catch { /* not listening yet */ }
+    await new Promise(done => setTimeout(done, 200));
+  }
+  throw new Error("Preview did not start on " + origin);
+}
+
 export async function main(args) {
   const command = args[0];
   if (command === "preview" && args.length === 1) {
@@ -149,6 +205,13 @@ export async function main(args) {
     console.log("Dashboard probe passed: GET only, no credentials");
     return;
   }
+  if (command === "screenshot" && (args.length === 2 || args.length === 3)) {
+    const report = await screenshots(resolve(args[1]), args[2] ?? "");
+    for (const file of report.files) console.log(file);
+    if (report.problems.length) throw new Error("Dashboard screenshots found " + report.problems.length + " problem(s): " + report.problems.join("; "));
+    console.log("Dashboard screenshots: " + report.files.length + " pages, synthetic fixture only");
+    return;
+  }
   if (command === "build" && args.length === 1) {
     // Regenerates the web files Go embeds; commit the result with the source change.
     runSteps([
@@ -157,7 +220,7 @@ export async function main(args) {
     ], execute);
     return;
   }
-  if (command !== "check" || args.length !== 1) throw new Error("Usage: node scripts/dashboard.mjs check|preview|build|probe");
+  if (command !== "check" || args.length !== 1) throw new Error("Usage: node scripts/dashboard.mjs check|preview|build|probe|screenshot <out-dir> [scenario]");
   const start = performance.now();
   const temporary = mkdtempSync(join(tmpdir(), "aiql-dashboard-check-"));
   try {

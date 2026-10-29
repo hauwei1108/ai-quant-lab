@@ -2,7 +2,7 @@ import { formatMoney, formatShortDate, formatSignedNumber } from "../../format";
 import type { StrategyDailySeries } from "../aggregate";
 import type { ChartOption } from "../echarts";
 import type { ChartPalette } from "../palette";
-import { compactMedia, legendFrame, longDay, markersOf, plotLeft, plotRight, rightValueAxis, tooltipFrame, tooltipRow, topAxis } from "./frame";
+import { legendFrame, longDay, markersOf, narrowChartWidth, plotLeft, plotRight, rightValueAxis, tooltipFrame, tooltipRow, topAxis } from "./frame";
 
 // FreqUI's multi-bot Dashboard charts: one colour per strategy (bot) over the proven
 // trading days of the known prefix. Only those days are on the axis, so no unknown day
@@ -15,6 +15,9 @@ export interface StrategyLine {
 }
 
 export const accountSeriesName = "帳戶合計";
+
+// Several strategy names wrap the legend on phones, so the plot moves down under it.
+const legendMedia = () => [{ query: { maxWidth: narrowChartWidth }, option: { legend: { itemGap: 8, textStyle: { fontSize: 11 } }, grid: { top: 84 } } }];
 
 function axes(palette: ChartPalette, days: string[]) {
   return {
@@ -54,7 +57,7 @@ export function strategyCumulativeOption(days: string[], lines: StrategyLine[], 
     grid: { left: plotLeft, right: plotRight, top: 54, bottom: 14 },
     tooltip: tooltip(palette, days, lines, series => series.cumulative),
     ...axes(palette, days),
-    media: compactMedia(),
+    media: legendMedia(),
     series: [
       ...lines.map(line => ({
         id: line.series.key, name: line.name, type: "line" as const, step: "end" as const, data: line.series.cumulative,
@@ -79,7 +82,7 @@ export function strategyDailyOption(days: string[], lines: StrategyLine[], palet
     grid: { left: plotLeft, right: plotRight, top: 54, bottom: 14 },
     tooltip: tooltip(palette, days, lines, series => series.daily),
     ...axes(palette, days),
-    media: compactMedia(),
+    media: legendMedia(),
     series: [
       ...lines.map(line => ({
         id: line.series.key, name: line.name, type: "bar" as const, stack: "net", data: line.series.daily,
