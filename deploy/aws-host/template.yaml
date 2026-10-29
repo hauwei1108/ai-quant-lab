@@ -301,7 +301,8 @@ Resources:
   # list, argument restricted to characters that cannot leave the quoted word.
   # The agent's IAM boundary (deploy/aws-access/codex-development-access.yaml)
   # denies ssm:SendCommand for every other document and instance.
-  # No shell, no secrets, no installation, no secret refresh and no Live staging.
+  # Builds and control installs go through the fixed aiql-agent-deploy script
+  # (main commits only). No shell, no secrets, no secret refresh, no Live staging.
   AgentPaperOpsDocument:
     Type: AWS::SSM::Document
     Properties:
@@ -310,7 +311,7 @@ Resources:
       UpdateMethod: NewVersion
       Content:
         schemaVersion: "2.2"
-        description: Run one allowlisted aiql-agent-paper action as root on the Paper host.
+        description: Run one allowlisted aiql-agent-paper or aiql-agent-deploy action as root on the Paper host.
         parameters:
           action:
             type: String
@@ -328,6 +329,12 @@ Resources:
               - migrate-daily
               - release
               - update-selector
+              - review-enable
+              - resume-strategy
+              - build-release
+              - install-control
+              - upgrade-paired
+              - upgrade-paired-recover
           argument:
             type: String
             default: ""
@@ -345,7 +352,9 @@ Resources:
                 - argument='{{ argument }}'
                 - case "$action" in
                 - '  status|recovery-status|deactivate|safe-close|heal) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" ;;'
-                - '  timeline|verify-runtime|run-tool|prepare-daily|migrate-daily|release|update-selector|acknowledge-alerts) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;'
+                - '  timeline|verify-runtime|run-tool|prepare-daily|migrate-daily|release|update-selector|acknowledge-alerts|review-enable) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;'
+                - '  resume-strategy) strategy="${argument%%/*}"; version="${argument#*/}"; case "$strategy/$version" in "$argument") ;; *) echo argument_invalid >&2; exit 2 ;; esac; case "$version" in ""|*/*) echo argument_invalid >&2; exit 2 ;; esac; test -n "$strategy" || { echo argument_invalid >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper resume-strategy "$strategy" "$version" ;;'
+                - '  build-release|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-deploy "$action" "$argument" ;;'
                 - '  *) echo action_not_allowed >&2; exit 2 ;;'
                 - esac
       Tags:
