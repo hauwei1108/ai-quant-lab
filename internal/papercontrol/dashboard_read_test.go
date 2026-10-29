@@ -107,6 +107,60 @@ func TestDashboardReadSendsOneGetAndSplitsALargeBodyIntoParts(t *testing.T) {
 	if _, err = dashboardReadSocket(context.Background(), filepath.Join(directory, "missing.sock"), "/status", -1); !isFailure(err, "dashboard_read_unavailable") {
 		t.Fatalf("missing socket: %v", err)
 	}
+	// The socket directory is writable from the Paper container: a symlink in
+	// the socket's place is never followed, and a file is never dialed.
+	link := filepath.Join(directory, "link.sock")
+	if err := os.Symlink(socket, link); err != nil {
+		t.Fatal(err)
+	}
+	plain := filepath.Join(directory, "plain.sock")
+	if err := os.WriteFile(plain, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := len(methods)
+	for _, path := range []string{link, plain} {
+		if _, err = dashboardReadSocket(context.Background(), path, "/status", -1); !isFailure(err, "dashboard_read_unavailable") {
+			t.Fatalf("%s: %v", path, err)
+		}
+	}
+	if len(methods) != before {
+		t.Fatalf("followed a symlink: %v", methods[before:])
+	}
+}
+
+func TestDashboardReadRejectsBeforeConnecting(t *testing.T) {
+	directory, err := os.MkdirTemp("", "dr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(directory)
+	socket := filepath.Join(directory, "paper", paperReadAPIDirectory, paperReadAPISocket)
+	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := 0
+	server := &http.Server{Handler: http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requests++
+		_, _ = writer.Write([]byte(`{}`))
+	})}
+	go server.Serve(listener)
+	defer server.Close()
+	controller := &Controller{cfg: Config{Root: directory}}
+	for _, argument := range []string{"/auth/google", "/history/trades:secret=x", "/status:part=x"} {
+		if _, err := controller.dashboardRead(context.Background(), argument); !isFailure(err, "argument_invalid") {
+			t.Fatalf("%q: %v", argument, err)
+		}
+	}
+	if _, err := controller.dashboardRead(context.Background(), "/status"); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 1 {
+		t.Fatalf("requests = %d, want only the allowed one", requests)
+	}
 }
 
 func isFailure(err error, code string) bool {

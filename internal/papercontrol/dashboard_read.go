@@ -98,7 +98,7 @@ func dashboardReadSocket(ctx context.Context, socket, target string, part int) (
 	defer cancel()
 	client := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+			return dialDashboardReadSocket(ctx, socket)
 		},
 		DisableKeepAlives: true,
 	}}
