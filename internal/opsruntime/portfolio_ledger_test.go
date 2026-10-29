@@ -173,3 +173,19 @@ func TestPortfolioLedgerCanClearVerifiedUnsubmittedIntent(t *testing.T) {
 		t.Fatalf("unsubmitted intent was not cleared safely: %+v err=%v", ledger, err)
 	}
 }
+
+func TestPortfolioLedgerOwnerNamesTheLatestWriter(t *testing.T) {
+	store, now := dailyStoreFixture(t)
+	ctx := context.Background()
+	if _, _, found, err := store.PortfolioLedgerOwner(ctx); err != nil || found {
+		t.Fatalf("an absent ledger had an owner: %v %v", found, err)
+	}
+	initial := multidaypaper.Ledger{}
+	if _, err := store.RecordPortfolioLedger(ctx, PortfolioLedgerUpdate{ReleaseID: "daily-release", CycleID: "agent-paper-20260910", InitialState: &initial, Reason: "initial_reconciliation", SourceSHA256: testSHA256, At: now}); err != nil {
+		t.Fatal(err)
+	}
+	release, source, found, err := store.PortfolioLedgerOwner(ctx)
+	if err != nil || !found || release != "daily-release" || source != testSHA256 {
+		t.Fatalf("ledger owner differs: %q %q %v %v", release, source, found, err)
+	}
+}

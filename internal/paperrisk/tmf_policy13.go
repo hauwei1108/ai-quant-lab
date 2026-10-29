@@ -245,6 +245,59 @@ func evaluateTMFPolicy(ctx context.Context, request TMFPolicy13Request, accountC
 	return allowedInState(request.Evidence, state), nil
 }
 
+// evaluateTMFOffsetExit authorizes a Close order that adds one contract to
+// the account: an offset strategy lot leaving while its partners keep their
+// exposure. Their planned losses were authorized when they opened, so no new
+// planned loss is introduced; the account still needs a strict verified
+// snapshot, room under the account contract limit, margin, and a Risk state
+// that permits new exposure. Any other state rejects it.
+func evaluateTMFOffsetExit(ctx context.Context, request TMFPolicy13Request, accountContractLimit int) (Decision, error) {
+	if err := ctx.Err(); err != nil {
+		return Decision{reasonCode: ReasonRejected}, err
+	}
+	if !request.Evidence.Present() {
+		return rejected(ReasonDecisionEvidenceMissing), nil
+	}
+	if !validProposalIdentity(request.Context) || !validProposalIdentity(request.Proposal) || request.Context != request.Proposal {
+		return decision(ReasonInvalidIdentity, request.Evidence), nil
+	}
+	if !paperAllowedStrategyStatus(request.Proposal.StrategyStatus) {
+		return decision(ReasonInvalidStrategy, request.Evidence), nil
+	}
+	if !validPolicySnapshot(request.Snapshot, request.EvaluatedAt, false) {
+		return decision(ReasonSnapshotUnverified, request.Evidence), nil
+	}
+	if hasActiveStop(request.Snapshot.ActiveStopConditions) {
+		return decision(ReasonActiveStop, request.Evidence), nil
+	}
+	if !validTMFOrderNumbers(request.Order) || request.Order.Quantity != 1 || request.Order.PositionEffect != PositionEffectClose || request.Order.Side != OrderSideBuy && request.Order.Side != OrderSideSell || request.Order.Session != TMFTradingSessionDay || request.Order.OvernightPosition {
+		return decision(ReasonInvalidPositionEffect, request.Evidence), nil
+	}
+	if request.Snapshot.CurrentTotalContracts+request.Order.Quantity > accountContractLimit {
+		return decision(ReasonOrderLimitExceeded, request.Evidence), nil
+	}
+	usedMargin := request.Snapshot.EquityTWD - request.Snapshot.AvailableMarginTWD
+	if request.Order.EstimatedMarginTWD <= 0 || usedMargin+request.Order.EstimatedMarginTWD > request.Snapshot.EquityTWD*TMFMaxMarginUtilization {
+		return decision(ReasonMarginExceeded, request.Evidence), nil
+	}
+	switch state := tmfRiskState(request.Snapshot); state {
+	case RiskStateNormal, RiskStateWarning:
+		return allowedInState(request.Evidence, state), nil
+	case RiskStateMajorAnomaly:
+		return decisionInState(ReasonMajorAnomaly, request.Evidence, state), nil
+	case RiskStateForcedPause:
+		return decisionInState(ReasonDailyForcedPause, request.Evidence, state), nil
+	case RiskStateNewRiskBlocked:
+		return decisionInState(ReasonDailyNewRiskBlocked, request.Evidence, state), nil
+	case RiskStateHumanRestart:
+		return decisionInState(ReasonHumanRestartRequired, request.Evidence, state), nil
+	case RiskStateDeRisk:
+		return decisionInState(ReasonDrawdownDeRisk, request.Evidence, state), nil
+	default:
+		return decisionInState(ReasonRejected, request.Evidence, state), nil
+	}
+}
+
 func validMaximumPlannedLoss(proposal TMFProposalIdentity, value float64) bool {
 	if proposal.StrategyStatus == "provisional_paper" && value > 4000 {
 		return false

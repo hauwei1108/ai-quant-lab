@@ -52,6 +52,12 @@ func (s *portfolioStoreFixture) RecordPortfolioLedger(_ context.Context, update 
 			break
 		}
 		state, err = state.WithConfirmedClose(*update.Close)
+	case "virtual_close":
+		if s.ledger.Pending != nil {
+			err = errors.New("virtual close with an order pending")
+			break
+		}
+		state, err = state.WithVirtualClose(*update.VirtualClose)
 	case "completed_trading_date":
 		state, err = state.CountCompletedTradingDate(update.TradingDate, update.SessionClosedAt)
 	case "cancelled_order_intent":

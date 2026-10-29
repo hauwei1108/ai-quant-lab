@@ -374,7 +374,10 @@ func pollPortfolioRiskWithBroker(ctx context.Context, config portfolioActiveConf
 			return nil, err
 		}
 	}
-	result, err := runtime.PollRisk(ctx, agentpaperexecution.PortfolioRiskPoll{Session: session, TradingDate: config.TradingDate, Calendar: &calendar, CloseByPosition: closes})
+	// Owner decision 2026-10-29: a stopped offset lot leaves alone and its
+	// partners keep holding. Only the active program may add the account
+	// contract that this needs; the risk-reducing scope closes pairs together.
+	result, err := runtime.PollRisk(ctx, agentpaperexecution.PortfolioRiskPoll{Session: session, TradingDate: config.TradingDate, Calendar: &calendar, CloseByPosition: closes, OffsetExitByOrder: !program.RiskReducingOnly()})
 	if err != nil {
 		return nil, err
 	}

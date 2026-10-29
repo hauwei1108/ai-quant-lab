@@ -205,9 +205,11 @@ func (l Ledger) WithConfirmedClose(close CloseConfirmation) (Ledger, error) {
 	if !ok || held.Risk.Lane != close.Lane || held.EntryOrderID != close.EntryOrderID || close.FilledAt.Before(held.Risk.OpenedAt) {
 		return l, errors.New("confirmed close does not identify the current lot")
 	}
-	// A Broker close only retires a lot on the account's net side; it never
-	// adds account exposure. Offset lots close virtually with a partner.
-	if l.Book().NetByContract()[held.Risk.ContractID]*held.Risk.Exposure() <= 0 {
+	// A Broker close retires a lot on the account's net side. Only a day lot
+	// may also leave by its own order while another strategy offsets it: the
+	// account then holds exactly the remaining strategies' net, which Risk
+	// authorized as an offset exit.
+	if held.Risk.Lane != DayLane && l.Book().NetByContract()[held.Risk.ContractID]*held.Risk.Exposure() <= 0 {
 		return l, errors.New("confirmed close would increase account exposure")
 	}
 	if _, err := RecordConfirmedClose(l.Book(), close.PositionID, after); err != nil {
