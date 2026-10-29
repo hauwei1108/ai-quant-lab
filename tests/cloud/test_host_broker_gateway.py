@@ -60,7 +60,7 @@ class HostBrokerGatewayTest(unittest.TestCase):
 
     def test_safety_context_allows_close_and_recovery_close_but_never_open(self) -> None:
         context = "/opt/aiql/workspace/automation/agent-paper-safety-aaaaaaaaaaaaaaaaaaaaaaaa.json"
-        for suffix, expected in (("exit", 0), ("recovery-exit", 0), ("entry", 2)):
+        for suffix, expected in (("exit", 0), ("recovery-exit", 0), ("day-exit-3", 0), ("recovery-exit-3", 0), ("multi-day-exit", 0), ("entry", 2), ("day-entry-3", 2), ("multi-day-entry", 2)):
             client_order_id = f"agent-paper-20260907-{suffix}"
             response = self.gateway.execute({"schema_version":1, "tool":"broker", "arguments":["execution-submit", "--context", context, "--authorization", f"/opt/aiql/workspace/execution/authorizations/{client_order_id}.json", "--client-order-id", client_order_id, "--confirm-simulation", "--format", "json"]})
             self.assertEqual(response["exit_code"], expected, response)
@@ -110,6 +110,12 @@ class HostBrokerGatewayTest(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertEqual(self.gateway.execute(request("execution-submit", "exit"))["exit_code"], 0)
         self.assertEqual(self.gateway.execute(request("execution-cancel", "entry"))["exit_code"], 0)
+        # Each day lot closes by its own slot id; the Gate never blocks it.
+        for suffix in ("day-exit-3", "recovery-exit-3"):
+            slot_close = self.paper / f"workspace/execution/authorizations/agent-paper-20261013-{suffix}.json"
+            slot_close.write_text('{"order":{"position_effect":"Close"}}', encoding="utf-8")
+            self.assertEqual(self.gateway.execute(request("execution-submit", suffix))["exit_code"], 0, suffix)
+        self.assertEqual(self.gateway.execute(request("execution-submit", "day-entry-3"))["exit_code"], 2)
         for invalid in ('{"order":{"position_effect":"Open"}}', '{"order":{}}'):
             authorization.write_text(invalid, encoding="utf-8")
             before = len(self.calls)

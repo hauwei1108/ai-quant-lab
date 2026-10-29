@@ -72,6 +72,8 @@ AGENT_PAPER_OBSERVATION_CONTEXT = re.compile(r"^/opt/aiql/workspace/automation/a
 AGENT_PAPER_VALIDATION_CONTEXT = (
     "/opt/aiql/workspace/automation/agent-paper-candidate-validation-context.yaml"
 )
+# A close order id names its effect by suffix; day lots carry their slot.
+AGENT_PAPER_CLOSE_SUFFIX = re.compile(r"-(exit|recovery-exit|multi-day-exit|day-exit-[1-7]|recovery-exit-[1-7])$")
 AGENT_PAPER_ORDER_ID = re.compile(
     r"^(agent-paper-[0-9]{8}|agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24})-(entry|exit|recovery-exit|day-entry-[1-7]|day-exit-[1-7]|recovery-exit-[1-7]|multi-day-entry|multi-day-exit)$"
 )
@@ -173,7 +175,7 @@ class Gateway:
             # the existing immutable Risk authorization may bypass a Gate.
             # The Broker Tool still verifies all authorization/hash/Risk facts.
             options = self._options(arguments[1:])
-            if not (options.get("--client-order-id") or "").endswith("-exit"):
+            if not AGENT_PAPER_CLOSE_SUFFIX.search(options.get("--client-order-id") or ""):
                 raise
         try:
             path = pathlib.Path(options["--authorization"])
@@ -285,7 +287,7 @@ class Gateway:
         elif command == "execution-submit":
             if rehearsal_context:
                 raise ProtocolError("rehearsal context cannot submit an order")
-            if safety_context and not client_order_id.endswith("-exit"):
+            if safety_context and not AGENT_PAPER_CLOSE_SUFFIX.search(client_order_id):
                 raise ProtocolError("safety context cannot submit an opening order")
             expected = (
                 "/opt/aiql/workspace/execution/authorizations/"
