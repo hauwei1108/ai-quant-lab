@@ -163,11 +163,9 @@ func (d *Deployment) Upgrade(ctx context.Context, bundleRoot, configSource strin
 	if !upgradeBindingMatches(request.before, binding) {
 		return nil, fail("paper_upgrade_source_mismatch")
 	}
-	scope := repairWithout(binding)
-	scope["target_release_id"], scope["target_image_digest"] = target["release_id"], target["image_digest"]
-	if _, err = d.recovery.repairPlan(scope, nil); err != nil {
-		return nil, err
-	}
+	// The target is any prepared Release, as with migrate-daily: its Context,
+	// day plan, Program and strategies may differ from the active ones.
+	// upgradeTarget and applyMigration verify the candidate itself.
 	if recoveryExists(d.gate) || recoveryExists(filepath.Join(d.cfg.StateDir, "runtime-command.pending.json")) {
 		return nil, unsafeDeployment("paper_recovery_required")
 	}
