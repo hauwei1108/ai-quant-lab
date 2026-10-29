@@ -120,7 +120,7 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 		if err != nil {
 			return err
 		}
-		if len(snapshot.Candidates) != len(profiles) || snapshot.Selection.Validate(profiles) != nil {
+		if len(snapshot.Candidates) != len(profiles) || snapshot.Selection.Validate() != nil {
 			return fmt.Errorf("%w: daily candidates or selection source", ErrInvalidDecision)
 		}
 		for index, candidate := range snapshot.Candidates {
@@ -136,8 +136,7 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 		if snapshot.Phase == PhasePremarket && snapshot.NewRiskPermitted {
 			usable := false
 			for _, candidate := range snapshot.Candidates {
-				usable = usable || candidate.Eligible && (snapshot.Selection.Mode == "ai" ||
-					snapshot.Selection.StrategyID == candidate.Strategy.ID && snapshot.Selection.StrategyVersion == candidate.Strategy.Version)
+				usable = usable || candidate.Eligible && !snapshot.Selection.IsCash()
 			}
 			if !usable {
 				return fmt.Errorf("%w: no available selected candidate", ErrInvalidDecision)
@@ -146,20 +145,11 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 		if snapshot.Phase == PhasePremarket && failed[ActiveDailyRegimeMarketRoot] && (snapshot.NewRiskPermitted || snapshot.CashOnlyReason != "market_data_unavailable") {
 			return fmt.Errorf("%w: common Regime data unavailable", ErrInvalidDecision)
 		}
-		if snapshot.CashOnlyReason != "" && (snapshot.Phase != PhasePremarket || snapshot.NewRiskPermitted || snapshot.CashOnlyReason != "manual_cash" && snapshot.CashOnlyReason != "market_data_unavailable" && snapshot.CashOnlyReason != "no_proven_strategy" && snapshot.CashOnlyReason != "manual_strategy_unavailable") {
+		if snapshot.CashOnlyReason != "" && (snapshot.Phase != PhasePremarket || snapshot.NewRiskPermitted || snapshot.CashOnlyReason != "manual_cash" && snapshot.CashOnlyReason != "market_data_unavailable" && snapshot.CashOnlyReason != "no_proven_strategy") {
 			return fmt.Errorf("%w: cash-only input", ErrInvalidDecision)
 		}
 		if snapshot.Phase == PhasePremarket && snapshot.Strategy != (StrategyBinding{}) {
 			return fmt.Errorf("%w: premarket input already selected a strategy", ErrInvalidDecision)
-		}
-		if snapshot.Phase == PhaseIntraday && snapshot.Strategy != (StrategyBinding{}) {
-			found := false
-			for _, profile := range profiles {
-				found = found || profile.Strategy == snapshot.Strategy
-			}
-			if !found {
-				return fmt.Errorf("%w: intraday selected strategy", ErrInvalidDecision)
-			}
 		}
 	} else {
 		if len(snapshot.FailedMarketRoots) != 0 || len(snapshot.Candidates) != 0 || snapshot.Selection != (DailySelectionSource{}) || snapshot.CashOnlyReason != "" || snapshot.Strategy.ID != strategyID || snapshot.Strategy.Version != strategyVersion || snapshot.Strategy.Stage != "experimental_paper" && snapshot.Strategy.Stage != "provisional_paper" {
@@ -200,21 +190,6 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 		if snapshot.PremarketDecisionSHA256 != "" || snapshot.Position.Contracts != 0 || !snapshot.NewRiskPermitted && snapshot.CashOnlyReason == "" || snapshot.IntradayQuote != (MarketQuote{}) {
 			return fmt.Errorf("%w: premarket input", ErrInvalidDecision)
 		}
-	case PhaseIntraday:
-		quote := snapshot.IntradayQuote
-		quoteAt := quote.ObservedAt.In(taipeiLocation())
-		if !hashPattern.MatchString(snapshot.PremarketDecisionSHA256) || snapshot.NewRiskPermitted {
-			return fmt.Errorf("%w: intraday input binding", ErrInvalidDecision)
-		}
-		if !quote.Verified || quote.Contract != "TMFR1" || len(quote.DeliveryMonth) != 6 {
-			return fmt.Errorf("%w: intraday quote identity", ErrInvalidDecision)
-		}
-		if quoteAt.After(now) || now.Sub(quoteAt) > 5*time.Minute {
-			return fmt.Errorf("%w: intraday quote freshness", ErrInvalidDecision)
-		}
-		if !finitePositive(quote.Open) || !finitePositive(quote.High) || !finitePositive(quote.Low) || !finitePositive(quote.Last) {
-			return fmt.Errorf("%w: intraday quote prices", ErrInvalidDecision)
-		}
 	default:
 		return fmt.Errorf("%w: input phase", ErrInvalidDecision)
 	}
@@ -228,13 +203,10 @@ func ValidateDecisionInput(snapshot InputSnapshot, snapshotSHA string, decision 
 		decision.IssuedAt.Before(snapshot.IssuedAt) || !decision.IssuedAt.Before(snapshot.ExpiresAt) {
 		return fmt.Errorf("%w: input binding", ErrInvalidDecision)
 	}
-	if decision.Phase == PhaseIntraday && decision.Action != ActionHold && decision.Action != ActionFlatten {
-		return fmt.Errorf("%w: intraday action", ErrInvalidDecision)
-	}
 	if snapshot.SchemaVersion == 3 && len(decision.Legs) > 0 {
 		for _, leg := range decision.Legs {
-			if snapshot.Selection.Mode == "manual" && (leg.Strategy.ID != snapshot.Selection.StrategyID || leg.Strategy.Version != snapshot.Selection.StrategyVersion) {
-				return fmt.Errorf("%w: manual strategy choice differs", ErrInvalidDecision)
+			if snapshot.Selection.IsCash() {
+				return fmt.Errorf("%w: strategy on a cash day", ErrInvalidDecision)
 			}
 			found := false
 			for _, profile := range snapshot.Candidates {
@@ -245,11 +217,8 @@ func ValidateDecisionInput(snapshot InputSnapshot, snapshotSHA string, decision 
 			}
 		}
 	} else if snapshot.SchemaVersion == 3 && requiresStrategy(decision.Action) {
-		if snapshot.Phase == PhaseIntraday && decision.Strategy != snapshot.Strategy {
-			return fmt.Errorf("%w: intraday strategy switch", ErrInvalidDecision)
-		}
-		if snapshot.Selection.Mode == "manual" && (decision.Strategy.ID != snapshot.Selection.StrategyID || decision.Strategy.Version != snapshot.Selection.StrategyVersion) {
-			return fmt.Errorf("%w: manual strategy choice differs", ErrInvalidDecision)
+		if snapshot.Selection.IsCash() {
+			return fmt.Errorf("%w: strategy on a cash day", ErrInvalidDecision)
 		}
 		found := false
 		for _, profile := range snapshot.Candidates {
@@ -257,15 +226,6 @@ func ValidateDecisionInput(snapshot InputSnapshot, snapshotSHA string, decision 
 		}
 		if !found {
 			return fmt.Errorf("%w: strategy outside daily candidates", ErrInvalidDecision)
-		}
-	}
-	if decision.Action == ActionHold {
-		expectedPosition := 1
-		if decision.Side == SideSell {
-			expectedPosition = -1
-		}
-		if decision.Side != SideBuy && decision.Side != SideSell || snapshot.Position.Contracts != expectedPosition {
-			return fmt.Errorf("%w: hold position direction", ErrInvalidDecision)
 		}
 	}
 	if decision.Action == ActionEnter && (!snapshot.NewRiskPermitted || snapshot.Position.Contracts != 0) {

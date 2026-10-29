@@ -86,7 +86,8 @@ func (b *snapshotRetryBroker) Snapshot(ctx context.Context, _ string) (AccountSn
 	return snapshotFixture(b.at, 0, 0), nil
 }
 
-func TestPositionPollRetriesOnlyOneTransportRead(t *testing.T) {
+// The Portfolio Runtime reads every new-risk snapshot through this path.
+func TestPortfolioRuntimeSnapshotReadRetriesOnlyOneTransportRead(t *testing.T) {
 	at := time.Date(2026, 9, 11, 8, 40, 0, 0, taipei())
 	for _, tc := range []struct {
 		name      string
@@ -99,13 +100,9 @@ func TestPositionPollRetriesOnlyOneTransportRead(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			broker := &snapshotRetryBroker{at: at, failures: tc.failures, protocol: tc.protocol}
-			executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260911", TaskID: "fixture", Broker: broker, Journal: &recordingJournal{}, Now: func() time.Time { return at }})
-			if err != nil {
-				t.Fatal(err)
-			}
-			position, err := executor.HasPosition(context.Background())
-			if (err != nil) != tc.wantError || broker.calls != tc.wantCalls || position {
-				t.Fatalf("calls=%d position=%v err=%v", broker.calls, position, err)
+			_, err := snapshotForNewRisk(context.Background(), broker, "agent-paper-20260911", nil)
+			if (err != nil) != tc.wantError || broker.calls != tc.wantCalls {
+				t.Fatalf("calls=%d err=%v", broker.calls, err)
 			}
 			if len(broker.orders) != 0 {
 				t.Fatal("snapshot retry submitted an order")
@@ -113,30 +110,18 @@ func TestPositionPollRetriesOnlyOneTransportRead(t *testing.T) {
 			if tc.wantCalls == 2 && (broker.retryDeadline.IsZero() || time.Until(broker.retryDeadline) > 3*time.Second) {
 				t.Fatal("retry has no three-second bound")
 			}
-			if tc.wantError && !errors.Is(err, ErrBrokerStateUnknown) {
-				t.Fatalf("uncertainty was not preserved: %v", err)
-			}
 		})
 	}
 }
 
-func TestPositionPollNeverRetriesCancellationOrFutureEvidence(t *testing.T) {
+func TestPortfolioRuntimeSnapshotReadNeverRetriesCancellationOrPermission(t *testing.T) {
 	if snapshotTransportFailure(&net.OpError{Op: "dial", Net: "unix", Err: os.ErrPermission}) {
 		t.Fatal("permission failure was marked retryable")
 	}
-	at := time.Date(2026, 9, 11, 8, 40, 0, 0, taipei())
-	broker := &snapshotRetryBroker{at: at.Add(time.Second)}
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260911", TaskID: "fixture", Broker: broker, Journal: &recordingJournal{}, Now: func() time.Time { return at }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = executor.HasPosition(context.Background()); err == nil || broker.calls != 1 {
-		t.Fatalf("future evidence accepted/retried: %v", err)
-	}
+	broker := &snapshotRetryBroker{at: time.Date(2026, 9, 11, 8, 40, 0, 0, taipei())}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	broker.calls = 0
-	if _, err = executor.HasPosition(ctx); !errors.Is(err, context.Canceled) || broker.calls != 0 {
+	if _, err := snapshotForNewRisk(ctx, broker, "agent-paper-20260911", nil); !errors.Is(err, context.Canceled) || broker.calls != 0 {
 		t.Fatalf("cancelled read retried: %v", err)
 	}
 }

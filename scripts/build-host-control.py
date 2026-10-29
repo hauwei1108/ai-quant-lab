@@ -24,7 +24,7 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = "aiql-agent-paper"
 BUILD = "host-control-build.json"
-DAILY_PLAN = "paper-day-plan-3.0.0.yaml"
+DAILY_PLAN = "paper-day-plan-4.0.0.yaml"
 FILES = (BINARY, "market_input_diagnostics.py",
          "paper_candidate.py", "historical_market.py",
          "paper_signal_evidence.py", "aiql-watchdog", "aiql-agent-deploy", "aiql-watchdog.service",

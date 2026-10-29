@@ -33,18 +33,12 @@ func TestEvaluateTMFPolicy13RequiresExactContextProposalAndAllowedPaperStrategy(
 
 func TestEvaluateTMFPolicy13AllowsStricterLossWithoutTaskNameCoupling(t *testing.T) {
 	request := validTMFPolicyRequest()
-	request.Context.TaskID = "qualified-single-day-paper-trial-20260831"
+	request.Context.TaskID = "ordinary-paper-task"
 	request.Proposal.TaskID = request.Context.TaskID
 	request.MaximumPlannedLossTWD = 3800
 	request.Order.PlannedLossTWD = 3800
 	request.Order.ProtectiveStopTWD = 44_628
 	decision, err := EvaluateTMFPolicy13(context.Background(), request)
-	if err != nil || !decision.Allowed() {
-		t.Fatalf("bounded Trial loss should be allowed decision=%+v err=%v", decision, err)
-	}
-	request.Context.TaskID = "ordinary-paper-task"
-	request.Proposal.TaskID = request.Context.TaskID
-	decision, err = EvaluateTMFPolicy13(context.Background(), request)
 	if err != nil || !decision.Allowed() {
 		t.Fatalf("a stricter ordinary Paper cap should be allowed decision=%+v err=%v", decision, err)
 	}
@@ -106,18 +100,15 @@ func TestEvaluateTMFPolicy13RequiresExactRoundTripCostAndRecomputesGolden(t *tes
 	assertTMFRejected(t, request, ReasonPlannedLossExceeded)
 }
 
-func TestEvaluateTMFPolicy13AllowsOnlyExplicitSixThousandTrialCap(t *testing.T) {
+// The retired single-day Trial's 6,000 TWD exception is gone: its task name
+// no longer lifts the 4,000 TWD absolute cap.
+func TestEvaluateTMFPolicy13RejectsTheRetiredTrialCap(t *testing.T) {
 	request := validTMFPolicyRequest()
 	request.Context.TaskID = "qualified-single-day-paper-trial-20260831"
 	request.Proposal.TaskID = request.Context.TaskID
 	request.MaximumPlannedLossTWD = 6000
 	request.Order.ProtectiveStopTWD = 44_408
 	request.Order.PlannedLossTWD = 6000
-	decision, err := EvaluateTMFPolicy13(context.Background(), request)
-	if err != nil || !decision.Allowed() {
-		t.Fatalf("six-thousand trial=%+v err=%v", decision, err)
-	}
-	request.MaximumPlannedLossTWD = 5000
 	assertTMFRejected(t, request, ReasonPlannedLossExceeded)
 }
 

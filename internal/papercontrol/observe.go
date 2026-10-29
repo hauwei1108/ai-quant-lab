@@ -83,7 +83,7 @@ func (c *Controller) Status(ctx context.Context) (RecoveryResult, error) {
 		sample := host
 		sample.RequiredServices = []string{"aiql-portfolio-paper-tick.service"}
 		if session == "day" {
-			sample.RequiredServices = append(sample.RequiredServices, "aiql-agent-paper-decision-premarket.service", "aiql-agent-paper-decision-intraday.service")
+			sample.RequiredServices = append(sample.RequiredServices, paperday.SignalUnit+".service")
 		}
 		sample.Services = map[string]paperday.PortfolioServiceObservation{}
 		for _, name := range sample.RequiredServices {

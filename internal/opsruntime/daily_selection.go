@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"reflect"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 
 const dailyDecisionEvent = "paper.daily_decision.accepted"
 const dailySourceEvent = "paper.daily_selection.requested"
-const dailyRegimeShadowEvent = "paper.regime_shadow.observed"
 
 var ErrPaperObservationRequired = errors.New("completed Paper observation is required")
 
@@ -31,118 +29,9 @@ type AcceptedDailyDecision struct {
 	SignalEvaluation *agentpaper.SignalEvaluationEvidence `json:"signal_evaluation,omitempty"`
 }
 
-type DailyRegimeShadowObservation struct {
-	SchemaVersion        int    `json:"regime_shadow_observation_schema_version"`
-	Status               string `json:"status"`
-	Reason               string `json:"reason,omitempty"`
-	TradingDate          string `json:"trading_date"`
-	SourceProduct        string `json:"source_product"`
-	SourceAsOf           string `json:"source_as_of,omitempty"`
-	SpecID               string `json:"spec_id"`
-	SpecVersion          string `json:"spec_version"`
-	SpecSHA256           string `json:"spec_sha256"`
-	Direction            string `json:"direction,omitempty"`
-	Volatility           string `json:"volatility,omitempty"`
-	EvidenceSHA256       string `json:"evidence_sha256,omitempty"`
-	ActiveRegimeObserved bool   `json:"active_regime_observed"`
-	ActiveDirection      string `json:"active_direction,omitempty"`
-	ActiveVolatility     string `json:"active_volatility,omitempty"`
-	DirectionMatch       *bool  `json:"direction_match,omitempty"`
-	VolatilityMatch      *bool  `json:"volatility_match,omitempty"`
-	SelectorEffect       string `json:"selector_effect"`
-	PaperEffect          string `json:"paper_effect"`
-	LiveEffect           string `json:"live_effect"`
-}
-
-func (s *Store) RecordDailyRegimeShadow(ctx context.Context, day string, proposalBytes, observationBytes []byte, at time.Time) (bool, error) {
-	decisionKey, err := dailyPhaseKey(day, agentpaper.PhasePremarket)
-	if s == nil || s.db == nil || err != nil || at.IsZero() || len(proposalBytes) == 0 || len(proposalBytes) > 32*1024 || len(observationBytes) == 0 || len(observationBytes) > 32*1024 {
-		return false, ErrConflict
-	}
-	var proposal agentpaper.DailyProposal
-	if json.Unmarshal(proposalBytes, &proposal) != nil || proposal.SchemaVersion != 1 || proposal.TradingDate != day || proposal.Phase != agentpaper.PhasePremarket {
-		return false, ErrConflict
-	}
-	var observation DailyRegimeShadowObservation
-	decoder := json.NewDecoder(bytes.NewReader(observationBytes))
-	decoder.DisallowUnknownFields()
-	var trailing any
-	if decoder.Decode(&observation) != nil || decoder.Decode(&trailing) != io.EOF || observation.SchemaVersion != 1 || observation.TradingDate != day || observation.Status != "observed" && observation.Status != "not_observed" || observation.SourceProduct != "TX" || observation.SelectorEffect != "none" || observation.PaperEffect != "none" || observation.LiveEffect != "none" {
-		return false, ErrConflict
-	}
-	if observation.Status == "observed" && (observation.SpecID != "tmf-daily-tx-source-two-dimensional" || observation.SpecVersion != "3.0.0" || !sha256Pattern.MatchString(observation.SpecSHA256) || !validShadowDate(observation.SourceAsOf) || observation.Direction != "Bull" && observation.Direction != "Bear" && observation.Direction != "Sideway" || observation.Volatility != "Low" && observation.Volatility != "Normal" && observation.Volatility != "High" || !sha256Pattern.MatchString(observation.EvidenceSHA256)) || observation.Status == "not_observed" && (observation.Reason == "" || observation.SpecID != "" && observation.SpecID != "tmf-daily-tx-source-two-dimensional" || observation.SpecVersion != "" && observation.SpecVersion != "3.0.0" || observation.SpecSHA256 != "" && !sha256Pattern.MatchString(observation.SpecSHA256)) {
-		return false, ErrConflict
-	}
-	payload := map[string]any{"proposal_sha256": digestBytes(proposalBytes), "observation": observation}
-	payloadJSON, err := canonicalJSON(payload)
-	if err != nil {
-		return false, err
-	}
-	tx, err := s.begin(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer rollback(tx)
-	var releaseID, acceptedRaw string
-	if err = tx.QueryRowContext(ctx, "SELECT release_id,payload_json FROM runtime_events WHERE event_type=? AND schedule_id=? ORDER BY event_sequence LIMIT 1", dailyDecisionEvent, decisionKey).Scan(&releaseID, &acceptedRaw); err != nil || !validIdentifier(releaseID) {
-		return false, ErrConflict
-	}
-	if err = requireAgentPaperRelease(ctx, tx, releaseID, false); err != nil {
-		return false, err
-	}
-	var accepted AcceptedDailyDecision
-	if json.Unmarshal([]byte(acceptedRaw), &accepted) != nil || !bytes.Equal(accepted.ProposalBytes, proposalBytes) {
-		return false, ErrConflict
-	}
-	shadowKey := "paper-regime-shadow-" + day
-	var existing string
-	err = tx.QueryRowContext(ctx, "SELECT payload_json FROM runtime_events WHERE event_type=? AND schedule_id=? ORDER BY event_sequence LIMIT 1", dailyRegimeShadowEvent, shadowKey).Scan(&existing)
-	if err == nil {
-		if existing != string(payloadJSON) {
-			return false, ErrConflict
-		}
-		return true, tx.Commit()
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return false, err
-	}
-	cycleID := "agent-paper-" + day[0:4] + day[5:7] + day[8:10]
-	if err = s.recordEvent(ctx, tx, dailyRegimeShadowEvent, releaseID, cycleID, shadowKey, payload, at); err != nil {
-		return false, err
-	}
-	return false, tx.Commit()
-}
-
-func validShadowDate(value string) bool {
-	parsed, err := time.Parse(time.DateOnly, value)
-	return err == nil && parsed.Format(time.DateOnly) == value
-}
-
-func (s *Store) DailyRegimeShadow(ctx context.Context, day string, proposalBytes []byte) (DailyRegimeShadowObservation, bool, error) {
-	if s == nil || s.db == nil || len(proposalBytes) == 0 {
-		return DailyRegimeShadowObservation{}, false, ErrConflict
-	}
-	var raw string
-	err := s.db.QueryRowContext(ctx, "SELECT payload_json FROM runtime_events WHERE event_type=? AND schedule_id=? ORDER BY event_sequence LIMIT 1", dailyRegimeShadowEvent, "paper-regime-shadow-"+day).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return DailyRegimeShadowObservation{}, false, nil
-	}
-	if err != nil {
-		return DailyRegimeShadowObservation{}, false, err
-	}
-	var payload struct {
-		ProposalSHA256 string                       `json:"proposal_sha256"`
-		Observation    DailyRegimeShadowObservation `json:"observation"`
-	}
-	if json.Unmarshal([]byte(raw), &payload) != nil || payload.ProposalSHA256 != digestBytes(proposalBytes) {
-		return DailyRegimeShadowObservation{}, false, ErrConflict
-	}
-	return payload.Observation, true, nil
-}
-
 func dailyPhaseKey(day string, phase agentpaper.Phase) (string, error) {
 	parsed, err := time.Parse(time.DateOnly, day)
-	if err != nil || parsed.Format(time.DateOnly) != day || phase != agentpaper.PhasePremarket && phase != agentpaper.PhaseIntraday {
+	if err != nil || parsed.Format(time.DateOnly) != day || phase != agentpaper.PhasePremarket {
 		return "", fmt.Errorf("invalid daily selection identity")
 	}
 	return "paper-decision-" + day + "-" + string(phase), nil
@@ -356,10 +245,10 @@ func (s *Store) DailySelectionSource(ctx context.Context, day string) (agentpape
 	return value.Source, nil
 }
 
-func (s *Store) RequestDailySelection(ctx context.Context, releaseID, day string, source agentpaper.DailySelectionSource, profiles []agentpaper.DailyStrategy, at time.Time) (bool, error) {
+func (s *Store) RequestDailySelection(ctx context.Context, releaseID, day string, source agentpaper.DailySelectionSource, at time.Time) (bool, error) {
 	key, err := dailyPhaseKey(day, agentpaper.PhasePremarket)
 	date, dateErr := time.ParseInLocation(time.DateOnly, day, time.FixedZone("Asia/Taipei", 8*60*60))
-	if err != nil || dateErr != nil || source.Validate(profiles) != nil || !at.Before(date.Add(8*time.Hour+15*time.Minute)) {
+	if err != nil || dateErr != nil || source.Validate() != nil || !at.Before(date.Add(8*time.Hour+15*time.Minute)) {
 		return false, ErrConflict
 	}
 	tx, err := s.begin(ctx)

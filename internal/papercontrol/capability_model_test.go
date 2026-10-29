@@ -121,14 +121,11 @@ func TestRunModelFallbackHasNoNetwork(t *testing.T) {
 	if len(f.started) != 0 || !strings.Contains(*seen, " --network none "+f.image+" quant-cloud-runtime paper-day propose ") || !strings.HasSuffix(*seen, " --proposal-mode fallback --task-context /opt/aiql/.paper-inputs/context.json --fallback-reason chooser_unavailable") {
 		t.Fatalf("started=%v decision=%s", f.started, *seen)
 	}
-	// Intraday binds the premarket decision read-only.
-	args[0], args[1] = "intraday", "fallback"
-	args = args[:7]
-	if _, err := c.runModelCapability(context.Background(), 8*time.Minute, args...); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(*seen, " --mount type=bind,src="+args[4]+",dst=/opt/aiql/.paper-inputs/premarket.json,readonly ") || !strings.Contains(*seen, " --phase intraday --proposal-mode fallback --decision /opt/aiql/.paper-inputs/premarket.json --task-context ") {
-		t.Fatalf("intraday decision: %s", *seen)
+	// The retired 11:00 worker is refused before any container starts.
+	args[0] = "intraday"
+	*seen = ""
+	if _, err := c.runModelCapability(context.Background(), 8*time.Minute, args...); err == nil || *seen != "" {
+		t.Fatalf("intraday worker ran: err=%v decision=%s", err, *seen)
 	}
 }
 

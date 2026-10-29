@@ -38,8 +38,8 @@ func (d *Deployment) ActivateDaily(ctx context.Context, release, option string) 
 	return d.Migrate(ctx, request)
 }
 
-// SelectStrategy preserves the existing bounded daily selection-source
-// contract. It does not select a strategy itself.
+// SelectStrategy records that one trading date is cash. It never selects a
+// strategy.
 func (d *Deployment) SelectStrategy(ctx context.Context, encoded string) (DeploymentResult, error) {
 	if len(encoded) < 1 || len(encoded) > 2800 || !recoveryEncoded.MatchString(encoded) {
 		return nil, fail("paper_selection_request_invalid")
@@ -49,16 +49,12 @@ func (d *Deployment) SelectStrategy(ctx context.Context, encoded string) (Deploy
 		return nil, fail("paper_selection_request_invalid")
 	}
 	request, err := recoveryJSON(raw)
-	if err != nil || len(request) != 4 || !recoveryHas([]string{"manual", "ai"}, recoveryString(request, "selection_mode")) {
+	// Every roster strategy judges each day on its own rules; the only
+	// choice left to the Owner is making one trading date cash.
+	if err != nil || len(request) != 4 || request["selection_mode"] != "manual" || request["strategy_id"] != "cash" || request["strategy_version"] != "" {
 		return nil, fail("paper_selection_request_invalid")
 	}
-	strategy, version, day := recoveryString(request, "strategy_id"), recoveryString(request, "strategy_version"), recoveryString(request, "trial_date")
-	_, strategyString := request["strategy_id"].(string)
-	_, versionString := request["strategy_version"].(string)
-	validSource := request["selection_mode"] == "ai" && strategy == "" && version == "" || request["selection_mode"] == "manual" && (strategy == "cash" && version == "" || deploymentStrategyID.MatchString(strategy) && deploymentVersion.MatchString(version))
-	if !strategyString || !versionString || !validSource {
-		return nil, fail("paper_selection_request_invalid")
-	}
+	strategy, version, day := "cash", "", recoveryString(request, "trial_date")
 	if parsed, err := time.Parse(time.DateOnly, day); err != nil || parsed.Format(time.DateOnly) != day {
 		return nil, fail("paper_selection_request_invalid")
 	}

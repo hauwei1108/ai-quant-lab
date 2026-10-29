@@ -68,94 +68,31 @@ func TestDailyDecisionAcceptanceIsOnceAcrossConcurrentRetries(t *testing.T) {
 	}
 }
 
-func TestDailyRegimeShadowBindsAcceptedProposalAndIsIdempotent(t *testing.T) {
-	store, now := dailyStoreFixture(t)
-	ctx := context.Background()
-	decision, accepted := dailyAcceptedFixture(t, now)
-	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: decision.TradingDate, Phase: agentpaper.PhasePremarket, Action: "cash", Rationale: "safe cash", InputSHA256: testSHA256}
-	proposalRaw, _ := json.Marshal(proposal)
-	accepted.ProposalBytes = proposalRaw
-	if _, err := store.AcceptDailyDecision(ctx, "daily-release", decision, accepted, now); err != nil {
-		t.Fatal(err)
-	}
-	match := true
-	observation := DailyRegimeShadowObservation{SchemaVersion: 1, Status: "observed", TradingDate: decision.TradingDate, SourceProduct: "TX", SourceAsOf: "2026-09-09", SpecID: "tmf-daily-tx-source-two-dimensional", SpecVersion: "3.0.0", SpecSHA256: testSHA256, Direction: "Bull", Volatility: "Normal", EvidenceSHA256: testSHA256, ActiveRegimeObserved: true, ActiveDirection: "Bull", ActiveVolatility: "Normal", DirectionMatch: &match, VolatilityMatch: &match, SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
-	observationRaw, _ := json.Marshal(observation)
-	if replay, err := store.RecordDailyRegimeShadow(ctx, decision.TradingDate, proposalRaw, observationRaw, now); err != nil || replay {
-		t.Fatalf("first shadow record: replay=%v err=%v", replay, err)
-	}
-	if replay, err := store.RecordDailyRegimeShadow(ctx, decision.TradingDate, proposalRaw, observationRaw, now); err != nil || !replay {
-		t.Fatalf("shadow retry was not idempotent: replay=%v err=%v", replay, err)
-	}
-	actual, found, err := store.DailyRegimeShadow(ctx, decision.TradingDate, proposalRaw)
-	if err != nil || !found || actual.Direction != "Bull" || actual.SelectorEffect != "none" {
-		t.Fatalf("canonical shadow unavailable: %+v found=%v err=%v", actual, found, err)
-	}
-	proposal.Rationale = "unaccepted replacement"
-	wrongProposal, _ := json.Marshal(proposal)
-	if _, _, err = store.DailyRegimeShadow(ctx, decision.TradingDate, wrongProposal); err == nil {
-		t.Fatal("canonical shadow replay accepted a proposal that differs from its binding")
-	}
-	if _, err = store.RecordDailyRegimeShadow(ctx, decision.TradingDate, wrongProposal, observationRaw, now); err == nil {
-		t.Fatal("shadow accepted a proposal that differs from canonical acceptance")
-	}
-	var count int
-	if err = store.db.QueryRow(`SELECT count(*) FROM runtime_events WHERE event_type=?`, dailyRegimeShadowEvent).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("shadow event count=%d err=%v", count, err)
-	}
-}
-
-func TestDailyRegimeShadowRecordsSpecFailureAsNotObserved(t *testing.T) {
-	store, now := dailyStoreFixture(t)
-	ctx := context.Background()
-	decision, accepted := dailyAcceptedFixture(t, now)
-	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: decision.TradingDate, Phase: agentpaper.PhasePremarket, Action: "cash", Rationale: "safe cash", InputSHA256: testSHA256}
-	proposalRaw, _ := json.Marshal(proposal)
-	accepted.ProposalBytes = proposalRaw
-	if _, err := store.AcceptDailyDecision(ctx, "daily-release", decision, accepted, now); err != nil {
-		t.Fatal(err)
-	}
-	observation := DailyRegimeShadowObservation{SchemaVersion: 1, Status: "not_observed", Reason: "shadow_spec_unavailable", TradingDate: decision.TradingDate, SourceProduct: "TX", SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
-	observationRaw, _ := json.Marshal(observation)
-	if replay, err := store.RecordDailyRegimeShadow(ctx, decision.TradingDate, proposalRaw, observationRaw, now); err != nil || replay {
-		t.Fatalf("not_observed shadow record: replay=%v err=%v", replay, err)
-	}
-	actual, found, err := store.DailyRegimeShadow(ctx, decision.TradingDate, proposalRaw)
-	if err != nil || !found || actual.Status != "not_observed" || actual.Reason != "shadow_spec_unavailable" {
-		t.Fatalf("canonical not_observed shadow unavailable: %+v found=%v err=%v", actual, found, err)
-	}
-}
-
 func TestDailySelectionSourceDoesNotChangeReleaseAndLocksBeforePremarket(t *testing.T) {
 	store, now := dailyStoreFixture(t)
 	ctx := context.Background()
-	profiles := []agentpaper.DailyStrategy{{Strategy: agentpaper.StrategyBinding{ID: "A", Version: "1.0.0"}}, {Strategy: agentpaper.StrategyBinding{ID: "B", Version: "1.0.0"}}}
 	day := now.Format(time.DateOnly)
-	manual := agentpaper.DailySelectionSource{Mode: "manual", StrategyID: "B", StrategyVersion: "1.0.0"}
-	if _, err := store.RequestDailySelection(ctx, "daily-release", day, manual, profiles, now); err != nil {
-		t.Fatal(err)
+	cash := agentpaper.DailySelectionSource{Mode: "manual", StrategyID: "cash"}
+	if _, err := store.RequestDailySelection(ctx, "daily-release", day, cash, now); err != nil {
+		t.Fatalf("manual cash rejected by the formal source interface: %v", err)
 	}
 	actual, err := store.DailySelectionSource(ctx, day)
-	if err != nil || actual != manual {
-		t.Fatal("manual choice was not persisted")
+	if err != nil || !actual.IsCash() {
+		t.Fatal("manual cash was not persisted")
 	}
-	if replay, err := store.RequestDailySelection(ctx, "daily-release", day, manual, profiles, now); err != nil || !replay {
-		t.Fatal("identical manual retry did not reuse its result")
+	if replay, err := store.RequestDailySelection(ctx, "daily-release", day, cash, now); err != nil || !replay {
+		t.Fatal("identical cash retry did not reuse its result")
 	}
-	if _, err := store.RequestDailySelection(ctx, "daily-release", day, agentpaper.DailySelectionSource{Mode: "ai"}, profiles, now.Add(16*time.Minute)); err == nil {
+	if _, err := store.RequestDailySelection(ctx, "daily-release", day, agentpaper.DailySelectionSource{Mode: "ai"}, now.Add(16*time.Minute)); err == nil {
 		t.Fatal("late selector change accepted")
+	}
+	single := agentpaper.DailySelectionSource{Mode: "manual", StrategyID: "B", StrategyVersion: "1.0.0"}
+	if _, err := store.RequestDailySelection(ctx, "daily-release", now.AddDate(0, 0, 1).Format(time.DateOnly), single, now); err == nil {
+		t.Fatal("retired single-strategy choice accepted")
 	}
 	next, err := store.DailySelectionSource(ctx, now.AddDate(0, 0, 1).Format(time.DateOnly))
 	if err != nil || next.Mode != "ai" {
-		t.Fatal("today's manual choice leaked into tomorrow")
-	}
-	cash := agentpaper.DailySelectionSource{Mode: "manual", StrategyID: "cash"}
-	if _, err := store.RequestDailySelection(ctx, "daily-release", day, cash, profiles, now); err != nil {
-		t.Fatalf("manual cash rejected by the formal source interface: %v", err)
-	}
-	actual, err = store.DailySelectionSource(ctx, day)
-	if err != nil || !actual.IsCash() {
-		t.Fatal("manual cash was not persisted")
+		t.Fatal("today's cash leaked into tomorrow")
 	}
 }
 

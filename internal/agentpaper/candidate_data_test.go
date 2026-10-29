@@ -53,7 +53,7 @@ func TestCandidateOnlyDataFailureKeepsOtherCandidateAvailable(t *testing.T) {
 			s.MarketRoots = append(s.MarketRoots, gov)
 		},
 		"unreported healthy root missing": func(s *InputSnapshot) { s.MarketRoots = nil },
-		"manual unavailable candidate permits risk": func(s *InputSnapshot) {
+		"retired single-strategy choice": func(s *InputSnapshot) {
 			s.Selection = DailySelectionSource{Mode: "manual", StrategyID: profiles[1].Strategy.ID, StrategyVersion: profiles[1].Strategy.Version}
 		},
 	} {

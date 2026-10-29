@@ -154,13 +154,13 @@ func TestFirstProvisionalEnterPassesTheActualSelectionReceiver(t *testing.T) {
 			return paperday.RegimeShadowObservation{SchemaVersion: 1, Status: "observed", TradingDate: day, SourceProduct: "TX", SourceAsOf: "2026-09-15", SpecID: agentpaper.ActiveDailyRegimeID, SpecVersion: "3.0.0", SpecSHA256: "9a5ae5cde8196a96228cc333ea5e4003de253c5680ca178faab3a73220ecc301", Direction: "Sideway", Volatility: "Normal", EvidenceSHA256: sha, ActiveRegimeObserved: true, ActiveDirection: "Sideway", ActiveVolatility: "Normal", DirectionMatch: &match, VolatilityMatch: &match, SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
 		}
 	}
-	if _, _, err = acceptDailySelection(ctx, root, dbPath, contextPath, inputPath, proposalPath, "", func() time.Time { return now }, observer(false)); err == nil {
+	if _, _, err = acceptDailySelection(ctx, root, dbPath, contextPath, inputPath, proposalPath, func() time.Time { return now }, observer(false)); err == nil {
 		t.Fatal("proposal differing from the deterministic v3 Regime was accepted")
 	}
 	if _, found, readErr := store.AcceptedDailyDecision(ctx, day, agentpaper.PhasePremarket); readErr != nil || found {
 		t.Fatalf("rejected v2 proposal reached SQLite: %v", readErr)
 	}
-	receipt, replayed, err := acceptDailySelection(ctx, root, dbPath, contextPath, inputPath, proposalPath, "", func() time.Time { return now }, observer(true))
+	receipt, replayed, err := acceptDailySelection(ctx, root, dbPath, contextPath, inputPath, proposalPath, func() time.Time { return now }, observer(true))
 	if err != nil || replayed || receipt.Action != agentpaper.ActionEnter {
 		t.Fatalf("actual first enter was not accepted: receipt=%+v replay=%v err=%v", receipt, replayed, err)
 	}

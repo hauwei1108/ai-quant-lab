@@ -26,7 +26,6 @@ type WorkerConfig struct {
 	TaskContextPath    string
 	RunningImageDigest string
 	InputPath          string
-	PremarketPath      string
 	OutputPath         string
 	Phase              agentpaper.Phase
 	Mode               ProposalMode
@@ -76,11 +75,11 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 	if config.Log == nil {
 		config.Log = io.Discard
 	}
-	if config.RepositoryRoot == "" || config.TaskContextPath == "" || config.RunningImageDigest == "" || config.InputPath == "" || config.OutputPath == "" || config.Phase != agentpaper.PhasePremarket && config.Phase != agentpaper.PhaseIntraday || config.Mode != ProposalModeRuntime && config.Mode != ProposalModeFallback {
+	if config.RepositoryRoot == "" || config.TaskContextPath == "" || config.RunningImageDigest == "" || config.InputPath == "" || config.OutputPath == "" || config.Phase != agentpaper.PhasePremarket || config.Mode != ProposalModeRuntime && config.Mode != ProposalModeFallback {
 		return ProposalResult{}, fmt.Errorf("%w: decision worker configuration", ErrPlanInvalid)
 	}
 	now := config.Now()
-	runtimeContext, contextSHA, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
+	runtimeContext, _, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
 	if err != nil {
 		return ProposalResult{}, agentpaper.ErrInvalidDecision
 	}
@@ -98,17 +97,6 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 	}
 	if snapshot.CashOnlyReason != "" {
 		config.Mode = ProposalModeFallback
-	}
-
-	if config.Phase == agentpaper.PhaseIntraday {
-		if config.PremarketPath == "" {
-			return ProposalResult{}, agentpaper.ErrInvalidDecision
-		}
-		premarket, loadErr := agentpaper.LoadDecision(config.PremarketPath)
-		premarketSHA, digestErr := fileSHA256(config.PremarketPath)
-		if loadErr != nil || digestErr != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != snapshot.TradingDate || runtimeContext.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, premarket.IssuedAt) != nil || premarketSHA != snapshot.PremarketDecisionSHA256 {
-			return ProposalResult{}, agentpaper.ErrInvalidDecision
-		}
 	}
 	return runDailySelectionWorker(ctx, config, snapshot, inputSHA)
 }

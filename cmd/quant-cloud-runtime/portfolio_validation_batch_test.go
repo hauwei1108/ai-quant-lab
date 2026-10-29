@@ -295,7 +295,7 @@ func (f *lifecycleFixture) dailyInputFixture(t *testing.T, extraRoots ...string)
 func (f *lifecycleFixture) acceptCash(t *testing.T) {
 	t.Helper()
 	contextPath, inputPath, proposalPath := f.dailyInputFixture(t)
-	_, _, err := acceptDailySelection(context.Background(), f.root, f.config.DBPath, contextPath, inputPath, proposalPath, "", func() time.Time { return f.at }, nil)
+	_, _, err := acceptDailySelection(context.Background(), f.root, f.config.DBPath, contextPath, inputPath, proposalPath, func() time.Time { return f.at }, nil)
 	if err != nil {
 		t.Fatalf("cash acceptance: %v", err)
 	}

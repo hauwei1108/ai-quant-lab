@@ -44,7 +44,7 @@ func TestCashSignalEvidenceFromCaptureThroughReceiverAndSQLite(t *testing.T) {
 		return runtimeintegration.EvaluationResult{Identity: r.Identity, AsOf: r.AsOf, Product: "TMF", Session: "day", PortfolioEligible: true, Authority: runtimeintegration.PaperReadOnlyAuthority(), Signal: runtimeintegration.EvaluatedSignal{ID: "sig-01234567890123456789", ArtifactPath: artifactPath, ArtifactSHA256: hex.EncodeToString(digest[:]), Raw: "flat", Effective: "flat"}}
 	})
 	receiver := paperday.DailySelection{Root: config.RepositoryRoot, Evaluate: evaluator, Now: config.Now}
-	decision, evidence, err := receiver.BuildWithEvidence(ctx, execution, contextSHA, input, inputSHA, proposal, nil)
+	decision, evidence, err := receiver.BuildWithEvidence(ctx, execution, contextSHA, input, inputSHA, proposal)
 	if err != nil || decision.Action != agentpaper.ActionCash || decision.Strategy != (agentpaper.StrategyBinding{}) || decision.Signal != (agentpaper.SignalBinding{}) || evidence == nil || evidence.Status != "observed" {
 		t.Fatalf("cash evidence/authority wrong: %+v %+v %v", decision, evidence, err)
 	}
@@ -74,7 +74,7 @@ func TestCashSignalEvidenceFromCaptureThroughReceiverAndSQLite(t *testing.T) {
 		t.Fatal("accepted evidence overwritten")
 	}
 	// Observation failure cannot mutate the already safe cash action.
-	again, missing, err := receiver.BuildWithEvidence(ctx, execution, contextSHA, input, inputSHA, proposal, nil)
+	again, missing, err := receiver.BuildWithEvidence(ctx, execution, contextSHA, input, inputSHA, proposal)
 	if err != nil || again.Action != agentpaper.ActionCash || missing.Status != "not_observed" {
 		t.Fatalf("missing diagnostics changed action: %+v %+v %v", again, missing, err)
 	}

@@ -17,10 +17,16 @@ func TestDeploymentPublicSelectionControlPreservesBoundedContract(t *testing.T) 
 		}
 		return base(c)
 	}
-	for _, source := range []recoveryObject{{"selection_mode": "ai", "strategy_id": "", "strategy_version": "", "trial_date": "2026-10-02"}, {"selection_mode": "manual", "strategy_id": "cash", "strategy_version": "", "trial_date": "2026-10-02"}, {"selection_mode": "manual", "strategy_id": "approved", "strategy_version": "1.2.3", "trial_date": "2026-10-02"}} {
-		result, err := p.d.SelectStrategy(context.Background(), base64.RawURLEncoding.EncodeToString(recoveryCanonical(source)))
-		if err != nil || result["status"] != "selection_requested" || result["private"] != nil {
-			t.Fatal(result, err)
+	cash := recoveryObject{"selection_mode": "manual", "strategy_id": "cash", "strategy_version": "", "trial_date": "2026-10-02"}
+	result, err := p.d.SelectStrategy(context.Background(), base64.RawURLEncoding.EncodeToString(recoveryCanonical(cash)))
+	if err != nil || result["status"] != "selection_requested" || result["private"] != nil {
+		t.Fatal(result, err)
+	}
+	// Every strategy judges each day on its own rules, so a single-strategy
+	// or "ai" choice is no longer a request the host accepts.
+	for _, source := range []recoveryObject{{"selection_mode": "ai", "strategy_id": "", "strategy_version": "", "trial_date": "2026-10-02"}, {"selection_mode": "manual", "strategy_id": "approved", "strategy_version": "1.2.3", "trial_date": "2026-10-02"}} {
+		if result, err := p.d.SelectStrategy(context.Background(), base64.RawURLEncoding.EncodeToString(recoveryCanonical(source))); err == nil {
+			t.Fatal(source, result)
 		}
 	}
 	p.f.assertNoToggle()

@@ -92,12 +92,7 @@ func (d *Deployment) activateDaily(ctx context.Context, metadata recoveryObject,
 		if err != nil {
 			return err
 		}
-		regime, err := deploymentRegimeEvidence(raw)
-		if err != nil {
-			return err
-		}
 		d.emitEvidence("active_selector_rehearsal", active)
-		d.emitEvidence("regime_shadow_rehearsal", regime)
 	}
 	if _, err = d.ops(ctx, nil, "release", "activate-experimental-paper", "--release-id", request.Release, "--entry", recoveryString(metadata, "entry_path"), "--task-context", contextContainer); err != nil {
 		return err
@@ -255,81 +250,6 @@ func deploymentNightEvidence(raw []byte) (recoveryObject, error) {
 		return nil, fail("paper_night_rehearsal_missing")
 	}
 	return selected, nil
-}
-func deploymentRegimeEvidence(raw []byte) (recoveryObject, error) {
-	envelope, err := deploymentEvidence(raw, "regime_shadow_rehearsal")
-	if err != nil {
-		return nil, err
-	}
-	v := recoveryMap(envelope["observation"])
-	status := recoveryString(v, "status")
-	schema, ok := recoveryInt(v["regime_shadow_observation_schema_version"])
-	day, e1 := time.Parse(time.DateOnly, recoveryString(v, "trading_date"))
-	active, activeOK := v["active_regime_observed"].(bool)
-	if !ok || schema != 1 || !recoveryHas([]string{"observed", "not_observed"}, status) || envelope["status"] != status || envelope["transaction_authority"] != false || envelope["live_effect"] != "none" || v["selector_effect"] != "none" || v["paper_effect"] != "none" || v["live_effect"] != "none" || v["source_product"] != "TX" || !activeOK || e1 != nil {
-		return nil, fail("paper_regime_rehearsal_invalid")
-	}
-	direction, volatility := recoveryString(v, "direction"), recoveryString(v, "volatility")
-	directions := []string{"Bull", "Bear", "Sideway"}
-	vols := []string{"Low", "Normal", "High"}
-	for _, key := range []string{"spec_id", "spec_version", "spec_sha256"} {
-		if _, ok := v[key].(string); !ok {
-			return nil, fail("paper_regime_rehearsal_invalid")
-		}
-	}
-	for _, key := range []string{"direction", "volatility", "evidence_sha256", "source_as_of", "active_direction", "active_volatility", "reason"} {
-		if value, exists := v[key]; exists {
-			if _, ok := value.(string); !ok {
-				return nil, fail("paper_regime_rehearsal_invalid")
-			}
-		}
-	}
-	if !recoveryHas([]string{"", "tmf-daily-tx-source-two-dimensional"}, recoveryString(v, "spec_id")) || !recoveryHas([]string{"", "3.0.0"}, recoveryString(v, "spec_version")) {
-		return nil, fail("paper_regime_rehearsal_invalid")
-	}
-	for _, key := range []string{"spec_sha256", "evidence_sha256"} {
-		value := recoveryString(v, key)
-		if value != "" && !recoverySHA.MatchString(value) {
-			return nil, fail("paper_regime_rehearsal_invalid")
-		}
-	}
-	if direction != "" && !recoveryHas(directions, direction) || volatility != "" && !recoveryHas(vols, volatility) {
-		return nil, fail("paper_regime_rehearsal_invalid")
-	}
-	if active {
-		ad, av := recoveryString(v, "active_direction"), recoveryString(v, "active_volatility")
-		dm, dok := v["direction_match"].(bool)
-		vm, vok := v["volatility_match"].(bool)
-		if !recoveryHas(directions, ad) || !recoveryHas(vols, av) || !dok || !vok || dm != (ad == direction) || vm != (av == volatility) {
-			return nil, fail("paper_regime_rehearsal_invalid")
-		}
-	} else if recoveryString(v, "active_direction") != "" || recoveryString(v, "active_volatility") != "" || v["direction_match"] != nil || v["volatility_match"] != nil {
-		return nil, fail("paper_regime_rehearsal_invalid")
-	}
-	source := recoveryString(v, "source_as_of")
-	if source != "" {
-		at, err := time.Parse(time.DateOnly, source)
-		if err != nil || !at.Before(day) {
-			return nil, fail("paper_regime_rehearsal_invalid")
-		}
-	}
-	if status == "observed" {
-		if recoveryString(v, "reason") != "" || source == "" || v["spec_id"] != "tmf-daily-tx-source-two-dimensional" || v["spec_version"] != "3.0.0" || v["spec_sha256"] != "9a5ae5cde8196a96228cc333ea5e4003de253c5680ca178faab3a73220ecc301" || !recoveryHas(directions, direction) || !recoveryHas(vols, volatility) || !recoverySHA.MatchString(recoveryString(v, "evidence_sha256")) {
-			return nil, fail("paper_regime_rehearsal_invalid")
-		}
-	} else {
-		reasons := strings.Fields("shadow_configuration_invalid shadow_evidence_digest_failed shadow_indicators_invalid shadow_indicators_unavailable shadow_market_evidence_incomplete shadow_market_tool_unavailable shadow_source_date_invalid shadow_spec_drift shadow_spec_invalid shadow_spec_unavailable shadow_summary_invalid shadow_summary_unavailable shadow_trading_date_invalid")
-		if !recoveryHas(reasons, recoveryString(v, "reason")) {
-			return nil, fail("paper_regime_rehearsal_invalid")
-		}
-	}
-	safe := recoveryObject{}
-	for _, key := range []string{"regime_shadow_observation_schema_version", "status", "reason", "trading_date", "source_product", "source_as_of", "spec_id", "spec_version", "spec_sha256", "direction", "volatility", "evidence_sha256", "active_regime_observed", "active_direction", "active_volatility", "direction_match", "volatility_match", "selector_effect", "paper_effect", "live_effect"} {
-		if value, exists := v[key]; exists {
-			safe[key] = value
-		}
-	}
-	return recoveryObject{"status": "regime_shadow_rehearsal_recorded", "observation": safe, "transaction_authority": false, "live_effect": "none"}, nil
 }
 
 // capability runs one Go-owned Host capability for the deployment, under the

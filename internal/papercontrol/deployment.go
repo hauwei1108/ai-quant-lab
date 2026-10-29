@@ -8,10 +8,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
 
 type Deployment struct {
@@ -54,8 +55,6 @@ func deploymentCode(err error) string {
 }
 
 var deploymentContexts = []string{"agent-paper-runtime-context.json"}
-var deploymentStrategyID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-var deploymentVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
 func NewDeployment(cfg Config) (*Deployment, error) {
 	r, err := NewRecovery(cfg)
@@ -316,6 +315,16 @@ func (d *Deployment) pending() (recoveryObject, error) {
 	// state too; no snapshot carries it now, so it is not part of the terminal
 	// a recovery compares against.
 	delete(value, "review_timer")
+	// A binary from before the 08:15 worker was renamed snapshotted the unit
+	// files without the signal service; that service did not exist then, so
+	// its saved state is "absent".
+	for _, key := range []string{"unit_files", "installed_units"} {
+		if units := recoveryMap(value[key]); len(units) > 0 {
+			if _, known := units[paperday.SignalUnit+".service"]; !known {
+				units[paperday.SignalUnit+".service"] = nil
+			}
+		}
+	}
 	return value, nil
 }
 func (d *Deployment) savePending(value recoveryObject) error {

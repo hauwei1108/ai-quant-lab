@@ -9,7 +9,7 @@ import (
 func TestResolveRejectsLateDecisionAndKeepsSafetyIndependent(t *testing.T) {
 	plan := validTestPlan(t)
 	late := time.Date(2026, 8, 25, 8, 36, 0, 0, Taipei())
-	decision, err := plan.Resolve(ActionPremarketDecision, late)
+	decision, err := plan.Resolve(ActionSignal, late)
 	if !errors.Is(err, ErrNotDue) || decision.MissingEffect != "cash" {
 		t.Fatalf("late decision=%+v err=%v", decision, err)
 	}
@@ -25,12 +25,12 @@ func TestResolveUsesTheNormalRecurringWindowOnEveryTradingDate(t *testing.T) {
 		time.Date(2026, 9, 4, 8, 15, 0, 0, Taipei()),
 		time.Date(2026, 9, 8, 8, 15, 0, 0, Taipei()),
 	} {
-		directive, err := plan.Resolve(ActionPremarketDecision, day)
+		directive, err := plan.Resolve(ActionSignal, day)
 		if err != nil || directive.DueAt.Format("15:04") != "08:15" || directive.DeadlineAt.Format("15:04") != "08:35" {
 			t.Fatalf("normal directive=%+v err=%v", directive, err)
 		}
 	}
-	if _, err := plan.Resolve(ActionPremarketDecision, time.Date(2026, 9, 8, 8, 50, 0, 0, Taipei())); !errors.Is(err, ErrNotDue) {
+	if _, err := plan.Resolve(ActionSignal, time.Date(2026, 9, 8, 8, 50, 0, 0, Taipei())); !errors.Is(err, ErrNotDue) {
 		t.Fatalf("normal day accepted delayed decision: %v", err)
 	}
 }

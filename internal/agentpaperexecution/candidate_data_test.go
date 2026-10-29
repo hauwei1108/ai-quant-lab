@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -120,84 +119,20 @@ func TestCandidateDataIsolationCaptureReceiverAndIntraday(t *testing.T) {
 		Regime: &papercontract.MarketRegime{SchemaVersion: 1, RegimeID: agentpaper.ActiveDailyRegimeID, AsOf: input.TradingDate, Product: "TMF", Session: "day", Direction: "Sideway", Volatility: "Normal", Confidence: agentpaper.ActiveDailyRegimeConfidence, FinalDecider: "Market Agent", Evidence: []papercontract.Evidence{{Type: "market_root", Path: input.MarketRoots[0].Path, SHA256: input.MarketRoots[0].SHA256}}}}
 	evaluator := &dailySignalFixture{root: config.RepositoryRoot}
 	receiver := paperday.DailySelection{Root: config.RepositoryRoot, Evaluate: evaluator, Now: config.Now}
-	decision, err := receiver.Build(ctx, execution, contextSHA, input, inputSHA, proposal, nil)
+	decision, err := receiver.Build(ctx, execution, contextSHA, input, inputSHA, proposal)
 	if err != nil || decision.Action != agentpaper.ActionEnter || evaluator.calls != 1 {
 		t.Fatalf("good candidate rejected: %+v %v", decision, err)
 	}
 	bad := proposal
 	bad.StrategyID, bad.StrategyVersion = profiles[1].Strategy.ID, profiles[1].Strategy.Version
-	if _, err = receiver.Build(ctx, execution, contextSHA, input, inputSHA, bad, nil); err == nil || evaluator.calls != 1 {
+	if _, err = receiver.Build(ctx, execution, contextSHA, input, inputSHA, bad); err == nil || evaluator.calls != 1 {
 		t.Fatal("unavailable candidate reached the signal evaluator")
 	}
 	forged := input
 	forged.Candidates = append([]agentpaper.DailyCandidate(nil), input.Candidates...)
 	forged.Candidates[1].Eligible, forged.Candidates[1].Reason = true, ""
-	if _, err = receiver.Build(ctx, execution, contextSHA, forged, inputSHA, bad, nil); err == nil || evaluator.calls != 1 {
+	if _, err = receiver.Build(ctx, execution, contextSHA, forged, inputSHA, bad); err == nil || evaluator.calls != 1 {
 		t.Fatal("forged eligibility bypassed root validation")
-	}
-	decisionRaw, _ := json.Marshal(decision)
-	inputRaw, _ := os.ReadFile(config.Output)
-	decisionPath := filepath.Join(config.RepositoryRoot, "premarket.json")
-	_ = os.WriteFile(decisionPath, decisionRaw, 0600)
-	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if _, err = store.AcceptDailyDecision(ctx, execution.ReleaseID(), decision, opsruntime.AcceptedDailyDecision{DecisionBytes: decisionRaw, InputBytes: inputRaw}, *clock); err != nil {
-		t.Fatal(err)
-	}
-	*clock = clock.Add(2*time.Hour + 40*time.Minute)
-	config.Phase, config.PremarketDecision, config.FailedMarketRoots = agentpaper.PhaseIntraday, decisionPath, nil
-	config.Output = filepath.Join(config.RepositoryRoot, "intraday.input.json")
-	for _, test := range []struct {
-		name, stage, reason string
-		mutate              func(*agentpaper.Decision)
-	}{
-		{"context", "premarket_validate", "daily context binding", func(d *agentpaper.Decision) { d.Binding.TaskContextSHA256 = strings.Repeat("b", 64) }},
-		{"release", "premarket_validate", "daily release binding", func(d *agentpaper.Decision) { d.Binding.OperationalReleaseID = "other-release" }},
-		{"strategy", "premarket_validate", "daily leg strategy", func(d *agentpaper.Decision) {
-			d.Legs = append([]agentpaper.DecisionLeg(nil), d.Legs...)
-			d.Legs[0].Strategy.ID = "another-strategy"
-		}},
-		{"stop", "premarket_validate", "account stop overlay mismatch", func(d *agentpaper.Decision) {
-			d.Legs = append([]agentpaper.DecisionLeg(nil), d.Legs...)
-			d.Legs[0].Signal.ProtectiveStopDistancePoints++
-		}},
-		{"load", "premarket_load", "agent Paper decision invalid", nil},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			invalid := decision
-			var raw []byte
-			if test.mutate == nil {
-				raw = []byte("{")
-			} else {
-				test.mutate(&invalid)
-				raw, _ = json.Marshal(invalid)
-			}
-			if err := os.WriteFile(decisionPath, raw, 0600); err != nil {
-				t.Fatal(err)
-			}
-			_, _, err := captureAgentPaperInput(ctx, config, func(ShioajiBrokerConfig) (*ShioajiBroker, error) {
-				t.Fatal("invalid premarket decision reached Broker construction")
-				return nil, ErrInvalidRequest
-			})
-			if !errors.Is(err, agentpaper.ErrInvalidDecision) || !strings.Contains(err.Error(), "input capture "+test.stage+":") || !strings.Contains(err.Error(), test.reason) {
-				t.Fatalf("capture lost its exact rejecting boundary: %v", err)
-			}
-		})
-	}
-	if err := os.WriteFile(decisionPath, decisionRaw, 0600); err != nil {
-		t.Fatal(err)
-	}
-	// Even newly appearing data does not reopen a candidate inside this day.
-	_ = os.WriteFile(filepath.Join(config.RepositoryRoot, filepath.FromSlash(governmentDataRoot), "new.json"), []byte("{}\n"), 0600)
-	intraday, _, err := captureAgentPaperInput(ctx, config, factory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if intraday.NewRiskPermitted || intraday.Candidates[1].Eligible || !slices.Equal(intraday.FailedMarketRoots, input.FailedMarketRoots) {
-		t.Fatalf("intraday revived failed data: %+v %v", intraday, err)
 	}
 }
 

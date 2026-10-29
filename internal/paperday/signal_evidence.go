@@ -28,7 +28,7 @@ func (c *capturePaperEvaluation) EvaluatePaper(ctx context.Context, request runt
 
 // BuildWithEvidence preserves the original Build and all trading gates. Missing
 // diagnostic files are reported explicitly and never change the trading action.
-func (s *DailySelection) BuildWithEvidence(ctx context.Context, execution agentpaper.ExecutionContext, contextSHA string, snapshot agentpaper.InputSnapshot, inputSHA string, proposal agentpaper.DailyProposal, premarket *agentpaper.Decision) (agentpaper.Decision, *agentpaper.SignalEvaluationEvidence, error) {
+func (s *DailySelection) BuildWithEvidence(ctx context.Context, execution agentpaper.ExecutionContext, contextSHA string, snapshot agentpaper.InputSnapshot, inputSHA string, proposal agentpaper.DailyProposal) (agentpaper.Decision, *agentpaper.SignalEvaluationEvidence, error) {
 	if s == nil {
 		return agentpaper.Decision{}, nil, agentpaper.ErrInvalidDecision
 	}
@@ -37,7 +37,7 @@ func (s *DailySelection) BuildWithEvidence(ctx context.Context, execution agentp
 	if s.Evaluate != nil {
 		copy.Evaluate = capture
 	}
-	decision, err := copy.Build(ctx, execution, contextSHA, snapshot, inputSHA, proposal, premarket)
+	decision, err := copy.Build(ctx, execution, contextSHA, snapshot, inputSHA, proposal)
 	if err != nil || capture.result == nil {
 		return decision, nil, err
 	}

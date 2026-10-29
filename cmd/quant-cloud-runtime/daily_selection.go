@@ -93,7 +93,7 @@ func publishDailyTransport(path string, raw []byte) error {
 	return os.Rename(pending, path)
 }
 
-func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath, proposalPath, premarketPath string, now func() time.Time, observe activeRegimeObserver) (paperday.DecisionReceipt, bool, error) {
+func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath, proposalPath string, now func() time.Time, observe activeRegimeObserver) (paperday.DecisionReceipt, bool, error) {
 	if db == "" || root == "" {
 		return paperday.DecisionReceipt{}, false, agentpaper.ErrInvalidDecision
 	}
@@ -151,15 +151,7 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
 	}
-	var premarket *agentpaper.Decision
-	if input.Phase == agentpaper.PhaseIntraday {
-		value, loadErr := agentpaper.LoadDecision(premarketPath)
-		if loadErr != nil {
-			return paperday.DecisionReceipt{}, false, loadErr
-		}
-		premarket = &value
-	}
-	decision, signalEvaluation, err := selector.BuildWithEvidence(ctx, execution, contextSHA, input, inputSHA, proposal, premarket)
+	decision, signalEvaluation, err := selector.BuildWithEvidence(ctx, execution, contextSHA, input, inputSHA, proposal)
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
 	}
@@ -197,7 +189,7 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
 	}
-	receipt, err := handoff.Accept(inputPath, file.Name(), contextPath, premarketPath)
+	receipt, err := handoff.Accept(inputPath, file.Name(), contextPath)
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
 	}
@@ -226,7 +218,7 @@ func ensureDailyDecision(ctx context.Context, root, db, contextPath string, now 
 	if err != nil {
 		return err
 	}
-	if now().Before(profile.Plan().Phases.PremarketDecision.DeadlineAt.On(now(), paperday.Taipei())) {
+	if now().Before(profile.Plan().Phases.Signal.DeadlineAt.On(now(), paperday.Taipei())) {
 		return agentpaper.ErrInvalidDecision
 	}
 	directory := filepath.Join(root, "workspace", "automation", "agent-paper-inbox", day)
@@ -253,7 +245,7 @@ func ensureDailyDecision(ctx context.Context, root, db, contextPath string, now 
 	if err = os.WriteFile(proposalPath, raw, 0o640); err != nil {
 		return err
 	}
-	if _, _, err = acceptDailySelection(ctx, root, db, contextPath, inputPath, proposalPath, "", now, nil); err != nil {
+	if _, _, err = acceptDailySelection(ctx, root, db, contextPath, inputPath, proposalPath, now, nil); err != nil {
 		// Another valid decision may have won the canonical once-only commit.
 		if restored, restoreErr := restoreDailyDecision(ctx, root, db, day, agentpaper.PhasePremarket, execution, contextSHA); restoreErr == nil && restored {
 			return nil

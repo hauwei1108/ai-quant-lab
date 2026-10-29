@@ -683,11 +683,11 @@ func (w *equivalenceWriter) selectionDay(date string) {
 		return day.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
 	}
 	w.event("paper.daily_selection.requested", "", map[string]any{"source": agentpaper.DailySelectionSource{Mode: "selector"}, "trading_date": date}, at(8, 16))
-	for _, phase := range []agentpaper.Phase{agentpaper.PhasePremarket, agentpaper.PhaseIntraday} {
+	for _, phase := range []agentpaper.Phase{agentpaper.PhasePremarket, agentpaper.Phase("intraday")} {
 		strategy := agentpaper.StrategyBinding{ID: "tmf-day-price-shock-day", Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: strings.Repeat("1", 64), StateSHA256: strings.Repeat("2", 64)}
 		candidates := []agentpaper.DailyCandidate{{DailyStrategy: agentpaper.DailyStrategy{Strategy: strategy, MaximumPlannedLossTWD: 4000, RoundTripCostsTWD: 160}, Eligible: true}, {DailyStrategy: agentpaper.DailyStrategy{Strategy: agentpaper.StrategyBinding{ID: "tmf-opening-gap-fade", Version: "1.0.0", Stage: "experimental_paper"}}, Reason: "observation_window_incomplete"}}
 		accepted := at(8, 21)
-		if phase == agentpaper.PhaseIntraday {
+		if phase == agentpaper.Phase("intraday") {
 			accepted = at(11, 20)
 		}
 		input := agentpaper.InputSnapshot{SchemaVersion: 3, TradingDate: date, Phase: phase, IssuedAt: accepted.Add(-5 * time.Minute), ExpiresAt: accepted.Add(15 * time.Minute), OperationalReleaseID: "tmf-portfolio-paper-2026-09-15", Strategy: strategy, Candidates: candidates, Selection: agentpaper.DailySelectionSource{Mode: "selector", StrategyID: strategy.ID, StrategyVersion: strategy.Version}, Simulation: true, LiveEffect: "none"}
@@ -698,7 +698,7 @@ func (w *equivalenceWriter) selectionDay(date string) {
 		w.event(dailyDecisionAcceptedEvent, cycle, map[string]any{"decision_bytes": decisionBytes, "input_bytes": inputBytes, "proposal_bytes": proposalBytes, "review_plan": agentpaper.DailyReviewPlan{SchemaVersion: 1, Source: "selector"}}, accepted)
 		if phase == agentpaper.PhasePremarket {
 			digest := sha256.Sum256(proposalBytes)
-			w.event(dailyRegimeAuditEvent, cycle, map[string]any{"proposal_sha256": hex.EncodeToString(digest[:]), "observation": opsruntime.DailyRegimeShadowObservation{SchemaVersion: 1, Status: "matched", TradingDate: date}}, accepted.Add(30*time.Second))
+			w.event(dailyRegimeAuditEvent, cycle, map[string]any{"proposal_sha256": hex.EncodeToString(digest[:]), "observation": map[string]any{"regime_shadow_observation_schema_version": 1, "status": "matched", "trading_date": date}}, accepted.Add(30*time.Second))
 		}
 	}
 }

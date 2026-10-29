@@ -161,11 +161,11 @@ func TestUnobservedRegimeOrFailedToolFailsTheDayClosed(t *testing.T) {
 		t.Fatalf("tool failure handling: %+v %v", intents, err)
 	}
 	evaluator.failures = nil
-	// The Owner's manual choice limits the evaluation to that one strategy.
-	snapshot.Selection = agentpaper.DailySelectionSource{Mode: "manual", StrategyID: "beta", StrategyVersion: "1.0.0"}
+	// A cash day evaluates no strategy and keeps every one flat.
+	snapshot.Selection = agentpaper.DailySelectionSource{Mode: "manual", StrategyID: "cash"}
 	evaluator.requests = nil
 	intents, _ = ComputeStrategyIntents(context.Background(), StrategyIntentInputs{Root: root, Snapshot: snapshot, Regime: observedRegime(), Evaluate: evaluator})
-	if len(evaluator.requests) != 1 || intents[0].Reason != "manual_selection_excluded" || intents[1].Side != "long" {
-		t.Fatalf("manual selection scope: %+v", intents)
+	if len(evaluator.requests) != 0 || len(intents) != 2 || intents[0].Reason != "manual_cash" || intents[1].Reason != "manual_cash" || intents[0].Side != "flat" || intents[1].Side != "flat" {
+		t.Fatalf("cash day scope: %+v", intents)
 	}
 }

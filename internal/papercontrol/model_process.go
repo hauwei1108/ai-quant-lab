@@ -54,7 +54,7 @@ func (c *Controller) runModelCapability(ctx context.Context, timeout time.Durati
 // scope: the systemd worker's invocation for Decide, a fresh
 // nonce for an isolated rehearsal.
 func (c *Controller) runModelAs(ctx context.Context, invocation string, timeout time.Duration, args ...string) (result CommandResult, resultErr error) {
-	if c == nil || ctx == nil || c.cfg.Runner == nil || timeout <= 0 || timeout > 8*time.Minute || len(args) < 6 || len(args) > 7 || args[0] != "premarket" && args[0] != "intraday" || args[1] != "runtime" && args[1] != "fallback" {
+	if c == nil || ctx == nil || c.cfg.Runner == nil || timeout <= 0 || timeout > 8*time.Minute || len(args) < 6 || len(args) > 7 || args[0] != "premarket" || args[1] != "runtime" && args[1] != "fallback" {
 		return result, fail("model_process_configuration_invalid")
 	}
 	if !controlInvocation(invocation) {

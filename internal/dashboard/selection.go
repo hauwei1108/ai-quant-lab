@@ -15,6 +15,20 @@ const (
 	dailyRegimeAuditEvent      = "paper.regime_shadow.observed"
 )
 
+// regimeShadowRecord is the part of a retired regime-shadow observation the
+// Dashboard shows. New releases never write one; older days keep theirs.
+type regimeShadowRecord struct {
+	Status          string `json:"status"`
+	Reason          string `json:"reason,omitempty"`
+	TradingDate     string `json:"trading_date"`
+	SourceAsOf      string `json:"source_as_of,omitempty"`
+	SpecVersion     string `json:"spec_version"`
+	Direction       string `json:"direction,omitempty"`
+	Volatility      string `json:"volatility,omitempty"`
+	DirectionMatch  *bool  `json:"direction_match,omitempty"`
+	VolatilityMatch *bool  `json:"volatility_match,omitempty"`
+}
+
 func dailySelection(ctx context.Context, events []runtimeEvent, tradingDate string) *SelectionSummary {
 	for _, event := range events {
 		if ctx.Err() != nil {
@@ -85,8 +99,8 @@ func dailyRegimeAudit(ctx context.Context, events []runtimeEvent, tradingDate, p
 			continue
 		}
 		var payload struct {
-			ProposalSHA256 string                                  `json:"proposal_sha256"`
-			Observation    opsruntime.DailyRegimeShadowObservation `json:"observation"`
+			ProposalSHA256 string             `json:"proposal_sha256"`
+			Observation    regimeShadowRecord `json:"observation"`
 		}
 		if json.Unmarshal([]byte(event.payload), &payload) != nil || payload.ProposalSHA256 != proposalSHA || payload.Observation.TradingDate != tradingDate {
 			continue
@@ -126,7 +140,7 @@ func dailySelectionEventDate(event runtimeEvent) string {
 		}
 	case dailyRegimeAuditEvent:
 		var payload struct {
-			Observation opsruntime.DailyRegimeShadowObservation `json:"observation"`
+			Observation regimeShadowRecord `json:"observation"`
 		}
 		if json.Unmarshal([]byte(event.payload), &payload) == nil && validDate(payload.Observation.TradingDate) {
 			return payload.Observation.TradingDate

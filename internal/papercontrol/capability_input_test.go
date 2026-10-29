@@ -141,27 +141,13 @@ func TestGoCapabilityDistrustsASuccessAfterALostCommand(t *testing.T) {
 	}
 }
 
-func TestCaptureInputsIntradayReusesTheFingerprintAndBindsThePremarketDecision(t *testing.T) {
+func TestCaptureInputsRefusesTheRetiredIntradayPhase(t *testing.T) {
 	f, c := capabilityHost(t)
-	f.marketDir(marketRootTMF)
 	var trace []string
-	inputFake(f, &trace, recoveryObject{"schema_version": 3, "market_roots": []any{recoveryObject{"path": marketRootTMF, "file_count": 1}}}, nil)
+	inputFake(f, &trace, recoveryObject{"schema_version": 3}, nil)
 	inbox := filepath.Join(f.paper(), "workspace", "automation", "agent-paper-inbox")
-	if _, err := c.captureInputs(context.Background(), "intraday", decisionContextPath, inbox); err != nil {
-		t.Fatal(err)
-	}
-	joined := strings.Join(trace, "\n")
-	if strings.Contains(joined, "market.py") {
-		t.Fatalf("intraday refreshed market data: %v", trace)
-	}
-	if !strings.Contains(joined, " market-roots --repository-root /opt/aiql --task-context /var/lib/aiql/agent-paper-runtime-context.json --environment paper --db /var/lib/aiql/runtime.sqlite3 --phase intraday --decision /opt/aiql/workspace/automation/agent-paper-inbox/2026-10-23/premarket.json") {
-		t.Fatalf("intraday roots not bound to the premarket decision: %v", trace)
-	}
-	if !strings.Contains(joined, " --phase intraday --market-bundle-sha256 ") || !strings.Contains(joined, " --output /opt/aiql/workspace/automation/agent-paper-inbox/2026-10-23/intraday.input.json.pending --preserve-broker-context --decision /opt/aiql/workspace/automation/agent-paper-inbox/2026-10-23/premarket.json") {
-		t.Fatalf("intraday capture: %v", trace)
-	}
-	if _, err := os.Stat(filepath.Join(inbox, "2026-10-23", "intraday.input.json")); err != nil {
-		t.Fatal(err)
+	if _, err := c.captureInputs(context.Background(), "intraday", decisionContextPath, inbox); err == nil || PublicError(err, nil).Code != "paper_input_phase_invalid" || len(trace) != 0 {
+		t.Fatalf("intraday capture ran: err=%v trace=%v", err, trace)
 	}
 }
 

@@ -8,11 +8,10 @@ import (
 type Action string
 
 const (
-	ActionPremarketDecision Action = "premarket-decision"
-	ActionSession           Action = "session"
-	ActionIntradayDecision  Action = "intraday-decision"
-	ActionEODSafety         Action = "eod-safety"
-	ActionFailureSafety     Action = "failure-safety"
+	ActionSignal        Action = "signal"
+	ActionSession       Action = "session"
+	ActionEODSafety     Action = "eod-safety"
+	ActionFailureSafety Action = "failure-safety"
 )
 
 type RiskPosture string
@@ -21,7 +20,6 @@ const (
 	RiskPostureSelectInitial  RiskPosture = "select_initial"
 	RiskPostureMaintainReduce RiskPosture = "maintain_or_reduce"
 	RiskPostureSafetyFlatten  RiskPosture = "safety_flatten"
-	RiskPostureObserveOnly    RiskPosture = "observe_only"
 )
 
 type Directive struct {
@@ -42,24 +40,16 @@ func (p Plan) Resolve(action Action, now time.Time) (Directive, error) {
 	now = now.In(Taipei())
 	directive := Directive{Action: action}
 	switch action {
-	case ActionPremarketDecision:
-		directive.DueAt = p.Phases.PremarketDecision.DueAt.On(now, Taipei())
-		directive.DeadlineAt = p.Phases.PremarketDecision.DeadlineAt.On(now, Taipei())
+	case ActionSignal:
+		directive.DueAt = p.Phases.Signal.DueAt.On(now, Taipei())
+		directive.DeadlineAt = p.Phases.Signal.DeadlineAt.On(now, Taipei())
 		directive.RiskPosture = RiskPostureSelectInitial
-		directive.MissingEffect = p.Phases.PremarketDecision.MissingEffect
+		directive.MissingEffect = p.Phases.Signal.MissingEffect
 	case ActionSession:
 		directive.DueAt = p.Phases.Session.StartAt.On(now, Taipei())
 		directive.DeadlineAt = p.Phases.Session.OpeningObservationAt.On(now, Taipei())
 		directive.RiskPosture = RiskPostureMaintainReduce
 		directive.MissingEffect = "cash"
-	case ActionIntradayDecision:
-		directive.DueAt = p.Phases.IntradayDecision.DueAt.On(now, Taipei())
-		directive.DeadlineAt = p.Phases.IntradayDecision.DeadlineAt.On(now, Taipei())
-		directive.RiskPosture = RiskPostureMaintainReduce
-		directive.MissingEffect = p.Phases.IntradayDecision.MissingWithPositionEffect
-		if p.Phases.IntradayDecision.AdviceOnly {
-			directive.RiskPosture = RiskPostureObserveOnly
-		}
 	case ActionEODSafety:
 		directive.DueAt = p.Phases.Close.IndependentSafetyAt.On(now, Taipei())
 		directive.DeadlineAt = p.Phases.Close.IndependentSafetyDeadlineAt.On(now, Taipei())
@@ -76,7 +66,7 @@ func (p Plan) Resolve(action Action, now time.Time) (Directive, error) {
 		return Directive{}, fmt.Errorf("%w: unknown action", ErrPlanInvalid)
 	}
 	deadlinePassed := now.After(directive.DeadlineAt)
-	if action == ActionPremarketDecision || action == ActionIntradayDecision {
+	if action == ActionSignal {
 		deadlinePassed = !now.Before(directive.DeadlineAt)
 	}
 	if now.Before(directive.DueAt) || deadlinePassed {

@@ -16,10 +16,9 @@ import (
 var runDecisionModel = (*Controller).runDecisionContainer
 
 const (
-	modelInputMount     = containerRepository + "/.paper-inputs/input.json"
-	modelPremarketMount = containerRepository + "/.paper-inputs/premarket.json"
-	modelContextMount   = containerRepository + "/.paper-inputs/context.json"
-	modelOutputMount    = containerRepository + "/.decision-output"
+	modelInputMount   = containerRepository + "/.paper-inputs/input.json"
+	modelContextMount = containerRepository + "/.paper-inputs/context.json"
+	modelOutputMount  = containerRepository + "/.decision-output"
 )
 
 // rosterMount binds the exact generated roster the daily Context names, after
@@ -83,12 +82,14 @@ func (c *Controller) runDecisionContainer(ctx context.Context, timeout time.Dura
 	if len(args) < 6 || len(args) > 7 || !controlInvocation(operation) || !controlInvocation(invocation) {
 		return CommandResult{ExitCode: 1}, fail("model_process_configuration_invalid")
 	}
-	phase, mode, inputHost, outputRoot, premarketHost, contextHost := args[0], args[1], args[2], args[3], args[4], args[5]
+	// args[4] is the same-day premarket.json path. Only the retired 11:00
+	// worker mounted it; the 08:15 signal worker never reads it.
+	phase, mode, inputHost, outputRoot, contextHost := args[0], args[1], args[2], args[3], args[5]
 	image, err := deploymentPointer(c.cfg, "paper")
 	if err != nil || image == "" {
 		return CommandResult{ExitCode: 1}, fail("paper_image_unavailable")
 	}
-	roots, err := c.readMarketRoots(ctx, contextHost, inputHost, "")
+	roots, err := c.readMarketRoots(ctx, contextHost, inputHost)
 	if err != nil {
 		return CommandResult{ExitCode: 1}, err
 	}
@@ -116,9 +117,6 @@ func (c *Controller) runDecisionContainer(ctx context.Context, timeout time.Dura
 		return CommandResult{ExitCode: 1, Stdout: recoveryCanonical(recoveryObject{"tool": "ops", "error": recoveryObject{"code": "paper_decision_market_mount_invalid"}})}, err
 	}
 	run = append(run, market...)
-	if phase == "intraday" {
-		run = append(run, "--mount", "type=bind,src="+premarketHost+",dst="+modelPremarketMount+",readonly")
-	}
 	roster, err := c.rosterMount(contextHost)
 	if err != nil {
 		return CommandResult{ExitCode: 1}, err
@@ -130,9 +128,6 @@ func (c *Controller) runDecisionContainer(ctx context.Context, timeout time.Dura
 	run = append(run, "--mount", "type=bind,src="+contextHost+",dst="+modelContextMount+",readonly")
 	run = append(run, "--network", "none")
 	run = append(run, image, "quant-cloud-runtime", "paper-day", "propose", "--repository-root", containerRepository, "--input-snapshot", modelInputMount, "--output", modelOutputMount+"/paper-decision.json", "--phase", phase, "--proposal-mode", mode)
-	if phase == "intraday" {
-		run = append(run, "--decision", modelPremarketMount)
-	}
 	run = append(run, "--task-context", modelContextMount)
 	if mode == "fallback" && len(args) == 7 {
 		run = append(run, "--fallback-reason", args[6])

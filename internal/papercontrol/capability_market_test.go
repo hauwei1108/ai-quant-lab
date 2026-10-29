@@ -29,7 +29,7 @@ func TestReadMarketRootsResolvesEachContextKindWithinTheSupportedScope(t *testin
 		return recoveryTestObject(recoveryObject{"market_roots": []any{marketRootTMF, marketRootTXInstitute}, "available_market_roots": available, "daily_selection": true}), true
 	}
 	contextHost := filepath.Join(f.paper(), "runtime", deploymentContexts[0])
-	roots, err := c.readMarketRoots(context.Background(), contextHost, "", "")
+	roots, err := c.readMarketRoots(context.Background(), contextHost, "")
 	if err != nil || strings.Join(roots.roots, ",") != marketRootTMF+","+marketRootTXInstitute || strings.Join(roots.available, ",") != strings.Join(roots.roots, ",") {
 		t.Fatalf("roots=%v err=%v", roots, err)
 	}
@@ -38,26 +38,22 @@ func TestReadMarketRootsResolvesEachContextKindWithinTheSupportedScope(t *testin
 	}
 	// An existing input names the roots it found; the Host mounts only those.
 	input := filepath.Join(f.paper(), "exports", "agent-paper-inputs", "qa", "probe", "premarket.input.json")
-	roots, err = c.readMarketRoots(context.Background(), contextHost, input, "")
+	roots, err = c.readMarketRoots(context.Background(), contextHost, input)
 	if err != nil || len(roots.available) != 0 || !strings.HasSuffix(seen[1], " --input-snapshot /opt/aiql/workspace/exports/agent-paper-inputs/qa/probe/premarket.input.json") {
 		t.Fatalf("roots=%v err=%v call=%s", roots, err, seen[1])
-	}
-	roots, err = c.readMarketRoots(context.Background(), contextHost, "", "/opt/aiql/workspace/automation/agent-paper-inbox/2026-10-23/premarket.json")
-	if err != nil || strings.Join(roots.available, ",") != marketRootTMF || !strings.HasSuffix(seen[2], " --environment paper --db /var/lib/aiql/runtime.sqlite3 --phase intraday --decision /opt/aiql/workspace/automation/agent-paper-inbox/2026-10-23/premarket.json") {
-		t.Fatalf("roots=%v err=%v call=%s", roots, err, seen[2])
 	}
 	// The legacy and Trial Contexts carry their roots without the Runtime.
 	legacy := filepath.Join(f.paper(), "runtime", "legacy.json")
 	if err := os.WriteFile(legacy, recoveryCanonical(recoveryObject{"context_schema_version": 3}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	roots, err = c.readMarketRoots(context.Background(), legacy, "", "")
-	if err != nil || strings.Join(roots.roots, ",") != marketRootTMF+","+marketRootTXInstitute || len(seen) != 3 {
+	roots, err = c.readMarketRoots(context.Background(), legacy, "")
+	if err != nil || strings.Join(roots.roots, ",") != marketRootTMF+","+marketRootTXInstitute || len(seen) != 2 {
 		t.Fatalf("legacy roots=%v err=%v", roots, err)
 	}
 	// Without a Runtime answer every listed root stays available, input or not.
-	roots, err = c.readMarketRoots(context.Background(), legacy, input, "")
-	if err != nil || strings.Join(roots.available, ",") != marketRootTMF+","+marketRootTXInstitute || len(seen) != 3 {
+	roots, err = c.readMarketRoots(context.Background(), legacy, input)
+	if err != nil || strings.Join(roots.available, ",") != marketRootTMF+","+marketRootTXInstitute || len(seen) != 2 {
 		t.Fatalf("legacy roots with input=%v err=%v", roots, err)
 	}
 	other := filepath.Join(f.paper(), "runtime", "other-context.json")
@@ -69,11 +65,11 @@ func TestReadMarketRootsResolvesEachContextKindWithinTheSupportedScope(t *testin
 		if err := os.WriteFile(other, recoveryCanonical(value), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := c.readMarketRoots(context.Background(), other, "", ""); err == nil {
+		if _, err := c.readMarketRoots(context.Background(), other, ""); err == nil {
 			t.Fatal("accepted", name)
 		}
 	}
-	if _, err := c.readMarketRoots(context.Background(), filepath.Join(f.root, "elsewhere.json"), "", ""); err == nil || PublicError(err, nil).Code != "paper_market_roots_context_invalid" {
+	if _, err := c.readMarketRoots(context.Background(), filepath.Join(f.root, "elsewhere.json"), ""); err == nil || PublicError(err, nil).Code != "paper_market_roots_context_invalid" {
 		t.Fatalf("foreign context: %v", err)
 	}
 }

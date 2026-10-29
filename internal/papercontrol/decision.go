@@ -19,13 +19,10 @@ import (
 const decisionContextPath = "/var/lib/aiql/agent-paper-runtime-context.json"
 
 func decisionWork(p planResponse, phase string, now time.Time) (paperday.PortfolioWork, string, error) {
-	action := paperday.ActionPremarketDecision
-	if phase == "intraday" {
-		action = paperday.ActionIntradayDecision
-	} else if phase != "premarket" {
+	if phase != "premarket" {
 		return paperday.PortfolioWork{}, "", fail("decision_phase_invalid")
 	}
-	directive, err := p.Plan.Resolve(action, now)
+	directive, err := p.Plan.Resolve(paperday.ActionSignal, now)
 	if err != nil {
 		if !directive.DeadlineAt.IsZero() && !now.Before(directive.DeadlineAt) {
 			return paperday.PortfolioWork{}, "deadline", nil
@@ -36,7 +33,7 @@ func decisionWork(p planResponse, phase string, now time.Time) (paperday.Portfol
 		return paperday.PortfolioWork{}, "", fail("decision_plan_invalid")
 	}
 	for _, work := range p.Work {
-		if work.Kind != phase+"-decision" {
+		if work.Kind != string(paperday.ActionSignal) {
 			continue
 		}
 		if !work.Independent || work.Session != "day" || work.TradingDate != now.Format(time.DateOnly) || !work.ScheduledAt.Equal(directive.DueAt) || !work.DeadlineAt.Equal(directive.DeadlineAt) {
@@ -129,7 +126,7 @@ type decisionDirectoryOwner struct {
 }
 
 func (c *Controller) decisionDirectory(inbox, day, phase, invocation string) (string, *decisionDirectoryOwner, error) {
-	if !recoveryDate.MatchString(day) || !controlInvocation(invocation) || phase != "premarket" && phase != "intraday" {
+	if !recoveryDate.MatchString(day) || !controlInvocation(invocation) || phase != "premarket" {
 		return "", nil, fail("decision_directory_invalid")
 	}
 	parent := filepath.Join(inbox, day, "workers")
@@ -188,7 +185,7 @@ func cleanDecisionDirectory(path string, owned *decisionDirectoryOwner) error {
 // Decide owns exactly one isolated worker receipt. It never acquires the
 // Portfolio, recovery or independent-safety locks while input/model work runs.
 func (c *Controller) Decide(ctx context.Context, phase string) (out Outcome, resultErr error) {
-	if c == nil || ctx == nil || phase != "premarket" && phase != "intraday" {
+	if c == nil || ctx == nil || phase != "premarket" {
 		return out, fail("decision_configuration_invalid")
 	}
 	out = c.outcome(phase+"-decision", "failed", "", Binding{})
@@ -284,14 +281,6 @@ func (c *Controller) Decide(ctx context.Context, phase string) (out Outcome, res
 	if err = guard(); err != nil {
 		return out, err
 	}
-	if phase == "intraday" {
-		restored, err := c.restoreDecision(workerCtx, work.TradingDate, "premarket")
-		if err != nil || !restored {
-			terminalReason = "input_unavailable"
-			out.Reason = "premarket_unavailable"
-			return out, fail("decision_premarket_unavailable")
-		}
-	}
 	restored, err := c.restoreDecision(workerCtx, work.TradingDate, phase)
 	if err != nil {
 		out.Reason = "restore_failed"
@@ -300,12 +289,6 @@ func (c *Controller) Decide(ctx context.Context, phase string) (out Outcome, res
 	succeed := func(reason string) {
 		terminalStatus, terminalReason, terminalExit = "succeeded", "decision_accepted", 0
 		out.Status, out.Reason = "decision_accepted", reason
-		if phase == "premarket" {
-			result, err := c.cfg.Runner.Run(workerCtx, Command{Name: "systemctl", Args: []string{"start", "--no-block", "aiql-agent-paper-regime-shadow.service"}, Timeout: 3 * time.Second})
-			if err != nil || result.ExitCode != 0 {
-				c.recovery.emit("decision.regime_shadow", "shadow_dispatch_failed", result.ExitCode, nil)
-			}
-		}
 	}
 	if restored {
 		succeed("canonical_replay")
@@ -415,9 +398,6 @@ func (c *Controller) Decide(ctx context.Context, phase string) (out Outcome, res
 		}
 		containerProposal := filepath.ToSlash(filepath.Join("/opt/aiql", relative))
 		args := []string{"--environment", "paper", "--repository-root", "/opt/aiql", "--db", "/var/lib/aiql/runtime.sqlite3", "--task-context", decisionContextPath, "--input-snapshot", "/opt/aiql/workspace/automation/agent-paper-inbox/" + work.TradingDate + "/" + phase + ".input.json", "--proposal", containerProposal}
-		if phase == "intraday" {
-			args = append(args, "--premarket-decision", "/opt/aiql/workspace/automation/agent-paper-inbox/"+work.TradingDate+"/premarket.json")
-		}
 		result, err := c.runtime(workerCtx, "paper-day", "accept-selection", nil, args...)
 		if err != nil {
 			return err

@@ -1,6 +1,6 @@
 # 市場狀態
 
-Paper 的每日 Regime 由 Runtime 依 `rules/market-regime/tmf-daily-3.0.0.yaml` 確定性產生，並由 `market.regime-shadow` 稽核（`docs/operations/paper-host.md`）。這裡的判斷用於 Owner 提問、Research Context，或與 Runtime 結果比較；它不取代、也不修改 Runtime 已接受的決策。
+Paper 的每日 Regime 由 Runtime 依 `rules/market-regime/tmf-daily-3.0.0.yaml` 確定性產生，接收端接受前用同一份規則重算核對（`docs/operations/paper-host.md`）。這裡的判斷用於 Owner 提問、Research Context，或與 Runtime 結果比較；它不取代、也不修改 Runtime 已接受的決策。
 
 ## 判斷步驟
 

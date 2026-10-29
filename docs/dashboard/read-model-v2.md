@@ -168,10 +168,11 @@ additionally includes:
   source timestamp.
 - position: independent last-observed quantity, prices, P&L and as_of.
 - advice: a separately recorded intraday advisory, or null. It is not an
-  executed order or a replacement for the accepted premarket decision.
+  executed order or a replacement for the accepted premarket decision. The
+  11:00 advisory is retired, so only days before its removal carry one.
 - selection: the accepted premarket Selector proposal, bounded candidate list,
-  TX-derived Regime, exact Selector hash/version match and deterministic Regime
-  audit. It remains separate from the final executable decision because a
+  TX-derived Regime, exact Selector hash/version match and, for days before
+  the regime-shadow service was retired, its deterministic Regime audit. It remains separate from the final executable decision because a
   selected strategy can still become cash at its frozen Signal gate.
 
 P&L responses carry evidence_status, evidence_message and source. On a Paper

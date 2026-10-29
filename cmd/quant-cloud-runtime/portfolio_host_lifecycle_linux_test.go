@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 )
 
 // The separate Host QA binary runs the production Go CLI with private Config.

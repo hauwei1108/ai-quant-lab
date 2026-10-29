@@ -127,7 +127,7 @@ func (f *lifecycleFixture) acceptEntry(t *testing.T, side agentpaperexecution.Si
 		match := true
 		return paperday.RegimeShadowObservation{Status: "observed", SpecID: agentpaper.ActiveDailyRegimeID, SpecVersion: "3.0.0", SpecSHA256: "9a5ae5cde8196a96228cc333ea5e4003de253c5680ca178faab3a73220ecc301", ActiveRegimeObserved: true, DirectionMatch: &match, VolatilityMatch: &match, SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
 	}
-	receipt, _, err := acceptDailySelection(context.Background(), f.root, f.config.DBPath, contextPath, inputPath, proposalPath, "", f.config.Now, observer)
+	receipt, _, err := acceptDailySelection(context.Background(), f.root, f.config.DBPath, contextPath, inputPath, proposalPath, f.config.Now, observer)
 	if err != nil || receipt.Action != agentpaper.ActionEnter {
 		t.Fatalf("actual enter acceptance: %+v %v", receipt, err)
 	}

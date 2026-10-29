@@ -103,7 +103,6 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         for mount in (
             '"type=bind,src="+inputHost+",dst="+modelInputMount+",readonly"',
             '"type=bind,src="+outputRoot+",dst="+modelOutputMount',
-            '"type=bind,src="+premarketHost+",dst="+modelPremarketMount+",readonly"',
             '"type=bind,src="+contextHost+",dst="+modelContextMount+",readonly"',
         ):
             self.assertIn(mount, model)
@@ -112,13 +111,11 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn('report.stage, report.mode = "worker", "runtime"', rehearsal)
         self.assertIn('c.runModelAs(ctx, invocation, 8*time.Minute, phase, "fallback", inputHost, outputRoot, premarketHost, contextHost)', rehearsal)
 
-    def test_intraday_adapter_preserves_premarket_and_position_snapshot(self):
-        source = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
-        self.assertIn('"type=bind,src="+premarketHost+",dst="+modelPremarketMount+",readonly"', source)
-        self.assertIn("paper_position", (ROOT / "internal/agentpaper/input.go").read_text(encoding="utf-8"))
+    def test_signal_capture_has_no_intraday_branch(self):
         capture = (ROOT / "internal/papercontrol/capability_input.go").read_text(encoding="utf-8")
-        self.assertIn('premarketDecision = containerInbox + "/premarket.json"', capture)
-        self.assertIn('args = append(args, "--preserve-broker-context", "--decision", premarketDecision)', capture)
+        self.assertIn('if phase != "premarket" {', capture)
+        self.assertNotIn("--preserve-broker-context", capture)
+        self.assertNotIn('"--decision"', capture)
         self.assertNotIn("stage_decision", capture)
 
 
@@ -161,10 +158,10 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
             '"--operation-log-db", qaContainer + "/capture-trace.sqlite3"',
             '"--tmpfs", containerWorkspace + "/automation/agent-paper-inbox:',
             'qaRoot := filepath.Join(paper, "exports", "agent-paper-inputs", "qa", qaID)',
-            '"type=bind,source="+filepath.Join(qaRoot, "accepted")+",target=/run/aiql-accepted,readonly"',
         ):
             self.assertIn(contract, rehearsal)
         self.assertNotIn("stage_decision", rehearsal)
+        self.assertNotIn("/run/aiql-accepted", rehearsal)
         self.assertNotIn("source=/srv/aiql/paper/workspace/automation/agent-paper-inbox", rehearsal)
         self.assertNotIn("automation/agent-paper-inbox,", rehearsal)
 
@@ -202,20 +199,19 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("safe_cash", schedules["agent-paper-eod-safety"]["allowed_outcomes"])
 
 
-    def test_regime_shadow_is_an_independent_readonly_worker(self):
+    def test_regime_shadow_and_intraday_workers_are_retired(self):
         renderer = (ROOT / "internal/papercontrol/install_units.go").read_text(encoding="utf-8")
         decision = (ROOT / "internal/papercontrol/decision.go").read_text(encoding="utf-8")
         runtime = (ROOT / "cmd/quant-cloud-runtime/main.go").read_text(encoding="utf-8")
         adapter = (ROOT / "internal/papercontrol/capability_rehearsal.go").read_text(encoding="utf-8")
-        self.assertIn('service("aiql-agent-paper-regime-shadow", "regime-shadow", "5m", "", dailySHA)', renderer)
-        self.assertNotIn("regime-shadow.timer", renderer)
-        self.assertIn('"start", "--no-block", "aiql-agent-paper-regime-shadow.service"', decision)
-        accepted = runtime[runtime.index('case "accept-selection":'):runtime.index('case "accept-decision":')]
-        self.assertNotIn("ObserveRegimeShadow", accepted)
-        self.assertIn("RecordDailyRegimeShadow", runtime)
-        self.assertIn('case "regime-shadow":', runtime)
-        for contract in ("isolated_active_selection_and_acceptance", "func activeAcceptanceValid(", 'recoveryHas([]string{"observed", "not_observed"}, recoveryString(value, "status"))', "func regimeShadowValid("):
-            self.assertIn(contract, adapter)
+        self.assertIn('service(paperday.SignalUnit, "decide-signal", "20m", "", dailySHA)', renderer)
+        for retired in ("regime-shadow", "decide-intraday", "decide-premarket"):
+            self.assertNotIn('"' + retired + '"', renderer)
+        self.assertNotIn("aiql-agent-paper-regime-shadow.service", decision)
+        self.assertNotIn("RecordDailyRegimeShadow", runtime)
+        self.assertNotIn('case "regime-shadow":', runtime)
+        self.assertIn("func activeAcceptanceValid(", adapter)
+        self.assertNotIn("func regimeShadowValid(", adapter)
 
     def test_daily_paper_contract_keeps_safe_and_cash_days_active(self):
         contract = yaml.safe_load(

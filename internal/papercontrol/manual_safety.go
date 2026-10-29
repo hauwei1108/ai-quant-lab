@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
 
 type ManualSafeCloseResult struct {
@@ -146,7 +148,7 @@ func (c *Controller) manualScope() (manualScope, error) {
 }
 
 func (c *Controller) stopManualProducers(ctx context.Context) error {
-	names := []string{"aiql-portfolio-paper-tick.service", "aiql-agent-paper-session.service", "aiql-agent-paper-decision-premarket.service", "aiql-agent-paper-decision-intraday.service"}
+	names := []string{"aiql-portfolio-paper-tick.service", "aiql-agent-paper-session.service", paperday.SignalUnit + ".service", "aiql-agent-paper-decision-premarket.service", "aiql-agent-paper-decision-intraday.service"}
 	units, err := c.recovery.units(ctx, names)
 	if err != nil {
 		return err

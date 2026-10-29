@@ -15,12 +15,6 @@ type nativeClock struct{ at time.Time }
 func (c *nativeClock) Now() time.Time                             { return c.at }
 func (c *nativeClock) Wait(_ context.Context, at time.Time) error { c.at = at; return nil }
 
-type nativeReview struct{}
-
-func (nativeReview) Decision(context.Context, time.Time) (agentpaper.Decision, error) {
-	return agentpaper.Decision{Action: agentpaper.ActionFlatten, Rationale: "QA advice must not change the frozen exit"}, nil
-}
-
 type nativeJournal struct{ events []map[string]any }
 
 func (j *nativeJournal) Record(_ context.Context, stage string, details map[string]any, at time.Time) error {

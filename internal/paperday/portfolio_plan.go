@@ -21,6 +21,9 @@ type PortfolioWork struct {
 
 const PortfolioTickTimeout = 10 * time.Minute
 
+// SignalUnit is the systemd service the tick starts for the 08:15 signal.
+const SignalUnit = "aiql-agent-paper-signal"
+
 // PortfolioCalendarDate is the physical session date whose calendar year a
 // Portfolio tick needs: 00:00-04:59 belongs to the previous day's night.
 func PortfolioCalendarDate(now time.Time) time.Time {
@@ -56,11 +59,8 @@ func (p Plan) PortfolioWork(calendar tradingcalendar.Calendar, now time.Time) ([
 			return work, nil
 		}
 		day := now.Format(time.DateOnly)
-		for _, action := range []Action{ActionPremarketDecision, ActionIntradayDecision} {
-			directive, err := p.Resolve(action, now)
-			if err == nil {
-				add(string(action), "day", day, directive.DueAt, directive.DeadlineAt, true, "")
-			}
+		if directive, err := p.Resolve(ActionSignal, now); err == nil {
+			add(string(ActionSignal), "day", day, directive.DueAt, directive.DeadlineAt, true, "")
 		}
 		entry := p.Phases.Session.EarliestEntryAt.On(now, Taipei())
 		primary := p.Phases.Close.PrimaryFlattenAt.On(now, Taipei())
@@ -125,13 +125,13 @@ func (p Plan) PortfolioWork(calendar tradingcalendar.Calendar, now time.Time) ([
 	return work, nil
 }
 
-// PortfolioTimers owns the complete normal timer set. Decision workers are
-// independent services dispatched by the tick; they have no catch-up timers.
+// PortfolioTimers owns the complete normal timer set. The signal worker is an
+// independent service dispatched by the tick; it has no catch-up timer.
 func (p Plan) PortfolioTimers() ([]TimerSpec, error) {
 	if err := p.Validate(); err != nil {
 		return nil, err
 	}
-	start := p.Phases.PremarketDecision.DueAt
+	start := p.Phases.Signal.DueAt
 	cal := fmt.Sprintf("Mon..Fri *-*-* %02d:%02d..59:00 Asia/Taipei\nMon..Fri *-*-* 09..14:*:00 Asia/Taipei\nMon..Fri *-*-* 15..23:*:00 Asia/Taipei\nTue..Sat *-*-* 00..04:*:00 Asia/Taipei", start.Hour, start.Minute)
 	return []TimerSpec{{Action: Action("portfolio-tick"), Unit: "aiql-portfolio-paper-tick", Calendar: cal, Persistent: false, TimeoutSeconds: int(PortfolioTickTimeout / time.Second)}}, nil
 }

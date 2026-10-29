@@ -33,7 +33,7 @@ type decisionFixture struct {
 	events                                                                                           []Event
 	runtimeFailures                                                                                  int
 	fallbackFailure, captureFailure, finishFailure, claimRace, acceptCommitsButFails, cleanupFailure bool
-	acceptFailures, accepts, finishes, shadow                                                        int
+	acceptFailures, accepts, finishes                                                                int
 	cashReason                                                                                       string
 	manualCash                                                                                       bool
 	modelHook                                                                                        func(context.Context)
@@ -109,11 +109,7 @@ func (f *decisionFixture) hasAction(action string) bool {
 func (f *decisionFixture) run(ctx context.Context, command Command) (CommandResult, error) {
 	f.calls = append(f.calls, command)
 	if command.Name == "systemctl" {
-		if strings.Join(command.Args, " ") != "start --no-block aiql-agent-paper-regime-shadow.service" {
-			f.t.Fatal("unexpected OS operation", command.Args)
-		}
-		f.shadow++
-		return CommandResult{}, nil
+		f.t.Fatal("unexpected OS operation", command.Args)
 	}
 	if command.Name == adapterTool {
 		for _, held := range f.locks.held {
@@ -239,12 +235,8 @@ func (f *decisionFixture) run(ctx context.Context, command Command) (CommandResu
 				f.t.Fatalf("acceptance changed %s: %q", flag, decisionArg(command.Args, flag))
 			}
 		}
-		wantPremarket := ""
-		if phase == "intraday" {
-			wantPremarket = inbox + "premarket.json"
-		}
-		if decisionArg(command.Args, "--premarket-decision") != wantPremarket {
-			f.t.Fatal("acceptance lost canonical premarket binding")
+		if decisionArg(command.Args, "--premarket-decision") != "" {
+			f.t.Fatal("the signal acceptance carried a retired premarket binding")
 		}
 		if f.acceptCommitsButFails {
 			f.canonical[phase] = true
@@ -277,14 +269,13 @@ func (f *decisionFixture) decide(phase string) (Outcome, error) {
 }
 
 func TestDecisionLateCatchupAndGateNeverStartModel(t *testing.T) {
-	for _, scenario := range []string{"late_intraday", "gate", "duplicate", "claim_race"} {
+	for _, scenario := range []string{"late", "gate", "duplicate", "claim_race"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newDecisionFixture(t)
 			phase := "premarket"
 			switch scenario {
-			case "late_intraday":
-				phase = "intraday"
-				f.now = time.Date(2026, 10, 13, 13, 30, 0, 0, paperday.Taipei())
+			case "late":
+				f.now = time.Date(2026, 10, 13, 8, 36, 0, 0, paperday.Taipei())
 			case "gate":
 				f.write(f.c.recovery.gate, []byte("owned elsewhere"))
 			case "duplicate":
@@ -296,7 +287,7 @@ func TestDecisionLateCatchupAndGateNeverStartModel(t *testing.T) {
 			if err != nil || len(f.models) != 0 || f.accepts != 0 || f.hasAction("restore-decision") || f.hasAction("record-deferred-wake") {
 				t.Fatalf("%+v %v", out, err)
 			}
-			if scenario == "late_intraday" && (out.Status != "skipped" || out.Reason != "deadline" || f.hasAction("worker")) {
+			if scenario == "late" && (out.Status != "skipped" || out.Reason != "deadline" || f.hasAction("worker")) {
 				t.Fatal("late invocation touched premarket/worker state")
 			}
 		})
@@ -320,7 +311,7 @@ func TestDecisionRetriesAndFallbackStayInPrivateInvocation(t *testing.T) {
 			other := filepath.Join(f.c.cfg.Root, "paper/workspace/automation/agent-paper-inbox/2026-10-13/workers/other/keep.json")
 			f.write(other, []byte("other worker"))
 			out, err := f.decide("premarket")
-			if err != nil || out.Status != "decision_accepted" || out.Reason != tc.wantReason || len(f.models) != tc.wantModels || f.accepts != 1 || f.finished == nil || f.finished.Status != "succeeded" || f.finished.Reason != "decision_accepted" || f.finishes != 1 || f.shadow != 1 {
+			if err != nil || out.Status != "decision_accepted" || out.Reason != tc.wantReason || len(f.models) != tc.wantModels || f.accepts != 1 || f.finished == nil || f.finished.Status != "succeeded" || f.finished.Reason != "decision_accepted" || f.finishes != 1 {
 				t.Fatalf("%+v %v models=%v finish=%+v", out, err, f.models, f.finished)
 			}
 			if tc.failures > 0 && (len(f.sleeps) != 1 || f.sleeps[0] != 15*time.Second) {
@@ -437,11 +428,10 @@ func TestDecisionCaptureFallbackAndReceiptFailuresRemainVisible(t *testing.T) {
 	}
 }
 
-func TestDecisionIntradayRequiresCanonicalPremarketOnlyWhileDue(t *testing.T) {
+func TestDecisionRefusesTheRetiredIntradayPhase(t *testing.T) {
 	f := newDecisionFixture(t)
 	f.now = time.Date(2026, 10, 13, 11, 0, 0, 0, paperday.Taipei())
-	out, err := f.decide("intraday")
-	if err == nil || out.Reason != "premarket_unavailable" || len(f.models) != 0 || f.finished == nil || f.finished.Reason != "input_unavailable" {
+	if out, err := f.decide("intraday"); err == nil || len(f.models) != 0 || f.accepts != 0 || len(f.calls) != 0 {
 		t.Fatalf("%+v %v", out, err)
 	}
 }

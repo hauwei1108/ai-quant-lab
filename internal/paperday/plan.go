@@ -16,7 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const DailyPlanPath = "workspace/automation/definitions/paper-day-plan-3.0.0.yaml"
+const DailyPlanPath = "workspace/automation/definitions/paper-day-plan-4.0.0.yaml"
 
 var (
 	ErrPlanInvalid       = errors.New("Paper day plan invalid")
@@ -62,27 +62,20 @@ type Plan struct {
 		MaximumSwitchesPerDay int     `yaml:"maximum_switches_per_day"`
 	} `yaml:"limits"`
 	Phases struct {
-		PremarketDecision struct {
+		// Signal is the one 08:15 run in which every roster strategy
+		// computes its own signal for the day.
+		Signal struct {
 			DueAt          ClockTime `yaml:"due_at"`
 			DeadlineAt     ClockTime `yaml:"deadline_at"`
 			AllowedActions []string  `yaml:"allowed_actions"`
 			MissingEffect  string    `yaml:"missing_effect"`
-		} `yaml:"premarket_decision"`
+		} `yaml:"signal"`
 		Session struct {
 			StartAt                   ClockTime `yaml:"start_at"`
 			OpeningObservationAt      ClockTime `yaml:"opening_observation_at"`
 			EarliestEntryAt           ClockTime `yaml:"earliest_entry_at"`
 			ProtectiveStopPollSeconds int       `yaml:"protective_stop_poll_seconds"`
 		} `yaml:"session"`
-		IntradayDecision struct {
-			AdviceOnly                   bool      `yaml:"advice_only"`
-			DueAt                        ClockTime `yaml:"due_at"`
-			DeadlineAt                   ClockTime `yaml:"deadline_at"`
-			ApplyAt                      ClockTime `yaml:"apply_at"`
-			AllowedActions               []string  `yaml:"allowed_actions"`
-			MissingWithPositionEffect    string    `yaml:"missing_with_position_effect"`
-			MissingWithoutPositionEffect string    `yaml:"missing_without_position_effect"`
-		} `yaml:"intraday_decision"`
 		Close struct {
 			PrimaryFlattenAt            ClockTime `yaml:"primary_flatten_at"`
 			IndependentSafetyAt         ClockTime `yaml:"independent_safety_at"`
@@ -134,22 +127,20 @@ func (p Plan) Validate() error {
 
 func (p Plan) validate() error {
 	if p.SchemaVersion == 2 {
-		if p.ID != "paper-day-plan" || p.Version != "3.0.0" || p.Timezone != "Asia/Taipei" || p.Mode != "paper" || !p.Simulation || p.LiveEffect != "none" || p.Strategy.SelectionMode != "daily_decision" || p.Strategy.ID != "" || p.Strategy.Version != "" || p.Strategy.RequiredStage != "paper_roster" || p.Limits.MaximumTotalContracts != 1 || p.Limits.MaximumPlannedLossTWD != 4000 || p.Limits.MaximumSwitchesPerDay != 0 {
-			return fmt.Errorf("%w: daily selection plan", ErrAuthorityExceeded)
+		if p.ID != "paper-day-plan" || p.Version != "4.0.0" || p.Timezone != "Asia/Taipei" || p.Mode != "paper" || !p.Simulation || p.LiveEffect != "none" || p.Strategy.SelectionMode != "independent_strategies" || p.Strategy.ID != "" || p.Strategy.Version != "" || p.Strategy.RequiredStage != "paper_roster" || p.Limits.MaximumTotalContracts != 1 || p.Limits.MaximumPlannedLossTWD != 4000 || p.Limits.MaximumSwitchesPerDay != 0 {
+			return fmt.Errorf("%w: daily plan", ErrAuthorityExceeded)
 		}
 	} else {
-		// The only plan is the schema 2 daily selection plan above; the fixed
+		// The only plan is the schema 2 daily plan above; the fixed
 		// single-strategy and single-day Trial plans are retired and nothing
 		// may validate as them.
-		return fmt.Errorf("%w: a daily plan must be the schema 2 daily selection plan", ErrPlanInvalid)
+		return fmt.Errorf("%w: a daily plan must be the schema 2 daily plan", ErrPlanInvalid)
 	}
 	ordered := []ClockTime{
-		p.Phases.PremarketDecision.DueAt,
-		p.Phases.PremarketDecision.DeadlineAt,
+		p.Phases.Signal.DueAt,
+		p.Phases.Signal.DeadlineAt,
 		p.Phases.Session.OpeningObservationAt,
 		p.Phases.Session.EarliestEntryAt,
-		p.Phases.IntradayDecision.DueAt,
-		p.Phases.IntradayDecision.DeadlineAt,
 		p.Phases.Close.PrimaryFlattenAt,
 		p.Phases.Close.IndependentSafetyAt,
 		p.Phases.Close.IndependentSafetyDeadlineAt,
@@ -161,20 +152,16 @@ func (p Plan) validate() error {
 			return fmt.Errorf("%w: phase order", ErrPlanInvalid)
 		}
 	}
-	if p.Phases.Session.StartAt != p.Phases.PremarketDecision.DeadlineAt || p.Phases.IntradayDecision.ApplyAt != p.Phases.IntradayDecision.DeadlineAt || p.Phases.Session.ProtectiveStopPollSeconds != 60 || p.Phases.Close.RequiredPosition != 0 || p.Phases.Close.ExternalReconciliation != "required" {
+	if p.Phases.Session.StartAt != p.Phases.Signal.DeadlineAt || p.Phases.Session.ProtectiveStopPollSeconds != 60 || p.Phases.Close.RequiredPosition != 0 || p.Phases.Close.ExternalReconciliation != "required" {
 		return fmt.Errorf("%w: runtime safety", ErrPlanInvalid)
 	}
 	if p.Phases.Close.PrimaryFlattenAt != (ClockTime{Hour: 13, Minute: 43}) || p.Phases.Close.IndependentSafetyAt != (ClockTime{Hour: 13, Minute: 44}) {
 		return fmt.Errorf("%w: daily flatten attempts must start before the 13:45 day-session close", ErrPlanInvalid)
 	}
-	if p.Phases.PremarketDecision.DueAt != (ClockTime{Hour: 8, Minute: 15}) || p.Phases.PremarketDecision.DeadlineAt != (ClockTime{Hour: 8, Minute: 35}) || p.Phases.Session.StartAt != (ClockTime{Hour: 8, Minute: 35}) || p.Phases.Session.OpeningObservationAt != (ClockTime{Hour: 8, Minute: 46}) || p.Phases.Session.EarliestEntryAt != (ClockTime{Hour: 8, Minute: 47}) {
+	if p.Phases.Signal.DueAt != (ClockTime{Hour: 8, Minute: 15}) || p.Phases.Signal.DeadlineAt != (ClockTime{Hour: 8, Minute: 35}) || p.Phases.Session.StartAt != (ClockTime{Hour: 8, Minute: 35}) || p.Phases.Session.OpeningObservationAt != (ClockTime{Hour: 8, Minute: 46}) || p.Phases.Session.EarliestEntryAt != (ClockTime{Hour: 8, Minute: 47}) {
 		return fmt.Errorf("%w: recurring daily schedule", ErrPlanInvalid)
 	}
-	intradayMissingPosition, intradayMissingFlat := "flatten", "cash"
-	if p.Phases.IntradayDecision.AdviceOnly {
-		intradayMissingPosition, intradayMissingFlat = "record_unavailable", "record_unavailable"
-	}
-	if !sameStrings(p.Phases.PremarketDecision.AllowedActions, []string{"cash", "enter"}) || p.Phases.PremarketDecision.MissingEffect != "cash" || !sameStrings(p.Phases.IntradayDecision.AllowedActions, []string{"flatten", "hold"}) || p.Phases.IntradayDecision.MissingWithPositionEffect != intradayMissingPosition || p.Phases.IntradayDecision.MissingWithoutPositionEffect != intradayMissingFlat {
+	if !sameStrings(p.Phases.Signal.AllowedActions, []string{"cash", "enter"}) || p.Phases.Signal.MissingEffect != "cash" {
 		return fmt.Errorf("%w: fail-closed decisions", ErrPlanInvalid)
 	}
 	if p.Schedules.RuntimeID != "agent-paper-aws-runtime" || p.Schedules.FailureSafetyID != "agent-paper-failure-safety" || p.Schedules.EndOfDaySafetyID != "agent-paper-eod-safety" || p.Operation.Duration != "until_human_pause_or_safety_failure" || !p.Operation.SafeDayKeepsFutureSchedules || p.Schedules.WatchdogIntervalMinutes != 5 || p.Operation.SessionTimeoutGraceMinutes != 5 || p.Operation.MarketClosedEffect != "skipped_safe" || p.Operation.SafetyUnknownEffect != "pause_and_recovery_gate" || p.Operation.MissedScheduleBackfill != "forbidden" {

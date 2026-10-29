@@ -23,16 +23,14 @@ func TestCanonicalPlanOwnsTheOperatingDay(t *testing.T) {
 	}
 	day := time.Date(2026, 8, 25, 0, 0, 0, 0, Taipei())
 	want := map[string]string{
-		"premarket":       plan.Phases.PremarketDecision.DueAt.On(day, Taipei()).Format("15:04"),
+		"signal":          plan.Phases.Signal.DueAt.On(day, Taipei()).Format("15:04"),
 		"session":         plan.Phases.Session.StartAt.On(day, Taipei()).Format("15:04"),
 		"opening":         plan.Phases.Session.OpeningObservationAt.On(day, Taipei()).Format("15:04"),
 		"entry":           plan.Phases.Session.EarliestEntryAt.On(day, Taipei()).Format("15:04"),
-		"intraday":        plan.Phases.IntradayDecision.DueAt.On(day, Taipei()).Format("15:04"),
-		"intraday_apply":  plan.Phases.IntradayDecision.ApplyAt.On(day, Taipei()).Format("15:04"),
 		"primary_flatten": plan.Phases.Close.PrimaryFlattenAt.On(day, Taipei()).Format("15:04"),
 		"safety":          plan.Phases.Close.IndependentSafetyAt.On(day, Taipei()).Format("15:04"),
 	}
-	expected := map[string]string{"premarket": "08:15", "session": "08:35", "opening": "08:46", "entry": "08:47", "intraday": "11:00", "intraday_apply": "11:20", "primary_flatten": "13:43", "safety": "13:44"}
+	expected := map[string]string{"signal": "08:15", "session": "08:35", "opening": "08:46", "entry": "08:47", "primary_flatten": "13:43", "safety": "13:44"}
 	for key, expectedValue := range expected {
 		if want[key] != expectedValue {
 			t.Fatalf("%s=%s, want %s", key, want[key], expectedValue)

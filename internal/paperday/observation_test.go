@@ -24,7 +24,7 @@ func completeHostSnapshot(t *testing.T, plan Plan, now time.Time) *HostSnapshot 
 	t.Helper()
 	host := &HostSnapshot{CapturedAt: now, PositionVerified: true, Timers: map[string]bool{}, Services: map[string]ServiceObservation{}}
 	timers := []string{"aiql-portfolio-paper-tick"}
-	services := []string{"aiql-portfolio-paper-tick", "aiql-agent-paper-decision-premarket", "aiql-agent-paper-decision-intraday"}
+	services := []string{"aiql-portfolio-paper-tick", SignalUnit}
 	for _, timer := range timers {
 		host.Timers[timer+".timer"] = true
 	}
@@ -68,18 +68,14 @@ func TestObservationUsesCurrentScheduleAndIndependentWorkers(t *testing.T) {
 	result := agentpaper.DayResult{TradingDate: "2026-10-16", IntradayRechecked: true, EndOfDayFlat: true, Reconciled: true}
 	for _, plan := range []Plan{validTestPlan(t)} {
 		prefix := "aiql-agent-paper-"
-		for _, scenario := range []string{"current", "retired_timers", "premarket_failed", "intraday_advisory_failed"} {
+		for _, scenario := range []string{"current", "retired_timers", "signal_failed"} {
 			t.Run(prefix+scenario, func(t *testing.T) {
 				host := completeHostSnapshot(t, plan, now)
 				switch scenario {
 				case "retired_timers":
 					host.Timers = map[string]bool{"aiql-agent-paper-decision-premarket.timer": true, "aiql-agent-paper-session.timer": true, "aiql-agent-paper-decision-intraday.timer": true, "aiql-agent-paper-eod.timer": true}
-				case "premarket_failed", "intraday_advisory_failed":
-					phase := "premarket"
-					if scenario == "intraday_advisory_failed" {
-						phase = "intraday"
-					}
-					unit := prefix + "decision-" + phase + ".service"
+				case "signal_failed":
+					unit := SignalUnit + ".service"
 					service := host.Services[unit]
 					service.ActiveState, service.Result, service.ExitStatus = "failed", "exit-code", 1
 					host.Services[unit] = service
@@ -92,11 +88,8 @@ func TestObservationUsesCurrentScheduleAndIndependentWorkers(t *testing.T) {
 				} else if observed.ScheduleState != "enabled_active" {
 					t.Fatal("current schedule was not recognized", observed)
 				}
-				if scenario == "premarket_failed" && observed.OverallState != "failed" {
+				if scenario == "signal_failed" && observed.OverallState != "failed" {
 					t.Fatal("independent worker failure was lost", observed)
-				}
-				if scenario == "intraday_advisory_failed" && plan.Phases.IntradayDecision.AdviceOnly && (observed.AdvisoryState != "unavailable" || observed.OverallState == "failed") {
-					t.Fatal("advice-only contract changed", observed)
 				}
 			})
 		}

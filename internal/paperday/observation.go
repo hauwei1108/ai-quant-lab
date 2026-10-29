@@ -83,7 +83,6 @@ type OperatingDayObservation struct {
 	ScheduleState      string                             `json:"schedule_state"`
 	Services           map[string]ServiceObservation      `json:"services"`
 	FullCycleCompleted bool                               `json:"full_cycle_completed"`
-	AdvisoryState      string                             `json:"advisory_state"`
 }
 
 // Observe reduces canonical SQLite results plus a fresh Host snapshot into one
@@ -96,12 +95,10 @@ func (p Plan) Observe(now time.Time, release opsruntime.AgentPaperControlStatus,
 		id string
 		at ClockTime
 	}{
-		{"premarket_decision", p.Phases.PremarketDecision.DueAt},
+		{"signal", p.Phases.Signal.DueAt},
 		{"session", p.Phases.Session.StartAt},
 		{"opening_observation", p.Phases.Session.OpeningObservationAt},
 		{"earliest_entry", p.Phases.Session.EarliestEntryAt},
-		{"intraday_decision", p.Phases.IntradayDecision.DueAt},
-		{"intraday_apply", p.Phases.IntradayDecision.ApplyAt},
 		{"primary_flatten", p.Phases.Close.PrimaryFlattenAt},
 		{"independent_safety", p.Phases.Close.IndependentSafetyAt},
 	}
@@ -120,7 +117,7 @@ func (p Plan) Observe(now time.Time, release opsruntime.AgentPaperControlStatus,
 		}
 		switch state.State {
 		case "premarket_decision_accepted":
-			completed["premarket_decision"] = true
+			completed["signal"] = true
 			cash = state.Details["action"] == "cash"
 		case "opening_window_reached":
 			completed["session"] = true
@@ -132,18 +129,6 @@ func (p Plan) Observe(now time.Time, release opsruntime.AgentPaperControlStatus,
 			if state.Details["state"] == "filled" && state.Details["external_verified"] == true {
 				entryFilled = true
 				completed["earliest_entry"] = true
-			}
-		case "intraday_decision_applied":
-			completed["intraday_decision"] = true
-			completed["intraday_apply"] = true
-		case "intraday_safety_checked":
-			completed["intraday_apply"] = true
-		case "intraday_advice_observed":
-			if state.Details["status"] == "observed" {
-				observation.AdvisoryState = "observed"
-				completed["intraday_decision"] = true
-			} else {
-				observation.AdvisoryState = "unavailable"
 			}
 		case "agent_exit_reconciled":
 			if state.Details["state"] == "filled" && state.Details["external_verified"] == true {
@@ -211,28 +196,21 @@ func (p Plan) Observe(now time.Time, release opsruntime.AgentPaperControlStatus,
 				}
 			}
 		}
-		// Independent decision workers no longer own normal timers. Their
-		// terminal results still matter; changing the wake-up topology must
-		// not turn a failed worker into a successful operating day.
+		// The independent signal worker owns no normal timer. Its terminal
+		// result still matters; changing the wake-up topology must not turn a
+		// failed worker into a successful operating day.
 		type serviceRequirement struct {
 			Action Action
 			Unit   string
 		}
 		services := []serviceRequirement{
 			{ActionSession, "aiql-portfolio-paper-tick"},
-			{ActionPremarketDecision, "aiql-agent-paper-decision-premarket"},
-			{ActionIntradayDecision, "aiql-agent-paper-decision-intraday"},
+			{ActionSignal, SignalUnit},
 		}
 		for _, timer := range services {
 			service, ok := host.Services[timer.Unit+".service"]
 			current := ok && !service.StartedAt.IsZero() && !service.StartedAt.After(now) && service.StartedAt.In(Taipei()).Format(time.DateOnly) == day
 			finished := current && !service.FinishedAt.Before(service.StartedAt) && !service.FinishedAt.After(now)
-			if p.Phases.IntradayDecision.AdviceOnly && timer.Action == ActionIntradayDecision {
-				if !finished || service.Result != "success" || service.ExitStatus != 0 || service.ActiveState == "failed" {
-					observation.AdvisoryState = "unavailable"
-				}
-				continue
-			}
 			if !finished || service.ActiveState == "active" || service.ActiveState == "activating" {
 				servicesComplete = false
 			}
@@ -240,7 +218,7 @@ func (p Plan) Observe(now time.Time, release opsruntime.AgentPaperControlStatus,
 				serviceFailed = true
 				for index := range observation.Steps {
 					id := observation.Steps[index].ID
-					if timer.Action == ActionPremarketDecision && id == "premarket_decision" || timer.Action == ActionSession && id == "session" || timer.Action == ActionIntradayDecision && id == "intraday_decision" || timer.Action == ActionEODSafety && id == "independent_safety" {
+					if timer.Action == ActionSignal && id == "signal" || timer.Action == ActionSession && id == "session" || timer.Action == ActionEODSafety && id == "independent_safety" {
 						observation.Steps[index].State = StepFailed
 					}
 				}
@@ -292,9 +270,6 @@ func (p Plan) Observe(now time.Time, release opsruntime.AgentPaperControlStatus,
 	if serviceFailed {
 		observation.OverallState = "failed"
 		observation.FullCycleCompleted = false
-	}
-	if p.Phases.IntradayDecision.AdviceOnly && observation.AdvisoryState == "" {
-		observation.AdvisoryState = "not_observed"
 	}
 	return observation
 }

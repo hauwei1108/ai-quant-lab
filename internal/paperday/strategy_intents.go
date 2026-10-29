@@ -114,8 +114,8 @@ func ComputeStrategyIntents(ctx context.Context, in StrategyIntentInputs) ([]age
 		switch {
 		case !candidate.Eligible:
 			intent.Reason = firstReason(candidate.Reason, "candidate_ineligible")
-		case selection.Mode == "manual" && (selection.StrategyID != candidate.Strategy.ID || selection.StrategyVersion != candidate.Strategy.Version):
-			intent.Reason = "manual_selection_excluded"
+		case selection.IsCash():
+			intent.Reason = "manual_cash"
 		case in.Evaluate == nil || strings.TrimSpace(candidate.SignalConfig.Path) == "":
 			intent.Reason = "evaluation_unavailable"
 		default:

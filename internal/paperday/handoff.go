@@ -44,7 +44,7 @@ func NewHandoff(plan Plan, runtimeContext agentpaper.ExecutionContext, contextSH
 
 // Accept is the one fresh-Runtime decision gate. It binds the immutable input,
 // exact image, active Context, fixed strategy and current hard limits.
-func (h *Handoff) Accept(inputPath, decisionPath, contextPath, premarketPath string) (DecisionReceipt, error) {
+func (h *Handoff) Accept(inputPath, decisionPath, contextPath string) (DecisionReceipt, error) {
 	if h == nil || inputPath == "" || decisionPath == "" || contextPath == "" {
 		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
 	}
@@ -54,21 +54,11 @@ func (h *Handoff) Accept(inputPath, decisionPath, contextPath, premarketPath str
 	}
 	decision, decisionSHA, err := agentpaper.LoadDecisionWithSHA(decisionPath)
 	runtimeContext := h.runtimeContext
-	if err == nil && runtimeContext.IsDailySelection() && decision.Phase == agentpaper.PhaseIntraday {
-		premarket, loadErr := agentpaper.LoadDecision(premarketPath)
-		if loadErr != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != decision.TradingDate || runtimeContext.ValidateDecision(h.repositoryRoot, h.contextSHA, premarket, premarket.IssuedAt) != nil {
-			return DecisionReceipt{}, agentpaper.ErrInvalidDecision
-		}
-		runtimeContext, err = runtimeContext.ForDecision(premarket)
-	}
 	if err != nil || runtimeContext.ValidateDecision(h.repositoryRoot, h.contextSHA, decision, h.now()) != nil {
 		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
 	}
 	snapshot, inputSHA, err := agentpaper.LoadInputSnapshot(inputPath)
 	if err != nil || agentpaper.ValidateInputSnapshotForContext(h.repositoryRoot, snapshot, runtimeContext, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, inputSHA, decision) != nil || agentpaper.ValidateInputRuntime(snapshot, h.runningImageDigest) != nil {
-		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
-	}
-	if decision.Phase == agentpaper.PhaseIntraday && validatePremarketBinding(h.repositoryRoot, premarketPath, snapshot, runtimeContext, h.contextSHA) != nil {
 		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
 	}
 	// A schema 3 Decision carries one leg per strategy and names none on its
@@ -93,21 +83,6 @@ func (h *Handoff) expectedMaximumPlannedLossTWD() float64 {
 		return 0
 	}
 	return h.runtimeContext.MaximumPlannedLossTWD()
-}
-
-func validatePremarketBinding(repositoryRoot, path string, snapshot agentpaper.InputSnapshot, runtimeContext agentpaper.ExecutionContext, contextSHA string) error {
-	if path == "" || snapshot.Phase != agentpaper.PhaseIntraday {
-		return agentpaper.ErrInvalidDecision
-	}
-	premarket, err := agentpaper.LoadDecision(path)
-	if err != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != snapshot.TradingDate || runtimeContext.ValidateDecision(repositoryRoot, contextSHA, premarket, premarket.IssuedAt) != nil {
-		return agentpaper.ErrInvalidDecision
-	}
-	digest, err := fileSHA256(path)
-	if err != nil || digest != snapshot.PremarketDecisionSHA256 {
-		return agentpaper.ErrInvalidDecision
-	}
-	return nil
 }
 
 func fileSHA256(path string) (string, error) {

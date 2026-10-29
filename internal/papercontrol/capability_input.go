@@ -17,7 +17,7 @@ import (
 // bounded cash-only input when market data is unavailable; the legacy
 // Context fails closed instead. Nothing here holds a trading lock.
 func (c *Controller) captureInputs(ctx context.Context, phase, contextPath, inboxRoot string) (recoveryObject, error) {
-	if phase != "premarket" && phase != "intraday" {
+	if phase != "premarket" {
 		return nil, fail("paper_input_phase_invalid")
 	}
 	paper := c.paperRoot()
@@ -32,7 +32,7 @@ func (c *Controller) captureInputs(ctx context.Context, phase, contextPath, inbo
 	if inboxName != "agent-paper-inbox" || filepath.Clean(inboxRoot) != filepath.Join(paper, "workspace", "automation", inboxName) {
 		return nil, fail("paper_input_inbox_invalid")
 	}
-	roots, err := c.readMarketRoots(ctx, contextHost, "", "")
+	roots, err := c.readMarketRoots(ctx, contextHost, "")
 	if err != nil {
 		return nil, err
 	}
@@ -64,34 +64,24 @@ func (c *Controller) captureInputs(ctx context.Context, phase, contextPath, inbo
 		return nil, fail("paper_input_exports_unavailable")
 	}
 	cashReason := ""
-	premarketDecision := ""
-	if phase == "premarket" {
-		mode := "strict"
-		if daily {
-			mode = "candidate-isolated"
-		}
-		synced, err := c.syncMarketRoots(ctx, roots, previous, mode, diag)
-		if c.commandLost {
-			// A command the runner lost may still be writing a root, whatever
-			// the sync concluded: nothing is captured or published beside it.
+	mode := "strict"
+	if daily {
+		mode = "candidate-isolated"
+	}
+	synced, err := c.syncMarketRoots(ctx, roots, previous, mode, diag)
+	if c.commandLost {
+		// A command the runner lost may still be writing a root, whatever
+		// the sync concluded: nothing is captured or published beside it.
+		return nil, fail("paper_input_market_sync_failed")
+	}
+	if err != nil {
+		// A provider failure gives the daily Context a cash-only input.
+		if !daily {
 			return nil, fail("paper_input_market_sync_failed")
 		}
-		if err != nil {
-			// A provider failure gives the daily Context a cash-only input.
-			if !daily {
-				return nil, fail("paper_input_market_sync_failed")
-			}
-			cashReason = "market_data_unavailable"
-		}
-		roots = synced
-	} else {
-		premarketDecision = containerInbox + "/premarket.json"
-		if daily {
-			if roots, err = c.readMarketRoots(ctx, contextHost, "", premarketDecision); err != nil {
-				return nil, err
-			}
-		}
+		cashReason = "market_data_unavailable"
 	}
+	roots = synced
 	bundle := filepath.Join(exportRoot, "market-data-"+phase+"-"+strconv.Itoa(os.Getpid())+".tar.gz")
 	snapshot := target + ".pending"
 	_ = os.Remove(bundle)
@@ -112,11 +102,8 @@ func (c *Controller) captureInputs(ctx context.Context, phase, contextPath, inbo
 	if cashReason != "" {
 		args = append(args, "--cash-only-reason", cashReason)
 	}
-	if daily && phase == "premarket" && len(roots.failed) > 0 {
+	if daily && len(roots.failed) > 0 {
 		args = append(args, "--failed-market-roots", marketRootList(roots.failed))
-	}
-	if phase == "intraday" {
-		args = append(args, "--preserve-broker-context", "--decision", premarketDecision)
 	}
 	result, err := c.paperExec(ctx, marketCommandTimeout, nil, args...)
 	if err != nil || result.ExitCode != 0 {

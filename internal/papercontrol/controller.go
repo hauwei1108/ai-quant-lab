@@ -191,10 +191,12 @@ func (c *Controller) Tick(ctx context.Context) (Outcome, error) {
 		if !work.Independent {
 			continue
 		}
-		phase := strings.TrimSuffix(work.Kind, "-decision")
-		if phase != "premarket" && phase != "intraday" {
+		// The 08:15 signal is the only independent work; its worker keeps
+		// the "premarket" phase name the Evidence already in SQLite uses.
+		if work.Kind != string(paperday.ActionSignal) {
 			return out, fail("control_plan_action_invalid")
 		}
+		phase := "premarket"
 		_, found, err := c.worker(ctx, p.Binding, work.TradingDate, phase)
 		if err != nil {
 			return out, err
@@ -203,7 +205,7 @@ func (c *Controller) Tick(ctx context.Context) (Outcome, error) {
 			out.Steps = append(out.Steps, StepResult{Kind: work.Kind, Status: "already_started", TradingDate: work.TradingDate, Session: work.Session})
 			continue
 		}
-		result, err := c.cfg.Runner.Run(ctx, Command{Name: "systemctl", Args: []string{"start", "--no-block", "aiql-agent-paper-decision-" + phase + ".service"}, Timeout: 2 * time.Second})
+		result, err := c.cfg.Runner.Run(ctx, Command{Name: "systemctl", Args: []string{"start", "--no-block", paperday.SignalUnit + ".service"}, Timeout: 2 * time.Second})
 		if err != nil || result.ExitCode != 0 {
 			return out, fail("decision_worker_start_failed")
 		}

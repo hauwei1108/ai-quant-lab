@@ -3,7 +3,6 @@ package agentpaper
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -78,58 +77,6 @@ func TestInputSnapshotAndDecisionBindingFailClosed(t *testing.T) {
 	}
 	if ValidateInputSnapshot(root, snapshot, now) == nil {
 		t.Fatal("removed bound data was accepted")
-	}
-}
-
-func TestIntradayInputAllowsOnlyHoldOrFlattenAndRequiresSameDayPremarket(t *testing.T) {
-	root := t.TempDir()
-	strategy := writeInputStrategy(t, root)
-	marketPath := "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL/latest.jsonl"
-	content := []byte("{}\n")
-	writeInputFile(t, root, marketPath, content)
-	now := time.Date(2026, time.August, 21, 11, 1, 0, 0, taipeiLocation())
-	snapshot := InputSnapshot{
-		SchemaVersion: 2, TradingDate: "2026-08-21", Phase: PhaseIntraday,
-		IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(4 * time.Minute),
-		OperationalReleaseID: "agent-paper-release-1", ExactImageDigest: "sha256:" + testSHA,
-		TaskContextSHA256: testSHA, Strategy: strategy, MarketBundleSHA256: testSHA,
-		MarketRoots: inputEvidenceRoots(t, root), PremarketDecisionSHA256: testSHA,
-		Position:         PaperPosition{Verified: true, AsOf: now.Add(-time.Minute), Contracts: -1, IdentifiersRedacted: true},
-		IntradayQuote:    MarketQuote{Verified: true, Contract: "TMFR1", DeliveryMonth: "202608", ObservedAt: now.Add(-time.Minute), Open: 45000, High: 45100, Low: 44900, Last: 45050},
-		NewRiskPermitted: false, Simulation: true, LiveEffect: "none",
-	}
-	if err := ValidateInputSnapshot(root, snapshot, now); err != nil {
-		t.Fatalf("valid intraday snapshot rejected: %v", err)
-	}
-	for _, test := range []struct {
-		name, reason string
-		mutate       func(*InputSnapshot)
-	}{
-		{"binding", "intraday input binding", func(s *InputSnapshot) { s.PremarketDecisionSHA256 = "" }},
-		{"identity", "intraday quote identity", func(s *InputSnapshot) { s.IntradayQuote.Verified = false }},
-		{"stale", "intraday quote freshness", func(s *InputSnapshot) { s.IntradayQuote.ObservedAt = now.Add(-6 * time.Minute) }},
-		{"future", "intraday quote freshness", func(s *InputSnapshot) { s.IntradayQuote.ObservedAt = now.Add(time.Second) }},
-		{"prices", "intraday quote prices", func(s *InputSnapshot) { s.IntradayQuote.Low = 0 }},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			invalid := snapshot
-			test.mutate(&invalid)
-			err := ValidateInputSnapshot(root, invalid, now)
-			if !errors.Is(err, ErrInvalidDecision) || !strings.Contains(err.Error(), test.reason) {
-				t.Fatalf("rejection lost its category: %v", err)
-			}
-		})
-	}
-	binding := InputBinding{OperationalReleaseID: snapshot.OperationalReleaseID, TaskContextSHA256: snapshot.TaskContextSHA256, InputSnapshotSHA256: testSHA, PremarketDecisionSHA256: testSHA}
-	if err := ValidateDecisionInput(snapshot, testSHA, Decision{TradingDate: snapshot.TradingDate, Phase: PhaseIntraday, Action: ActionHold, Side: SideSell, IssuedAt: now, Binding: binding}); err != nil {
-		t.Fatalf("hold rejected: %v", err)
-	}
-	if err := ValidateDecisionInput(snapshot, testSHA, Decision{TradingDate: snapshot.TradingDate, Phase: PhaseIntraday, Action: ActionHold, Side: SideBuy, IssuedAt: now, Binding: binding}); err == nil {
-		t.Fatal("hold opposite to the verified Paper position was accepted")
-	}
-	snapshot.PremarketDecisionSHA256 = ""
-	if err := ValidateInputSnapshot(root, snapshot, now); err == nil {
-		t.Fatal("intraday snapshot without premarket binding was accepted")
 	}
 }
 
