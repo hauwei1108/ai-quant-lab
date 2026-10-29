@@ -233,8 +233,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
         # Since 2026-10-27 the Paper host is a dedicated EC2, but the stack only
         # provides the machine: the control plane stays on the host. Since
         # 2026-10-28 the agent's only host entry is one allowlisted command
-        # document (workspace/plans/2026-10-28-agent-host-commands.md).
+        # document (workspace/decisions/2026-10-28-agent-host-commands.md).
         self.assertTrue((ROOT / "workspace/decisions/2026-10-27-aws-paper-host.md").is_file())
+        self.assertTrue((ROOT / "workspace/decisions/2026-10-28-agent-host-commands.md").is_file())
         template = (ROOT / "deploy/aws-host/template.yaml").read_text(encoding="utf-8")
         for retired in ("AWS::ECR::", "AWS::SSM::Association", "AWS::Logs::",
                         "AWS::SNS::", "AWS::SecretsManager::", "AWS::S3::", "AWS::IAM::OIDCProvider",
@@ -252,15 +253,33 @@ class CloudDeploymentContractTest(unittest.TestCase):
         end = template.index("          argument:", start)
         allowed = [line.strip()[2:] for line in template[start:end].splitlines()[1:]]
         self.assertEqual(allowed, ["status", "recovery-status", "timeline", "verify-runtime", "run-tool",
-                                   "deactivate", "safe-close"])
-        self.assertIn('allowedPattern: "^[A-Za-z0-9_:/=-]{0,8192}$"', template)
+                                   "deactivate", "safe-close", "heal", "acknowledge-alerts", "prepare-daily",
+                                   "migrate-daily", "release", "update-selector"])
+        self.assertIn('allowedPattern: "^[A-Za-z0-9_.:/=-]{0,8192}$"', template)
         self.assertIn("exec /usr/local/bin/aiql-agent-paper", template)
+        # Acknowledging every pending alert at once would hide anomalies from the Owner: one named file only.
+        self.assertIn("|update-selector|acknowledge-alerts) test -n \"$argument\" || { echo argument_required", template)
         for never in ("stage-live", "refresh-secrets", "install-host-broker", "bootstrap", "complete-recovery",
-                      "portfolio-recover", "run-host-tool", "start paper", "validate-shioaji"):
+                      "portfolio-recover", "recover-release", "switch-paper", "run-host-tool", "start paper",
+                      "validate-shioaji"):
             self.assertNotIn(never, template, never)
-        # The agent cannot open a shell on the host, rewrite the allowlist or widen its own access.
-        for sid in ("NoInteractiveShellOnPaperHost", "NoChangeToAllowlist", "NoSelfEscalation", "NoChangeToThisPolicy"):
-            self.assertIn("Sid: " + sid, template)
+        # The agent's IAM boundary allows ssm:SendCommand only for this document on the Paper host and
+        # still denies sessions, document changes and every other host control.
+        access = (ROOT / "deploy/aws-access/codex-development-access.yaml").read_text(encoding="utf-8")
+        host_control = access[access.index("Sid: Floor1DenyHostControl"):access.index("Sid: Floor1DenyHostCommandsOutsideAllowlist")]
+        for denied in ("ssm:*Session", "ssm:Start*", "ssm:UpdateDocument*", "ssm:DeleteDocument", "ec2-instance-connect:*"):
+            self.assertIn("- " + denied + "\n", host_control, denied)
+        self.assertNotIn("ssm:SendCommand", host_control)
+        allowlist = access[access.index("Sid: Floor1DenyHostCommandsOutsideAllowlist"):access.index("# Floor 2:")]
+        self.assertIn("Action: ssm:SendCommand\n            NotResource:", allowlist)
+        self.assertIn("document/${ProjectName}-agent-paper-ops\n", allowlist)
+        self.assertIn("instance/${PaperHostInstanceId}\n", allowlist)
+        self.assertEqual(allowlist.count("\n              - "), 3)
+        # Nobody but the Paper host stack may create the allowlist document, and that stack stays read-only.
+        self.assertIn("Sid: Floor1DenyAllowlistDocumentCreation\n            Effect: Deny\n            Action: ssm:CreateDocument", allowlist)
+        self.assertIn("stack/${ProjectName}-paper-host/*", access[access.index("Sid: Floor2DenyAccessStackChanges"):])
+        self.assertIn("Name: !Sub ${ProjectName}-agent-paper-ops", template)
+        self.assertNotIn("AWS::IAM::ManagedPolicy", template)
 
 
     def test_paper_and_live_are_separate_services_and_live_is_inert(self) -> None:
