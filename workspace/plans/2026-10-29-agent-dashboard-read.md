@@ -1,6 +1,6 @@
 # 方案：Agent 以只讀指令 `dashboard-read` 讀 Paper 主機的 Dashboard 資料
 
-狀態：**草案，等 Owner 核准（合併本 PR 即核准方案）**。本檔不授予任何 Paper／Live、Risk、Broker 或部署權限。
+狀態：**已核准**（Owner 2026-10-29 合併 PR #187），決定記在 `workspace/decisions/2026-10-29-agent-dashboard-read.md`。本檔不授予任何 Paper／Live、Risk、Broker 或部署權限。
 
 來源：2026-10-29 Owner 在專案對話說「我覺得你需要有個方式能讓你自己 verify 你做的」，並在決定卡選「兩個都做」：(1) 本機截圖指令（PR #187，不需核准）；(2) 本方案的主機只讀指令。依 `workspace/decisions/2026-10-28-agent-host-commands.md` 第 7 項，擴大白名單必須另開方案由 Owner 核准。
 
@@ -28,10 +28,10 @@
 ## 3. 設計（最小必要）
 
 - **新子指令** `aiql-agent-paper dashboard-read <path?query>`（`internal/papercontrol`）：
-  - 參數必須是上表 9 個路徑之一，查詢參數只能是該路徑允許的鍵（與 `handler.go` 同一份清單，從同一個常數取用，不另抄一份），每鍵一次，值只含 `[A-Za-z0-9_.:-]`。不符就 `argument_invalid`，不連 socket。
+  - 參數必須是上表 9 個路徑之一，查詢參數只能是該路徑允許的鍵（`handler.go` 清單的子集；實作時發現 `internal/dashboard` 沒有可匯出的常數，所以在 `dashboard_read.go` 列一份，read API 仍自行驗證每個值），每鍵一次，值只含 `[A-Za-z0-9_.-]`。不符就 `argument_invalid`，不連 socket。
   - 對 `/srv/aiql/paper/read-api/dashboard.sock` 發一個 GET，10 秒逾時；輸出 `{"path","status","body"}` 一行 JSON。
-  - Run Command 的 stdout 上限約 24,000 字元：body 超過 20,000 位元組時不截斷內容，而是回 `{"status":"response_too_large","bytes":N}`，由 Agent 改用較小的 `limit`／`range` 分頁取。（`/history/trades` 已有 `limit`、`/logs` 有 `limit` 與 `before_sequence`。）
-- **SSM Document**：`allowedValues` 加 `dashboard-read`，歸入「必須帶參數」那一列。`allowedPattern` 不變（`?`、`&` 不在允許字元內，所以查詢參數改用 `path:key=value,key=value` 形式傳入，由子指令轉成查詢字串）。
+  - Run Command 的 stdout 上限約 24,000 字元：body 超過 20,000 位元組時不截斷內容，改成分段讀取（`:part=N`，base64，每段附整份 sha256）。實作時發現一天的 `/history/day` 就有約 90 KB，只靠 `limit` 分頁不夠。
+- **SSM Document**：`allowedValues` 加 `dashboard-read`，歸入「必須帶參數」那一列。`allowedPattern` 不變（`?`、`&` 不在允許字元內，`,` 也不在，所以查詢參數改用 `path:key=value:key=value` 形式傳入，由子指令轉成查詢字串）。
 - **IAM**：不變（邊界已只放行這份 Document＋這台主機）。
 - **本機重播**：`frontend/preview` 加一個 `replay` 模式，讀一個目錄裡 Agent 取回的 JSON 當作 API 回應；`node scripts/dashboard.mjs screenshot <out> --replay <dir>` 用它截圖。重播資料只放 Agent 的暫存目錄，不進 Repo（Runtime Evidence 不進 Repo）。
 - **Decision**：新增 `workspace/decisions/2026-10-29-agent-dashboard-read.md`，在 10/28 白名單的「查詢與研究」類加入 `dashboard-read`；第 7 項「永不進白名單」不變。

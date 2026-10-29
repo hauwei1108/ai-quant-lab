@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { Connect, Plugin } from "vite";
 import { scenarios, scenarioWorld, stoppedScenarios, type Scenario } from "./scenarios";
 import { calendarDates, firstPaperDate, previewToday } from "./market";
+import { replayApi } from "./replay";
 import { InvalidHistoryRequest, type HistoryQuery, type World } from "./world";
 import {
   assertHistoricalDayResponse, assertHistoricalPerformanceResponse, assertHistoricalStrategiesResponse,
@@ -137,17 +138,20 @@ function assertWorld(world: World, scenario: Scenario): void {
 
 export function fixturePreview(): Plugin {
   for (const scenario of scenarios) assertWorld(scenarioWorld(scenario), scenario);
+  // node scripts/dashboard.mjs screenshot --replay <dir> serves saved host answers instead.
+  const replay = process.env.AIQL_DASHBOARD_REPLAY_DIR;
   return {
     name: "dashboard-fixture-preview",
     apply: "serve",
     // Development server: unminified source with the fixture banner and no CSP (HMR needs it).
     transformIndexHtml(html) {
       const links = scenarios.map(name => '<a href="/?scenario=' + name + '">' + scenarioLabels[name] + "</a>").join(" · ");
+      const banner = replay ? "本機預覽 · 重播 Paper 主機讀取的資料 · 不連線交易環境" : "本機預覽 · 合成資料 · 不連線交易環境　" + links;
       return html.replaceAll("{{.Mode}}", "paper")
-        .replace('<div id="root">', '<aside id="fixture-preview" style="padding:12px 24px;background:#ffe8ad;color:#292319;font:14px system-ui">本機預覽 · 合成資料 · 不連線交易環境　' + links + '</aside><div id="root">');
+        .replace('<div id="root">', '<aside id="fixture-preview" style="padding:12px 24px;background:#ffe8ad;color:#292319;font:14px system-ui">' + banner + '</aside><div id="root">');
     },
     configureServer(server) {
-      server.middlewares.use(fixtureApi);
+      server.middlewares.use(replay ? replayApi(replay) : fixtureApi);
     },
     // `vite preview --mode fixture` serves the PRODUCTION build with the exact CSP,
     // nosniff and frame headers Go sends, plus this fixture API. Referrer-Policy is

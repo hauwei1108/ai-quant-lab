@@ -138,9 +138,11 @@ const screenshotPort = 4176;
 // Starts the fixture preview, opens each page and saves a full-page PNG per page and
 // width to outDirectory. A page that throws, logs a console error or fails a request is
 // a problem, so an agent can check its own change before asking the Owner to look.
-export async function screenshots(outDirectory, scenario = "") {
+// With replayDirectory the preview serves the host answers saved there (frontend/preview/replay.ts).
+export async function screenshots(outDirectory, scenario = "", replayDirectory = "") {
   const { chromium } = require("@playwright/test");
-  const server = spawn(process.execPath, [bin("vite", "vite"), "--mode", "fixture", "--host", "127.0.0.1", "--port", String(screenshotPort), "--strictPort"], { cwd: frontend, stdio: "ignore", windowsHide: true });
+  const env = { ...process.env, ...(replayDirectory ? { AIQL_DASHBOARD_REPLAY_DIR: replayDirectory } : {}) };
+  const server = spawn(process.execPath, [bin("vite", "vite"), "--mode", "fixture", "--host", "127.0.0.1", "--port", String(screenshotPort), "--strictPort"], { cwd: frontend, env, stdio: "ignore", windowsHide: true });
   const origin = "http://127.0.0.1:" + screenshotPort;
   const problems = [];
   const files = [];
@@ -205,6 +207,13 @@ export async function main(args) {
     console.log("Dashboard probe passed: GET only, no credentials");
     return;
   }
+  if (command === "screenshot" && args.length === 4 && args[2] === "--replay") {
+    const report = await screenshots(resolve(args[1]), "", resolve(args[3]));
+    for (const file of report.files) console.log(file);
+    if (report.problems.length) throw new Error("Dashboard screenshots found " + report.problems.length + " problem(s): " + report.problems.join("; "));
+    console.log("Dashboard screenshots: " + report.files.length + " pages, replayed host answers");
+    return;
+  }
   if (command === "screenshot" && (args.length === 2 || args.length === 3)) {
     const report = await screenshots(resolve(args[1]), args[2] ?? "");
     for (const file of report.files) console.log(file);
@@ -220,7 +229,7 @@ export async function main(args) {
     ], execute);
     return;
   }
-  if (command !== "check" || args.length !== 1) throw new Error("Usage: node scripts/dashboard.mjs check|preview|build|probe|screenshot <out-dir> [scenario]");
+  if (command !== "check" || args.length !== 1) throw new Error("Usage: node scripts/dashboard.mjs check|preview|build|probe|screenshot <out-dir> [scenario|--replay <dir>]");
   const start = performance.now();
   const temporary = mkdtempSync(join(tmpdir(), "aiql-dashboard-check-"));
   try {

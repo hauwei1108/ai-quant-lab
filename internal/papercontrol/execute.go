@@ -166,6 +166,10 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(1) {
 			return c.timeline(ctx, values[0])
 		}
+	case "dashboard-read":
+		if count(1) {
+			return c.dashboardRead(ctx, values[0])
+		}
 	case "rehearse":
 		if count(1) {
 			if sha := strings.TrimPrefix(values[0], "portfolio-validation-"); sha != values[0] && recoverySHA.MatchString(sha) {
