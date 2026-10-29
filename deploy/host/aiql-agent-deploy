@@ -1,0 +1,136 @@
+#!/bin/bash
+# Fixed build and install steps the agent may run through the SSM allowlist
+# document (workspace/decisions/2026-10-29-agent-host-deploy.md). It builds only
+# commits already on origin/main, installs only bundles it built itself, and
+# never reads or prints secrets. Paper changes stay with install-control and Go,
+# which re-verify everything; this script grants no Paper, Risk or Live authority.
+set -euo pipefail
+umask 022
+export PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root GOTOOLCHAIN=local
+repo=/opt/ai-quant-lab
+requests=/var/lib/aiql-host/agent-requests
+# The newest commit this script built; later builds may only move forward.
+last_build=/var/lib/aiql-host/agent-last-build
+fail() { printf '{"status":"rejected","error_code":"%s","live_effect":"none"}\n' "$1" >&2; exit 2; }
+test "$#" -eq 2 || fail usage_invalid
+action=$1
+argument=$2
+case "$argument" in ''|*[!A-Za-z0-9_.:/=-]*) fail argument_invalid ;; esac
+sha256_hex() { [[ "$1" =~ ^[a-f0-9]{64}$ ]]; }
+# Every argument is checked before anything on the host is touched.
+case "$action" in
+  build-release) [[ "$argument" =~ ^[a-f0-9]{40}$ ]] || fail commit_invalid ;;
+  install-control) sha256_hex "$argument" || fail bundle_sha256_invalid ;;
+  upgrade-paired)
+    # <before release>/<before context sha256>/<before program sha256>/<before image>/<target release>/<target image>/<bundle sha256>
+    IFS=/ read -r before_release before_context before_program before_image target_release target_image bundle extra <<< "$argument"
+    for field in "$before_release" "$before_context" "$before_program" "$before_image" "$target_release" "$target_image"; do
+      [[ "$field" =~ ^[A-Za-z0-9][A-Za-z0-9_.:=-]*$ ]] || fail argument_invalid
+    done
+    { test -z "${extra:-}" && sha256_hex "$bundle"; } || fail argument_invalid
+    ;;
+  upgrade-paired-recover)
+    # <bundle sha256>/<request file name printed by upgrade-paired>
+    IFS=/ read -r bundle name extra <<< "$argument"
+    { test -z "${extra:-}" && sha256_hex "$bundle"; } || fail argument_invalid
+    [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.json$ ]] || fail request_name_invalid
+    ;;
+  *) fail action_not_allowed ;;
+esac
+# One build or install at a time. This script holds the lock until install-control
+# returns; children get fd 9 closed so no long-lived process can keep it.
+install -d -m 0755 /run/lock
+exec 9>/run/lock/aiql-agent-deploy.lock
+flock -n 9 || fail deploy_busy
+
+# The bundle directory build-release wrote for one bundle SHA-256, verified
+# again here so a changed or replaced archive is never installed.
+bundle_dir() {
+  sha256_hex "$1" || fail bundle_sha256_invalid
+  local dir="/opt/aiql-host-control-${1:0:8}"
+  { test -d "$dir" && test ! -L "$dir"; } || fail bundle_not_built
+  test "$(sha256sum "$dir/host-control.tar.gz" | cut -d' ' -f1)" = "$1" || fail bundle_sha256_mismatch
+  grep -qx "CONTROL_BUNDLE_SHA256='$1'" "$dir/host-control.conf" || fail bundle_configuration_mismatch
+  printf '%s\n' "$dir"
+}
+
+case "$action" in
+  build-release)
+    # Builds use most of the host's memory and run 20-40 minutes, so on weekdays
+    # they must also finish clear of pre-open (07:45 review, 08:15 decision) and
+    # of the 14:05 failure-safety deadline: start only 14:30-05:59 Taipei.
+    weekday=$(TZ=Asia/Taipei date +%u)
+    minute=$(( 10#$(TZ=Asia/Taipei date +%H) * 60 + 10#$(TZ=Asia/Taipei date +%M) ))
+    if test "$weekday" -le 5 && test "$minute" -ge 360 && test "$minute" -lt 870; then fail build_window_closed; fi
+    git -C "$repo" fetch --quiet origin main >/dev/null 2>&1 || fail fetch_failed
+    git -C "$repo" cat-file -e "$argument^{commit}" 2>/dev/null || fail commit_unknown
+    git -C "$repo" merge-base --is-ancestor "$argument" origin/main || fail commit_not_on_main
+    # No downgrades: the commit must contain the last commit built here.
+    if test -f "$last_build"; then
+      previous=$(cat "$last_build")
+      [[ "$previous" =~ ^[a-f0-9]{40}$ ]] || fail last_build_invalid
+      git -C "$repo" merge-base --is-ancestor "$previous" "$argument" || fail commit_older_than_last_build
+    fi
+    build="/opt/aiql-paper-build-${argument:0:12}"
+    if test -f "$build/agent-build.json"; then cat "$build/agent-build.json"; exit 0; fi
+    if test -e "$build"; then
+      git -C "$repo" worktree remove --force "$build" 2>/dev/null || rm -rf -- "$build"
+      git -C "$repo" worktree prune
+    fi
+    git -C "$repo" worktree add --quiet --detach "$build" "$argument" >/dev/null 2>&1
+    # Build output stays in a root-only log on the host; only the result JSON
+    # returns through Run Command.
+    log="/var/log/aiql-agent-build-${argument:0:12}.log"
+    install -m 0600 /dev/null "$log"
+    image=$(cd "$build" && bash scripts/build-runtime-image.sh 2>>"$log" 9>&- | tail -n 1) || fail image_build_failed
+    (cd "$build" && python3 -B scripts/build-host-control.py --output "$build/host-control.tar.gz" >>"$log" 2>&1 9>&-) || fail bundle_build_failed
+    bundle=$(sha256sum "$build/host-control.tar.gz" | cut -d' ' -f1)
+    target="/opt/aiql-host-control-${bundle:0:8}"
+    if ! test -f "$target/host-control.tar.gz"; then
+      staging=$(mktemp -d "$target.XXXXXX")
+      # Copy once, verify the copy, and unpack only the verified copy.
+      cp "$build/host-control.tar.gz" "$staging/host-control.tar.gz"
+      test "$(sha256sum "$staging/host-control.tar.gz" | cut -d' ' -f1)" = "$bundle" || fail bundle_sha256_mismatch
+      tar -xzf "$staging/host-control.tar.gz" -C "$staging"
+      # Only the bundle SHA-256 changes; the installed file's other lines stay.
+      sed "s/^CONTROL_BUNDLE_SHA256=.*/CONTROL_BUNDLE_SHA256='$bundle'/" /etc/aiql/host-control.conf > "$staging/host-control.conf"
+      chmod 0600 "$staging/host-control.conf"
+      rm -rf -- "$target"
+      mv "$staging" "$target"
+    fi
+    bundle_dir "$bundle" >/dev/null
+    python3 -B -c 'import json,sys; i=json.loads(sys.argv[1]); assert i["source_sha"]==sys.argv[2] and i["source_dirty"] is False, "source_sha"; print(json.dumps({"status":"built","source_sha":i["source_sha"],"image_id":i["image_id"],"platform":i["platform"],"bundle_sha256":sys.argv[3],"bundle_dir":sys.argv[4],"build_dir":sys.argv[5],"paper_changed":False,"live_effect":"none"},separators=(",",":")))' \
+      "$image" "$argument" "$bundle" "$target" "$build" > "$build/agent-build.json.tmp"
+    mv "$build/agent-build.json.tmp" "$build/agent-build.json"
+    printf '%s\n' "$argument" > "$last_build.tmp"
+    mv "$last_build.tmp" "$last_build"
+    cat "$build/agent-build.json"
+    ;;
+  install-control)
+    dir=$(bundle_dir "$argument")
+    cd "$dir"
+    bash ./install-control host-control.conf 9>&-
+    ;;
+  upgrade-paired)
+    dir=$(bundle_dir "$bundle")
+    # paper-upgrade-request.py and its calendars come from the commit that built this bundle.
+    build=$(grep -l "\"bundle_sha256\":\"$bundle\"" /opt/aiql-paper-build-*/agent-build.json 2>/dev/null | head -n 1 | xargs -r dirname || true)
+    test -n "$build" || fail bundle_build_unknown
+    install -d -m 0700 "$requests"
+    request="$requests/$target_release-$(date -u +%Y%m%dT%H%M%SZ).json"
+    python3 -B "$build/scripts/paper-upgrade-request.py" --before-release-id "$before_release" \
+      --before-context-sha256 "$before_context" --before-program-sha256 "$before_program" \
+      --before-image-digest "$before_image" --target-release-id "$target_release" \
+      --target-image-digest "$target_image" --host-bundle-sha256 "$bundle" --output "$request" >&2
+    echo "request_file=$(basename "$request")" >&2
+    cd "$dir"
+    bash ./install-control host-control.conf "$request" 9>&-
+    ;;
+  upgrade-paired-recover)
+    { test -f "$requests/$name" && test ! -L "$requests/$name"; } || fail request_unknown
+    dir=$(bundle_dir "$bundle")
+    cd "$dir"
+    bash ./install-control host-control.conf "$requests/$name" recover 9>&-
+    ;;
+esac
