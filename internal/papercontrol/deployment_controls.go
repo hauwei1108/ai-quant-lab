@@ -54,7 +54,7 @@ func (d *Deployment) UpdateSelector(ctx context.Context, encoded string) (Deploy
 		return nil, err
 	}
 	defer unlock()
-	if _, err = d.migrationRequest("selector-update"); err != nil {
+	if err = d.selectorWindow(); err != nil {
 		return nil, err
 	}
 	if err = d.noPendingControl(); err != nil {
@@ -97,13 +97,25 @@ func (d *Deployment) UpdateSelector(ctx context.Context, encoded string) (Deploy
 	if err != nil || recoveryHash(current) != recoveryHash(raw) {
 		return nil, fail("paper_selector_stage_changed")
 	}
-	if _, err = d.migrationRequest("selector-update"); err != nil {
+	if err = d.selectorWindow(); err != nil {
 		return nil, err
 	}
 	if err = d.write(d.selector, current); err != nil {
 		return nil, err
 	}
 	return DeploymentResult{"status": "validated", "version": result["version"], "sha256": result["sha256"], "live_effect": "none"}, nil
+}
+
+// selectorWindow keeps selector data changes out of the day session: the
+// premarket decision reads the selector, so it may only change before 08:15 or
+// after the session. Daily migrations no longer carry this window (see
+// workspace/decisions/2026-10-29-paper-migration-window-removed.md).
+func (d *Deployment) selectorWindow() error {
+	clock := d.recovery.now().Format("15:04")
+	if !(clock < "08:15" || clock > "13:59") {
+		return fail("paper_selector_window_invalid")
+	}
+	return nil
 }
 
 // SelectStrategy preserves the existing bounded daily selection-source

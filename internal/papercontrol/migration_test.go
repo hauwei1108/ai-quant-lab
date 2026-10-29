@@ -11,13 +11,13 @@ import (
 	"time"
 )
 
-func TestDeploymentMigrationRequestWindowsAndExplicitRepair(t *testing.T) {
+func TestDeploymentMigrationRequestAnyClockAndExplicitRepair(t *testing.T) {
 	p := newDeploymentFixture(t)
 	for _, tc := range []struct {
 		hour, minute int
 		request      string
 		valid        bool
-	}{{8, 14, "daily-test", true}, {8, 15, "daily-test", false}, {13, 59, "daily-test", false}, {14, 0, "daily-test", true}, {10, 0, "daily-test/paused-repair-2026-10-01", true}, {10, 0, "daily-test/paused-validation-2026-10-01", true}, {10, 0, "daily-test/paused-repair-2026-09-30", false}, {10, 0, "daily-test/paused-night-repair-2026-09-24", true}, {10, 0, "daily-test/paused-night-repair-2026-09-23", false}, {10, 0, "daily-test/paused-night-repair-2026-10-02", false}, {10, 0, "../paused-repair-2026-10-01", false}} {
+	}{{8, 14, "daily-test", true}, {8, 15, "daily-test", true}, {10, 30, "daily-test", true}, {13, 59, "daily-test", true}, {14, 0, "daily-test", true}, {10, 0, "daily-test/paused-repair-2026-10-01", true}, {10, 0, "daily-test/paused-validation-2026-10-01", true}, {10, 0, "daily-test/paused-repair-2026-09-30", false}, {10, 0, "daily-test/paused-night-repair-2026-09-24", true}, {10, 0, "daily-test/paused-night-repair-2026-09-23", false}, {10, 0, "daily-test/paused-night-repair-2026-10-02", false}, {10, 0, "../paused-repair-2026-10-01", false}} {
 		p.f.now = time.Date(2026, 10, 1, tc.hour, tc.minute, 0, 0, p.f.now.Location())
 		_, err := p.d.migrationRequest(tc.request)
 		if (err == nil) != tc.valid {
