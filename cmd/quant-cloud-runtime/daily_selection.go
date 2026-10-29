@@ -163,9 +163,9 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
 	}
-	if decision.Action == agentpaper.ActionEnter {
+	for _, leg := range decision.Legs {
 		for _, profile := range execution.DailyStrategies() {
-			if profile.Strategy == decision.Strategy {
+			if profile.Strategy == leg.Strategy {
 				if err = store.VerifyDailyStrategyEligibility(ctx, root, profile, decision.TradingDate); err != nil {
 					return paperday.DecisionReceipt{}, false, err
 				}

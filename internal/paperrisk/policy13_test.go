@@ -148,7 +148,7 @@ func TestEvaluateTMFPolicy13RequiresMatchingPassedOvernightStress(t *testing.T) 
 
 func TestEvaluateTMFPolicy13PreservesDrawdownWarningBelowDeRiskBoundary(t *testing.T) {
 	request := validTMFPolicyRequest()
-	request.Snapshot.EquityTWD, request.Snapshot.AvailableMarginTWD = 180_000, 180_000
+	request.Snapshot.EquityTWD, request.Snapshot.AvailableMarginTWD = TMFCapitalTWD-20_000, TMFCapitalTWD-20_000
 	decision, err := EvaluateTMFPolicy13(context.Background(), request)
 	if err != nil || !decision.Allowed() || decision.ReasonCode() != ReasonDrawdownWarning {
 		t.Fatalf("decision=%+v err=%v", decision, err)
@@ -167,7 +167,7 @@ func TestEvaluateTMFPolicy13RejectsNonFiniteSnapshot(t *testing.T) {
 func validTMFPolicyRequest() TMFPolicy13Request {
 	at := time.Date(2026, time.August, 10, 9, 0, 0, 0, time.UTC)
 	identity := TMFProposalIdentity{TaskID: "tmf-paper-day", Mode: "paper", Product: "TMF", StrategyID: "price-shock", StrategyVersion: "1.0.0", StrategyStatus: "experimental_paper"}
-	return TMFPolicy13Request{Context: identity, Proposal: identity, Snapshot: TMFAccountSnapshot{SourceTool: "broker", Verified: true, AsOf: at.Add(-time.Minute), EquityTWD: 200_000, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 200_000}, Order: TMFOrder{Session: TMFTradingSessionDay, Quantity: 1, Side: OrderSideBuy, PositionEffect: PositionEffectOpen, PlannedLossTWD: 4_000, EntryPriceTWD: 45_000, ProtectiveStopTWD: 44_608, PointValueTWD: 10, CostsTWD: 80, EstimatedMarginTWD: 31_800}, EvaluatedAt: at, Evidence: validEvidence()}
+	return TMFPolicy13Request{Context: identity, Proposal: identity, Snapshot: TMFAccountSnapshot{SourceTool: "broker", Verified: true, AsOf: at.Add(-time.Minute), EquityTWD: TMFCapitalTWD, AccountHighWaterTWD: TMFCapitalTWD, AvailableMarginTWD: TMFCapitalTWD}, Order: TMFOrder{Session: TMFTradingSessionDay, Quantity: 1, Side: OrderSideBuy, PositionEffect: PositionEffectOpen, PlannedLossTWD: 4_000, EntryPriceTWD: 45_000, ProtectiveStopTWD: 44_608, PointValueTWD: 10, CostsTWD: 80, EstimatedMarginTWD: 31_800}, EvaluatedAt: at, Evidence: validEvidence()}
 }
 
 func assertTMFRejected(t *testing.T, request TMFPolicy13Request, reason string) {

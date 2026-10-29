@@ -116,6 +116,30 @@ func NetIntentTarget(intents []StrategyIntent) int {
 	return total
 }
 
+// RepresentativeIntent is the first strategy on the net side, or the first
+// non-flat strategy when the intents offset exactly. It only names the
+// proposal; every non-flat intent becomes its own Decision leg.
+func RepresentativeIntent(intents []StrategyIntent) (StrategyIntent, bool) {
+	net := NetIntentTarget(intents)
+	var first *StrategyIntent
+	for index := range intents {
+		intent := &intents[index]
+		if intent.Side == "flat" {
+			continue
+		}
+		if first == nil {
+			first = intent
+		}
+		if net > 0 && intent.Side == "long" || net < 0 && intent.Side == "short" {
+			return *intent, true
+		}
+	}
+	if first == nil {
+		return StrategyIntent{}, false
+	}
+	return *first, true
+}
+
 // DailyProposal is the premarket handoff into the Decision receiver. The
 // Runtime fills it from every strategy's own intent; the Owner can still force
 // cash or one strategy. It carries no costs, stops or order authority.
@@ -201,9 +225,9 @@ func (p DailyProposal) Validate(input InputSnapshot, inputSHA string) error {
 // validateIntents checks the per-strategy intents against the same snapshot
 // the proposal binds: the intents are exactly the roster candidates in roster
 // order, only an eligible candidate can carry a contract, the net target is
-// their sum, and a select names the first strategy on the net side while a
-// cash proposal with intents has nothing left after offsetting. A dropped or
-// reordered intent would move the representative, so both are rejected.
+// their sum, a select names the representative intent and a cash proposal has
+// only flat intents. A dropped or reordered intent would change the legs, so
+// both are rejected.
 func (p DailyProposal) validateIntents(input InputSnapshot) error {
 	if len(p.Intents) == 0 {
 		if p.NetTarget != 0 {
@@ -215,8 +239,6 @@ func (p DailyProposal) validateIntents(input InputSnapshot) error {
 		return ErrInvalidDecision
 	}
 	seen := map[string]bool{}
-	representative := ""
-	net := NetIntentTarget(p.Intents)
 	for index, intent := range p.Intents {
 		key := intent.Strategy.ID + "@" + intent.Strategy.Version
 		candidate := &input.Candidates[index]
@@ -227,14 +249,12 @@ func (p DailyProposal) validateIntents(input InputSnapshot) error {
 			return ErrInvalidDecision
 		}
 		seen[key] = true
-		if representative == "" && (net > 0 && intent.Side == "long" || net < 0 && intent.Side == "short") {
-			representative = key
-		}
 	}
-	if p.NetTarget != net {
+	if p.NetTarget != NetIntentTarget(p.Intents) {
 		return ErrInvalidDecision
 	}
-	if p.Action == "select" && (net == 0 || p.StrategyID+"@"+p.StrategyVersion != representative) || p.Action == "cash" && net != 0 {
+	representative, exposed := RepresentativeIntent(p.Intents)
+	if p.Action == "select" && (!exposed || p.StrategyID != representative.Strategy.ID || p.StrategyVersion != representative.Strategy.Version) || p.Action == "cash" && exposed {
 		return ErrInvalidDecision
 	}
 	return nil
@@ -406,10 +426,6 @@ func (c ExecutionContext) dailyRoots() []string {
 }
 
 func (c ExecutionContext) validateDailyDecision(root, sha string, decision Decision, now time.Time) error {
-	selected, err := c.ForDecision(decision)
-	if err != nil {
-		return fmt.Errorf("%w: daily selected strategy", ErrInvalidDecision)
-	}
 	if !hashPattern.MatchString(sha) || decision.Binding.TaskContextSHA256 != sha {
 		return fmt.Errorf("%w: daily context binding", ErrInvalidDecision)
 	}
@@ -419,8 +435,61 @@ func (c ExecutionContext) validateDailyDecision(root, sha string, decision Decis
 	if !hashPattern.MatchString(decision.Binding.InputSnapshotSHA256) {
 		return fmt.Errorf("%w: daily input binding", ErrInvalidDecision)
 	}
+	if decision.Phase == PhasePremarket {
+		return c.validateDailyLegs(root, decision, now)
+	}
+	selected, err := c.ForDecision(decision)
+	if err != nil {
+		return fmt.Errorf("%w: daily selected strategy", ErrInvalidDecision)
+	}
 	loss, costs := selected.MaximumPlannedLossTWD(), selected.RoundTripCostsTWD()
 	return validateDecision(root, decision, now, loss, (loss-costs)/10, selected.OpeningGapFilter() == "none")
+}
+
+// validateDailyLegs checks a schema 3 premarket Decision: the shared envelope
+// as a cash Decision, then each leg exactly as a single-strategy entry against
+// its own frozen roster profile. A strategy appears at most once.
+func (c ExecutionContext) validateDailyLegs(root string, decision Decision, now time.Time) error {
+	if decision.SchemaVersion != 3 || decision.Strategy != (StrategyBinding{}) || decision.Signal != (SignalBinding{}) || decision.Side != "" || len(decision.Legs) > len(c.strategies) || (decision.Action == ActionEnter) != (len(decision.Legs) > 0) {
+		return fmt.Errorf("%w: daily legs", ErrInvalidDecision)
+	}
+	envelope := decision
+	envelope.SchemaVersion, envelope.Action, envelope.Legs = 2, ActionCash, nil
+	if err := validateDecision(root, envelope, now, c.daily.MaximumPlannedLossTWD, 0); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, leg := range decision.Legs {
+		profile, err := c.ForLeg(leg)
+		key := leg.Strategy.ID + "@" + leg.Strategy.Version
+		if err != nil || seen[key] {
+			return fmt.Errorf("%w: daily leg strategy", ErrInvalidDecision)
+		}
+		seen[key] = true
+		single := envelope
+		single.Action, single.Strategy, single.Side, single.Signal = ActionEnter, leg.Strategy, leg.Side, leg.Signal
+		single.Limits.MaximumPlannedLossTWD = profile.MaximumPlannedLossTWD()
+		loss, costs := profile.MaximumPlannedLossTWD(), profile.RoundTripCostsTWD()
+		if err := validateDecision(root, single, now, loss, (loss-costs)/10, profile.OpeningGapFilter() == "none"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ForLeg selects the roster profile that owns one Decision leg.
+func (c ExecutionContext) ForLeg(leg DecisionLeg) (ExecutionContext, error) {
+	if c.daily == nil {
+		return ExecutionContext{}, ErrInvalidDecision
+	}
+	for _, profile := range c.strategies {
+		if profile.Strategy == leg.Strategy {
+			selected := profile
+			c.selected = &selected
+			return c, nil
+		}
+	}
+	return ExecutionContext{}, ErrInvalidDecision
 }
 
 func (c ExecutionContext) OpeningGapFilter() string {

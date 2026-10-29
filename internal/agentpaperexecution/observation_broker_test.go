@@ -17,15 +17,15 @@ func TestObservationBrokerCannotMutateExecution(t *testing.T) {
 	at := time.Date(2026, 9, 23, 15, 1, 0, 0, taipei())
 	request := portfolioOpenRequest(t, "TMF202610")
 	request.Risk.EvaluatedAt = at
-	request.Risk.Snapshot = paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: true, AsOf: at, EquityTWD: 250_000, AccountHighWaterTWD: 250_000, AvailableMarginTWD: 250_000}
-	request.Account = multidaypaper.AccountSnapshot{SnapshotID: "before", CapturedAt: at, VerifiedEquityTWD: 250_000, EquityVerified: true, Reconciled: true, NetByContract: map[string]int{}}
+	request.Risk.Snapshot = paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: true, AsOf: at, EquityTWD: 370_000, AccountHighWaterTWD: 370_000, AvailableMarginTWD: 370_000}
+	request.Account = multidaypaper.AccountSnapshot{SnapshotID: "before", CapturedAt: at, VerifiedEquityTWD: 370_000, EquityVerified: true, Reconciled: true, NetByContract: map[string]int{}}
 	request.Opening.OpenedAt = at
 	decision, err := paperrisk.EvaluateTMFPortfolio(context.Background(), request)
 	if err != nil || !decision.Allowed() {
 		t.Fatalf("risk: %v", err)
 	}
 	cycle := "agent-paper-20260923"
-	order, err := portfolioAuthorizedOrder(cycle, cycle+"-day-entry", PortfolioEvaluation{Decision: decision, Request: request})
+	order, err := portfolioAuthorizedOrder(cycle, cycle+"-day-entry-1", PortfolioEvaluation{Decision: decision, Request: request})
 	if err != nil {
 		t.Fatal(err)
 	}

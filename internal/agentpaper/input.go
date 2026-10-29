@@ -232,7 +232,20 @@ func ValidateDecisionInput(snapshot InputSnapshot, snapshotSHA string, decision 
 	if decision.Phase == PhaseIntraday && decision.Action != ActionHold && decision.Action != ActionFlatten {
 		return fmt.Errorf("%w: intraday action", ErrInvalidDecision)
 	}
-	if snapshot.SchemaVersion == 3 && requiresStrategy(decision.Action) {
+	if snapshot.SchemaVersion == 3 && len(decision.Legs) > 0 {
+		for _, leg := range decision.Legs {
+			if snapshot.Selection.Mode == "manual" && (leg.Strategy.ID != snapshot.Selection.StrategyID || leg.Strategy.Version != snapshot.Selection.StrategyVersion) {
+				return fmt.Errorf("%w: manual strategy choice differs", ErrInvalidDecision)
+			}
+			found := false
+			for _, profile := range snapshot.Candidates {
+				found = found || profile.Eligible && profile.Strategy == leg.Strategy
+			}
+			if !found {
+				return fmt.Errorf("%w: strategy outside daily candidates", ErrInvalidDecision)
+			}
+		}
+	} else if snapshot.SchemaVersion == 3 && requiresStrategy(decision.Action) {
 		if snapshot.Phase == PhaseIntraday && decision.Strategy != snapshot.Strategy {
 			return fmt.Errorf("%w: intraday strategy switch", ErrInvalidDecision)
 		}

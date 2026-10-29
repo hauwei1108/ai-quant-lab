@@ -9,7 +9,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 )
 
-// The equity series is the 200k model account's equity as the trusted ledger
+// The equity series is the 320k model account's equity as the trusted ledger
 // rows recorded it, folded with the ledger (ledger_fold.go) and kept in
 // columns: the time in Unix milliseconds, the equity in TWD, the index of the
 // recording row's cycle trading day and two flags.
@@ -22,7 +22,7 @@ import (
 //     recent points) is not added again. The time is CapturedAt and the value
 //     VerifiedEquityTWD.
 //   - flat_realized points follow every row that leaves no lot and no pending
-//     order: floor(200000 + realized), the writer's own floor, at the row's
+//     order: floor(320000 + realized), the writer's own floor, at the row's
 //     created_at.
 //
 // Each point carries whether the book was exposed (a lot held or an order

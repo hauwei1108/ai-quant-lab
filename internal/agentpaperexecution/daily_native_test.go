@@ -154,38 +154,25 @@ func TestDailyManualSelectionRunsACashBThroughOneExecutionPath(t *testing.T) {
 		if err != nil {
 			t.Fatalf("day %s: %v", day, err)
 		}
-		execution, err = execution.ForDecision(decision)
-		if err != nil {
-			t.Fatal(err)
-		}
-		profile, err := paperday.LoadExecutionProfile(root, execution)
-		if err != nil {
-			t.Fatal(err)
-		}
-		plan := profile.Plan()
-		broker := &nativeTrialBroker{clock: clock, date: day}
-		journal := &nativeTrialJournal{}
-		executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: decision.CycleID, TaskID: execution.TaskID(), Broker: broker, Journal: journal, TradingDate: day, OpeningObservationAt: plan.Phases.Session.OpeningObservationAt.On(date, paperday.Taipei()), Now: clock.Now, MaximumPlannedLossTWD: execution.MaximumPlannedLossTWD(), RoundTripCostsTWD: execution.RoundTripCostsTWD(), EligibleStrategyStage: execution.StrategyStage()})
-		if err != nil {
-			t.Fatal(err)
-		}
-		session, err := agentpaper.NewSession(agentpaper.SessionDependencies{Executor: executor, Review: nativeTrialReview{}, Clock: clock, Observer: journal})
-		if err != nil {
-			t.Fatal(err)
-		}
-		result, err := session.Run(context.Background(), agentpaper.SessionRequest{Premarket: decision, OpenAt: plan.Phases.Session.EarliestEntryAt.On(date, paperday.Taipei()), ReviewAt: plan.Phases.IntradayDecision.ApplyAt.On(date, paperday.Taipei()), CloseAt: plan.Phases.Close.PrimaryFlattenAt.On(date, paperday.Taipei()), PollInterval: time.Minute, IntradayAdviceOnly: true})
-		if err != nil || !result.EndOfDayFlat || !result.Reconciled || broker.position != 0 {
-			t.Fatalf("day %s: %+v %v", day, result, err)
-		}
-		wantOrders := 2
+		// The daily Decision names each trading strategy as its own leg; the
+		// manual choice narrows the roster to exactly that one strategy.
+		wantLegs := 1
 		if index == 1 {
-			wantOrders = 0
+			wantLegs = 0
 		}
-		if len(broker.orders) != wantOrders {
-			t.Fatalf("day %s: orders %d", day, len(broker.orders))
+		if decision.SchemaVersion != 3 || len(decision.Legs) != wantLegs || decision.Strategy != (agentpaper.StrategyBinding{}) {
+			t.Fatalf("day %s: decision %+v", day, decision)
 		}
-		if index == 2 && decision.Signal.ProtectiveStopDistancePoints != 380 {
+		if wantLegs == 1 && (decision.Legs[0].Strategy != selected.Strategy || decision.Action != agentpaper.ActionEnter) {
+			t.Fatalf("day %s: leg %+v", day, decision.Legs[0])
+		}
+		if index == 2 && decision.Legs[0].Signal.ProtectiveStopDistancePoints != 380 {
 			t.Fatal("B lost its frozen stop")
+		}
+		// The single-strategy session cannot carry a per-strategy Decision; it
+		// fails closed rather than trading only one of the legs.
+		if _, err = execution.ForDecision(decision); wantLegs == 1 && err == nil {
+			t.Fatal("single-strategy execution accepted a per-strategy daily Decision")
 		}
 	}
 	if evaluator.calls != 2 {
@@ -224,10 +211,10 @@ func TestDailyRuntimeWorkerLetsEveryStrategyJudgeTheDayThroughOneProposal(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	// daily-a is long and daily-b is short: they offset, so the day is cash
-	// while both intents stay on record.
+	// daily-a is long and daily-b is short: each trades its own lot while the
+	// account nets to zero, so both intents carry exposure on the record.
 	proposal, _, err := agentpaper.LoadDailyProposal(output)
-	if err != nil || proposal.Action != "cash" || proposal.NetTarget != 0 || len(proposal.Intents) != 2 || proposal.Intents[0].Side != "long" || proposal.Intents[1].Side != "short" || evaluator.calls != 2 || result.IntentCount != 2 {
+	if err != nil || proposal.Action != "select" || proposal.StrategyID != "daily-a" || proposal.NetTarget != 0 || len(proposal.Intents) != 2 || proposal.Intents[0].Side != "long" || proposal.Intents[1].Side != "short" || evaluator.calls != 2 || result.IntentCount != 2 {
 		t.Fatalf("offsetting intents: %+v err=%v result=%+v", proposal, err, result)
 	}
 	if _, err = agentpaper.LoadDecision(output); err == nil {
@@ -248,7 +235,7 @@ func TestDailyRuntimeWorkerLetsEveryStrategyJudgeTheDayThroughOneProposal(t *tes
 	}
 	builder := paperday.DailySelection{Root: root, Evaluate: evaluator, Now: worker.Now}
 	decision, err := builder.Build(context.Background(), execution, contextSHA, input, inputSHA, proposal, nil)
-	if err != nil || decision.Action != agentpaper.ActionEnter || decision.Side != agentpaper.SideSell || decision.Strategy.ID != "daily-b" || decision.Limits.MaximumContracts != 1 {
+	if err != nil || decision.Action != agentpaper.ActionEnter || len(decision.Legs) != 1 || decision.Legs[0].Side != agentpaper.SideSell || decision.Legs[0].Strategy.ID != "daily-b" || decision.Limits.MaximumContracts != 1 {
 		t.Fatalf("receiver did not derive the bounded decision: %+v err=%v", decision, err)
 	}
 	// An unobservable regime is explicit cash, never an evaluation.
@@ -285,8 +272,8 @@ func TestDailyRuntimeWorkerLetsEveryStrategyJudgeTheDayThroughOneProposal(t *tes
 		t.Fatalf("fallback provenance lost: %v", err)
 	}
 	worker.FallbackReason = ""
-	// One strategy that cannot be evaluated fails the whole day closed: the
-	// other intents are never allowed to carry exposure on their own.
+	// One strategy that cannot be evaluated stays flat on its own; the other
+	// strategy keeps its own intent and lot.
 	worker.Mode = paperday.ProposalModeRuntime
 	worker.ObserveRegime = func(context.Context, string, string) paperday.RegimeShadowObservation { return regime }
 	input.Selection = agentpaper.DailySelectionSource{Mode: "ai"}
@@ -297,8 +284,8 @@ func TestDailyRuntimeWorkerLetsEveryStrategyJudgeTheDayThroughOneProposal(t *tes
 		t.Fatal(err)
 	}
 	proposal, _, err = agentpaper.LoadDailyProposal(output)
-	if err != nil || proposal.Action != "cash" || proposal.FallbackReason != "evaluation_unavailable" || len(proposal.Intents) != 0 {
-		t.Fatalf("evaluation failure did not fail closed: %+v err=%v", proposal, err)
+	if err != nil || proposal.Action != "select" || proposal.StrategyID != "daily-a" || len(proposal.Intents) != 2 || proposal.Intents[1].Side != "flat" || proposal.Intents[1].Reason != "evaluation_unavailable" {
+		t.Fatalf("evaluation failure did not stay per strategy: %+v err=%v", proposal, err)
 	}
 	evaluator.fail = ""
 	// Owner cash enters through the persisted source shape: runtime mode must
@@ -363,8 +350,10 @@ func TestDailySessionRejectsValidButUnacceptedTransportBeforeBroker(t *testing.T
 	}
 	_ = store.Close()
 	_, err = RunAgentSession(context.Background(), AgentSessionConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), DBPath: dbPath, TaskContextPath: contextPath, PremarketDecision: decisionPath, PremarketInputSnapshot: inputPath, IntradayDecision: filepath.Join(root, "intraday.json"), IntradayInputSnapshot: filepath.Join(root, "intraday.input.json"), RunningImageDigest: image, Now: func() time.Time { return now }})
-	if err == nil || err.Error() != "canonical daily decision is required before opening the execution path" {
-		t.Fatalf("unaccepted input reached another layer: %v", err)
+	// A daily selection never reaches the single-strategy session: the
+	// unaccepted transport fails before any cycle or Broker work.
+	if err == nil {
+		t.Fatal("unaccepted input reached another layer")
 	}
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {

@@ -95,12 +95,9 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 			return agentpaper.InputSnapshot{}, "", loadErr
 		}
 		stage = "premarket_validate"
+		// The daily premarket Decision names one leg per strategy, so the
+		// intraday read stays bound to the shared daily Context.
 		if err = contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, premarket.IssuedAt); err != nil {
-			return agentpaper.InputSnapshot{}, "", err
-		}
-		stage = "premarket_select_context"
-		contextValue, err = contextValue.ForDecision(premarket)
-		if err != nil {
 			return agentpaper.InputSnapshot{}, "", err
 		}
 	}

@@ -249,7 +249,7 @@ func (f *lifecycleFixture) writeFailureRestart(t *testing.T, reason string) {
 	} else {
 		f.cli(t, "recover", 0)
 	}
-	if f.submissions() != 1 || f.ledger(t).Pending != nil || f.ledger(t).State.Book().Day == nil {
+	if f.submissions() != 1 || f.ledger(t).Pending != nil || len(f.ledger(t).State.Book().Day) == 0 {
 		t.Fatal("new process resent entry or lost the held lane")
 	}
 	f.clock(13, 43)

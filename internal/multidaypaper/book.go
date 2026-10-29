@@ -1,6 +1,7 @@
-// Package multidaypaper defines the disabled multi-day Paper lane's pure
-// portfolio ledger and deterministic risk calculations. It has no scheduler,
-// broker, Risk authorization, Paper activation, or Live capability.
+// Package multidaypaper defines the Paper portfolio's pure ledger and
+// deterministic risk calculations: one short-horizon day lane that may hold one
+// lot per independent strategy, and one disabled multi-day lane. It has no
+// scheduler, broker, Risk authorization, Paper activation, or Live capability.
 package multidaypaper
 
 import (
@@ -14,7 +15,15 @@ const (
 	AbsoluteAggregateLossCapTWD int64 = 12_000
 	IntradayLossCapTWD          int64 = 4_000
 	MaximumHoldingTradingDays         = 20
-	RiskPollInterval                  = 60 * time.Second
+	// MaximumDayPositions bounds the day lane by the roster's upper size. The
+	// Context's own contract limit is enforced by the gate, never raised here.
+	MaximumDayPositions = 7
+	// MaximumObservedContracts is the structural ceiling an account read may
+	// report: every day lot on one side plus the multi-day lot. Reading never
+	// grants risk; Risk still applies the Context's own account limit, and a
+	// read beyond the ledger's net fails reconciliation.
+	MaximumObservedContracts = MaximumDayPositions + 1
+	RiskPollInterval         = 60 * time.Second
 	// VerifiedSnapshotHeartbeat bounds how long an unchanged verified account
 	// may go without a new append-only snapshot event. Every risk poll still
 	// reads the Broker; only the unchanged repeat is not written to the chain.
@@ -41,6 +50,43 @@ const (
 	IgnoreRegimeAfterEntry RegimePolicy = "ignore_after_entry"
 	ExitOutsideHeldRegimes RegimePolicy = "exit_outside_held_regimes"
 )
+
+// PortfolioLimits are the Owner's versioned account limits bound in the active
+// Context. Zero values keep the historical single-lot limits so a request that
+// never states them cannot widen the account.
+type PortfolioLimits struct {
+	MaximumDayContracts     int   `json:"maximum_day_contracts,omitempty"`
+	MaximumAccountContracts int   `json:"maximum_account_contracts,omitempty"`
+	MaximumPlannedLossTWD   int64 `json:"maximum_planned_loss_twd,omitempty"`
+}
+
+// Normalized returns the effective limits: unstated values keep the historical
+// single day lot.
+func (l PortfolioLimits) Normalized() PortfolioLimits { return l.normalized() }
+
+func (l PortfolioLimits) normalized() PortfolioLimits {
+	if l.MaximumDayContracts == 0 {
+		l.MaximumDayContracts = 1
+	}
+	if l.MaximumAccountContracts == 0 {
+		l.MaximumAccountContracts = l.MaximumDayContracts + 1
+	}
+	if l.MaximumPlannedLossTWD == 0 {
+		l.MaximumPlannedLossTWD = AbsoluteAggregateLossCapTWD
+	}
+	return l
+}
+
+// Validate bounds the limits themselves: at most one lot per roster strategy
+// in the day lane, one more for the multi-day lane, and a planned-loss cap no
+// larger than the day lots' frozen 4,000 each.
+func (l PortfolioLimits) Validate() error {
+	limits := l.normalized()
+	if limits.MaximumDayContracts < 1 || limits.MaximumDayContracts > MaximumDayPositions || limits.MaximumAccountContracts != limits.MaximumDayContracts+1 || limits.MaximumPlannedLossTWD <= 0 || limits.MaximumPlannedLossTWD > int64(limits.MaximumDayContracts)*IntradayLossCapTWD && limits.MaximumPlannedLossTWD > AbsoluteAggregateLossCapTWD {
+		return errors.New("portfolio limits are invalid")
+	}
+	return nil
+}
 
 type Position struct {
 	PositionID                string
@@ -69,8 +115,18 @@ type Position struct {
 	JointBacktestEvidenceID   string
 }
 
+// Exposure is the signed contract count: +1 long, -1 short.
+func (p Position) Exposure() int {
+	if p.Side == Short {
+		return -p.Contracts
+	}
+	return p.Contracts
+}
+
+// Book is the account's strategy ownership. The day lane holds one lot per
+// independent strategy; the Broker only ever sees their net.
 type Book struct {
-	Day      *Position
+	Day      []Position
 	MultiDay *Position
 }
 
@@ -109,6 +165,17 @@ type OpenRequest struct {
 	HedgeOfPositionID         string
 	JointBacktestPassed       bool
 	JointBacktestEvidenceID   string
+	// Limits are the Context's account limits this request was gated against.
+	// They travel with the persisted intent so a restart replays the same gate.
+	Limits PortfolioLimits
+}
+
+// Exposure is the requested signed contract count: +1 long, -1 short.
+func (r OpenRequest) Exposure() int {
+	if r.Side == Short {
+		return -r.Contracts
+	}
+	return r.Contracts
 }
 
 type GateResult struct {
@@ -121,13 +188,25 @@ type GateResult struct {
 	LiveEffect                 string
 }
 
+// AggregateLossLimitTWD keeps the historical multi-day aggregate rule: five
+// percent of verified equity, capped at the absolute 12,000.
 func AggregateLossLimitTWD(snapshot AccountSnapshot) (int64, bool) {
-	if !snapshot.EquityVerified || snapshot.VerifiedEquityTWD <= 0 {
+	return aggregateLossLimit(snapshot, AbsoluteAggregateLossCapTWD)
+}
+
+// AggregateLossLimitWithinTWD applies the Context's own absolute cap instead of
+// the historical constant. The five percent of verified equity still applies.
+func AggregateLossLimitWithinTWD(snapshot AccountSnapshot, limits PortfolioLimits) (int64, bool) {
+	return aggregateLossLimit(snapshot, limits.normalized().MaximumPlannedLossTWD)
+}
+
+func aggregateLossLimit(snapshot AccountSnapshot, absoluteCap int64) (int64, bool) {
+	if !snapshot.EquityVerified || snapshot.VerifiedEquityTWD <= 0 || absoluteCap <= 0 {
 		return 0, false
 	}
 	limit := snapshot.VerifiedEquityTWD / 20
-	if limit > AbsoluteAggregateLossCapTWD {
-		limit = AbsoluteAggregateLossCapTWD
+	if limit > absoluteCap {
+		limit = absoluteCap
 	}
 	if limit <= 0 {
 		return 0, false
@@ -135,15 +214,34 @@ func AggregateLossLimitTWD(snapshot AccountSnapshot) (int64, bool) {
 	return limit, true
 }
 
+// Positions lists the day lots in their recorded order, then the multi-day lot.
 func (book Book) Positions() []Position {
-	positions := make([]Position, 0, 2)
-	if book.Day != nil {
-		positions = append(positions, *book.Day)
-	}
+	positions := make([]Position, 0, len(book.Day)+1)
+	positions = append(positions, book.Day...)
 	if book.MultiDay != nil {
 		positions = append(positions, *book.MultiDay)
 	}
 	return positions
+}
+
+// Position finds one lot by identity in either lane.
+func (book Book) Position(positionID string) (Position, bool) {
+	for _, position := range book.Positions() {
+		if position.PositionID == positionID {
+			return position, true
+		}
+	}
+	return Position{}, false
+}
+
+// DayPositionFor finds the day lot a strategy version currently owns.
+func (book Book) DayPositionFor(strategyID, strategyVersion string) (Position, bool) {
+	for _, position := range book.Day {
+		if position.StrategyID == strategyID && position.StrategyVersion == strategyVersion {
+			return position, true
+		}
+	}
+	return Position{}, false
 }
 
 func (book Book) PlannedLossTWD() int64 {
@@ -157,11 +255,19 @@ func (book Book) PlannedLossTWD() int64 {
 func (book Book) NetByContract() map[string]int {
 	net := map[string]int{}
 	for _, position := range book.Positions() {
-		delta := position.Contracts
-		if position.Side == Short {
-			delta = -delta
+		net[position.ContractID] += position.Exposure()
+		if net[position.ContractID] == 0 {
+			delete(net, position.ContractID)
 		}
-		net[position.ContractID] += delta
+	}
+	return net
+}
+
+// DayNetByContract is the day lane's own net; the multi-day lot is excluded.
+func (book Book) DayNetByContract() map[string]int {
+	net := map[string]int{}
+	for _, position := range book.Day {
+		net[position.ContractID] += position.Exposure()
 		if net[position.ContractID] == 0 {
 			delete(net, position.ContractID)
 		}
@@ -171,116 +277,160 @@ func (book Book) NetByContract() map[string]int {
 
 func (book Book) Validate() error {
 	positions := book.Positions()
-	if len(positions) > 2 {
-		return errors.New("book exceeds two lanes")
+	if len(book.Day) > MaximumDayPositions {
+		return errors.New("day lane exceeds the roster bound")
 	}
+	seen := map[string]bool{}
+	strategies := map[string]bool{}
 	for _, position := range positions {
 		if position.Lane != DayLane && position.Lane != MultiDayLane {
 			return errors.New("position lane is invalid")
 		}
-		if position.Lane == DayLane && (book.Day == nil || book.Day.Lane != DayLane) {
-			return errors.New("day position is stored in the wrong lane")
-		}
-		if position.Lane == MultiDayLane && (book.MultiDay == nil || book.MultiDay.Lane != MultiDayLane) {
+		if position.Lane == MultiDayLane && (book.MultiDay == nil || book.MultiDay.PositionID != position.PositionID) {
 			return errors.New("multi-day position is stored in the wrong lane")
 		}
 		if position.PositionID == "" || position.StrategyID == "" || position.StrategyVersion == "" || position.ContractID == "" {
 			return errors.New("position identity is incomplete")
 		}
-		if position.Side != Long && position.Side != Short {
-			return errors.New("position side is invalid")
+		if seen[position.PositionID] {
+			return errors.New("position identity is duplicated")
 		}
-		if position.Contracts != 1 {
-			return errors.New("each lane must contain exactly one contract")
+		seen[position.PositionID] = true
+		if position.Lane == DayLane {
+			key := position.StrategyID + "@" + position.StrategyVersion
+			if strategies[key] {
+				return errors.New("strategy holds two day lots")
+			}
+			strategies[key] = true
 		}
-		if position.PlannedLossTWD <= 0 || position.OpenedAt.IsZero() {
-			return errors.New("position risk or open time is invalid")
-		}
-		if position.Lane == DayLane && position.PlannedLossTWD > IntradayLossCapTWD {
-			return errors.New("intraday position exceeds its planned loss ceiling")
-		}
-		if position.HoldingTradingDays < 0 || position.HoldingTradingDays > MaximumHoldingTradingDays {
-			return errors.New("position holding days are invalid")
-		}
-		if position.MaximumHoldingDays < 1 || position.MaximumHoldingDays > MaximumHoldingTradingDays || position.HoldingTradingDays > position.MaximumHoldingDays {
-			return errors.New("position maximum holding days are invalid")
-		}
-		if position.RegimePolicy != IgnoreRegimeAfterEntry && position.RegimePolicy != ExitOutsideHeldRegimes {
-			return errors.New("position regime policy is invalid")
-		}
-		if position.EntryRegime == "" || position.RegimeConfidenceThreshold < 0.60 || position.RegimeConfidenceThreshold > 0.85 {
-			return errors.New("position regime contract is invalid")
-		}
-		if position.RegimePolicy == ExitOutsideHeldRegimes && len(position.HeldRegimes) == 0 {
-			return errors.New("position held regimes are missing")
-		}
-		if position.WeekendHoldingAllowed && (position.WeekendStressLossTWD < position.PlannedLossTWD || position.WeekendStressEvidenceID == "") {
-			return errors.New("position weekend stress contract is invalid")
-		}
-		if !position.WeekendHoldingAllowed && (position.WeekendStressLossTWD != 0 || position.WeekendStressEvidenceID != "") {
-			return errors.New("position contains an undeclared weekend stress contract")
-		}
-		if position.RollAllowed && (position.RollMaximumCostTWD <= 0 || position.RollEvidenceID == "") {
-			return errors.New("position roll contract is invalid")
-		}
-		if !position.RollAllowed && (position.RollMaximumCostTWD != 0 || position.RollEvidenceID != "" || position.RollCount != 0) {
-			return errors.New("position contains an undeclared roll contract")
-		}
-		if position.RollCount < 0 {
-			return errors.New("position roll count is invalid")
-		}
-		if position.Lane == DayLane && (position.WeekendHoldingAllowed || position.RollAllowed) {
-			return errors.New("day lane cannot hold through weekend or roll")
-		}
-		if position.HedgeOfPositionID != "" && (position.Lane != DayLane || position.JointBacktestEvidenceID == "") {
-			return errors.New("cross-horizon hedge contract is invalid")
-		}
-		if position.HedgeOfPositionID == "" && position.JointBacktestEvidenceID != "" {
-			return errors.New("joint backtest evidence lacks a hedge identity")
+		if err := validatePositionContract(position); err != nil {
+			return err
 		}
 	}
-	if book.Day != nil && book.Day.MaximumHoldingDays != 1 {
-		return errors.New("day lane maximum holding days must equal one")
-	}
-	if book.Day != nil && book.MultiDay != nil && book.Day.PositionID == book.MultiDay.PositionID {
-		return errors.New("position identity is duplicated across lanes")
+	for _, position := range book.Day {
+		if position.Lane != DayLane {
+			return errors.New("day position is stored in the wrong lane")
+		}
+		if position.MaximumHoldingDays != 1 {
+			return errors.New("day lane maximum holding days must equal one")
+		}
 	}
 	return nil
 }
 
-func GateNewRisk(book Book, snapshot AccountSnapshot, request OpenRequest) GateResult {
-	result := GateResult{LiveEffect: "none", NewRisk: false}
-	addReason := func(reason string) { result.Reasons = append(result.Reasons, reason) }
-	if err := book.Validate(); err != nil {
-		addReason("book_invalid")
+func validatePositionContract(position Position) error {
+	if position.Side != Long && position.Side != Short {
+		return errors.New("position side is invalid")
 	}
-	limit, equityKnown := AggregateLossLimitTWD(snapshot)
-	result.AggregateLossLimitTWD = limit
+	if position.Contracts != 1 {
+		return errors.New("each lot must contain exactly one contract")
+	}
+	if position.PlannedLossTWD <= 0 || position.OpenedAt.IsZero() {
+		return errors.New("position risk or open time is invalid")
+	}
+	if position.Lane == DayLane && position.PlannedLossTWD > IntradayLossCapTWD {
+		return errors.New("intraday position exceeds its planned loss ceiling")
+	}
+	if position.HoldingTradingDays < 0 || position.HoldingTradingDays > MaximumHoldingTradingDays {
+		return errors.New("position holding days are invalid")
+	}
+	if position.MaximumHoldingDays < 1 || position.MaximumHoldingDays > MaximumHoldingTradingDays || position.HoldingTradingDays > position.MaximumHoldingDays {
+		return errors.New("position maximum holding days are invalid")
+	}
+	if position.RegimePolicy != IgnoreRegimeAfterEntry && position.RegimePolicy != ExitOutsideHeldRegimes {
+		return errors.New("position regime policy is invalid")
+	}
+	if position.EntryRegime == "" || position.RegimeConfidenceThreshold < 0.60 || position.RegimeConfidenceThreshold > 0.85 {
+		return errors.New("position regime contract is invalid")
+	}
+	if position.RegimePolicy == ExitOutsideHeldRegimes && len(position.HeldRegimes) == 0 {
+		return errors.New("position held regimes are missing")
+	}
+	if position.WeekendHoldingAllowed && (position.WeekendStressLossTWD < position.PlannedLossTWD || position.WeekendStressEvidenceID == "") {
+		return errors.New("position weekend stress contract is invalid")
+	}
+	if !position.WeekendHoldingAllowed && (position.WeekendStressLossTWD != 0 || position.WeekendStressEvidenceID != "") {
+		return errors.New("position contains an undeclared weekend stress contract")
+	}
+	if position.RollAllowed && (position.RollMaximumCostTWD <= 0 || position.RollEvidenceID == "") {
+		return errors.New("position roll contract is invalid")
+	}
+	if !position.RollAllowed && (position.RollMaximumCostTWD != 0 || position.RollEvidenceID != "" || position.RollCount != 0) {
+		return errors.New("position contains an undeclared roll contract")
+	}
+	if position.RollCount < 0 {
+		return errors.New("position roll count is invalid")
+	}
+	if position.Lane == DayLane && (position.WeekendHoldingAllowed || position.RollAllowed) {
+		return errors.New("day lane cannot hold through weekend or roll")
+	}
+	if position.HedgeOfPositionID != "" && (position.Lane != DayLane || position.JointBacktestEvidenceID == "") {
+		return errors.New("cross-horizon hedge contract is invalid")
+	}
+	if position.HedgeOfPositionID == "" && position.JointBacktestEvidenceID != "" {
+		return errors.New("joint backtest evidence lacks a hedge identity")
+	}
+	return nil
+}
+
+// accountReasons are the gate checks every new lot shares: a valid book, a
+// verified and current reconciled account, no account stop, and a Broker net
+// that still equals the ledger.
+func accountReasons(book Book, snapshot AccountSnapshot, openedAt time.Time, limits PortfolioLimits) ([]string, int64, bool) {
+	reasons := []string{}
+	if err := book.Validate(); err != nil {
+		reasons = append(reasons, "book_invalid")
+	}
+	if limits.Validate() != nil {
+		reasons = append(reasons, "limits_invalid")
+	}
+	limit, equityKnown := AggregateLossLimitWithinTWD(snapshot, limits)
 	if !equityKnown {
-		addReason("verified_equity_unknown")
+		reasons = append(reasons, "verified_equity_unknown")
 	}
 	if snapshot.SnapshotID == "" || snapshot.CapturedAt.IsZero() || !snapshot.Reconciled {
-		addReason("account_state_unknown_or_unreconciled")
+		reasons = append(reasons, "account_state_unknown_or_unreconciled")
 	}
 	if len(snapshot.ActiveStopConditions) != 0 {
-		addReason("account_stop_active")
+		reasons = append(reasons, "account_stop_active")
 	}
-	if !snapshot.CapturedAt.IsZero() && !request.OpenedAt.IsZero() && (snapshot.CapturedAt.After(request.OpenedAt) || request.OpenedAt.Sub(snapshot.CapturedAt) > RiskPollInterval) {
-		addReason("account_snapshot_not_current_for_open")
+	if !snapshot.CapturedAt.IsZero() && !openedAt.IsZero() && (snapshot.CapturedAt.After(openedAt) || openedAt.Sub(snapshot.CapturedAt) > RiskPollInterval) {
+		reasons = append(reasons, "account_snapshot_not_current_for_open")
 	}
 	if !equalNet(book.NetByContract(), snapshot.NetByContract) {
-		addReason("broker_position_mismatch")
+		reasons = append(reasons, "broker_position_mismatch")
 	}
+	return reasons, limit, equityKnown
+}
+
+// requestReasons validates one lot's own contract against the current book.
+func requestReasons(book Book, request OpenRequest, limits PortfolioLimits) []string {
+	reasons := []string{}
+	addReason := func(reason string) { reasons = append(reasons, reason) }
 	if request.Lane != DayLane && request.Lane != MultiDayLane {
 		addReason("lane_invalid")
 	}
-	if (request.Lane == DayLane && book.Day != nil) || (request.Lane == MultiDayLane && book.MultiDay != nil) {
+	if request.Lane == MultiDayLane && book.MultiDay != nil {
 		addReason("lane_already_occupied")
+	}
+	if request.Lane == DayLane && len(book.Day) >= limits.MaximumDayContracts {
+		addReason("day_lane_full")
+	}
+	if _, held := book.Position(request.PositionID); held && request.PositionID != "" {
+		addReason("position_identity_duplicated")
+	}
+	if _, held := book.DayPositionFor(request.StrategyID, request.StrategyVersion); held && request.Lane == DayLane {
+		addReason("strategy_already_holds_day_lot")
 	}
 	// The existing joint plan only covers an intraday hedge of an already-held
 	// multi-day position. Reversing that order is not the same validated plan.
-	if request.Lane == MultiDayLane && book.Day != nil && request.ContractID == book.Day.ContractID && request.Side != book.Day.Side {
-		addReason("multi_day_entry_would_net_existing_intraday_position")
+	if request.Lane == MultiDayLane {
+		for _, day := range book.Day {
+			if request.ContractID == day.ContractID && request.Side != day.Side {
+				addReason("multi_day_entry_would_net_existing_intraday_position")
+				break
+			}
+		}
 	}
 	if request.PositionID == "" || request.StrategyID == "" || request.StrategyVersion == "" || request.ContractID == "" {
 		addReason("request_identity_incomplete")
@@ -331,39 +481,88 @@ func GateNewRisk(book Book, snapshot AccountSnapshot, request OpenRequest) GateR
 	if held == nil && (request.HedgeOfPositionID != "" || request.JointBacktestPassed || request.JointBacktestEvidenceID != "") {
 		addReason("cross_horizon_contract_without_opposite_held_position")
 	}
+	return reasons
+}
 
+// GateNewRisk evaluates one Broker-backed lot against the Context's limits
+// carried by the request. It never widens a limit the request does not state.
+func GateNewRisk(book Book, snapshot AccountSnapshot, request OpenRequest) GateResult {
+	limits := request.Limits.normalized()
+	result := GateResult{LiveEffect: "none", NewRisk: false}
+	reasons, limit, equityKnown := accountReasons(book, snapshot, request.OpenedAt, limits)
+	result.AggregateLossLimitTWD = limit
+	reasons = append(reasons, requestReasons(book, request, limits)...)
 	result.AggregatePlannedLossTWD = book.PlannedLossTWD() + request.PlannedLossTWD
 	if equityKnown && result.AggregatePlannedLossTWD > limit {
-		addReason("aggregate_planned_loss_over_limit")
+		reasons = append(reasons, "aggregate_planned_loss_over_limit")
 	}
-	if len(book.Positions())+request.Contracts > 2 {
-		addReason("account_contract_limit_exceeded")
+	if len(book.Positions())+request.Contracts > limits.MaximumAccountContracts {
+		reasons = append(reasons, "account_contract_limit_exceeded")
 	}
 	result.ExpectedNetAfterByContract = copyNet(book.NetByContract())
 	if request.ContractID != "" && request.Contracts == 1 && (request.Side == Long || request.Side == Short) {
-		delta := request.Contracts
-		if request.Side == Short {
-			delta = -delta
-		}
-		result.ExpectedNetAfterByContract[request.ContractID] += delta
+		result.ExpectedNetAfterByContract[request.ContractID] += request.Exposure()
 		if result.ExpectedNetAfterByContract[request.ContractID] == 0 {
 			delete(result.ExpectedNetAfterByContract, request.ContractID)
 		}
 	}
-	sort.Strings(result.Reasons)
+	sort.Strings(reasons)
+	result.Reasons = reasons
+	result.Allowed = len(reasons) == 0
+	return result
+}
+
+// GateVirtualOpen evaluates a batch of day lots whose exposures cancel out, so
+// no Broker order is created and the account net is unchanged. Each lot still
+// carries its own frozen planned loss, so the batch counts fully against the
+// aggregate limit and the day-lane contract limit.
+func GateVirtualOpen(book Book, snapshot AccountSnapshot, requests []OpenRequest) GateResult {
+	result := GateResult{LiveEffect: "none", NewRisk: false}
+	if len(requests) == 0 {
+		result.Reasons = []string{"virtual_open_empty"}
+		return result
+	}
+	limits := requests[0].Limits.normalized()
+	reasons, limit, equityKnown := accountReasons(book, snapshot, requests[0].OpenedAt, limits)
+	projected := book
+	projected.Day = append([]Position(nil), book.Day...)
+	netDelta := map[string]int{}
+	var plannedLoss int64
+	for _, request := range requests {
+		if request.Lane != DayLane {
+			reasons = append(reasons, "virtual_open_requires_day_lane")
+		}
+		if request.Limits != requests[0].Limits || !request.OpenedAt.Equal(requests[0].OpenedAt) {
+			reasons = append(reasons, "virtual_open_batch_inconsistent")
+		}
+		reasons = append(reasons, requestReasons(projected, request, limits)...)
+		netDelta[request.ContractID] += request.Exposure()
+		plannedLoss += request.PlannedLossTWD
+		projected.Day = append(projected.Day, positionFromRequest(request))
+	}
+	for _, delta := range netDelta {
+		if delta != 0 {
+			reasons = append(reasons, "virtual_open_must_net_to_zero")
+			break
+		}
+	}
+	result.AggregateLossLimitTWD = limit
+	result.AggregatePlannedLossTWD = book.PlannedLossTWD() + plannedLoss
+	if equityKnown && result.AggregatePlannedLossTWD > limit {
+		reasons = append(reasons, "aggregate_planned_loss_over_limit")
+	}
+	if len(book.Positions())+len(requests) > limits.MaximumAccountContracts || len(book.Day)+len(requests) > limits.MaximumDayContracts {
+		reasons = append(reasons, "account_contract_limit_exceeded")
+	}
+	result.ExpectedNetAfterByContract = copyNet(book.NetByContract())
+	sort.Strings(reasons)
+	result.Reasons = uniqueStrings(reasons)
 	result.Allowed = len(result.Reasons) == 0
 	return result
 }
 
-func RecordConfirmedOpen(book Book, before AccountSnapshot, request OpenRequest, after AccountSnapshot) (Book, error) {
-	gate := GateNewRisk(book, before, request)
-	if !gate.Allowed {
-		return book, fmt.Errorf("new risk rejected: %v", gate.Reasons)
-	}
-	if after.SnapshotID == "" || after.SnapshotID == before.SnapshotID || after.CapturedAt.Before(before.CapturedAt) || !after.Reconciled || !equalNet(gate.ExpectedNetAfterByContract, after.NetByContract) {
-		return book, errors.New("confirmed open does not reconcile to expected broker position")
-	}
-	position := &Position{
+func positionFromRequest(request OpenRequest) Position {
+	return Position{
 		PositionID: request.PositionID, Lane: request.Lane, StrategyID: request.StrategyID, StrategyVersion: request.StrategyVersion,
 		ContractID: request.ContractID, Side: request.Side, Contracts: request.Contracts,
 		PlannedLossTWD: request.PlannedLossTWD, OpenedAt: request.OpenedAt,
@@ -377,11 +576,45 @@ func RecordConfirmedOpen(book Book, before AccountSnapshot, request OpenRequest,
 		RegimeConfidenceThreshold: request.RegimeConfidenceThreshold,
 		HedgeOfPositionID:         request.HedgeOfPositionID, JointBacktestEvidenceID: request.JointBacktestEvidenceID,
 	}
+}
+
+func (book Book) withPosition(position Position) Book {
 	updated := book
-	if request.Lane == DayLane {
-		updated.Day = position
+	updated.Day = append([]Position(nil), book.Day...)
+	if position.Lane == DayLane {
+		updated.Day = append(updated.Day, position)
 	} else {
-		updated.MultiDay = position
+		copied := position
+		updated.MultiDay = &copied
+	}
+	return updated
+}
+
+func RecordConfirmedOpen(book Book, before AccountSnapshot, request OpenRequest, after AccountSnapshot) (Book, error) {
+	gate := GateNewRisk(book, before, request)
+	if !gate.Allowed {
+		return book, fmt.Errorf("new risk rejected: %v", gate.Reasons)
+	}
+	if after.SnapshotID == "" || after.SnapshotID == before.SnapshotID || after.CapturedAt.Before(before.CapturedAt) || !after.Reconciled || !equalNet(gate.ExpectedNetAfterByContract, after.NetByContract) {
+		return book, errors.New("confirmed open does not reconcile to expected broker position")
+	}
+	updated := book.withPosition(positionFromRequest(request))
+	return updated, updated.Validate()
+}
+
+// RecordVirtualOpen adds offsetting day lots without a Broker order. The
+// account must still reconcile to the unchanged net.
+func RecordVirtualOpen(book Book, account AccountSnapshot, requests []OpenRequest) (Book, error) {
+	gate := GateVirtualOpen(book, account, requests)
+	if !gate.Allowed {
+		return book, fmt.Errorf("virtual open rejected: %v", gate.Reasons)
+	}
+	updated := book
+	for _, request := range requests {
+		updated = updated.withPosition(positionFromRequest(request))
+	}
+	if !equalNet(updated.NetByContract(), account.NetByContract) {
+		return book, errors.New("virtual open changed the expected broker position")
 	}
 	return updated, updated.Validate()
 }
@@ -396,24 +629,15 @@ func oppositeDayHedge(book Book, request OpenRequest) *Position {
 	return nil
 }
 
-func RecordConfirmedClose(book Book, lane Lane, after AccountSnapshot) (Book, error) {
+// RecordConfirmedClose removes one lot after the Broker account reconciles to
+// the remaining ownership. Other lots in either lane are never collateral.
+func RecordConfirmedClose(book Book, positionID string, after AccountSnapshot) (Book, error) {
 	if err := book.Validate(); err != nil {
 		return book, err
 	}
-	updated := book
-	switch lane {
-	case DayLane:
-		if book.Day == nil {
-			return book, errors.New("day lane is already flat")
-		}
-		updated.Day = nil
-	case MultiDayLane:
-		if book.MultiDay == nil {
-			return book, errors.New("multi-day lane is already flat")
-		}
-		updated.MultiDay = nil
-	default:
-		return book, errors.New("lane is invalid")
+	updated, removed := book.without([]string{positionID})
+	if len(removed) != 1 {
+		return book, errors.New("position to close is not held")
 	}
 	if after.SnapshotID == "" || after.CapturedAt.IsZero() || !after.Reconciled || !equalNet(updated.NetByContract(), after.NetByContract) {
 		return book, errors.New("confirmed close does not reconcile to expected broker position")
@@ -421,20 +645,77 @@ func RecordConfirmedClose(book Book, lane Lane, after AccountSnapshot) (Book, er
 	return updated, nil
 }
 
+// RecordVirtualClose removes offsetting day lots without a Broker order. The
+// removed exposures must cancel per contract and the account must reconcile
+// to the remaining ownership.
+func RecordVirtualClose(book Book, positionIDs []string, after AccountSnapshot) (Book, error) {
+	if err := book.Validate(); err != nil {
+		return book, err
+	}
+	if len(positionIDs) == 0 {
+		return book, errors.New("virtual close names no position")
+	}
+	updated, removed := book.without(positionIDs)
+	if len(removed) != len(positionIDs) {
+		return book, errors.New("position to close is not held")
+	}
+	netDelta := map[string]int{}
+	for _, position := range removed {
+		if position.Lane != DayLane {
+			return book, errors.New("virtual close requires day lots")
+		}
+		netDelta[position.ContractID] += position.Exposure()
+	}
+	for _, delta := range netDelta {
+		if delta != 0 {
+			return book, errors.New("virtual close must net to zero")
+		}
+	}
+	if after.SnapshotID == "" || after.CapturedAt.IsZero() || !after.Reconciled || !equalNet(updated.NetByContract(), after.NetByContract) {
+		return book, errors.New("virtual close does not reconcile to expected broker position")
+	}
+	return updated, nil
+}
+
+func (book Book) without(positionIDs []string) (Book, []Position) {
+	wanted := map[string]bool{}
+	for _, id := range positionIDs {
+		wanted[id] = true
+	}
+	updated := Book{}
+	removed := []Position{}
+	for _, position := range book.Day {
+		if wanted[position.PositionID] {
+			removed = append(removed, position)
+			continue
+		}
+		updated.Day = append(updated.Day, position)
+	}
+	if book.MultiDay != nil {
+		if wanted[book.MultiDay.PositionID] {
+			removed = append(removed, *book.MultiDay)
+		} else {
+			copied := *book.MultiDay
+			updated.MultiDay = &copied
+		}
+	}
+	return updated, removed
+}
+
 // AdvanceTradingDay increments the multi-day clock after one complete trading
-// day. It identifies the lane that must exit but does not place an order.
-func AdvanceTradingDay(book Book) (Book, []Lane, error) {
+// day. It identifies the lot that must exit but does not place an order.
+func AdvanceTradingDay(book Book) (Book, []string, error) {
 	if err := book.Validate(); err != nil {
 		return book, nil, err
 	}
 	updated := book
-	exit := []Lane{}
+	exit := []string{}
 	if book.MultiDay != nil {
 		position := *book.MultiDay
 		position.HoldingTradingDays++
 		updated.MultiDay = &position
 		if position.HoldingTradingDays >= position.MaximumHoldingDays {
-			exit = append(exit, MultiDayLane)
+			exit = append(exit, position.PositionID)
 		}
 	}
 	return updated, exit, nil
@@ -463,4 +744,14 @@ func copyNet(source map[string]int) map[string]int {
 		}
 	}
 	return target
+}
+
+func uniqueStrings(values []string) []string {
+	unique := make([]string, 0, len(values))
+	for _, value := range values {
+		if len(unique) == 0 || unique[len(unique)-1] != value {
+			unique = append(unique, value)
+		}
+	}
+	return unique
 }

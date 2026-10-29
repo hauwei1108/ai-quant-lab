@@ -53,21 +53,21 @@ func TestEquitySeriesBasesFloorAndRuns(t *testing.T) {
 		t.Fatalf("series %+v", series)
 	}
 	first := points[0]
-	if first.value != 200000 || first.flags&equityFlatRealized == 0 || first.exposed() || first.at != septemberAt(14, 8, 40).UnixMilli() {
+	if first.value != 320000 || first.flags&equityFlatRealized == 0 || first.exposed() || first.at != septemberAt(14, 8, 40).UnixMilli() {
 		t.Fatalf("first point %+v", first)
 	}
-	if last := points[len(points)-1]; last.value != 200342 || last.flags&equityFlatRealized == 0 || last.at != septemberAt(14, 13, 50).UnixMilli() {
-		t.Fatalf("last point %+v (the floor of 200342.5 is 200342)", last)
+	if last := points[len(points)-1]; last.value != 320342 || last.flags&equityFlatRealized == 0 || last.at != septemberAt(14, 13, 50).UnixMilli() {
+		t.Fatalf("last point %+v (the floor of 320342.5 is 320342)", last)
 	}
 	sawOpenAfter := false
 	for index, point := range points {
-		if point.value == 199840 && point.exposed() && point.at == septemberAt(14, 8, 59).Add(59*time.Second).UnixMilli() {
+		if point.value == 319840 && point.exposed() && point.at == septemberAt(14, 8, 59).Add(59*time.Second).UnixMilli() {
 			sawOpenAfter = true
 		}
 		if index >= 2 && !point.exposed() && !points[index-1].exposed() && !points[index-2].exposed() && point.value == points[index-1].value && point.value == points[index-2].value {
 			t.Fatalf("three unexposed equal points in a row at %d: %+v", index, points)
 		}
-		if point.value == 200343 {
+		if point.value == 320343 {
 			t.Fatalf("a flat point must floor the realized total: %+v", point)
 		}
 		if series.dayName(point) != "2026-09-14" {
@@ -81,7 +81,7 @@ func TestEquitySeriesBasesFloorAndRuns(t *testing.T) {
 	// is the sync snapshot already recorded, so it adds no point.
 	flat := 0
 	for _, point := range points {
-		if point.value == 200000 && !point.exposed() {
+		if point.value == 320000 && !point.exposed() {
 			flat++
 		}
 	}
@@ -131,8 +131,8 @@ func TestEquityGapsDrawdownAndTrailing(t *testing.T) {
 	if summary.ScheduledUnobservedSec == nil || *summary.ScheduledUnobservedSec < 80*60 || *summary.ScheduledUnobservedSec > 83*60 {
 		t.Fatalf("scheduled %v", summary.ScheduledUnobservedSec)
 	}
-	// High water 200500 at 09:00:59, deepest 199700 at 09:02:59.
-	if *summary.HighWaterTWD != 200500 || *summary.MaxDrawdownTWD != 800 || *summary.PeakEquityTWD != 200500 || *summary.TroughEquityTWD != 199700 || *summary.StartEquityTWD != 200000 || *summary.EndEquityTWD != 199800 {
+	// High water 320500 at 09:00:59, deepest 319700 at 09:02:59.
+	if *summary.HighWaterTWD != 320500 || *summary.MaxDrawdownTWD != 800 || *summary.PeakEquityTWD != 320500 || *summary.TroughEquityTWD != 319700 || *summary.StartEquityTWD != 320000 || *summary.EndEquityTWD != 319800 {
 		t.Fatalf("drawdown summary %+v", summary)
 	}
 	gaps := 0
@@ -155,9 +155,9 @@ func TestEquityGapsDrawdownAndTrailing(t *testing.T) {
 		t.Fatalf("gaps %d downsampling %+v", gaps, all.Downsampling)
 	}
 	// The 09-15 window starts at 15:00 on 09-14: since-start drawdown keeps
-	// the 200500 high water, the window's own restarts at 199900.
+	// the 320500 high water, the window's own restarts at 319900.
 	window := equityOf(t, reader, PortfolioEquityRequest{Range: HistoryRangeCustom, From: "2026-09-15", To: "2026-09-15", MaxPoints: 500})
-	if window.Summary.ObservationCount != 2 || *window.Summary.MaxDrawdownTWD != 700 || *window.Summary.WindowMaxDrawdownTWD != 100 || *window.Summary.StartEquityTWD != 199900 {
+	if window.Summary.ObservationCount != 2 || *window.Summary.MaxDrawdownTWD != 700 || *window.Summary.WindowMaxDrawdownTWD != 100 || *window.Summary.StartEquityTWD != 319900 {
 		t.Fatalf("window summary %+v", window.Summary)
 	}
 	for _, point := range window.Points {
@@ -202,7 +202,7 @@ func TestEquityPendingExposureAndFlatEnd(t *testing.T) {
 	flat.w.close("2026-09-14", lot, 23050, septemberAt(14, 9, 2))
 	flat.w.completed("2026-09-14", septemberAt(14, 13, 46))
 	done := equityOf(t, flat.reader(septemberAt(14, 14, 50), ModePaper), PortfolioEquityRequest{Range: HistoryRangeToday})
-	if done.DataStatus != APIDataComplete || done.Summary.EndStatus != equityEndCurrent || done.Summary.MissedGapCount != 0 || *done.Summary.EndEquityTWD != 200340 || done.Summary.MaxDrawdownStatus != drawdownObservedComplete {
+	if done.DataStatus != APIDataComplete || done.Summary.EndStatus != equityEndCurrent || done.Summary.MissedGapCount != 0 || *done.Summary.EndEquityTWD != 320340 || done.Summary.MaxDrawdownStatus != drawdownObservedComplete {
 		t.Fatalf("flat end: %s %+v %v", done.DataStatus, done.Summary, done.UnknownFields)
 	}
 }
@@ -253,7 +253,7 @@ func TestEquityBudgetStopsCollection(t *testing.T) {
 	builder := newEquityBuilder(nil)
 	at := septemberAt(14, 9, 0)
 	for index := 0; builder.series.exceeded == ""; index++ {
-		builder.add(at.Add(time.Duration(index)*time.Second), int64(200000+index%7), "2026-09-14", equityExposed)
+		builder.add(at.Add(time.Duration(index)*time.Second), int64(320000+index%7), "2026-09-14", equityExposed)
 		if index > equityBudget {
 			t.Fatal("the budget never stopped the series")
 		}
@@ -262,7 +262,7 @@ func TestEquityBudgetStopsCollection(t *testing.T) {
 	if series.exceeded != equityCapacityExceeded || series.count() != 0 {
 		t.Fatalf("exceeded series %d points", series.count())
 	}
-	builder.add(at, 200000, "2026-09-14", 0)
+	builder.add(at, 320000, "2026-09-14", 0)
 	if again := builder.publish(); again.count() != 0 {
 		t.Fatal("a stopped series must not collect again")
 	}
@@ -388,7 +388,7 @@ func syntheticTrace(t *testing.T, rng *rand.Rand, days, perDay int, holdShare fl
 	}
 	calendars := loadCalendarSet(root)
 	builder := newEquityBuilder(nil)
-	value := int64(200000)
+	value := int64(320000)
 	day, _ := parseHistoryDate("2026-01-05")
 	for count := 0; count < days; {
 		open, err := calendars.isTradingDay(day)
@@ -461,13 +461,13 @@ func TestEquityDrawdownProperties(t *testing.T) {
 	// A high water before the window still counts since the ledger start.
 	builder := newEquityBuilder(nil)
 	at := septemberAt(16, 9, 0)
-	for index, value := range []int64{200300, 200100, 200200} {
+	for index, value := range []int64{320300, 320100, 320200} {
 		builder.add(at.Add(time.Duration(index)*time.Minute), value, "2026-09-16", equityExposed)
 	}
 	series := builder.publish()
 	points := sortedEquityPoints(&series)
-	trace := equityTrace(evidenceSnapshot{calendars: &calendarSet{}}, &series, points, 201000, true, equityWindow{lastClose: at.Add(2 * time.Minute)}, false, false, true)
-	if *trace.summary.MaxDrawdownTWD != 900 || *trace.summary.WindowMaxDrawdownTWD != 200 || *trace.summary.HighWaterTWD != 201000 {
+	trace := equityTrace(evidenceSnapshot{calendars: &calendarSet{}}, &series, points, 321000, true, equityWindow{lastClose: at.Add(2 * time.Minute)}, false, false, true)
+	if *trace.summary.MaxDrawdownTWD != 900 || *trace.summary.WindowMaxDrawdownTWD != 200 || *trace.summary.HighWaterTWD != 321000 {
 		t.Fatalf("pre-window high water %+v", trace.summary)
 	}
 }
@@ -626,18 +626,18 @@ func TestEquityDownsamplingKeepsWindowDrawdown(t *testing.T) {
 		default:
 			values[index] = 2900
 		}
-		builder.add(start.Add(time.Duration(index)*time.Second), 200000+values[index], "2026-09-14", equityExposed)
+		builder.add(start.Add(time.Duration(index)*time.Second), 320000+values[index], "2026-09-14", equityExposed)
 	}
 	series := builder.publish()
 	points := sortedEquityPoints(&series)
-	trace := equityTrace(evidenceSnapshot{calendars: &calendarSet{}}, &series, points, 205000, true, equityWindow{lastClose: start.Add(1000 * time.Second)}, false, false, true)
+	trace := equityTrace(evidenceSnapshot{calendars: &calendarSet{}}, &series, points, 325000, true, equityWindow{lastClose: start.Add(1000 * time.Second)}, false, false, true)
 	if *trace.summary.WindowMaxDrawdownTWD != 1500 {
 		t.Fatalf("window drawdown %+v", trace.summary)
 	}
 	kept, info := downsampleEquity(trace.points, trace.reserved, trace.anchors, minEquityPoints)
 	found := false
 	for _, point := range kept {
-		found = found || *point.EquityTWD == 201500
+		found = found || *point.EquityTWD == 321500
 	}
 	if !found || info.Method != downsampleM4 {
 		t.Fatalf("the window's deepest drawdown was dropped (%+v)", info)
@@ -690,7 +690,7 @@ func TestEquityEndAfterNowIsUnknown(t *testing.T) {
 	if summary.EndStatus != equityEndUnknown || summary.CurrentDrawdownTWD != nil || summary.ChangeTWD != nil || summary.ReturnPct != nil || !contains(ahead.UnknownFields, "equity.end_after_now") || ahead.DataStatus != APIDataPartial {
 		t.Fatalf("an end after now: %s %+v %v", ahead.DataStatus, summary, ahead.UnknownFields)
 	}
-	if summary.EndEquityTWD == nil || *summary.EndEquityTWD != 200060 || summary.EndAt == nil || !summary.EndAt.Equal(lastAt) {
+	if summary.EndEquityTWD == nil || *summary.EndEquityTWD != 320060 || summary.EndAt == nil || !summary.EndAt.Equal(lastAt) {
 		t.Fatalf("the end point is not the recorded one: %v at %v", summary.EndEquityTWD, summary.EndAt)
 	}
 	if account := positionsOf(t, reader).Account; account.UnrealizedStatus != string(markUnknown) || valueOrEmpty(account.UnrealizedReason) != string(markReasonAfterNow) {

@@ -30,7 +30,7 @@ func TestPortfolioSessionReaderSharesRuntimeResultWithoutChangingState(t *testin
 	if err = store.InitializePortfolioRehearsalRelease(ctx, opsruntime.PortfolioRehearsalReleaseInput{ReleaseID: release, ContextPath: "workspace/context/test.json", ContextSHA256: sha, At: start}); err != nil {
 		t.Fatal(err)
 	}
-	decision := agentpaper.Decision{SchemaVersion: 2, TradingDate: "2026-10-13", CycleID: "agent-paper-20261013", Phase: agentpaper.PhasePremarket, IssuedAt: start, ExpiresAt: start.Add(20 * time.Minute), Action: agentpaper.ActionCash, Simulation: true, LiveEffect: "none", Binding: agentpaper.InputBinding{OperationalReleaseID: release}}
+	decision := agentpaper.Decision{SchemaVersion: 3, TradingDate: "2026-10-13", CycleID: "agent-paper-20261013", Phase: agentpaper.PhasePremarket, IssuedAt: start, ExpiresAt: start.Add(20 * time.Minute), Action: agentpaper.ActionCash, Simulation: true, LiveEffect: "none", Binding: agentpaper.InputBinding{OperationalReleaseID: release}}
 	input := agentpaper.InputSnapshot{SchemaVersion: 3, TradingDate: decision.TradingDate, Phase: decision.Phase, OperationalReleaseID: release}
 	decisionRaw, _ := json.Marshal(decision)
 	inputRaw, _ := json.Marshal(input)

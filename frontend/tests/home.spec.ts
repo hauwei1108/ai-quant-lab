@@ -412,7 +412,7 @@ test("today's 目前部位 lists the model ledger's lots under the model account
   await expect(rows.first().locator('td[data-label="停損（點）"]')).toHaveText("44,476");
   await expect(rows.first().locator('td[data-label="持有"]')).toHaveText("2/5 日");
   const account = panel.getByTestId("position-account");
-  await expect(account).toContainText("模型權益 215,290 TWD（帳戶快照");
+  await expect(account).toContainText("模型權益 335,290 TWD（帳戶快照");
   await expect(account).toContainText("自帳本開始已實現（淨） +11,610 TWD");
   await expect(account).toContainText("未實現合計 +3,680 TWD");
   // The account line sits above the table.

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperrisk"
 )
 
@@ -53,31 +54,39 @@ func (r *PortfolioRuntime) CloseAll(ctx context.Context, input PortfolioManualCl
 	if ledger.Pending != nil {
 		return runtimeResult("recovery_required", ledger, false), ErrBrokerStateUnknown
 	}
-	for _, lane := range []multidaypaper.Lane{multidaypaper.DayLane, multidaypaper.MultiDayLane} {
-		held := lanePosition(ledger.State.Book(), lane)
-		if held == nil {
-			continue
+	closes := map[string]PortfolioLaneClose{}
+	for _, position := range ledger.State.Positions {
+		if !input.OwnsTask(position.OwnerTaskID) {
+			return runtimeResult("recovery_required", ledger, false), ErrInvalidRequest
 		}
-		for _, position := range ledger.State.Positions {
-			if position.Risk.Lane == lane && !input.OwnsTask(position.OwnerTaskID) {
-				return runtimeResult("recovery_required", ledger, false), ErrInvalidRequest
-			}
-		}
-		close, buildErr := manualLaneClose(input, *held)
+		close, buildErr := manualLaneClose(input, position.Risk)
 		if buildErr != nil {
 			return runtimeResult("close_required", ledger, false), buildErr
 		}
-		executed, executeErr := r.caller.Execute(ctx, close.ClientOrderID, "safety_flatten", close.Risk)
-		if executeErr != nil {
+		closes[position.Risk.PositionID] = close
+	}
+	for attempts := 0; len(ledger.State.Book().Positions()) > 0; attempts++ {
+		book := ledger.State.Book()
+		var retireErr error
+		var updated opsruntime.PortfolioLedger
+		if attempts > 2*multidaypaper.MaximumDayPositions+2 {
+			return runtimeResult("close_pending", ledger, false), ErrBrokerStateUnknown
+		}
+		if len(book.Day) > 0 {
+			updated, retireErr = r.retireOneDayStep(ctx, ledger, closes, nil, "safety_flatten")
+		} else {
+			updated, retireErr = r.retireOneDayOrMultiDay(ctx, ledger, closes, *book.MultiDay, "safety_flatten")
+		}
+		if retireErr != nil {
 			// Preserve the last known exposure on a failed Broker observation;
-			// a zero-value error payload is not evidence that either lane is flat.
+			// a zero-value error payload is not evidence that a lot is flat.
 			if latest, exists, readErr := r.caller.config.Store.PortfolioLedger(ctx); readErr == nil && exists {
 				ledger = latest
 			}
-			return runtimeResult("recovery_required", ledger, false), executeErr
+			return runtimeResult("recovery_required", ledger, false), retireErr
 		}
-		ledger = executed.Ledger
-		if executed.State != "filled" || ledger.Pending != nil || lanePosition(ledger.State.Book(), lane) != nil {
+		ledger = updated
+		if ledger.Pending != nil {
 			return runtimeResult("close_pending", ledger, false), ErrBrokerStateUnknown
 		}
 	}
@@ -86,7 +95,7 @@ func (r *PortfolioRuntime) CloseAll(ctx context.Context, input PortfolioManualCl
 		return runtimeResult("recovery_required", ledger, false), err
 	}
 	ledger = updated
-	if ledger.Pending != nil || ledger.State.Book().Day != nil || ledger.State.Book().MultiDay != nil {
+	if ledger.Pending != nil || len(ledger.State.Book().Positions()) > 0 {
 		return runtimeResult("close_pending", ledger, false), ErrBrokerStateUnknown
 	}
 	return runtimeResult("portfolio_flat", ledger, false), nil
@@ -98,7 +107,7 @@ func manualLaneClose(input PortfolioManualClose, held multidaypaper.Position) (P
 		return close, err
 	}
 	order := close.Risk.Risk.Order
-	if close.ClientOrderID == "" || close.Risk.CloseLane != held.Lane || order.PositionEffect != paperrisk.PositionEffectClose || order.Quantity != 1 || order.ContractID != held.ContractID {
+	if close.ClientOrderID == "" || close.Risk.ClosePositionID != held.PositionID || order.PositionEffect != paperrisk.PositionEffectClose || order.Quantity != 1 || order.ContractID != held.ContractID {
 		return close, ErrInvalidRequest
 	}
 	return close, nil

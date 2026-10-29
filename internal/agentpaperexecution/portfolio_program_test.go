@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,13 +46,25 @@ func TestActivePortfolioProgramBindsOnlyExactActiveStrategyContexts(t *testing.T
 	programPath := filepath.Join(root, "workspace", "automation", "runtime-control", "contexts", "tmf-portfolio-program.json")
 	now := time.Date(2026, 9, 23, 8, 47, 0, 0, taipei())
 	image := "sha256:" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	decisionPath := filepath.Join(root, "workspace", "decisions", "limits.md")
+	if err := os.MkdirAll(filepath.Dir(decisionPath), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	decisionRaw := []byte("Owner contract-cap Decision fixture\n")
+	if err := os.WriteFile(decisionPath, decisionRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	writePortfolioJSON(t, programPath, PortfolioProgramContext{
-		SchemaVersion: 1, ContextID: "tmf-portfolio-program", Version: "1.0.0", TaskID: "tmf-portfolio-paper", Mode: "paper", Status: "active", Product: "TMF", OperationalReleaseID: "portfolio-paper-release",
+		MaximumDayContracts: 4, MaximumAccountContracts: 5, MaximumTotalPlannedLossTWD: 16000, LimitsDecision: PortfolioEvidenceRef{Path: "workspace/decisions/limits.md", SHA256: digestPortfolioBytes(decisionRaw)},
+		SchemaVersion: 1, ContextID: "tmf-portfolio-program", Version: "1.1.0", TaskID: "tmf-portfolio-paper", Mode: "paper", Status: "active", Product: "TMF", OperationalReleaseID: "portfolio-paper-release",
 		ExactImageDigest: image, NotBefore: now.Add(-time.Hour), ExpiresAt: now.AddDate(1, 0, 0), StrategyContexts: []PortfolioEvidenceRef{{Path: "workspace/automation/runtime-control/contexts/tmf-program-test.json", SHA256: digestPortfolioBytes(strategyRaw)}}, Simulation: true, BrokerOrders: true, AutomationInitialState: "ACTIVE", LiveEffect: "none",
 	})
 	program, err := LoadActivePortfolioProgramContext(programPath, root, image, now)
-	if err != nil || !program.OwnsTask(strategy.TaskID) {
+	if err != nil || !program.OwnsTask(strategy.TaskID) || program.Limits() != (multidaypaper.PortfolioLimits{MaximumDayContracts: 4, MaximumAccountContracts: 5, MaximumPlannedLossTWD: 16000}) {
 		t.Fatalf("program=%+v err=%v", program, err)
+	}
+	if slot, ok := program.Slot(strategy.StrategyID, strategy.StrategyVersion); !ok || slot != 1 {
+		t.Fatalf("slot=%d ok=%v", slot, ok)
 	}
 	loaded, ok := program.Strategy(strategy.StrategyID, strategy.StrategyVersion)
 	if !ok || loaded.StrategyID != strategy.StrategyID {
@@ -83,6 +96,11 @@ func TestActivePortfolioProgramBindsOnlyExactActiveStrategyContexts(t *testing.T
 		"live_effect":    func(c *PortfolioProgramContext) { c.LiveEffect = "orders" },
 		"strategy_hash":  func(c *PortfolioProgramContext) { c.StrategyContexts[0].SHA256 = "bad" },
 		"invalid_lease":  func(c *PortfolioProgramContext) { c.ExpiresAt = c.NotBefore },
+		"old_version":    func(c *PortfolioProgramContext) { c.Version = "1.0.0" },
+		"no_limits":      func(c *PortfolioProgramContext) { c.MaximumDayContracts = 0 },
+		"account_cap":    func(c *PortfolioProgramContext) { c.MaximumAccountContracts = c.MaximumDayContracts + 2 },
+		"decision_hash":  func(c *PortfolioProgramContext) { c.LimitsDecision.SHA256 = strings.Repeat("0", 64) },
+		"decision_path":  func(c *PortfolioProgramContext) { c.LimitsDecision.Path = "rules/limits.md" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			var invalid PortfolioProgramContext

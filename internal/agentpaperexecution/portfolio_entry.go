@@ -2,6 +2,7 @@ package agentpaperexecution
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
@@ -12,6 +13,18 @@ type PortfolioEntryObservation struct {
 	PricePoints   float64
 	DeliveryMonth string
 	ObservedAt    time.Time
+}
+
+// SHA256 binds a virtual opening to this exact observation: every offset pair
+// opened from it records the same digest as its fill evidence.
+func (o PortfolioEntryObservation) SHA256() string {
+	raw, _ := json.Marshal(struct {
+		Contract      string    `json:"contract"`
+		DeliveryMonth string    `json:"delivery_month"`
+		PricePoints   float64   `json:"price_points"`
+		ObservedAt    time.Time `json:"observed_at"`
+	}{"TMFR1", o.DeliveryMonth, o.PricePoints, o.ObservedAt.UTC()})
+	return digestPortfolioBytes(raw)
 }
 
 type portfolioQuoteBroker interface {

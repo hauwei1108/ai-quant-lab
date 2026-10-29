@@ -208,7 +208,7 @@ func TestRepairRecoveryRejectsChangedIdentityGateScopeAndLiveGeneration(t *testi
 				recoveryMap(p.ledger["pending_order_intent"])["client_order_id"] = "foreign"
 				p.appendLedger()
 			case "identity_changed":
-				request = p.request(recoveryObject{"mode": "recover-repair", "client_order_id": "agent-paper-20260930-day-entry"})
+				request = p.request(recoveryObject{"mode": "recover-repair", "client_order_id": "agent-paper-20260930-day-entry-1"})
 			case "admission_unknown":
 				p.admitted = false
 			}

@@ -158,8 +158,10 @@ func LoadPortfolioSignal(path string, context PortfolioRuntimeContext, now time.
 	return value, nil
 }
 
-func (c PortfolioRuntimeContext) OpenRequest(signal PortfolioSignal, entryPricePoints float64) (paperrisk.TMFPortfolioRequest, error) {
-	if c.validate(c.Status == "rehearsal") != nil || c.sha256 == "" || signal.sha256 == "" || signal.StrategyID != c.StrategyID || signal.StrategyVersion != c.StrategyVersion || math.IsNaN(entryPricePoints) || math.IsInf(entryPricePoints, 0) || entryPricePoints <= 0 {
+// OpenRequest builds one strategy's entry. limits are the active Context's
+// account limits; the zero value keeps the historical single day lot.
+func (c PortfolioRuntimeContext) OpenRequest(signal PortfolioSignal, entryPricePoints float64, limits multidaypaper.PortfolioLimits) (paperrisk.TMFPortfolioRequest, error) {
+	if limits.Validate() != nil || c.validate(c.Status == "rehearsal") != nil || c.sha256 == "" || signal.sha256 == "" || signal.StrategyID != c.StrategyID || signal.StrategyVersion != c.StrategyVersion || math.IsNaN(entryPricePoints) || math.IsInf(entryPricePoints, 0) || entryPricePoints <= 0 {
 		return paperrisk.TMFPortfolioRequest{}, ErrInvalidRequest
 	}
 	evidence, err := paperrisk.NewEvidenceIdentity("portfolio_signal", filepath.ToSlash(signal.path), signal.sha256)
@@ -186,15 +188,16 @@ func (c PortfolioRuntimeContext) OpenRequest(signal PortfolioSignal, entryPriceP
 		WeekendHoldingDeclared: c.WeekendHolding, WeekendStressPassed: c.WeekendHolding, WeekendStressLossTWD: c.WeekendStressLossTWD, WeekendStressEvidenceID: c.WeekendEvidenceID,
 		RollDeclared: c.RollAllowed, RollMaximumCostTWD: c.RollMaximumCostTWD, RollEvidenceID: c.RollEvidenceID,
 		EntryRegime: signal.Regime, HeldRegimes: append([]string(nil), c.HeldRegimes...), RegimePolicy: c.RegimePolicy, RegimeConfidenceThreshold: c.RegimeThreshold,
+		Limits: limits,
 	}
-	return paperrisk.TMFPortfolioRequest{Risk: risk, Opening: opening}, nil
+	return paperrisk.TMFPortfolioRequest{Risk: risk, Opening: opening, Limits: limits}, nil
 }
 
 // CloseRequest binds a risk-reducing order to the exact active strategy
 // Context that owns the confirmed ledger lot. It cannot manufacture or close
 // another strategy's exposure.
-func (c PortfolioRuntimeContext) CloseRequest(held multidaypaper.Position, session multidaypaper.Session) (paperrisk.TMFPortfolioRequest, error) {
-	if c.validate(false) != nil || c.sha256 == "" || held.StrategyID != c.StrategyID || held.StrategyVersion != c.StrategyVersion || held.PlannedLossTWD != c.PlannedLossTWD || held.Contracts != 1 || held.Lane != c.Lane || held.ContractID == "" || session != multidaypaper.DaySession && session != multidaypaper.NightSession {
+func (c PortfolioRuntimeContext) CloseRequest(held multidaypaper.Position, session multidaypaper.Session, limits multidaypaper.PortfolioLimits) (paperrisk.TMFPortfolioRequest, error) {
+	if limits.Validate() != nil || c.validate(false) != nil || c.sha256 == "" || held.StrategyID != c.StrategyID || held.StrategyVersion != c.StrategyVersion || held.PlannedLossTWD != c.PlannedLossTWD || held.Contracts != 1 || held.Lane != c.Lane || held.ContractID == "" || session != multidaypaper.DaySession && session != multidaypaper.NightSession {
 		return paperrisk.TMFPortfolioRequest{}, ErrInvalidRequest
 	}
 	evidence, err := paperrisk.NewEvidenceIdentity("portfolio_runtime_context", filepath.ToSlash(c.path), c.sha256)
@@ -213,7 +216,8 @@ func (c PortfolioRuntimeContext) CloseRequest(held multidaypaper.Position, sessi
 			Context: identity, Proposal: identity, Evidence: evidence, MaximumPlannedLossTWD: float64(c.PlannedLossTWD),
 			Order: paperrisk.TMFOrder{ContractID: held.ContractID, Session: paperrisk.TMFTradingSession(session), Quantity: 1, Side: side, PositionEffect: paperrisk.PositionEffectClose, PointValueTWD: 10, CostsTWD: c.RoundTripCostsTWD, EstimatedMarginTWD: 31_800},
 		},
-		CloseLane: held.Lane,
+		Limits:          limits,
+		ClosePositionID: held.PositionID,
 	}, nil
 }
 

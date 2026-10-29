@@ -329,7 +329,7 @@ func TestHostSafetyServiceAlertAndNextDayJoined(t *testing.T) {
 					t.Fatal("duplicate notification delivered")
 				}
 				f.assertDashboardFault(t, "close-day", false)
-				if f.submissions() != 1 || f.ledger(t).State.Book().Day == nil {
+				if f.submissions() != 1 || len(f.ledger(t).State.Book().Day) == 0 {
 					t.Fatal("failure lost exposure")
 				}
 				return
@@ -357,7 +357,7 @@ func TestHostSafetyServiceAlertAndNextDayJoined(t *testing.T) {
 					log, _ := exec.Command("journalctl", "-u", primary, "-n", "30", "--no-pager").CombinedOutput()
 					t.Fatalf("next-day Go tick failed %s", log)
 				}
-				if f.submissions() != 2 || f.ledger(t).State.Book().Day != nil {
+				if f.submissions() != 2 || len(f.ledger(t).State.Book().Day) > 0 {
 					t.Fatal("missing decision invented next-day exposure")
 				}
 				setClock("2026-10-14", 13, 45)

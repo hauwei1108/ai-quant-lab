@@ -70,7 +70,7 @@ func TestBrokerRecoveryRequiresMatchingExternalCancellationAndOrderIdentity(t *t
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cycle := "agent-paper-20261013"
-			p := &recoveryProofTool{id: cycle + "-day-exit", cycle: cycle, owner: "program", status: "cancelled", reconcile: "cancelled", statusVerified: true, statusSHA: strings.Repeat("a", 64), reconcileSHA: strings.Repeat("a", 64), metadataSHA: strings.Repeat("a", 64), order: map[string]any{"product": "TMF", "contract": "TMFR1", "action": "Sell", "position_effect": "Close", "quantity": 1, "price_type": "MKT", "price": 0, "time_in_force": "IOC"}}
+			p := &recoveryProofTool{id: cycle + "-day-exit-1", cycle: cycle, owner: "program", status: "cancelled", reconcile: "cancelled", statusVerified: true, statusSHA: strings.Repeat("a", 64), reconcileSHA: strings.Repeat("a", 64), metadataSHA: strings.Repeat("a", 64), order: map[string]any{"product": "TMF", "contract": "TMFR1", "action": "Sell", "position_effect": "Close", "quantity": 1, "price_type": "MKT", "price": 0, "time_in_force": "IOC"}}
 			test.mutate(p)
 			root := t.TempDir()
 			b, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), CycleID: cycle, TaskID: "program", HostTool: p})

@@ -70,7 +70,12 @@ func portfolioRiskRejectedEntry(t *testing.T) {
 	// decides whether new exposure is allowed. Risk itself is never stubbed.
 	f.update(map[string]any{"realized": -12000})
 	result := riskCLIResult(t, f, "open-daily")
-	if result["status"] != "rejected" || result["risk_allowed"] != false || result["risk_reason_code"] != "daily_new_risk_blocked" || result["risk_state"] != "new_risk_blocked" || result["broker_order_created"] != false || result["transaction_authority"] != false || result["pending_order"] != false || f.submissions() != 0 {
+	legs, _ := result["legs"].([]any)
+	var leg map[string]any
+	if len(legs) == 1 {
+		leg, _ = legs[0].(map[string]any)
+	}
+	if result["status"] != "rejected" || leg["state"] != "rejected" || leg["risk_reason_code"] != "daily_new_risk_blocked" || leg["risk_state"] != "new_risk_blocked" || result["broker_order_created"] != false || result["transaction_authority"] != false || result["pending_order"] != false || f.submissions() != 0 {
 		t.Fatalf("Risk rejection lost its exact terminal: %+v", result)
 	}
 	events, err := operationlog.Timeline(context.Background(), filepath.Join(f.root, "operation-log.sqlite3"), "paper", f.config.TradingDate)
@@ -103,7 +108,14 @@ func portfolioRiskRejectedDuplicate(t *testing.T) {
 	f.acceptEntry(t, agentpaperexecution.Buy)
 	riskCLIResult(t, f, "open-daily")
 	second := riskCLIResult(t, f, "open-daily")
-	if second["status"] != "rejected" || second["risk_reason_code"] != "portfolio_lane_already_occupied" || f.submissions() != 1 {
+	// The strategy already holds its lot: the repeat reports that lot and
+	// never submits a second entry.
+	legs, _ := second["legs"].([]any)
+	var leg map[string]any
+	if len(legs) == 1 {
+		leg, _ = legs[0].(map[string]any)
+	}
+	if second["status"] != "opened" || leg["state"] != "held" || second["broker_order_created"] != false || f.submissions() != 1 {
 		t.Fatal("duplicate open bypassed existing Risk", second)
 	}
 	f.finish(t)

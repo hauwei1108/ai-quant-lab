@@ -86,16 +86,16 @@ func writeRegimeArtifact(root, tradingDate string, regime *papercontract.MarketR
 }
 
 // ErrIntentEvaluationUnavailable means one allowed strategy's frozen signal
-// could not be calculated. While the account trades the net of the intents as
-// one contract, a missing strategy could turn an offset day into exposure, so
-// the whole day fails closed to cash instead of trading the remainder.
+// could not be calculated. Every strategy now trades its own lot, so only that
+// strategy stays flat for the day; the others keep their own intents.
 var ErrIntentEvaluationUnavailable = errors.New("strategy intent evaluation unavailable")
 
 // ComputeStrategyIntents evaluates every roster candidate the snapshot allows
 // against the deterministic regime. Each candidate yields exactly one intent:
 // an ineligible or excluded one is flat with its reason, and only a
 // Paper-eligible long or short signal with a positive protective stop carries
-// one contract. A failed calculation returns ErrIntentEvaluationUnavailable.
+// one contract. A strategy whose calculation fails is flat with reason
+// evaluation_unavailable.
 // The order is the roster order, which is also the order the representative
 // is chosen in.
 func ComputeStrategyIntents(ctx context.Context, in StrategyIntentInputs) ([]agentpaper.StrategyIntent, error) {
@@ -120,7 +120,9 @@ func ComputeStrategyIntents(ctx context.Context, in StrategyIntentInputs) ([]age
 			intent.Reason = "evaluation_unavailable"
 		default:
 			intent, err = evaluateIntent(ctx, in, candidate, regimePath)
-			if err != nil {
+			if errors.Is(err, ErrIntentEvaluationUnavailable) {
+				intent = agentpaper.StrategyIntent{Strategy: candidate.Strategy, Side: "flat", Reason: "evaluation_unavailable"}
+			} else if err != nil {
 				return nil, err
 			}
 		}
@@ -169,14 +171,14 @@ func firstReason(values ...string) string {
 	return ""
 }
 
-// IntentProposal derives the one-contract bridge proposal from the intents:
-// the net side's first strategy is selected so the existing Decision receiver
-// recalculates its frozen signal, and a zero net target is cash. Execution of
-// every intent at its own contract follows in the next release.
+// IntentProposal records every strategy's own intent. A day with any long or
+// short intent is a select whose representative is the first strategy on the
+// net side, or the first non-flat strategy when the intents offset exactly;
+// the Decision receiver then recalculates every non-flat intent as its own leg.
+// A day with only flat intents is cash.
 func IntentProposal(snapshot agentpaper.InputSnapshot, inputSHA string, regime *papercontract.MarketRegime, intents []agentpaper.StrategyIntent) agentpaper.DailyProposal {
 	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: snapshot.TradingDate, Phase: agentpaper.PhasePremarket, Action: "cash", Intents: intents, NetTarget: agentpaper.NetIntentTarget(intents), InputSHA256: inputSHA}
 	longs, shorts := 0, 0
-	var representative *agentpaper.StrategyIntent
 	for index := range intents {
 		switch intents[index].Side {
 		case "long":
@@ -184,17 +186,15 @@ func IntentProposal(snapshot agentpaper.InputSnapshot, inputSHA string, regime *
 		case "short":
 			shorts++
 		}
-		if representative == nil && (proposal.NetTarget > 0 && intents[index].Side == "long" || proposal.NetTarget < 0 && intents[index].Side == "short") {
-			representative = &intents[index]
-		}
 	}
 	summary := intentSummary(longs, shorts, len(intents))
-	if representative == nil {
-		proposal.Rationale = "Independent strategies produced no net exposure; remain cash. " + summary
+	representative, ok := agentpaper.RepresentativeIntent(intents)
+	if !ok {
+		proposal.Rationale = "Every strategy is flat today; remain cash. " + summary
 		return proposal
 	}
 	proposal.Action, proposal.StrategyID, proposal.StrategyVersion, proposal.Regime = "select", representative.Strategy.ID, representative.Strategy.Version, regime
-	proposal.Rationale = "Independent strategies net " + representative.Side + "; " + representative.Strategy.ID + "@" + representative.Strategy.Version + " carries the single bounded contract. " + summary
+	proposal.Rationale = "Each strategy trades its own lot; the account holds only their net of " + strconv.Itoa(proposal.NetTarget) + ". " + summary
 	return proposal
 }
 

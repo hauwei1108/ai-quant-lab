@@ -12,7 +12,7 @@ import (
 func TestMarkClassify(t *testing.T) {
 	set, _ := repositoryCalendars(t)
 	snapshot := func(at time.Time) *multidaypaper.AccountSnapshot {
-		return &multidaypaper.AccountSnapshot{SnapshotID: "mark", CapturedAt: at, VerifiedEquityTWD: 200_100, EquityVerified: true, Reconciled: true}
+		return &multidaypaper.AccountSnapshot{SnapshotID: "mark", CapturedAt: at, VerifiedEquityTWD: 320_100, EquityVerified: true, Reconciled: true}
 	}
 	at := func(day, hour, minute int) time.Time { return time.Date(2026, 9, day, hour, minute, 0, 0, taipei) }
 	cases := map[string]struct {

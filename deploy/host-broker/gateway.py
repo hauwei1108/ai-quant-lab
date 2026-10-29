@@ -73,7 +73,7 @@ AGENT_PAPER_VALIDATION_CONTEXT = (
     "/opt/aiql/workspace/automation/agent-paper-candidate-validation-context.yaml"
 )
 AGENT_PAPER_ORDER_ID = re.compile(
-    r"^(agent-paper-[0-9]{8}|agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24})-(entry|exit|recovery-exit|day-entry|day-exit|multi-day-entry|multi-day-exit)$"
+    r"^(agent-paper-[0-9]{8}|agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24})-(entry|exit|recovery-exit|day-entry-[1-7]|day-exit-[1-7]|recovery-exit-[1-7]|multi-day-entry|multi-day-exit)$"
 )
 
 

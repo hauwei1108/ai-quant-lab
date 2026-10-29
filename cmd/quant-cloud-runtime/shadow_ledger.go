@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 	"github.com/hauwei1108/ai-quant-lab/internal/strategypapereval"
@@ -68,9 +69,12 @@ func recordStrategyShadowLedger(ctx context.Context, store *opsruntime.Store, ro
 	if err != nil {
 		inputs.RegimeFound = false
 	}
-	for _, subject := range review.Subjects {
-		if subject.Session == "day" && subject.ExchangeTradingDate == priorDay {
-			inputs.ActualNetPNLTWD = subject.RealizedNetPNLTWD
+	inputs.ActualByStrategy = map[string]float64{}
+	if ledger, ledgerFound, ledgerErr := store.PortfolioLedger(ctx); ledgerErr == nil && ledgerFound {
+		for _, closed := range ledger.State.ClosedLots {
+			if closed.Lane == multidaypaper.DayLane && closed.OpenedAt.In(portfolioTaipei()).Format(time.DateOnly) == priorDay {
+				inputs.ActualByStrategy[closed.StrategyID+"@"+closed.StrategyVersion] += closed.NetPNLTWD
+			}
 		}
 	}
 	inputs.SessionEvidencePath = shadowSessionEvidencePath(root, priorDay, decision.Binding.OperationalReleaseID)

@@ -91,8 +91,8 @@ func TestRehearsalAdapterOwnsPrivateContextsAndCannotSubmit(t *testing.T) {
 		t.Fatalf("rehearsal submit err=%v", err)
 	}
 	rehearsalObservation := filepath.Join(workspace, "data", "market", "realtime", rehearsalCycle+"-opening-observation.json")
-	rehearsalAuthorization := filepath.Join(workspace, "execution", "authorizations", rehearsalCycle+"-day-entry.json")
-	activeAuthorization := filepath.Join(workspace, "execution", "authorizations", "agent-paper-20260923-day-entry.json")
+	rehearsalAuthorization := filepath.Join(workspace, "execution", "authorizations", rehearsalCycle+"-day-entry-1.json")
+	activeAuthorization := filepath.Join(workspace, "execution", "authorizations", "agent-paper-20260923-day-entry-1.json")
 	if err = os.MkdirAll(filepath.Dir(rehearsalObservation), 0o750); err != nil {
 		t.Fatal(err)
 	}

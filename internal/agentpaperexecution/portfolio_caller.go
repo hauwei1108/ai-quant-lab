@@ -77,6 +77,17 @@ func (c *PortfolioCaller) Evaluate(ctx context.Context, request paperrisk.TMFPor
 	if err != nil {
 		return PortfolioEvaluation{}, err
 	}
+	request = bindPortfolioFacts(request, ledger, broker, account, at)
+	decision, err := paperrisk.EvaluateTMFPortfolio(ctx, request)
+	if err != nil {
+		return PortfolioEvaluation{}, err
+	}
+	return PortfolioEvaluation{Decision: decision, Ledger: ledger, Request: request}, nil
+}
+
+// bindPortfolioFacts replaces every caller-supplied account and Book field
+// with the facts just read from the Broker and SQLite.
+func bindPortfolioFacts(request paperrisk.TMFPortfolioRequest, ledger opsruntime.PortfolioLedger, broker AccountSnapshot, account multidaypaper.AccountSnapshot, at time.Time) paperrisk.TMFPortfolioRequest {
 	request.Book = ledger.State.Book()
 	request.Account = account
 	request.Risk.EvaluatedAt = at
@@ -95,11 +106,81 @@ func (c *PortfolioCaller) Evaluate(ctx context.Context, request paperrisk.TMFPor
 	if request.Risk.Order.PositionEffect == paperrisk.PositionEffectOpen {
 		request.Opening.OpenedAt = at
 	}
-	decision, err := paperrisk.EvaluateTMFPortfolio(ctx, request)
-	if err != nil {
-		return PortfolioEvaluation{}, err
+	return request
+}
+
+// VirtualOpen records day lots whose exposures offset each other. No Broker
+// order is created, but every lot passes the same Policy 1.3 and portfolio
+// checks as a real entry. Each lot's entry is the bound opening observation.
+func (c *PortfolioCaller) VirtualOpen(ctx context.Context, requests []paperrisk.TMFPortfolioRequest, observationSHA256 string) (PortfolioExecutionResult, error) {
+	if c == nil || len(requests) < 2 || !sha256Pattern.MatchString(observationSHA256) {
+		return PortfolioExecutionResult{}, ErrInvalidRequest
 	}
-	return PortfolioEvaluation{Decision: decision, Ledger: ledger, Request: request}, nil
+	ledger, broker, account, at, err := c.sync(ctx, true)
+	if err != nil {
+		return PortfolioExecutionResult{}, err
+	}
+	if ledger.Pending != nil {
+		return PortfolioExecutionResult{Ledger: ledger}, fmt.Errorf("%w: portfolio order intent is pending", opsruntime.ErrConflict)
+	}
+	bound := make([]paperrisk.TMFPortfolioRequest, len(requests))
+	for index, request := range requests {
+		bound[index] = bindPortfolioFacts(request, ledger, broker, account, at)
+	}
+	decision, err := paperrisk.EvaluateTMFVirtualOpen(ctx, bound)
+	if err != nil || !decision.Allowed() {
+		return PortfolioExecutionResult{Decision: decision, State: "rejected", Ledger: ledger}, err
+	}
+	openings := make([]multidaypaper.OpenRequest, len(bound))
+	fills := make([]multidaypaper.FilledPosition, len(bound))
+	for index, request := range bound {
+		risk := request.Risk
+		openings[index] = request.Opening
+		fills[index] = multidaypaper.FilledPosition{
+			OwnerTaskID: string(risk.Context.TaskID), EntryCycleID: c.config.CycleID, FillEvidenceSHA: observationSHA256, RuleSHA: risk.Evidence.SHA256(),
+			EntryPricePoints: risk.Order.EntryPriceTWD, StopPricePoints: risk.Order.ProtectiveStopTWD, CostsTWD: risk.Order.CostsTWD, VirtualEntry: true,
+		}
+	}
+	updated, err := c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{
+		ReleaseID: c.config.ReleaseID, CycleID: c.config.CycleID, ExpectedRevision: ledger.Revision, Reason: "virtual_open", SourceSHA256: c.config.SourceSHA256, At: at,
+		VirtualOpen: &opsruntime.PortfolioVirtualOpen{Account: account, Requests: openings, Fills: fills},
+	})
+	if err != nil {
+		return PortfolioExecutionResult{Decision: decision, State: "rejected", Ledger: ledger}, err
+	}
+	return PortfolioExecutionResult{Decision: decision, State: "virtual", Ledger: updated}, nil
+}
+
+// VirtualClose retires offsetting day lots at the current Broker mark without
+// an order. The account net is unchanged, so it must already reconcile to the
+// remaining ownership.
+func (c *PortfolioCaller) VirtualClose(ctx context.Context, positionIDs, reasons []string) (opsruntime.PortfolioLedger, error) {
+	if c == nil || len(positionIDs) < 2 || len(reasons) != len(positionIDs) {
+		return opsruntime.PortfolioLedger{}, ErrInvalidRequest
+	}
+	ledger, broker, account, at, err := c.sync(ctx, true)
+	if err != nil {
+		return opsruntime.PortfolioLedger{}, err
+	}
+	if ledger.Pending != nil {
+		return ledger, fmt.Errorf("%w: portfolio order intent is pending", opsruntime.ErrConflict)
+	}
+	held, ok := ledger.State.Book().Position(positionIDs[0])
+	if !ok {
+		return ledger, ErrInvalidRequest
+	}
+	mark := broker.MarkByContract[held.ContractID]
+	if !(mark > 0) || math.IsInf(mark, 0) {
+		return ledger, ErrBrokerStateUnknown
+	}
+	evidence, err := json.Marshal(map[string]any{"snapshot_id": broker.SnapshotID, "as_of": broker.AsOf, "contract_id": held.ContractID, "mark_price_points": mark})
+	if err != nil {
+		return ledger, err
+	}
+	return c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{
+		ReleaseID: c.config.ReleaseID, CycleID: c.config.CycleID, ExpectedRevision: ledger.Revision, Reason: "virtual_close", SourceSHA256: c.config.SourceSHA256, At: at,
+		VirtualClose: &multidaypaper.VirtualCloseConfirmation{PositionIDs: append([]string(nil), positionIDs...), Reasons: append([]string(nil), reasons...), ObservedAt: at, MarkPricePoints: mark, ObservationEvidence: digestPortfolioBytes(evidence), After: account},
+	})
 }
 
 // ReconcileAccount verifies the complete Broker net against strategy ownership
@@ -151,7 +232,11 @@ func (c *PortfolioCaller) Authorize(ctx context.Context, clientOrderID, closeRea
 	if risk.Order.PositionEffect == paperrisk.PositionEffectOpen {
 		intent.StopPricePoints = risk.Order.ProtectiveStopTWD
 	} else {
-		intent.Lane = evaluated.Request.CloseLane
+		held, ok := evaluated.Request.Book.Position(evaluated.Request.ClosePositionID)
+		if !ok {
+			return PortfolioEvaluation{}, ErrInvalidRequest
+		}
+		intent.Lane, intent.PositionID = held.Lane, held.PositionID
 		intent.Opening = multidaypaper.OpenRequest{}
 		intent.CloseReason = closeReason
 	}
@@ -178,7 +263,7 @@ func (c *PortfolioCaller) Execute(ctx context.Context, clientOrderID, closeReaso
 	var decision paperrisk.Decision
 	if !found || ledger.Pending == nil {
 		if request.Risk.Order.PositionEffect == paperrisk.PositionEffectClose {
-			clientOrderID, err = c.closeClientOrderID(ctx, clientOrderID, request)
+			clientOrderID, err = c.closeClientOrderID(ctx, clientOrderID, request, ledger.State.Book())
 			if err != nil {
 				return PortfolioExecutionResult{State: "recovery_required", Ledger: ledger}, err
 			}
@@ -199,22 +284,29 @@ func (c *PortfolioCaller) Execute(ctx context.Context, clientOrderID, closeReaso
 // without its existing durable pending intent; Execute handles that above.
 // The primary's terminal state and immutable order identity must be proven
 // before Authorize obtains a fresh account snapshot and a new Risk decision.
-func (c *PortfolioCaller) closeClientOrderID(ctx context.Context, primary string, request paperrisk.TMFPortfolioRequest) (string, error) {
+func (c *PortfolioCaller) closeClientOrderID(ctx context.Context, primary string, request paperrisk.TMFPortfolioRequest, book multidaypaper.Book) (string, error) {
 	if !c.config.Broker.KnownOrder(primary) {
 		return primary, nil
 	}
-	expected := c.config.CycleID + "-day-exit"
-	if request.CloseLane == multidaypaper.MultiDayLane {
-		expected = c.config.CycleID + "-multi-day-exit"
-	} else if request.CloseLane != multidaypaper.DayLane {
+	held, ok := book.Position(request.ClosePositionID)
+	if !ok {
 		return "", ErrInvalidRequest
-	} else if request.Risk.Order.Session == "night" {
-		expected = c.config.CycleID + "-exit"
+	}
+	expected, recovery := c.config.CycleID+"-exit", c.config.CycleID+"-recovery-exit"
+	if held.Lane == multidaypaper.MultiDayLane {
+		expected = c.config.CycleID + "-multi-day-exit"
+	} else if request.Risk.Order.Session != "night" {
+		// Each day lot exits under its strategy's own slot in the program, so
+		// one strategy's recovery never consumes another's identity.
+		slot, valid := portfolioDaySlot(c.config.CycleID, primary, "-day-exit-")
+		if !valid {
+			return "", ErrBrokerStateUnknown
+		}
+		expected, recovery = primary, c.config.CycleID+"-recovery-exit-"+slot
 	}
 	if primary != expected {
 		return "", ErrBrokerStateUnknown
 	}
-	recovery := c.config.CycleID + "-recovery-exit"
 	if c.config.Broker.KnownOrder(recovery) {
 		return "", ErrBrokerStateUnknown
 	}
@@ -310,11 +402,8 @@ func (c *PortfolioCaller) ConfirmClose(ctx context.Context, clientOrderID string
 	if err != nil || !found || latest.Pending == nil || latest.Pending.ClientOrderID != clientOrderID || !samePortfolioBook(latest.State.Book(), current.State.Book()) {
 		return opsruntime.PortfolioLedger{}, fmt.Errorf("%w: portfolio changed after risk evaluation", opsruntime.ErrConflict)
 	}
-	held := current.State.Book().Day
-	if intent.Lane == multidaypaper.MultiDayLane {
-		held = current.State.Book().MultiDay
-	}
-	if held == nil {
+	held, ok := current.State.Book().Position(intent.PositionID)
+	if !ok || held.Lane != intent.Lane {
 		return opsruntime.PortfolioLedger{}, ErrInvalidRequest
 	}
 	var entryOrderID string
@@ -322,9 +411,6 @@ func (c *PortfolioCaller) ConfirmClose(ctx context.Context, clientOrderID string
 		if position.Risk.PositionID == held.PositionID && position.Risk.Lane == held.Lane {
 			entryOrderID = position.EntryOrderID
 		}
-	}
-	if entryOrderID == "" {
-		return opsruntime.PortfolioLedger{}, ErrBrokerStateUnknown
 	}
 	placeholderAfter := multidaypaper.AccountSnapshot{
 		SnapshotID: afterRaw.SnapshotID, CapturedAt: afterRaw.AsOf, VerifiedEquityTWD: 1, EquityVerified: true, Reconciled: true,
@@ -571,6 +657,27 @@ func portfolioAuthorizedOrder(cycleID, clientOrderID string, evaluated Portfolio
 		return AuthorizedOrder{}, ErrInvalidRequest
 	}
 	return order, nil
+}
+
+// portfolioDaySlot extracts the program slot (1..7) from a day-lane client
+// order id of the form <cycle><marker><slot>.
+func portfolioDaySlot(cycleID, clientOrderID, marker string) (string, bool) {
+	prefix := cycleID + marker
+	if len(clientOrderID) != len(prefix)+1 || clientOrderID[:len(prefix)] != prefix {
+		return "", false
+	}
+	slot := clientOrderID[len(prefix):]
+	return slot, slot >= "1" && slot <= "7"
+}
+
+// PortfolioDayEntryID and PortfolioDayExitID name one strategy's day-lane
+// orders by its slot in the active program.
+func PortfolioDayEntryID(cycleID string, slot int) string {
+	return fmt.Sprintf("%s-day-entry-%d", cycleID, slot)
+}
+
+func PortfolioDayExitID(cycleID string, slot int) string {
+	return fmt.Sprintf("%s-day-exit-%d", cycleID, slot)
 }
 
 func samePortfolioBook(left, right multidaypaper.Book) bool {

@@ -116,6 +116,17 @@ type Decision struct {
 	Simulation    bool            `json:"simulation"`
 	LiveEffect    string          `json:"live_effect"`
 	Binding       InputBinding    `json:"input_binding,omitempty"`
+	// Legs is the schema 3 daily premarket Decision: every roster strategy
+	// that wants exposure today, one contract each, with its own frozen signal
+	// and protective stop. The account only holds their net.
+	Legs []DecisionLeg `json:"legs,omitempty"`
+}
+
+// DecisionLeg is one strategy's own executable entry inside a daily Decision.
+type DecisionLeg struct {
+	Strategy StrategyBinding `json:"strategy"`
+	Side     Side            `json:"side"`
+	Signal   SignalBinding   `json:"signal"`
 }
 
 // ValidateDecision revalidates all exposure-bearing fields against the exact
@@ -145,7 +156,7 @@ func validateDecision(repositoryRoot string, decision Decision, now time.Time, m
 	now = now.In(taipeiLocation())
 	issued := decision.IssuedAt.In(taipeiLocation())
 	expires := decision.ExpiresAt.In(taipeiLocation())
-	if decision.SchemaVersion != 2 || now.IsZero() || decision.CycleID != "agent-paper-"+strings.ReplaceAll(decision.TradingDate, "-", "") || !validDate(decision.TradingDate) || strings.TrimSpace(decision.Rationale) == "" || strings.TrimSpace(decision.Rationale) != decision.Rationale {
+	if decision.SchemaVersion != 2 || len(decision.Legs) != 0 || now.IsZero() || decision.CycleID != "agent-paper-"+strings.ReplaceAll(decision.TradingDate, "-", "") || !validDate(decision.TradingDate) || strings.TrimSpace(decision.Rationale) == "" || strings.TrimSpace(decision.Rationale) != decision.Rationale {
 		return ErrInvalidDecision
 	}
 	if issued.After(now) || now.Before(issued) || !now.Before(expires) || !issued.Before(expires) || expires.Sub(issued) > 30*time.Minute || now.Format(time.DateOnly) != decision.TradingDate {

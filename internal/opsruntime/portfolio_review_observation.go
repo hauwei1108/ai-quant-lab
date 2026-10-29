@@ -85,7 +85,7 @@ func (s *Store) RecordPortfolioNightSession(ctx context.Context, value Portfolio
 		return err
 	}
 	ledger, found, err := s.PortfolioLedger(ctx)
-	if err != nil || !found || ledger.Revision != value.LedgerRevision || ledger.Pending != nil || ledger.State.Book().Day != nil {
+	if err != nil || !found || ledger.Revision != value.LedgerRevision || ledger.Pending != nil || len(ledger.State.Book().Day) > 0 {
 		return ErrConflict
 	}
 	value.SchemaVersion = 1
@@ -189,7 +189,7 @@ func nightSessionReconciliationRetry(ctx context.Context, tx *sql.Tx, original, 
 			Reason string          `json:"reason"`
 			Ledger PortfolioLedger `json:"ledger"`
 		}
-		if json.Unmarshal([]byte(raw), &row) != nil || release != current.ReleaseID || cycle != "agent-paper-"+timeDateCompact(current.TradingDate) || row.Reason != "verified_account_snapshot" || row.Ledger.Revision != next || row.Ledger.Pending != nil || row.Ledger.State.Validate() != nil || row.Ledger.State.Book().Day != nil {
+		if json.Unmarshal([]byte(raw), &row) != nil || release != current.ReleaseID || cycle != "agent-paper-"+timeDateCompact(current.TradingDate) || row.Reason != "verified_account_snapshot" || row.Ledger.Revision != next || row.Ledger.Pending != nil || row.Ledger.State.Validate() != nil || len(row.Ledger.State.Book().Day) > 0 {
 			return ErrConflict
 		}
 		next++

@@ -443,14 +443,14 @@ function equityResponse(): PortfolioEquityResponse {
   return {
     schema_version: 2, mode: "paper", generated_at: points[4].at, evidence_as_of: points[4].at, data_status: "partial", unknown_fields: ["equity.missed_observation_gap"],
     integrity: { chain: "verified", ledger: "verified", evidence_tail_sequence: 1, untrusted_from_sequence: null, reason: null },
-    basis: "model_200k", model_capital_twd: 200000,
+    basis: "model_320k", model_capital_twd: 320000,
     window: { range: "today", from: "2026-08-26", to: "2026-08-26", ledger_start_trading_date: "2026-07-06", date_basis: "cycle_trading_day" },
     summary: summary as EquitySummary, points,
     downsampling: { method: "m4_with_drawdown", status: "within_budget", source_points: 5, returned_points: 5, max_points: 500, applied: false },
   };
 }
 
-test("the model equity option breaks both lines at a gap, draws the drawdown below zero in the loss colour and the capital line at 200,000, without zoom", () => {
+test("the model equity option breaks both lines at a gap, draws the drawdown below zero in the loss colour and the capital line at 320,000, without zoom", () => {
   const palette = readPaletteForTest();
   const equity = equityResponse();
   const option = modelEquityOption(equity, palette) as unknown as OptionForTest & { dataZoom?: unknown };
@@ -468,9 +468,9 @@ test("the model equity option breaks both lines at a gap, draws the drawdown bel
   const drawdownSeries = seriesById(option, "drawdown") as SeriesForTest & { areaStyle?: { color?: string } };
   expect([drawdownSeries.lineStyle?.color, drawdownSeries.areaStyle?.color]).toEqual([palette.pnlDown, palette.pnlDown]);
   const capital = seriesById(option, "capital")!;
-  expect(capital.data).toEqual([[at0826("09:00"), 200000], [at0826("09:11"), 200000]]);
+  expect(capital.data).toEqual([[at0826("09:00"), 320000], [at0826("09:11"), 320000]]);
   expect(capital.lineStyle?.type).toBe("dashed");
-  expect(capital.endLabel).toMatchObject({ show: true, formatter: "模型資金 200,000" });
+  expect(capital.endLabel).toMatchObject({ show: true, formatter: "模型資金 320,000" });
   expect(option.dataZoom).toBeUndefined();
   const tooltip = (option as unknown as { tooltip: { formatter: (params: unknown) => string } }).tooltip.formatter;
   expect(tooltip([{ axisValue: at0826("09:04") }])).toContain("漏觀測（斷線）");

@@ -1986,9 +1986,10 @@ def command_execution_submit(args: argparse.Namespace) -> tuple[dict[str, Any], 
     )
 
 
+# Day lots carry their strategy's program slot, 1 through 7.
 PAPER_EXECUTION_EVIDENCE_SUFFIXES = (
-    "entry", "exit", "recovery-exit", "day-entry", "day-exit",
-    "multi-day-entry", "multi-day-exit",
+    "entry", "exit", "recovery-exit", "multi-day-entry", "multi-day-exit",
+    *(f"{kind}-{slot}" for slot in range(1, 8) for kind in ("day-entry", "day-exit", "recovery-exit")),
 )
 
 

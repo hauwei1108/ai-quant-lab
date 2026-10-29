@@ -157,8 +157,14 @@ func TestCandidateDataIsolationCaptureReceiverAndIntraday(t *testing.T) {
 	}{
 		{"context", "premarket_validate", "daily context binding", func(d *agentpaper.Decision) { d.Binding.TaskContextSHA256 = strings.Repeat("b", 64) }},
 		{"release", "premarket_validate", "daily release binding", func(d *agentpaper.Decision) { d.Binding.OperationalReleaseID = "other-release" }},
-		{"strategy", "premarket_validate", "daily selected strategy", func(d *agentpaper.Decision) { d.Strategy.ID = "another-strategy" }},
-		{"stop", "premarket_validate", "account stop overlay mismatch", func(d *agentpaper.Decision) { d.Signal.ProtectiveStopDistancePoints++ }},
+		{"strategy", "premarket_validate", "daily leg strategy", func(d *agentpaper.Decision) {
+			d.Legs = append([]agentpaper.DecisionLeg(nil), d.Legs...)
+			d.Legs[0].Strategy.ID = "another-strategy"
+		}},
+		{"stop", "premarket_validate", "account stop overlay mismatch", func(d *agentpaper.Decision) {
+			d.Legs = append([]agentpaper.DecisionLeg(nil), d.Legs...)
+			d.Legs[0].Signal.ProtectiveStopDistancePoints++
+		}},
 		{"load", "premarket_load", "agent Paper decision invalid", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -188,7 +194,10 @@ func TestCandidateDataIsolationCaptureReceiverAndIntraday(t *testing.T) {
 	// Even newly appearing data does not reopen a candidate inside this day.
 	_ = os.WriteFile(filepath.Join(config.RepositoryRoot, filepath.FromSlash(governmentDataRoot), "new.json"), []byte("{}\n"), 0600)
 	intraday, _, err := captureAgentPaperInput(ctx, config, factory)
-	if err != nil || intraday.NewRiskPermitted || intraday.Candidates[1].Eligible || !slices.Equal(intraday.FailedMarketRoots, input.FailedMarketRoots) {
+	if err != nil {
+		t.Fatal(err)
+	}
+	if intraday.NewRiskPermitted || intraday.Candidates[1].Eligible || !slices.Equal(intraday.FailedMarketRoots, input.FailedMarketRoots) {
 		t.Fatalf("intraday revived failed data: %+v %v", intraday, err)
 	}
 }

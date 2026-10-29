@@ -425,7 +425,7 @@ func (s *Store) reviewPortfolioDay(ctx context.Context, day string, window tradi
 	}
 	subject.StrategyID, subject.StrategyVersion = proposal.StrategyID, proposal.StrategyVersion
 	subject.Action = string(decision.Action)
-	if proposal.Action == "select" && (decision.Action == agentpaper.ActionEnter && (decision.Strategy.ID != proposal.StrategyID || decision.Strategy.Version != proposal.StrategyVersion) || boundReviewBinding(binding) && decision.Binding.OperationalReleaseID == binding.ReleaseID && !binding.Strategies[proposal.StrategyID+"@"+proposal.StrategyVersion]) {
+	if proposal.Action == "select" && (decision.Action == agentpaper.ActionEnter && !decisionHasLeg(decision, proposal.StrategyID, proposal.StrategyVersion) || boundReviewBinding(binding) && decision.Binding.OperationalReleaseID == binding.ReleaseID && !binding.Strategies[proposal.StrategyID+"@"+proposal.StrategyVersion]) {
 		review.addMissing("day_program_identity")
 	}
 	var opens []multidaypaper.FilledPosition
@@ -459,7 +459,7 @@ func (s *Store) reviewPortfolioDay(ctx context.Context, day string, window tradi
 				closes = append(closes, reviewedPortfolioClose{Held: held, Net: lotNetPNL(held, *event.Update.Close)})
 			}
 		case "completed_trading_date":
-			completed = event.Update.TradingDate == day && event.Ledger.Pending == nil && event.Ledger.State.Book().Day == nil
+			completed = event.Update.TradingDate == day && event.Ledger.Pending == nil && len(event.Ledger.State.Book().Day) == 0
 		}
 		previous = event.Ledger
 	}
@@ -769,4 +769,13 @@ func (s *Store) recordPortfolioReview(ctx context.Context, review DailyResearchR
 		return DailyResearchReview{}, err
 	}
 	return review, tx.Commit()
+}
+
+func decisionHasLeg(decision agentpaper.Decision, strategyID, strategyVersion string) bool {
+	for _, leg := range decision.Legs {
+		if leg.Strategy.ID == strategyID && leg.Strategy.Version == strategyVersion {
+			return true
+		}
+	}
+	return false
 }

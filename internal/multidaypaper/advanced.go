@@ -220,7 +220,13 @@ func ReviewCrossHorizonHedge(book Book, input HedgeReviewInput) HedgeReviewPlan 
 	if err := book.Validate(); err != nil {
 		add("book_invalid")
 	}
-	if book.Day == nil || book.MultiDay == nil || book.Day.HedgeOfPositionID != book.MultiDay.PositionID || book.Day.JointBacktestEvidenceID == "" || book.Day.ContractID != book.MultiDay.ContractID || book.Day.Side == book.MultiDay.Side {
+	var hedge *Position
+	for index := range book.Day {
+		if book.MultiDay != nil && book.Day[index].HedgeOfPositionID == book.MultiDay.PositionID {
+			hedge = &book.Day[index]
+		}
+	}
+	if len(book.Day) != 1 || hedge == nil || hedge.JointBacktestEvidenceID == "" || hedge.ContractID != book.MultiDay.ContractID || hedge.Side == book.MultiDay.Side {
 		add("jointly_tested_cross_horizon_pair_missing")
 	}
 	if !input.CompleteDayData {

@@ -28,7 +28,7 @@ type repairFixture struct {
 func newRepairFixture(t *testing.T) *repairFixture {
 	t.Helper()
 	f := newRecoveryFixture(t)
-	p := &repairFixture{f: f, target: "paired-repair", dayID: "agent-paper-20261001-day-entry"}
+	p := &repairFixture{f: f, target: "paired-repair", dayID: "agent-paper-20261001-day-entry-1"}
 	p.directory = filepath.Join(f.r.cfg.Root, "daily-candidates", p.target)
 	newImage := strings.Replace(f.image, strings.Repeat("a", 64), strings.Repeat("c", 64), 1)
 	contextValue, err := repairObject(f.r.contextPath)
@@ -427,7 +427,7 @@ func TestRepairExactHeldPendingCloseAndFlatCanFinish(t *testing.T) {
 			held := repairWithout(identity, "pending_sha256")
 			p.ledger = recoveryObject{"revision": 2, "state": recoveryObject{"positions": []any{held}}}
 			if state == "close" {
-				p.ledger["pending_order_intent"] = recoveryObject{"position_effect": "Close", "client_order_id": "agent-paper-20261001-day-exit", "lane": "day", "task_id": identity["owner_task_id"], "cycle_id": identity["entry_cycle_id"]}
+				p.ledger["pending_order_intent"] = recoveryObject{"position_effect": "Close", "client_order_id": "agent-paper-20261001-day-exit-1", "lane": "day", "task_id": identity["owner_task_id"], "cycle_id": identity["entry_cycle_id"]}
 			}
 			if state == "flat" {
 				p.ledger["state"] = recoveryObject{"positions": []any{}}

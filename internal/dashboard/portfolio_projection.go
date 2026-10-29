@@ -12,7 +12,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 )
 
-const portfolioPaperCapitalTWD = 200_000.0
+const portfolioPaperCapitalTWD = 320_000.0
 
 type portfolioPNL struct {
 	todayRealized, todayFees                float64

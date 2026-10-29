@@ -218,7 +218,7 @@ func (w *ledgerWriter) held(positionID string) multidaypaper.FilledPosition {
 func (w *ledgerWriter) intentClose(cycleID, positionID, reason string, at time.Time) []ledgerRow {
 	lot := w.held(positionID)
 	rows := []ledgerRow{w.snapshot(cycleID, at, 0)}
-	intent := opsruntime.PortfolioOrderIntent{ClientOrderID: w.clientOrder(cycleID, string(lot.Risk.Lane)+"-exit"), CycleID: cycleID, TaskID: "tmf-portfolio-paper", PositionEffect: "Close", Lane: lot.Risk.Lane, AuthorizedAt: at, Before: w.last, RuleSHA256: strings.Repeat("b", 64), AuthorizationSHA256: strings.Repeat("a", 64), CostsTWD: lot.CostsTWD, CloseReason: reason}
+	intent := opsruntime.PortfolioOrderIntent{ClientOrderID: w.clientOrder(cycleID, string(lot.Risk.Lane)+"-exit"), CycleID: cycleID, TaskID: "tmf-portfolio-paper", PositionEffect: "Close", Lane: lot.Risk.Lane, PositionID: lot.Risk.PositionID, AuthorizedAt: at, Before: w.last, RuleSHA256: strings.Repeat("b", 64), AuthorizationSHA256: strings.Repeat("a", 64), CostsTWD: lot.CostsTWD, CloseReason: reason}
 	rows = append(rows, w.must(opsruntime.PortfolioLedgerUpdate{CycleID: cycleID, Reason: "authorized_order_intent", At: at, Intent: &intent}))
 	return rows
 }

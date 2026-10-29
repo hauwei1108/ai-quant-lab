@@ -141,11 +141,11 @@ func (f *lifecycleFixture) openAccepted(t *testing.T) {
 	f.step(t, "accepted_daily_entry", func() (map[string]any, error) {
 		return openDailyPortfolioWithBroker(context.Background(), f.config, f.factory)
 	}, false)
-	if f.submissions() != 1 || f.ledger(t).State.Book().Day == nil {
+	if f.submissions() != 1 || len(f.ledger(t).State.Book().Day) == 0 {
 		t.Fatal("accepted enter did not create exactly one owned position")
 	}
 	_, _ = openDailyPortfolioWithBroker(context.Background(), f.config, f.factory)
-	if f.submissions() != 1 || f.ledger(t).State.Book().Day == nil {
+	if f.submissions() != 1 || len(f.ledger(t).State.Book().Day) == 0 {
 		t.Fatal("duplicate daily trigger changed ownership or resubmitted")
 	}
 	f.steps = append(f.steps, map[string]string{"step": "duplicate_daily_entry_no_resubmit", "status": "passed"})

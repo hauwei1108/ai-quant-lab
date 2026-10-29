@@ -56,11 +56,11 @@ func TestVersionedPortfolioContextBuildsOnlyBoundedNoOrderRehearsal(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := loaded.OpenRequest(signal, 45_000)
+	request, err := loaded.OpenRequest(signal, 45_000, multidaypaper.PortfolioLimits{})
 	if err != nil || request.Opening.Lane != multidaypaper.MultiDayLane || request.Opening.MaximumHoldingDays != 20 || request.Risk.Order.PlannedLossTWD != 6000 || request.Risk.Order.ProtectiveStopTWD != 44_416 || !request.Risk.Order.OvernightPosition || !request.Risk.Stress.Passed {
 		t.Fatalf("request=%+v err=%v", request, err)
 	}
-	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{portfolioSnapshot(now, 250_000, map[string]int{}), portfolioSnapshot(now, 250_000, map[string]int{})}}
+	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{portfolioSnapshot(now, 370_000, map[string]int{}), portfolioSnapshot(now, 370_000, map[string]int{})}}
 	store := &portfolioStoreFixture{}
 	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: loaded.OperationalReleaseID, CycleID: "agent-paper-20260923", SourceSHA256: loaded.sha256, Broker: broker, Store: store, Now: func() time.Time { return now }})
 	if err != nil {

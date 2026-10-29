@@ -256,7 +256,7 @@ func TestAgentExecutorProtectiveStopReservesRoundTripCosts(t *testing.T) {
 	broker := &recordingBroker{snapshots: []AccountSnapshot{
 		snapshotFixture(at, 0, 0),
 		snapshotFixture(at, 1, 0),
-		{Verified: true, AsOf: at, EquityTWD: 197_715, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 165_915, Position: 1, OrdersVerified: true, DailyUnrealizedPNLTWD: -2_285},
+		{Verified: true, AsOf: at, EquityTWD: 317_715, AccountHighWaterTWD: 320_000, AvailableMarginTWD: 285_915, Position: 1, OrdersVerified: true, DailyUnrealizedPNLTWD: -2_285},
 	}}
 	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, OpeningObservationAt: at.Add(-time.Minute), Now: func() time.Time { return at }})
 	if err != nil {
@@ -340,12 +340,12 @@ func TestAgentExecutorUsesOneRecoveryExitAfterVerifiedCancelledPrimaryExit(t *te
 
 func TestAgentExecutorClientOrderIDsAllowOnlyOneBoundedRecoveryExit(t *testing.T) {
 	cycleID := "agent-paper-20260903"
-	for _, id := range []string{cycleID + "-entry", cycleID + "-exit", cycleID + "-recovery-exit", cycleID + "-day-entry", cycleID + "-day-exit", cycleID + "-multi-day-entry", cycleID + "-multi-day-exit"} {
+	for _, id := range []string{cycleID + "-entry", cycleID + "-exit", cycleID + "-recovery-exit", cycleID + "-day-entry-1", cycleID + "-day-exit-7", cycleID + "-recovery-exit-2", cycleID + "-multi-day-entry", cycleID + "-multi-day-exit"} {
 		if !validClientOrderID(id, cycleID) {
 			t.Fatalf("expected allowed client order id %s", id)
 		}
 	}
-	for _, id := range []string{cycleID + "-recovery-entry", cycleID + "-recovery-exit-2", cycleID + "-multi-entry", cycleID + "-multi-day-exit-2", "agent-paper-20260904-recovery-exit"} {
+	for _, id := range []string{cycleID + "-recovery-entry", cycleID + "-day-entry", cycleID + "-day-entry-8", cycleID + "-recovery-exit-0", cycleID + "-multi-entry", cycleID + "-multi-day-exit-2", "agent-paper-20260904-recovery-exit"} {
 		if validClientOrderID(id, cycleID) {
 			t.Fatalf("unexpected allowed client order id %s", id)
 		}
@@ -577,7 +577,7 @@ type recordingOperationLog struct{ events []operationlog.Event }
 func (r *recordingOperationLog) Record(event operationlog.Event) { r.events = append(r.events, event) }
 
 func snapshotFixture(at time.Time, position int, pnl float64) AccountSnapshot {
-	return AccountSnapshot{Verified: true, AsOf: at, EquityTWD: 200_000 + pnl, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 200_000 + pnl, Position: position, OrdersVerified: true, DailyRealizedPNLTWD: pnl}
+	return AccountSnapshot{Verified: true, AsOf: at, EquityTWD: 320_000 + pnl, AccountHighWaterTWD: 320_000, AvailableMarginTWD: 320_000 + pnl, Position: position, OrdersVerified: true, DailyRealizedPNLTWD: pnl}
 }
 func taipei() *time.Location { return time.FixedZone("Asia/Taipei", 8*60*60) }
 

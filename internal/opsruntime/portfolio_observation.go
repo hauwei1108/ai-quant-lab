@@ -121,6 +121,9 @@ type PortfolioSessionEvidence struct {
 	SourceHashes            []string                       `json:"source_hashes"`
 	TransactionAuthority    bool                           `json:"transaction_authority"`
 	LiveEffect              string                         `json:"live_effect"`
+	// dayLegs names every strategy leg of the accepted daily Decision. It is
+	// derived on read and never serialized.
+	dayLegs map[string]bool
 }
 
 func (e *PortfolioSessionEvidence) unknown(code string) {
@@ -158,7 +161,7 @@ func (s *Store) ObservePortfolioSession(ctx context.Context, q PortfolioSessionQ
 		return e, err
 	}
 	e.LedgerObserved, e.LedgerRevision, e.PendingOrder = sources.FoundLedger, sources.Latest.Revision, sources.Latest.Pending != nil
-	e.SessionLaneFlat = sources.FoundLedger && sources.Latest.State.Book().Day == nil && !e.PendingOrder
+	e.SessionLaneFlat = sources.FoundLedger && len(sources.Latest.State.Book().Day) == 0 && !e.PendingOrder
 	e.MultiDayHeld = sources.Latest.State.Book().MultiDay != nil
 	for _, held := range sources.Latest.State.Positions {
 		e.PortfolioGrossContracts += held.Risk.Contracts
@@ -212,7 +215,7 @@ func (s *Store) ObservePortfolioSession(ctx context.Context, q PortfolioSessionQ
 				}
 			}
 		case "completed_trading_date":
-			if q.Session == "day" && event.Update.TradingDate == q.TradingDate && event.Update.SessionClosedAt.Equal(window.CloseAt) && !event.CreatedAt.Before(window.CloseAt) && event.Ledger.Pending == nil && event.Ledger.State.Book().Day == nil {
+			if q.Session == "day" && event.Update.TradingDate == q.TradingDate && event.Update.SessionClosedAt.Equal(window.CloseAt) && !event.CreatedAt.Before(window.CloseAt) && event.Ledger.Pending == nil && len(event.Ledger.State.Book().Day) == 0 {
 				e.SessionClosed = true
 			}
 		}
@@ -269,13 +272,16 @@ func (s *Store) observePortfolioDaySelection(ctx context.Context, q PortfolioSes
 	}
 	var decision agentpaper.Decision
 	var proposal agentpaper.DailyProposal
-	if json.Unmarshal(accepted.DecisionBytes, &decision) != nil || decision.SchemaVersion != 2 || decision.Phase != agentpaper.PhasePremarket || decision.Action != agentpaper.ActionCash && decision.Action != agentpaper.ActionEnter || decision.Binding.OperationalReleaseID != q.Binding.ReleaseID || decision.TradingDate != q.TradingDate || decision.IssuedAt.After(q.Now) || !decision.Simulation || decision.LiveEffect != "none" {
+	if json.Unmarshal(accepted.DecisionBytes, &decision) != nil || decision.SchemaVersion != 3 || decision.Phase != agentpaper.PhasePremarket || decision.Action != agentpaper.ActionCash && decision.Action != agentpaper.ActionEnter || decision.Binding.OperationalReleaseID != q.Binding.ReleaseID || decision.TradingDate != q.TradingDate || decision.IssuedAt.After(q.Now) || !decision.Simulation || decision.LiveEffect != "none" {
 		e.unknown("day_decision_binding")
 		return nil
 	}
-	e.SelectionAction, e.StrategyID, e.StrategyVersion = string(decision.Action), decision.Strategy.ID, decision.Strategy.Version
-	if decision.Action == agentpaper.ActionEnter {
-		switch decision.Side {
+	// The observation names the representative leg; every leg must belong
+	// to the bound program.
+	e.SelectionAction = string(decision.Action)
+	if leg, ok := representativeLeg(decision.Legs); ok {
+		e.StrategyID, e.StrategyVersion = leg.Strategy.ID, leg.Strategy.Version
+		switch leg.Side {
 		case agentpaper.SideBuy:
 			e.SelectionSide = "long"
 		case agentpaper.SideSell:
@@ -283,9 +289,15 @@ func (s *Store) observePortfolioDaySelection(ctx context.Context, q PortfolioSes
 		default:
 			e.unknown("day_side")
 		}
+	} else if decision.Action == agentpaper.ActionEnter {
+		e.unknown("day_side")
 	}
-	if decision.Action != agentpaper.ActionCash && !q.Binding.Strategies[decision.Strategy.ID+"@"+decision.Strategy.Version] {
-		e.unknown("day_strategy_binding")
+	e.dayLegs = map[string]bool{}
+	for _, leg := range decision.Legs {
+		e.dayLegs[leg.Strategy.ID+"@"+leg.Strategy.Version] = true
+		if !q.Binding.Strategies[leg.Strategy.ID+"@"+leg.Strategy.Version] {
+			e.unknown("day_strategy_binding")
+		}
 	}
 	e.SourceHashes = append(e.SourceHashes, digestBytes(accepted.DecisionBytes))
 	if json.Unmarshal(accepted.ProposalBytes, &proposal) != nil {
@@ -428,4 +440,26 @@ func (s *Store) observePortfolioNightSelection(ctx context.Context, q PortfolioS
 		e.unknown("night_close_invalidated")
 	}
 	return nil
+}
+
+// representativeLeg is the first leg on the legs' net side, or the first leg
+// when they offset exactly.
+func representativeLeg(legs []agentpaper.DecisionLeg) (agentpaper.DecisionLeg, bool) {
+	net := 0
+	for _, leg := range legs {
+		if leg.Side == agentpaper.SideBuy {
+			net++
+		} else if leg.Side == agentpaper.SideSell {
+			net--
+		}
+	}
+	for _, leg := range legs {
+		if net > 0 && leg.Side == agentpaper.SideBuy || net < 0 && leg.Side == agentpaper.SideSell {
+			return leg, true
+		}
+	}
+	if len(legs) == 0 {
+		return agentpaper.DecisionLeg{}, false
+	}
+	return legs[0], true
 }

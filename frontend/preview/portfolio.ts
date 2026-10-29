@@ -9,7 +9,7 @@ import type {
 import { DASHBOARD_SCHEMA_VERSION } from "../src/contract";
 import { addDays, at, calendarDates, isTradingDate, iso, sessionWindow } from "./market";
 
-const modelCapital = 200_000;
+const modelCapital = 320_000;
 const previewDigest = "sha256:" + "5e".repeat(32);
 
 function meta(now: string, data_status: APIMeta["data_status"], evidence_as_of: string | null, unknown_fields: string[]): APIMeta {
@@ -43,7 +43,7 @@ export function previewPositions(day: HistoricalDayResponse | undefined, rows: H
     status: lots.length ? "holding" : "flat", status_reasons: [],
     ledger: { revision: 412, event_sequence: 4118, recorded_at: day?.evidence_as_of ?? now, integrity: "verified", untrusted_from_sequence: null, untrusted_reason: null },
     last_verified_state: null, pending_order: null,
-    account: { basis: "model_200k", model_capital_twd: modelCapital, verified_equity_twd: unrealizedNow === null ? null : Math.floor(modelCapital + realized + unrealizedNow),
+    account: { basis: "model_320k", model_capital_twd: modelCapital, verified_equity_twd: unrealizedNow === null ? null : Math.floor(modelCapital + realized + unrealizedNow),
       captured_at: known ? day?.evidence_as_of ?? now : null, snapshot_age_seconds: known ? 30 : null, realized_pnl_twd: realized, unrealized_pnl_twd: unrealizedNow,
       unrealized_status: lots.length ? (known ? "known" : "unknown") : "zero_flat", unrealized_reason: known ? null : "no_snapshot",
       gross_contracts: lots.reduce((sum, lot) => sum + lot.contracts, 0) },
@@ -169,7 +169,7 @@ export function previewEquity(series: LedgerPoint[], performance: HistoricalPerf
   const recorded = series.filter(point => point.at <= Date.parse(now)).pop();
   return {
     ...meta(now, !tail ? "unknown" : missed || preLedger.length ? "partial" : "complete", recorded ? iso(recorded.at) : null, [...new Set(unknown)].sort()),
-    basis: "model_200k", model_capital_twd: modelCapital,
+    basis: "model_320k", model_capital_twd: modelCapital,
     window: { range: performance.range, from: days.length ? from : null, to: days.length ? to : null, ledger_start_trading_date: ledgerStart, date_basis: "cycle_trading_day" },
     summary, points: returned,
     downsampling: { method: "m4_with_drawdown", status: "within_budget", source_points: points.length, returned_points: returned.length, max_points: maxPoints, applied: returned.length < points.length },

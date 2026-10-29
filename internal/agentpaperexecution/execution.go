@@ -299,14 +299,14 @@ func snapshotContractCount(snapshot AccountSnapshot) int {
 }
 
 func portfolioAccountSnapshot(snapshot AccountSnapshot, at time.Time) (multidaypaper.AccountSnapshot, error) {
-	if !snapshot.Verified || snapshot.SnapshotID == "" || snapshot.AsOf.IsZero() || snapshot.AsOf.After(at) || at.Sub(snapshot.AsOf) > multidaypaper.RiskPollInterval || math.IsNaN(snapshot.EquityTWD) || math.IsInf(snapshot.EquityTWD, 0) || math.IsNaN(snapshot.AvailableMarginTWD) || math.IsInf(snapshot.AvailableMarginTWD, 0) || snapshot.AvailableMarginTWD < 0 || snapshot.EquityTWD > 0 && snapshot.AvailableMarginTWD > snapshot.EquityTWD || snapshot.EquityTWD <= 0 && snapshot.AvailableMarginTWD != 0 || math.IsNaN(snapshot.BrokerEquityTWD) || math.IsInf(snapshot.BrokerEquityTWD, 0) || snapshot.BrokerEquityTWD < 0 || math.IsNaN(snapshot.BrokerAvailableTWD) || math.IsInf(snapshot.BrokerAvailableTWD, 0) || snapshot.BrokerAvailableTWD < 0 || snapshot.CurrentTotalContracts < 0 || snapshot.CurrentTotalContracts > 2 || !snapshot.OrdersVerified || snapshot.ActiveOrderCount != 0 || snapshot.UnknownOrderCount != 0 {
+	if !snapshot.Verified || snapshot.SnapshotID == "" || snapshot.AsOf.IsZero() || snapshot.AsOf.After(at) || at.Sub(snapshot.AsOf) > multidaypaper.RiskPollInterval || math.IsNaN(snapshot.EquityTWD) || math.IsInf(snapshot.EquityTWD, 0) || math.IsNaN(snapshot.AvailableMarginTWD) || math.IsInf(snapshot.AvailableMarginTWD, 0) || snapshot.AvailableMarginTWD < 0 || snapshot.EquityTWD > 0 && snapshot.AvailableMarginTWD > snapshot.EquityTWD || snapshot.EquityTWD <= 0 && snapshot.AvailableMarginTWD != 0 || math.IsNaN(snapshot.BrokerEquityTWD) || math.IsInf(snapshot.BrokerEquityTWD, 0) || snapshot.BrokerEquityTWD < 0 || math.IsNaN(snapshot.BrokerAvailableTWD) || math.IsInf(snapshot.BrokerAvailableTWD, 0) || snapshot.BrokerAvailableTWD < 0 || snapshot.CurrentTotalContracts < 0 || snapshot.CurrentTotalContracts > multidaypaper.MaximumObservedContracts || !snapshot.OrdersVerified || snapshot.ActiveOrderCount != 0 || snapshot.UnknownOrderCount != 0 {
 		return multidaypaper.AccountSnapshot{}, ErrBrokerStateUnknown
 	}
 	total := 0
 	signed := 0
 	for contract, count := range snapshot.NetByContract {
 		month, err := time.Parse("200601", strings.TrimPrefix(contract, "TMF"))
-		if !portfolioContractPattern.MatchString(contract) || err != nil || month.Format("200601") != strings.TrimPrefix(contract, "TMF") || count == 0 || count < -2 || count > 2 {
+		if !portfolioContractPattern.MatchString(contract) || err != nil || month.Format("200601") != strings.TrimPrefix(contract, "TMF") || count == 0 || count < -multidaypaper.MaximumObservedContracts || count > multidaypaper.MaximumObservedContracts {
 			return multidaypaper.AccountSnapshot{}, ErrBrokerStateUnknown
 		}
 		total += int(math.Abs(float64(count)))
@@ -319,7 +319,7 @@ func portfolioAccountSnapshot(snapshot AccountSnapshot, at time.Time) (multidayp
 }
 
 func portfolioPaperCapital(snapshot AccountSnapshot, ledger multidaypaper.Ledger) (AccountSnapshot, error) {
-	if math.IsNaN(ledger.RealizedPNLTWD) || math.IsInf(ledger.RealizedPNLTWD, 0) || snapshot.CurrentTotalContracts < 0 || snapshot.CurrentTotalContracts > 2 {
+	if math.IsNaN(ledger.RealizedPNLTWD) || math.IsInf(ledger.RealizedPNLTWD, 0) || snapshot.CurrentTotalContracts < 0 || snapshot.CurrentTotalContracts > multidaypaper.MaximumObservedContracts {
 		return AccountSnapshot{}, ErrBrokerStateUnknown
 	}
 	unrealized, err := ledger.UnrealizedPNLTWD(snapshot.MarkByContract)

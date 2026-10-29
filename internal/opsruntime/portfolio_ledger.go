@@ -39,6 +39,17 @@ type PortfolioLedgerUpdate struct {
 	Account              *multidaypaper.AccountSnapshot
 	Intent               *PortfolioOrderIntent
 	CancelClientOrderID  string
+	VirtualOpen          *PortfolioVirtualOpen
+	VirtualClose         *multidaypaper.VirtualCloseConfirmation
+}
+
+// PortfolioVirtualOpen records day lots whose exposures offset each other, so
+// no Broker order carries them. The account observation must be current and
+// unchanged by the batch.
+type PortfolioVirtualOpen struct {
+	Account  multidaypaper.AccountSnapshot  `json:"account"`
+	Requests []multidaypaper.OpenRequest    `json:"requests"`
+	Fills    []multidaypaper.FilledPosition `json:"fills"`
 }
 
 type PortfolioOrderIntent struct {
@@ -47,6 +58,7 @@ type PortfolioOrderIntent struct {
 	TaskID              string                        `json:"task_id"`
 	PositionEffect      string                        `json:"position_effect"`
 	Lane                multidaypaper.Lane            `json:"lane"`
+	PositionID          string                        `json:"position_id,omitempty"`
 	AuthorizedAt        time.Time                     `json:"authorized_at"`
 	Before              multidaypaper.AccountSnapshot `json:"before"`
 	Opening             multidaypaper.OpenRequest     `json:"opening,omitempty"`
@@ -74,7 +86,9 @@ func applyPortfolioTransition(previous multidaypaper.Ledger, input PortfolioLedg
 		(input.ResetStrategyID != "" || input.ResetStrategyVersion != "" || !input.ResetObservedAt.IsZero()) != (input.Reason == "completed_trend_reset") ||
 		(input.Account != nil) != (input.Reason == "verified_account_snapshot") ||
 		(input.Intent != nil) != (input.Reason == "authorized_order_intent") ||
-		(input.CancelClientOrderID != "") != (input.Reason == "cancelled_order_intent" || input.Reason == "abandoned_unsubmitted_intent") {
+		(input.CancelClientOrderID != "") != (input.Reason == "cancelled_order_intent" || input.Reason == "abandoned_unsubmitted_intent") ||
+		(input.VirtualOpen != nil) != (input.Reason == "virtual_open") ||
+		(input.VirtualClose != nil) != (input.Reason == "virtual_close") {
 		return previous, ErrConflict
 	}
 	switch input.Reason {
@@ -93,6 +107,21 @@ func applyPortfolioTransition(previous multidaypaper.Ledger, input PortfolioLedg
 			return previous, ErrConflict
 		}
 		return previous.WithConfirmedClose(*input.Close)
+	case "virtual_open":
+		if input.VirtualOpen.Account.CapturedAt.After(input.At) {
+			return previous, ErrConflict
+		}
+		for _, request := range input.VirtualOpen.Requests {
+			if request.OpenedAt.After(input.At) {
+				return previous, ErrConflict
+			}
+		}
+		return previous.WithVirtualOpen(input.VirtualOpen.Account, input.VirtualOpen.Requests, input.VirtualOpen.Fills)
+	case "virtual_close":
+		if input.VirtualClose.ObservedAt.After(input.At) || input.VirtualClose.After.CapturedAt.After(input.At) {
+			return previous, ErrConflict
+		}
+		return previous.WithVirtualClose(*input.VirtualClose)
 	case "completed_trading_date":
 		if input.SessionClosedAt.After(input.At) {
 			return previous, ErrConflict
@@ -160,7 +189,7 @@ func (s *Store) RecordPortfolioLedger(ctx context.Context, input PortfolioLedger
 		return PortfolioLedger{}, ErrConflict
 	}
 	switch input.Reason {
-	case "initial_reconciliation", "confirmed_open", "confirmed_close", "completed_trading_date", "completed_trend_reset", "verified_account_snapshot", "authorized_order_intent", "cancelled_order_intent", "abandoned_unsubmitted_intent":
+	case "initial_reconciliation", "confirmed_open", "confirmed_close", "completed_trading_date", "completed_trend_reset", "verified_account_snapshot", "authorized_order_intent", "cancelled_order_intent", "abandoned_unsubmitted_intent", "virtual_open", "virtual_close":
 	default:
 		return PortfolioLedger{}, ErrConflict
 	}
@@ -239,10 +268,11 @@ func validPortfolioIntent(state multidaypaper.Ledger, intent PortfolioOrderInten
 		if intent.StopPricePoints != 0 || intent.Opening.PositionID != "" || intent.CloseReason == "" {
 			return false
 		}
-		if intent.Lane == multidaypaper.DayLane {
-			return state.Book().Day != nil
-		}
-		return intent.Lane == multidaypaper.MultiDayLane && state.Book().MultiDay != nil
+		// A Close order retires one lot on the account's net side; an offset
+		// lot is closed virtually with its partner instead.
+		book := state.Book()
+		held, ok := book.Position(intent.PositionID)
+		return ok && held.Lane == intent.Lane && book.NetByContract()[held.ContractID]*held.Exposure() > 0
 	default:
 		return false
 	}
@@ -253,7 +283,7 @@ func pendingMatchesOpen(intent *PortfolioOrderIntent, confirmation *PortfolioOpe
 }
 
 func pendingMatchesClose(intent *PortfolioOrderIntent, confirmation *multidaypaper.CloseConfirmation) bool {
-	return intent != nil && confirmation != nil && intent.PositionEffect == "Close" && intent.ClientOrderID == confirmation.CloseOrderID && intent.Lane == confirmation.Lane
+	return intent != nil && confirmation != nil && intent.PositionEffect == "Close" && intent.ClientOrderID == confirmation.CloseOrderID && intent.Lane == confirmation.Lane && intent.PositionID == confirmation.PositionID
 }
 
 func samePortfolioFact(left, right any) bool {

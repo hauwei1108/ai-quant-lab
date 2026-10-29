@@ -29,7 +29,7 @@ func dailyStoreFixture(t *testing.T) (*Store, time.Time) {
 
 func dailyAcceptedFixture(t *testing.T, now time.Time) (agentpaper.Decision, AcceptedDailyDecision) {
 	t.Helper()
-	decision := agentpaper.Decision{SchemaVersion: 2, TradingDate: now.Format(time.DateOnly), CycleID: "agent-paper-" + now.Format("20060102"), Phase: agentpaper.PhasePremarket, Action: agentpaper.ActionCash, IssuedAt: now, ExpiresAt: now.Add(30 * time.Minute), Simulation: true, LiveEffect: "none", Rationale: "isolated cash", Binding: agentpaper.InputBinding{OperationalReleaseID: "daily-release"}}
+	decision := agentpaper.Decision{SchemaVersion: 3, TradingDate: now.Format(time.DateOnly), CycleID: "agent-paper-" + now.Format("20060102"), Phase: agentpaper.PhasePremarket, Action: agentpaper.ActionCash, IssuedAt: now, ExpiresAt: now.Add(30 * time.Minute), Simulation: true, LiveEffect: "none", Rationale: "isolated cash", Binding: agentpaper.InputBinding{OperationalReleaseID: "daily-release"}}
 	input := agentpaper.InputSnapshot{SchemaVersion: 3, TradingDate: decision.TradingDate, Phase: decision.Phase, OperationalReleaseID: "daily-release"}
 	decisionRaw, _ := json.MarshalIndent(decision, "", "  ")
 	inputRaw, _ := json.Marshal(input)

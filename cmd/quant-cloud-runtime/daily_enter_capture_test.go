@@ -93,7 +93,7 @@ func TestRehearsedPremarketEnterFeedsIntradayCapture(t *testing.T) {
 			if side == agentpaperexecution.Sell {
 				direction = "short"
 			}
-			if err != nil || decision.Side != agentpaper.Side(side) || decision.Signal.RawSignal != direction || decision.Signal.EffectiveSignal != direction {
+			if err != nil || len(decision.Legs) != 1 || decision.Legs[0].Side != agentpaper.Side(side) || decision.Legs[0].Signal.RawSignal != direction || decision.Legs[0].Signal.EffectiveSignal != direction {
 				t.Fatalf("export changed selected direction: %v", err)
 			}
 			exportedHash := sha256.Sum256(exported)
@@ -160,8 +160,10 @@ func TestRehearsedPremarketEnterFeedsIntradayCapture(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if snapshot.Strategy.ID != "A" || snapshot.Phase != agentpaper.PhaseIntraday || snapshot.PremarketDecisionSHA256 != hex.EncodeToString(exportedHash[:]) || f.submissions() != 0 {
-				t.Fatal("paired capture lost selected identity or submitted an order")
+			// Every strategy holds its own lot, so the intraday snapshot stays
+			// bound to the daily Context and never names one strategy.
+			if snapshot.Strategy.ID != "" || snapshot.Phase != agentpaper.PhaseIntraday || snapshot.PremarketDecisionSHA256 != hex.EncodeToString(exportedHash[:]) || f.submissions() != 0 {
+				t.Fatal("paired capture named one strategy, lost its premarket binding or submitted an order")
 			}
 			after, err := os.ReadFile(f.config.DBPath)
 			if err != nil || !bytes.Equal(before, after) {

@@ -62,14 +62,18 @@ class FuturePaperContractsTest(unittest.TestCase):
         self.assertEqual(rehearsal["current_paper_effect"], "none_until_operational_release")
 
     def test_multi_day_contract_is_implemented_and_uses_aggregate_risk(self):
-        policy = load("rules/tmf-multi-day-paper-1.0.0.yaml")
+        policy = load("rules/tmf-multi-day-paper-1.1.0.yaml")
         contract = load("workspace/automation/contracts/tmf-multi-day-paper-1.0.0.yaml")
         scope = load("workspace/governance/operating-scope/tmf-multi-day-paper-1.0.0.yaml")
 
         self.assertEqual(policy["status"], "implementation_complete_operational_release_pending")
-        self.assertEqual(policy["lanes"]["maximum_account_contracts"], 2)
+        self.assertEqual(policy["lanes"]["maximum_day_contracts"], 4)
+        self.assertEqual(policy["lanes"]["maximum_day_contracts_per_strategy"], 1)
+        self.assertEqual(policy["lanes"]["maximum_account_contracts"], 5)
+        self.assertEqual(policy["lanes"]["maximum_contracts_per_order"], 1)
+        self.assertEqual(policy["limits_decision"], "workspace/decisions/2026-10-29-independent-strategy-contract-cap.md")
         self.assertEqual(policy["aggregate_risk"]["equity_fraction"], 0.05)
-        self.assertEqual(policy["aggregate_risk"]["absolute_cap_twd"], 12000)
+        self.assertEqual(policy["aggregate_risk"]["absolute_cap_twd"], 16000)
         self.assertEqual(policy["holding"]["maximum_trading_days"], 20)
         self.assertEqual(policy["monitoring"]["open_session_interval_seconds"], 60)
         self.assertEqual(policy["cross_horizon_hedge"]["restore_not_before"], "night_open_15_00")
@@ -80,7 +84,7 @@ class FuturePaperContractsTest(unittest.TestCase):
         self.assertEqual(contract["advanced_holding_implementation"], "internal/multidaypaper/advanced.go")
         self.assertEqual(contract["runtime_binding"], "quant-cloud-runtime paper-portfolio")
         self.assertFalse(contract["authority"]["automatic_activation"])
-        self.assertEqual(scope["authority"]["aggregate_planned_loss"], "min_verified_equity_5_percent_and_twd_12000")
+        self.assertEqual(scope["authority"]["aggregate_planned_loss"], "min_verified_equity_5_percent_and_twd_16000")
         self.assertTrue(scope["authority"]["human_live_approval_required"])
 
 

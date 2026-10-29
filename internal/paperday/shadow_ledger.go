@@ -25,12 +25,14 @@ import (
 // regime and, when the night lane produced it, the day's Session Evidence.  Evaluate and Fill are the two read-only Tool seams;
 // neither can place an order, create Risk or change a selection.
 type ShadowLedgerInputs struct {
-	Root                string
-	TradingDate         string
-	Candidates          []agentpaper.DailyCandidate
-	Proposal            agentpaper.DailyProposal
-	Decision            agentpaper.Decision
-	ActualNetPNLTWD     *float64
+	Root        string
+	TradingDate string
+	Candidates  []agentpaper.DailyCandidate
+	Proposal    agentpaper.DailyProposal
+	Decision    agentpaper.Decision
+	// ActualByStrategy is each strategy's own realized day-lot result keyed
+	// by strategy@version, read from the portfolio ledger.
+	ActualByStrategy    map[string]float64
 	Regime              opsruntime.DailyRegimeShadowObservation
 	RegimeFound         bool
 	SessionEvidencePath string
@@ -59,14 +61,15 @@ func ComputeStrategyShadows(ctx context.Context, in ShadowLedgerInputs) []opsrun
 	regimePath, regime := shadowRegime(in)
 	for _, candidate := range in.Candidates {
 		record := opsruntime.StrategyShadowRecord{SchemaVersion: 1, TradingDate: in.TradingDate, StrategyID: candidate.Strategy.ID, StrategyVersion: candidate.Strategy.Version, Session: "day", CandidateEligible: candidate.Eligible, CandidateReason: candidate.Reason, Regime: regime, SelectorEffect: "none", PaperEffect: "none", RiskEffect: "none", BrokerEffect: "none", LiveEffect: "none"}
-		record.Selected = in.Proposal.Action == "select" && in.Proposal.StrategyID == candidate.Strategy.ID && in.Proposal.StrategyVersion == candidate.Strategy.Version
+		leg, traded := decisionLeg(in.Decision, candidate.Strategy)
+		record.Selected = traded
 		for _, intent := range in.Proposal.Intents {
 			if intent.Strategy == candidate.Strategy {
 				record.Intent = &opsruntime.StrategyShadowIntent{Side: intent.Side, Contracts: intent.Contracts, Reason: intent.Reason}
 			}
 		}
 		if record.Selected {
-			record.Actual = shadowActual(in)
+			record.Actual = shadowActual(in, leg)
 		}
 		record.Signal, record.Fill = shadowSignalAndFill(ctx, in, candidate, regimePath, regime)
 		if record.Selected && record.Actual != nil && record.Actual.RealizedNetPNLTWD != nil && record.Fill.NetPNLTWD != nil {
@@ -78,11 +81,26 @@ func ComputeStrategyShadows(ctx context.Context, in ShadowLedgerInputs) []opsrun
 	return records
 }
 
-func shadowActual(in ShadowLedgerInputs) *opsruntime.StrategyShadowActual {
-	actual := &opsruntime.StrategyShadowActual{Action: "cash", RealizedNetPNLTWD: in.ActualNetPNLTWD}
-	if in.Decision.Action == agentpaper.ActionEnter {
-		actual.Action = "enter"
-		actual.Side = string(in.Decision.Side)
+// decisionLeg finds the accepted Decision's own leg for one strategy: each
+// strategy that wanted exposure traded its own lot.
+func decisionLeg(decision agentpaper.Decision, strategy agentpaper.StrategyBinding) (agentpaper.DecisionLeg, bool) {
+	if decision.Action != agentpaper.ActionEnter {
+		return agentpaper.DecisionLeg{}, false
+	}
+	for _, leg := range decision.Legs {
+		if leg.Strategy.ID == strategy.ID && leg.Strategy.Version == strategy.Version {
+			return leg, true
+		}
+	}
+	return agentpaper.DecisionLeg{}, false
+}
+
+// shadowActual is the strategy's own lot: its side and, once closed, its own
+// realized result, whether the account filled it or it offset another lot.
+func shadowActual(in ShadowLedgerInputs, leg agentpaper.DecisionLeg) *opsruntime.StrategyShadowActual {
+	actual := &opsruntime.StrategyShadowActual{Action: "enter", Side: string(leg.Side)}
+	if net, ok := in.ActualByStrategy[leg.Strategy.ID+"@"+leg.Strategy.Version]; ok {
+		actual.RealizedNetPNLTWD = &net
 	}
 	return actual
 }

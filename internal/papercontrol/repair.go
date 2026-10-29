@@ -119,13 +119,11 @@ func (r *Recovery) repairRequest(encoded string) (recoveryObject, error) {
 		return nil, fail("repair_request_invalid")
 	}
 	id := recoveryString(body, "client_order_id")
-	if body["mode"] == "repair" && id != "agent-paper-"+now.Format("20060102")+"-day-entry" {
+	// A day entry carries its strategy's program slot.
+	if !repairDayEntryID.MatchString(id) || body["mode"] == "repair" && id[:len("agent-paper-20261001")] != "agent-paper-"+now.Format("20060102") {
 		return nil, fail("repair_order_scope_invalid")
 	}
 	if body["mode"] == "recover-repair" {
-		if len(id) != len("agent-paper-20261001-day-entry") || !strings.HasPrefix(id, "agent-paper-") || !strings.HasSuffix(id, "-day-entry") {
-			return nil, fail("repair_order_scope_invalid")
-		}
 		day, err := time.ParseInLocation("20060102", id[12:20], now.Location())
 		if err != nil || day.After(now) {
 			return nil, fail("repair_order_scope_invalid")
@@ -133,6 +131,9 @@ func (r *Recovery) repairRequest(encoded string) (recoveryObject, error) {
 	}
 	return body, nil
 }
+
+var repairDayEntryID = regexp.MustCompile(`^agent-paper-[0-9]{8}-day-entry-[1-7]$`)
+
 func repairReference(root string, value any, candidate bool) (recoveryObject, []byte, error) {
 	ref := recoveryMap(value)
 	path, sha := recoveryString(ref, "path"), recoveryString(ref, "sha256")
@@ -420,7 +421,7 @@ func repairOrderScope(current, identity recoveryObject) error {
 			return fail("repair_order_scope_changed")
 		}
 	}
-	if len(pending) > 0 && (pending["position_effect"] != "Close" || pending["client_order_id"] != strings.TrimSuffix(recoveryString(identity, "entry_order_id"), "-entry")+"-exit" || pending["lane"] != "day" || pending["task_id"] != identity["owner_task_id"] || pending["cycle_id"] != identity["entry_cycle_id"]) {
+	if len(pending) > 0 && (pending["position_effect"] != "Close" || pending["client_order_id"] != strings.Replace(recoveryString(identity, "entry_order_id"), "-day-entry-", "-day-exit-", 1) || pending["lane"] != "day" || pending["task_id"] != identity["owner_task_id"] || pending["cycle_id"] != identity["entry_cycle_id"]) {
 		return fail("repair_order_scope_changed")
 	}
 	return nil

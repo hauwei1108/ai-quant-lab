@@ -260,6 +260,9 @@ func knownOpenTerminal(v recoveryObject) bool {
 	if _, ok := v["multi_day_held"].(bool); !ok {
 		return false
 	}
+	if _, perStrategy := v["legs"]; perStrategy {
+		return knownDayOpenTerminal(v)
+	}
 	switch status {
 	case "filled":
 		return v["pending_order"] == false && v["broker_order_created"] == true && v["transaction_authority"] == true && (v["day_lane_flat"] == false || v["multi_day_held"] == true)
@@ -269,6 +272,42 @@ func knownOpenTerminal(v recoveryObject) bool {
 		return v["pending_order"] == false && v["broker_order_created"] == false && v["transaction_authority"] == true
 	case "rejected":
 		return v["pending_order"] == false && v["broker_order_created"] == false && v["transaction_authority"] == false && v["risk_allowed"] == false && opsruntime.ValidPortfolioRiskRejection(recoveryString(v, "risk_reason_code"), recoveryString(v, "risk_state"))
+	}
+	return false
+}
+
+// knownDayOpenTerminal accepts the per-strategy day open: every strategy's
+// own outcome is listed, and a Risk rejection carries its recordable reason.
+func knownDayOpenTerminal(v recoveryObject) bool {
+	legs, ok := v["legs"].([]any)
+	if !ok || len(legs) == 0 || len(legs) > 7 || v["pending_order"] != (v["status"] == "submitted") {
+		return false
+	}
+	opened, rejected := false, 0
+	for _, raw := range legs {
+		leg := recoveryMap(raw)
+		switch recoveryString(leg, "state") {
+		case "virtual", "filled", "held":
+			opened = true
+		case "rejected":
+			if !opsruntime.ValidPortfolioRiskRejection(recoveryString(leg, "risk_reason_code"), recoveryString(leg, "risk_state")) {
+				return false
+			}
+			rejected++
+		case "submitted", "unknown", "cancelled", "closed_today", "already_attempted", "not_attempted":
+		default:
+			return false
+		}
+	}
+	switch recoveryString(v, "status") {
+	case "opened":
+		return opened && v["transaction_authority"] == true && v["day_lane_flat"] == false
+	case "submitted":
+		return v["broker_order_created"] == true && v["transaction_authority"] == true
+	case "rejected":
+		return !opened && rejected == len(legs) && v["broker_order_created"] == false && v["transaction_authority"] == false
+	case "not_opened":
+		return !opened && v["transaction_authority"] == false
 	}
 	return false
 }

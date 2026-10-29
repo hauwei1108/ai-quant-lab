@@ -81,7 +81,7 @@ const otherProgram = "UNKNOWN（當日有其他程式的 Paper 交易，帳戶�
 // FreqUI's open trades table for today in Paper: the model ledger's lots from
 // /api/portfolio/positions. Every status but flat and holding leads with 部位 UNKNOWN,
 // and an unknown book is never an empty table. The account line above the table is
-// the model account (200,000 TWD capital): its equity is never called current unless
+// the model account (320,000 TWD capital): its equity is never called current unless
 // the unrealized part is known, and another program's Paper activity makes both the
 // equity and the unrealized part unknown, since the account snapshot then holds more
 // than the model ledger.

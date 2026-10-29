@@ -662,7 +662,7 @@ function portfolioPositions(value: unknown): void {
     nullableString(required(order, "close_reason", location + ".pending_order"), location + ".pending_order.close_reason");
   }
   const account = record(required(result, "account", location), location + ".account");
-  oneOf(required(account, "basis", location + ".account"), new Set(["model_200k"]), location + ".account.basis");
+  oneOf(required(account, "basis", location + ".account"), new Set(["model_320k"]), location + ".account.basis");
   numberValue(required(account, "model_capital_twd", location + ".account"), location + ".account.model_capital_twd");
   numbers(account, ["verified_equity_twd", "snapshot_age_seconds", "realized_pnl_twd", "unrealized_pnl_twd", "gross_contracts"], location + ".account", true);
   nullableString(required(account, "captured_at", location + ".account"), location + ".account.captured_at");
@@ -697,7 +697,7 @@ function equityPoint(value: unknown, location: string): void {
 function portfolioEquity(value: unknown): void {
   const location = "portfolio_equity";
   const result = apiMeta(value, location);
-  oneOf(required(result, "basis", location), new Set(["model_200k"]), location + ".basis");
+  oneOf(required(result, "basis", location), new Set(["model_320k"]), location + ".basis");
   numberValue(required(result, "model_capital_twd", location), location + ".model_capital_twd");
   const window = record(required(result, "window", location), location + ".window");
   stringValue(required(window, "range", location + ".window"), location + ".window.range");
