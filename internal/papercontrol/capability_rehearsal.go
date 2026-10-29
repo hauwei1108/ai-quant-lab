@@ -109,7 +109,7 @@ func receiptObject(raw []byte) (recoveryObject, error) {
 func activeAcceptanceValid(value recoveryObject) bool {
 	selected := value["proposal_action"] == "select" && value["active_regime_verified"] == true && value["strategy_eligibility_verified"] == true && value["cash_path_verified"] == false && recoveryHas([]string{"enter", "cash"}, recoveryString(value, "decision_action"))
 	cash := value["proposal_action"] == "cash" && value["active_regime_verified"] == false && value["strategy_eligibility_verified"] == false && value["cash_path_verified"] == true && value["decision_action"] == "cash"
-	return value["status"] == "passed" && value["execution_scope"] == "isolated_active_selection_and_acceptance" && value["selector_version"] == "2.0.0" && value["regime_spec_version"] == "3.0.0" && (selected || cash) && value["broker_access"] == false && deploymentZero(value["orders_submitted"]) && value["canonical_decision_changed"] == false && value["simulation"] == true && value["live_effect"] == "none"
+	return value["status"] == "passed" && value["execution_scope"] == "isolated_active_selection_and_acceptance" && value["regime_spec_version"] == "3.0.0" && (selected || cash) && value["broker_access"] == false && deploymentZero(value["orders_submitted"]) && value["canonical_decision_changed"] == false && value["simulation"] == true && value["live_effect"] == "none"
 }
 
 func intradayAcceptanceValid(value recoveryObject) bool {

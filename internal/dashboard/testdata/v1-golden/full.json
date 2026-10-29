@@ -521,8 +521,6 @@
       "proposal_action": "enter",
       "rationale": "fixed rule",
       "regime": null,
-      "selector_sha256": "1ea6109bf16b435c98de6ab263df4af2844dbca9e7416e1e10eaf13b37ef0a86",
-      "selector_version": "2.0.0",
       "source": "selector"
     },
     "status": "completed",
@@ -1638,8 +1636,6 @@
       "proposal_action": "enter",
       "rationale": "fixed rule",
       "regime": null,
-      "selector_sha256": "1ea6109bf16b435c98de6ab263df4af2844dbca9e7416e1e10eaf13b37ef0a86",
-      "selector_version": "2.0.0",
       "source": "selector"
     },
     "status": "holding",

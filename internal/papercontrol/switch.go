@@ -408,19 +408,6 @@ func (d *Deployment) restoreConfiguration(ctx context.Context, before, owned rec
 	if err != nil || strings.TrimSpace(string(image)) != before["image"] {
 		return unsafeDeployment("paper_restore_image_changed")
 	}
-	if daily {
-		if before["selector"] == nil {
-			_ = os.Remove(d.selector)
-		} else {
-			raw, err := base64.StdEncoding.Strict().DecodeString(recoveryString(before, "selector"))
-			if err != nil {
-				return err
-			}
-			if err = d.write(d.selector, raw); err != nil {
-				return err
-			}
-		}
-	}
 	if before["configuration"] == nil {
 		_ = os.Remove(d.pointer)
 	} else if err = d.write(d.pointer, []byte(recoveryString(before, "configuration"))); err != nil {

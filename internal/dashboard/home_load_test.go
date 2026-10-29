@@ -622,12 +622,7 @@ func buildHomeLoadFixture(t *testing.T, root string, scenario homeLoadScenario) 
 		}
 	}
 	sort.Slice(dates, func(i, j int) bool { return dates[i].Before(dates[j]) })
-	selector, err := os.ReadFile(filepath.Join(root, "workspace/automation/selector/paper-selector-2.0.0.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	selectorDigest := sha256.Sum256(selector)
-	w := newHomeLoadWriter(t, fixture, hex.EncodeToString(selectorDigest[:]))
+	w := newHomeLoadWriter(t, fixture)
 	for index, day := range dates {
 		era := "go"
 		switch {
@@ -679,7 +674,6 @@ type homeLoadWriter struct {
 	operationSequence              int
 	stats                          homeLoadStats
 	ledger                         homeLoadLedger
-	selectorSHA                    string
 	tokens                         uint64
 	pending                        []homeLoadPending
 }
@@ -692,9 +686,9 @@ type homeLoadPending struct {
 	at                                        time.Time
 }
 
-func newHomeLoadWriter(t *testing.T, fixture homeLoadFixture, selectorSHA string) *homeLoadWriter {
+func newHomeLoadWriter(t *testing.T, fixture homeLoadFixture) *homeLoadWriter {
 	t.Helper()
-	w := &homeLoadWriter{t: t, selectorSHA: selectorSHA, stats: homeLoadStats{ByType: map[string]int{}, BytesByType: map[string]int{}}}
+	w := &homeLoadWriter{t: t, stats: homeLoadStats{ByType: map[string]int{}, BytesByType: map[string]int{}}}
 	var err error
 	if w.runtimeDB, err = sql.Open("sqlite", fixture.runtimeDB); err != nil {
 		t.Fatal(err)
@@ -1007,7 +1001,7 @@ func (w *homeLoadWriter) acceptedDecision(day time.Time, phase agentpaper.Phase,
 	for index := 0; index < 8; index++ {
 		roots = append(roots, agentpaper.MarketEvidenceRoot{Path: fmt.Sprintf("workspace/data/market/source-%d/%s", index, date), SHA256: w.token("root"), FileCount: 3 + index})
 	}
-	input := agentpaper.InputSnapshot{SchemaVersion: 3, TradingDate: date, Phase: phase, IssuedAt: at.Add(-5 * time.Minute), ExpiresAt: at.Add(15 * time.Minute), OperationalReleaseID: homeLoadRelease, ExactImageDigest: "sha256:" + w.token("image"), TaskContextSHA256: w.token("context"), Strategy: strategy, Candidates: candidates, Selection: agentpaper.DailySelectionSource{Mode: "selector", StrategyID: strategy.ID, StrategyVersion: strategy.Version}, SelectorSHA256: w.selectorSHA, MarketRoots: roots, MarketBundleSHA256: w.token("bundle"), Position: agentpaper.PaperPosition{Verified: true, AsOf: at.Add(-time.Minute), IdentifiersRedacted: true}, NewRiskPermitted: true, Simulation: true, LiveEffect: "none"}
+	input := agentpaper.InputSnapshot{SchemaVersion: 3, TradingDate: date, Phase: phase, IssuedAt: at.Add(-5 * time.Minute), ExpiresAt: at.Add(15 * time.Minute), OperationalReleaseID: homeLoadRelease, ExactImageDigest: "sha256:" + w.token("image"), TaskContextSHA256: w.token("context"), Strategy: strategy, Candidates: candidates, Selection: agentpaper.DailySelectionSource{Mode: "selector", StrategyID: strategy.ID, StrategyVersion: strategy.Version}, MarketRoots: roots, MarketBundleSHA256: w.token("bundle"), Position: agentpaper.PaperPosition{Verified: true, AsOf: at.Add(-time.Minute), IdentifiersRedacted: true}, NewRiskPermitted: true, Simulation: true, LiveEffect: "none"}
 	action, proposalAction := agentpaper.ActionCash, "cash"
 	if enter {
 		action, proposalAction = agentpaper.ActionEnter, "enter"

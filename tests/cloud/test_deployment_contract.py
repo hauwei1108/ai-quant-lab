@@ -254,14 +254,14 @@ class CloudDeploymentContractTest(unittest.TestCase):
         allowed = [line.strip()[2:] for line in template[start:end].splitlines()[1:]]
         self.assertEqual(allowed, ["status", "recovery-status", "timeline", "verify-runtime", "run-tool",
                                    "deactivate", "safe-close", "heal", "acknowledge-alerts", "prepare-daily",
-                                   "migrate-daily", "release", "update-selector", "review-enable", "resume-strategy",
+                                   "migrate-daily", "release", "review-enable", "resume-strategy",
                                    "build-release", "install-control", "upgrade-paired", "upgrade-paired-recover"])
         # SSM compiles allowedPattern as a Go regexp, which rejects repeat counts over 1000.
         self.assertIn('allowedPattern: "^[A-Za-z0-9_.:/=-]*$"', template)
         self.assertIsNone(re.search(r"allowedPattern: [^\n]*\{\d*,?\d{4,}\}", template))
         self.assertIn("exec /usr/local/bin/aiql-agent-paper", template)
         # Acknowledging every pending alert at once would hide anomalies from the Owner: one named file only.
-        self.assertIn("|update-selector|acknowledge-alerts|review-enable) test -n \"$argument\" || { echo argument_required", template)
+        self.assertIn("|acknowledge-alerts|review-enable) test -n \"$argument\" || { echo argument_required", template)
         # Builds and control installs go through one fixed script, which builds only commits on
         # origin/main, installs only the bundles it built and never touches secrets.
         self.assertIn('build-release|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument"', template)

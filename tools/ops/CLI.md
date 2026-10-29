@@ -91,8 +91,6 @@ paper-daily-prepare 只在隔離候選中唯讀查 canonical SQLite，建立有�
 
 首次安裝未完成 Paper 觀察的候選使用 `aiql-agent-paper switch-paper`，保留原候選 verify/finalize/admit 與單日限制；它不等於日常選擇。prepare 的五個 frozen data files 仍只能唯讀掛載，禁止覆蓋程式、規則或秘密。
 
-Selector 設定預設來源為 workspace/automation/selector/paper-selector-2.0.0.json；正式載入 /srv/aiql/paper-selector/current.json 的唯讀目錄掛載。`aiql-agent-paper update-selector` 驗證封閉 JSON 結構後原子替換，僅於盤後或盤前資料捕捉前套用，不重建交易 Runtime。每次輸入保存設定 SHA，避免一個交易日混用版本。設定只含版本、模型、推理強度與兩份 Prompt；不能放交易參數或外部命令。2.0 盤前 Prompt 固定使用 `tmf-daily-2.1.0` 的 prior-completed TX Regime，策略硬 Gate、Risk、Broker 與固定 `gpt-5.6-sol`／high 模型路由不變。
-
 原 Trial 手工 prepare/rehearse/activate 入口已移除；盤前與 Trial 決策共用同一個 Host 處理函式。取消、停損、獨立歸零與對帳保持既有 Broker 出口；每日選擇的缺失不取得交易權，也不妨礙降低風險。
 
 只有提供已驗證的一日 Trial Context 時，`paper-decision submit` 才採用該 Context 的策略與凍結損失上限；Provisional 上限 4,000 元，Qualified 上限 6,000 元。沒有 Context 時仍只允許既有固定策略。

@@ -203,7 +203,6 @@ func upgradeScopeFixture(t *testing.T, p *deploymentFixture) {
 	entryRef := publish("experimental-paper-entries/daily-test.json", entry, true)
 	manifest := publish("releases/daily-test.yaml", recoveryObject{"release_id": "daily-test"}, true)
 	p.metadata["context_reference"], p.metadata["portfolio_program_reference"], p.metadata["portfolio_program"], p.metadata["entry_path"], p.metadata["manifest_path"], p.metadata["artifacts"] = contextRef, programRef, program, entryRef["path"], manifest["path"], refs
-	p.f.write("paper-selector/current.json", p.selector)
 	if err := repairWrite(filepath.Join(p.d.dailyCandidates, "daily-test/prepared.json"), recoveryCanonical(p.metadata)); err != nil {
 		t.Fatal(err)
 	}

@@ -191,19 +191,6 @@ func TestDeploymentHistoricalNightRehearsalFailureCannotEnableTimer(t *testing.T
 		}
 	}
 }
-func TestDeploymentInvalidSelectorRejectedBeforeAnyPause(t *testing.T) {
-	p := newDeploymentFixture(t)
-	_ = os.WriteFile(filepath.Join(p.d.dailyCandidates, "daily-test/selector.json"), []byte(`{"version":"foreign"}`), 0600)
-	_, err := p.d.Migrate(context.Background(), "daily-test")
-	if err == nil || p.releases != 0 || recoveryExists(p.d.pendingPath) {
-		t.Fatal(err)
-	}
-	for _, c := range p.f.calls {
-		if c.Name == "systemctl" && c.Args[0] == "disable" {
-			t.Fatal("paused before candidate verification")
-		}
-	}
-}
 
 func TestDeploymentUnknownAdmissionAndContextTerminalNeverRollsBackOrReplays(t *testing.T) {
 	for _, stage := range []string{"release create", "activate-experimental-paper", "paper-day activate", "paper-portfolio reconcile"} {

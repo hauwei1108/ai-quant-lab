@@ -182,7 +182,6 @@ Dashboard 另行建置與安裝：`docker buildx build --file deploy/container/D
 
 - 只換映像、沒有新的 daily 候選：`sudo aiql-agent-paper verify-runtime <image>`，成功後 `sudo aiql-agent-paper release <image>`。
 - Development：`sudo aiql-agent-paper release-development <image>`。只動 Development，前後核對 Paper 的保護狀態。
-- Selector 資料：`update-selector <base64url 請求>`，在盤後或盤前資料捕捉前執行。
 - 終態不明（`recovery_required=true` 或命令中斷）：不得重送。先 `status` 與 `recovery-status`，再 `sudo aiql-agent-paper recover-release <原 pending 的 exact image>`。
 
 已知失敗由同一個 Go transaction 恢復原 image、Context、Host 檔案、timer set 與 review 原狀；終態不明時保留 pending 與 Recovery Gate。行為的正式描述在 `.claude/rules/paper-runtime.md`「計畫性暫停與恢復」。

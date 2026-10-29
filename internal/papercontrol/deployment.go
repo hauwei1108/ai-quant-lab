@@ -18,16 +18,16 @@ import (
 )
 
 type Deployment struct {
-	cfg                                                                                                             Config
-	recovery                                                                                                        *Recovery
-	paper, runtime, mirror, deployments, candidates, dailyCandidates, pendingPath, gate, pointer, selector, systemd string
-	processStopped                                                                                                  func(recoveryObject) (bool, error)
-	mutationContainerID                                                                                             string
-	operationGate                                                                                                   *recoveryGateStamp
-	installerFactory                                                                                                func(Config) (*Installer, error)
-	pendingWrite                                                                                                    func(string, []byte) error
-	pendingRemove                                                                                                   func(string) error
-	idleWait, idlePoll                                                                                              time.Duration
+	cfg                                                                                                   Config
+	recovery                                                                                              *Recovery
+	paper, runtime, mirror, deployments, candidates, dailyCandidates, pendingPath, gate, pointer, systemd string
+	processStopped                                                                                        func(recoveryObject) (bool, error)
+	mutationContainerID                                                                                   string
+	operationGate                                                                                         *recoveryGateStamp
+	installerFactory                                                                                      func(Config) (*Installer, error)
+	pendingWrite                                                                                          func(string, []byte) error
+	pendingRemove                                                                                         func(string) error
+	idleWait, idlePoll                                                                                    time.Duration
 }
 type DeploymentResult map[string]any
 
@@ -76,7 +76,7 @@ func NewDeployment(cfg Config) (*Deployment, error) {
 		systemd = "/etc/systemd/system"
 	}
 	paper := filepath.Join(cfg.Root, "paper")
-	return &Deployment{cfg: cfg, recovery: r, paper: paper, runtime: filepath.Join(paper, "runtime"), mirror: mirror, deployments: filepath.Join(cfg.Root, "deployments"), candidates: filepath.Join(cfg.Root, "candidates"), dailyCandidates: filepath.Join(cfg.Root, "daily-candidates"), pendingPath: filepath.Join(cfg.StateDir, "paper-switch.pending.json"), gate: r.gate, pointer: filepath.Join(cfg.Root, "deployments/paper.configuration"), selector: filepath.Join(cfg.Root, "paper-selector/current.json"), systemd: systemd, processStopped: deploymentProcessStopped, idleWait: 90 * time.Second, idlePoll: 2 * time.Second}, nil
+	return &Deployment{cfg: cfg, recovery: r, paper: paper, runtime: filepath.Join(paper, "runtime"), mirror: mirror, deployments: filepath.Join(cfg.Root, "deployments"), candidates: filepath.Join(cfg.Root, "candidates"), dailyCandidates: filepath.Join(cfg.Root, "daily-candidates"), pendingPath: filepath.Join(cfg.StateDir, "paper-switch.pending.json"), gate: r.gate, pointer: filepath.Join(cfg.Root, "deployments/paper.configuration"), systemd: systemd, processStopped: deploymentProcessStopped, idleWait: 90 * time.Second, idlePoll: 2 * time.Second}, nil
 }
 func (d *Deployment) canonicalize() error {
 	info, err := os.Lstat(d.paper)
@@ -125,7 +125,7 @@ func (d *Deployment) write(path string, raw []byte) error {
 			break
 		}
 	}
-	rootOwned := path == d.pendingPath || path == d.pointer || path == d.selector
+	rootOwned := path == d.pendingPath || path == d.pointer
 	if rootOwned && runtime.GOOS == "windows" && recoveryExists(path) {
 		_ = os.Chmod(path, 0600)
 	}
@@ -136,9 +136,6 @@ func (d *Deployment) write(path string, raw []byte) error {
 		mode := os.FileMode(0600)
 		if path == d.pointer {
 			mode = 0640
-		}
-		if path == d.selector {
-			mode = 0440
 		}
 		if runtime.GOOS != "windows" && os.Geteuid() == 0 {
 			if err := os.Chown(path, 0, 10001); err != nil {
@@ -679,17 +676,6 @@ func (d *Deployment) snapshot(ctx context.Context, daily bool) (recoveryObject, 
 		active = active || timer["ActiveState"] == "active"
 	}
 	result := recoveryObject{"image": image, "configuration": configuration, "contexts": contexts, "timers": timers, "paper_was_active": active, "finmind_mounted": finmind}
-	if daily {
-		var selector any
-		if recoveryExists(d.selector) {
-			raw, err := deploymentRead(d.selector, 32768)
-			if err != nil {
-				return nil, err
-			}
-			selector = base64.StdEncoding.EncodeToString(raw)
-		}
-		result["selector"] = selector
-	}
 	files, err := d.unitFiles()
 	if err != nil {
 		return nil, err

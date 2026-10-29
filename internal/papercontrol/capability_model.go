@@ -176,9 +176,6 @@ func (c *Controller) runDecisionContainer(ctx context.Context, timeout time.Dura
 		return CommandResult{ExitCode: 1}, err
 	}
 	run = append(run, configuration...)
-	if info, err := os.Lstat(filepath.Join(c.cfg.Root, "paper-selector")); err == nil && info.IsDir() {
-		run = append(run, "--mount", "type=bind,source="+filepath.Join(c.cfg.Root, "paper-selector")+",target="+containerRepository+"/.paper-selector,readonly")
-	}
 	market, err := c.marketMountArguments(roots, daily)
 	if err != nil {
 		return CommandResult{ExitCode: 1, Stdout: recoveryCanonical(recoveryObject{"tool": "ops", "error": recoveryObject{"code": "paper_decision_market_mount_invalid"}})}, err

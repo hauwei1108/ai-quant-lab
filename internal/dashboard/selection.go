@@ -5,9 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io/fs"
-	"os"
-	"strings"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
@@ -18,7 +15,7 @@ const (
 	dailyRegimeAuditEvent      = "paper.regime_shadow.observed"
 )
 
-func dailySelection(ctx context.Context, events []runtimeEvent, tradingDate, repositoryRoot string) *SelectionSummary {
+func dailySelection(ctx context.Context, events []runtimeEvent, tradingDate string) *SelectionSummary {
 	for _, event := range events {
 		if ctx.Err() != nil {
 			return nil
@@ -40,8 +37,6 @@ func dailySelection(ctx context.Context, events []runtimeEvent, tradingDate, rep
 		}
 		result := &SelectionSummary{
 			Source:               input.Selection.Mode,
-			SelectorSHA256:       input.SelectorSHA256,
-			SelectorVersion:      selectorVersion(repositoryRoot, input.SelectorSHA256),
 			OperationalReleaseID: input.OperationalReleaseID,
 			ProposalAction:       proposal.Action,
 			Rationale:            proposal.Rationale,
@@ -145,37 +140,4 @@ func dailySelectionEventDate(event runtimeEvent) string {
 		}
 	}
 	return ""
-}
-
-func selectorVersion(repositoryRoot, expectedSHA string) *string {
-	if strings.TrimSpace(repositoryRoot) == "" || len(expectedSHA) != 64 {
-		return nil
-	}
-	root, err := os.OpenRoot(repositoryRoot)
-	if err != nil {
-		return nil
-	}
-	defer root.Close()
-	paths, err := fs.Glob(root.FS(), "workspace/automation/selector/*.json")
-	if err != nil {
-		return nil
-	}
-	for _, path := range paths {
-		raw, err := fs.ReadFile(root.FS(), path)
-		if err != nil || len(raw) == 0 || len(raw) > 128*1024 {
-			continue
-		}
-		digest := sha256.Sum256(raw)
-		if hex.EncodeToString(digest[:]) != expectedSHA {
-			continue
-		}
-		var value struct {
-			SchemaVersion int    `json:"paper_selector_schema_version"`
-			Version       string `json:"version"`
-		}
-		if json.Unmarshal(raw, &value) == nil && value.SchemaVersion == 1 && value.Version != "" {
-			return stringPtr(value.Version)
-		}
-	}
-	return nil
 }

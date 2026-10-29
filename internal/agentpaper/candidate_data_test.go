@@ -24,7 +24,7 @@ func TestCandidateOnlyDataFailureKeepsOtherCandidateAvailable(t *testing.T) {
 	now := taipeiTime(t, "2026-08-14T08:20:00+08:00")
 	snapshot := InputSnapshot{SchemaVersion: 3, TradingDate: "2026-08-14", Phase: PhasePremarket,
 		IssuedAt: now, ExpiresAt: now.Add(20 * time.Minute), OperationalReleaseID: ctx.OperationalReleaseID,
-		ExactImageDigest: image, TaskContextSHA256: testSHA, SelectorSHA256: testSHA,
+		ExactImageDigest: image, TaskContextSHA256: testSHA,
 		MarketBundleSHA256: testSHA, MarketRoots: []MarketEvidenceRoot{market},
 		Candidates: []DailyCandidate{{DailyStrategy: profiles[0], Eligible: true}, {DailyStrategy: profiles[1], Eligible: false, Reason: "market_data_unavailable"}},
 		Selection:  DailySelectionSource{Mode: "ai"}, Position: PaperPosition{Verified: true, IdentifiersRedacted: true, AsOf: now},

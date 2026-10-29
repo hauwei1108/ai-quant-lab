@@ -328,7 +328,6 @@ Resources:
               - prepare-daily
               - migrate-daily
               - release
-              - update-selector
               - review-enable
               - resume-strategy
               - build-release
@@ -352,7 +351,7 @@ Resources:
                 - argument='{{ argument }}'
                 - case "$action" in
                 - '  status|recovery-status|deactivate|safe-close|heal) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" ;;'
-                - '  timeline|verify-runtime|run-tool|prepare-daily|migrate-daily|release|update-selector|acknowledge-alerts|review-enable) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;'
+                - '  timeline|verify-runtime|run-tool|prepare-daily|migrate-daily|release|acknowledge-alerts|review-enable) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;'
                 - '  resume-strategy) strategy="${argument%%/*}"; version="${argument#*/}"; case "$strategy/$version" in "$argument") ;; *) echo argument_invalid >&2; exit 2 ;; esac; case "$version" in ""|*/*) echo argument_invalid >&2; exit 2 ;; esac; test -n "$strategy" || { echo argument_invalid >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper resume-strategy "$strategy" "$version" ;;'
                 - '  build-release|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-deploy "$action" "$argument" ;;'
                 - '  *) echo action_not_allowed >&2; exit 2 ;;'

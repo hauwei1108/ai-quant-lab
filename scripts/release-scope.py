@@ -31,7 +31,6 @@ HOST = (
 )
 DASHBOARD = ("frontend/", "cmd/aiql-dashboard/", "internal/dashboard/",
              "deploy/host/aiql-dashboard")
-SELECTOR = ("workspace/automation/selector/",)
 DEVELOPMENT = ("tools/backtest/", "tools/research/", "tools/portfolio/",
                "workspace/research/", "workspace/backtests/")
 
@@ -50,8 +49,6 @@ def classify(path: str) -> set[str]:
         return {"runtime_image", "dashboard_image", "shared_dependency_review"}
     if path in {"deploy/container/entrypoint.sh", "tools/research-requirements.txt"}:
         return {"runtime_image"}
-    if path.startswith(SELECTOR):
-        return {"selector_update"}
     if path.startswith(DASHBOARD):
         return {"dashboard_image"}
     if path.endswith((".md", ".txt")) and not path.startswith("workspace/automation/prompts/"):

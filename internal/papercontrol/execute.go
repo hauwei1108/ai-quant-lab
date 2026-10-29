@@ -89,7 +89,7 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(1) {
 			return c.RecoveryOrder(ctx, values[0])
 		}
-	case "release", "recover-release", "update-selector", "select-strategy":
+	case "release", "recover-release", "select-strategy":
 		if count(1) {
 			d, err := NewDeployment(c.cfg)
 			if err != nil {
@@ -100,8 +100,6 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 				return d.Release(ctx, values[0])
 			case "recover-release":
 				return d.RecoverRelease(ctx, values[0])
-			case "update-selector":
-				return d.UpdateSelector(ctx, values[0])
 			default:
 				return d.SelectStrategy(ctx, values[0])
 			}

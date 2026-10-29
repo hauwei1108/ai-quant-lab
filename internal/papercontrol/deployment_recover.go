@@ -2,7 +2,6 @@ package papercontrol
 
 import (
 	"context"
-	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -511,27 +510,12 @@ func (d *Deployment) clearPausedOperationGate(ctx context.Context, trial bool) e
 	if err != nil || !recoveryEqual(units, before["unit_files"]) {
 		return fail("paper_image_only_scope_changed")
 	}
-	for _, file := range []struct {
-		path, key string
-		encoded   bool
-	}{{d.pointer, "configuration", false}, {d.selector, "selector", true}} {
-		if before[file.key] == nil {
-			if recoveryExists(file.path) {
-				return fail("paper_image_only_scope_changed")
-			}
-			continue
-		}
-		want := []byte(recoveryString(before, file.key))
-		if file.encoded {
-			want, err = base64.StdEncoding.Strict().DecodeString(string(want))
-			if err != nil {
-				return fail("paper_image_only_scope_changed")
-			}
-		}
-		actual, err := deploymentRead(file.path, 128*1024)
-		if err != nil || recoveryHash(actual) != recoveryHash(want) {
+	if before["configuration"] == nil {
+		if recoveryExists(d.pointer) {
 			return fail("paper_image_only_scope_changed")
 		}
+	} else if actual, err := deploymentRead(d.pointer, 128*1024); err != nil || recoveryHash(actual) != recoveryHash([]byte(recoveryString(before, "configuration"))) {
+		return fail("paper_image_only_scope_changed")
 	}
 	current, err := d.recovery.currentContainerID(ctx)
 	if err != nil || current != generation {

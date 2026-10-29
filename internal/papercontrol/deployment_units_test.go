@@ -68,9 +68,6 @@ func TestDeploymentControlFilesDoNotUseRuntimeOwnershipCallback(t *testing.T) {
 	if err := p.d.write(p.d.pointer, []byte(`{"test":true}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.d.write(p.d.selector, []byte(`{"test":true}`)); err != nil {
-		t.Fatal(err)
-	}
 	if len(seen) != 0 {
 		t.Fatal("runtime owns control state", seen)
 	}

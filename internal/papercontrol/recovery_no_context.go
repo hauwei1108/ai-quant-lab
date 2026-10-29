@@ -299,9 +299,6 @@ func (r *Recovery) noContextQuiet(allowStale bool) (bool, error) {
 			return false, fail("paper_control_context_busy")
 		}
 	}
-	if recoveryExists(filepath.Join(runtime, "selector.pending.json")) {
-		return false, fail("paper_other_operation_pending")
-	}
 	// Same mirror directory NewDeployment uses.
 	mirror := r.cfg.Configuration["runtime_state_dir"]
 	if mirror == "" {

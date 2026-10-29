@@ -2,7 +2,6 @@ package papercontrol
 
 import (
 	"context"
-	"encoding/base64"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -63,9 +62,6 @@ func (d *Deployment) dailyMetadata(release string) (recoveryObject, error) {
 	if err != nil || !ok || schema != 2 || metadata["release_id"] != release || !recoveryImage.MatchString(recoveryString(metadata, "image_digest")) {
 		return nil, fail("paper_daily_candidate_invalid")
 	}
-	if _, err = d.selectorBytes(metadata); err != nil {
-		return nil, err
-	}
 	refs, ok := metadata["artifacts"].([]any)
 	if !ok || len(refs) < 1 || len(refs) > 32 {
 		return nil, fail("paper_daily_artifacts_invalid")
@@ -102,22 +98,6 @@ func (d *Deployment) dailyReference(metadata, ref recoveryObject) ([]byte, error
 	raw, err := deploymentRead(source, 4*1024*1024)
 	if err != nil || recoveryHash(raw) != sha {
 		return nil, fail("paper_daily_reference_changed")
-	}
-	return raw, nil
-}
-func (d *Deployment) selectorBytes(metadata recoveryObject) ([]byte, error) {
-	ref := recoveryMap(metadata["selector"])
-	if ref["path"] != "selector.json" || !recoverySHA.MatchString(recoveryString(ref, "sha256")) {
-		return nil, fail("paper_selector_binding_invalid")
-	}
-	raw, err := deploymentRead(filepath.Join(d.dailyCandidates, recoveryString(metadata, "release_id"), "selector.json"), 32768)
-	if err != nil || recoveryHash(raw) != ref["sha256"] {
-		return nil, fail("paper_selector_binding_changed")
-	}
-	value, err := recoveryJSON(raw)
-	version, ok := recoveryInt(value["paper_selector_schema_version"])
-	if err != nil || !ok || version != 1 || value["version"] != "2.0.0" {
-		return nil, fail("paper_selector_identity_invalid")
 	}
 	return raw, nil
 }
@@ -255,13 +235,7 @@ func (d *Deployment) applyMigration(ctx context.Context, metadata recoveryObject
 	if err := d.verifyFlat(ctx); err != nil {
 		return err
 	}
-	selector, err := d.selectorBytes(metadata)
-	if err != nil {
-		return err
-	}
-	if err = d.write(d.selector, selector); err != nil {
-		return err
-	}
+	var err error
 	if err = d.removeContexts(recoveryMap(before["contexts"])); err != nil {
 		return err
 	}
@@ -309,10 +283,6 @@ func (d *Deployment) migrationMatches(metadata, state recoveryObject, keepPaused
 		return false
 	}
 	if recoveryHash(contextRaw) != recoveryMap(metadata["context_reference"])["sha256"] {
-		return false
-	}
-	selector, err := base64.StdEncoding.Strict().DecodeString(recoveryString(state, "selector"))
-	if err != nil || recoveryHash(selector) != recoveryMap(metadata["selector"])["sha256"] {
 		return false
 	}
 	ref := recoveryMap(metadata["portfolio_program_reference"])

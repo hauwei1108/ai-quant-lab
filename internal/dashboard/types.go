@@ -440,8 +440,6 @@ type TodayResponse struct {
 
 type SelectionSummary struct {
 	Source                   string               `json:"source"`
-	SelectorSHA256           string               `json:"selector_sha256"`
-	SelectorVersion          *string              `json:"selector_version"`
 	OperationalReleaseID     string               `json:"operational_release_id"`
 	ProposalAction           string               `json:"proposal_action"`
 	CandidateStrategyID      *string              `json:"candidate_strategy_id"`

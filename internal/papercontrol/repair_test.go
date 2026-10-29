@@ -57,9 +57,7 @@ func newRepairFixture(t *testing.T) *repairFixture {
 	p.publish("experimental-paper-entries/fixture-release.json", recoveryObject{"authority": authority}, false)
 	entryRef := p.publish("experimental-paper-entries/paired-repair.json", recoveryObject{"authority": authority}, true)
 	manifestRef := p.publish("releases/paired-repair.yaml", recoveryObject{"fixture": "manifest"}, true)
-	selector := []byte(`{"version":"2.0.0"}`)
-	f.write("paper-selector/current.json", selector)
-	p.meta = recoveryObject{"portfolio_candidate_schema_version": 2, "release_id": p.target, "image_digest": newImage, "context_reference": contextRef, "portfolio_program": targetProgram, "portfolio_program_reference": programRef, "entry_path": entryRef["path"], "manifest_path": manifestRef["path"], "artifacts": p.artifacts, "selector": recoveryObject{"sha256": recoveryHash(selector)}}
+	p.meta = recoveryObject{"portfolio_candidate_schema_version": 2, "release_id": p.target, "image_digest": newImage, "context_reference": contextRef, "portfolio_program": targetProgram, "portfolio_program_reference": programRef, "entry_path": entryRef["path"], "manifest_path": manifestRef["path"], "artifacts": p.artifacts}
 	p.saveMeta()
 	authorization := []byte(`{"fixture":"immutable authorization"}`)
 	f.write("paper/workspace/execution/authorizations/"+p.dayID+".json", authorization)
@@ -333,7 +331,7 @@ func TestRepairRetryRejectsChangedGateCandidateAndOrder(t *testing.T) {
 	}
 }
 func TestRepairRejectsProgramStrategyAndRosterScopeChange(t *testing.T) {
-	for _, which := range []string{"program", "strategy", "roster", "authority", "selector"} {
+	for _, which := range []string{"program", "strategy", "roster", "authority"} {
 		t.Run(which, func(t *testing.T) {
 			p := newRepairFixture(t)
 			switch which {
@@ -363,8 +361,6 @@ func TestRepairRejectsProgramStrategyAndRosterScopeChange(t *testing.T) {
 						p.replaceCandidate(ref, recoveryObject{"authority": recoveryObject{"maximum_total_contracts": 2}})
 					}
 				}
-			case "selector":
-				p.f.write("paper-selector/current.json", []byte(`{"version":"foreign"}`))
 			}
 			p.saveMeta()
 			_, err := p.execute()

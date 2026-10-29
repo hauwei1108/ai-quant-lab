@@ -715,7 +715,7 @@ func (f *hostFixture) copyFromImage(source, target string) (CommandResult, error
 		write("requirements.txt", "shioaji==1.7.7\n")
 		write("wheelhouse/shioaji-1.7.7-cp37-abi3-manylinux_2_17_x86_64.whl", "wheel")
 	case strings.HasSuffix(source, ":/opt/aiql/workspace/automation/."):
-		write("selector/paper-selector-2.0.0.json", `{"paper_selector_schema_version":1,"version":"2.0.0"}`+"\n")
+		write("README.md", "fixture\n")
 	default:
 		if err := os.MkdirAll(strings.TrimSuffix(target, "/"), 0o755); err != nil {
 			f.t.Fatal(err)

@@ -8,7 +8,7 @@ import (
 )
 
 func retirementActiveEvidence() recoveryObject {
-	return recoveryObject{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "selector_version": "2.0.0", "regime_spec_version": "3.0.0", "proposal_action": "cash", "decision_action": "cash", "active_regime_verified": false, "strategy_eligibility_verified": false, "cash_path_verified": true, "proposal_sha256": strings.Repeat("c", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
+	return recoveryObject{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "regime_spec_version": "3.0.0", "proposal_action": "cash", "decision_action": "cash", "active_regime_verified": false, "strategy_eligibility_verified": false, "cash_path_verified": true, "proposal_sha256": strings.Repeat("c", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
 }
 
 func TestDeploymentRetirementActiveEvidenceCountsAndCashAreStrict(t *testing.T) {
@@ -40,7 +40,7 @@ func TestDeploymentRetirementActiveEvidenceCountsAndCashAreStrict(t *testing.T) 
 }
 
 func TestDeploymentRetirementOffsessionAndNightEvidenceStayReadOnly(t *testing.T) {
-	v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": "2026-09-23", "replay_anchor": "2026-09-24", "replay_age_days": 1, "selector_version": "2.0.0", "regime_binding_version": "3.0.0", "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "strategy_eligibility_verified": true, "decision_action": "cash", "proposal_sha256": strings.Repeat("c", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none", "private": "PRIVATE_ACCOUNT"}
+	v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": "2026-09-23", "replay_anchor": "2026-09-24", "replay_age_days": 1, "regime_binding_version": "3.0.0", "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "strategy_eligibility_verified": true, "decision_action": "cash", "proposal_sha256": strings.Repeat("c", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none", "private": "PRIVATE_ACCOUNT"}
 	read := func() (recoveryObject, error) {
 		return deploymentOffsessionEvidence(recoveryCanonical(v))
 	}
@@ -54,7 +54,7 @@ func TestDeploymentRetirementOffsessionAndNightEvidenceStayReadOnly(t *testing.T
 	}
 	v["replay_age_days"] = 1
 	v["status"], v["reason"] = "not_observed", "historical_control_incompatible"
-	for _, key := range []string{"selector_version", "regime_binding_version", "decision_action", "strategy_eligibility_verified", "historical_regime_binding_verified", "canonical_shadow_reused"} {
+	for _, key := range []string{"regime_binding_version", "decision_action", "strategy_eligibility_verified", "historical_regime_binding_verified", "canonical_shadow_reused"} {
 		delete(v, key)
 	}
 	out, err = read()

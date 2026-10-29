@@ -384,7 +384,6 @@ func TestRecoveryNoContextRefusesUnsafeOrDriftingState(t *testing.T) {
 		{"trial_control_context_pending", func(n *noContextFixture) {
 			n.write("paper/runtime/qualified-single-day-paper-trial-control-context.pending.json", nil)
 		}, "paper_control_context_busy", true, noContextReachNone},
-		{"selector_pending", func(n *noContextFixture) { n.write("paper/runtime/selector.pending.json", nil) }, "paper_other_operation_pending", true, noContextReachNone},
 		// Markers the retired Bash host removed only from a trap.
 		{"bash_control_envelope_pending", func(n *noContextFixture) { n.write("paper/runtime/agent-paper-control.pending.json", nil) }, "paper_unknown_pending_marker", true, noContextReachNone},
 		{"bash_trial_context_pending", func(n *noContextFixture) {

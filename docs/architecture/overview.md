@@ -154,7 +154,7 @@ Development 或離線測試通過，不代表 `operational_ready`。
 
 ## 7. Agent 工作程序與 Runtime 的關係
 
-互動式開發 Agent 的研究、治理與投資工作程序寫在 `CLAUDE.md` 與 `.claude/`（skills、子 Agent、path-scoped rules）；Paper 主機決策容器的日常盤前選擇依 Release 綁定的 selector 定義（`workspace/automation/selector/paper-selector-2.0.0.json`，prompt 內嵌其中），模型不可用時走程式內明示的 deterministic fallback；`workspace/automation/prompts/` 只剩單日 Trial 線的 prompt。
+互動式開發 Agent 的研究、治理與投資工作程序寫在 `CLAUDE.md` 與 `.claude/`（skills、子 Agent、path-scoped rules）；Paper 主機每日 08:15 由程式對名單上每個合格策略算 Regime 與訊號、各自決定多空或不做（`workspace/plans/2026-10-29-independent-strategy-portfolio.md`），不經模型；`workspace/automation/prompts/` 只剩單日 Trial 線的 prompt。
 
 當工作進入需要持續營運的階段時，不應把程序文件中的每一個步驟解讀為「LLM Agent 必須永遠常駐並逐步執行」。已批准的 Go Runtime 可以承接確定性的持續執行，但不能擴張 Release、Context 或 Policy 所授予的權限。
 

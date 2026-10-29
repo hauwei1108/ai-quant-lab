@@ -35,7 +35,6 @@ func TestCreateContainerBuildsThePaperContainerFromTheExactImageWithJournaldAndT
 	want += " --mount type=bind,source=" + f.runtimeDir + "/FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly"
 	want += " --mount type=bind,source=" + filepath.Dir(f.socket) + ",target=/run/aiql-broker,readonly"
 	want += " --mount type=bind,source=" + base + "/read-api,target=/run/aiql-read-api --env AIQL_READ_API_SOCKET=/run/aiql-read-api/dashboard.sock"
-	want += " --mount type=bind,source=" + filepath.Join(f.cfg.Root, "paper-selector") + ",target=/opt/aiql/.paper-selector,readonly"
 	want += " " + f.image
 	if create := f.find("docker create --pull never --name aiql-operational "); create != want {
 		t.Fatalf("create:\n%s\nwant:\n%s", create, want)
@@ -54,14 +53,6 @@ func TestCreateContainerBuildsThePaperContainerFromTheExactImageWithJournaldAndT
 	}
 	if strings.Join(f.installs, ",") != f.image {
 		t.Fatalf("installs=%v", f.installs)
-	}
-	// The Repository selector is published once, read-only for the Runtime user.
-	current := filepath.Join(f.cfg.Root, "paper-selector", "current.json")
-	if info, err := os.Stat(current); err != nil || info.Mode().Perm() != 0o440 {
-		t.Fatalf("selector %v %v", info, err)
-	}
-	if raw, _ := os.ReadFile(current); !strings.Contains(string(raw), `"version":"2.0.0"`) {
-		t.Fatalf("selector content %q", raw)
 	}
 	if _, err := os.Stat(filepath.Join(base, "workspace", ".seeded-from-image")); err != nil || f.count("chown -R 10001:10001 "+base+"/workspace") != 1 {
 		t.Fatalf("workspace seed: %v %v", err, f.calls)
@@ -84,7 +75,7 @@ func TestCreateContainerKeepsLiveAsANeverStartedSkeletonWithoutSecrets(t *testin
 			t.Fatalf("live create lacks %q: %s", want, create)
 		}
 	}
-	for _, forbidden := range []string{"FINMIND_TOKEN", "/run/aiql-broker", ".paper-selector"} {
+	for _, forbidden := range []string{"FINMIND_TOKEN", "/run/aiql-broker"} {
 		if strings.Contains(create, forbidden) {
 			t.Fatalf("live skeleton carries %q: %s", forbidden, create)
 		}

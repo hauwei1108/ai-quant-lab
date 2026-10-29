@@ -62,7 +62,7 @@ ERROR_CODES = {
     "taifex_session_invalid", "taifex_unavailable", "taifex_value_invalid",
 }
 CASH_REASONS = {
-    "manual_cash", "selector_unavailable", "market_data_unavailable",
+    "manual_cash", "market_data_unavailable",
     "no_proven_strategy", "manual_strategy_unavailable",
 }
 # The night stage contract mirrors cmd/quant-cloud-runtime/night_diagnostic.go,

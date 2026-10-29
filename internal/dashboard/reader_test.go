@@ -387,12 +387,6 @@ func TestReaderDoesNotTurnAmbiguousBrokerReportIntoProfit(t *testing.T) {
 
 func TestReaderExposesDailySelectorSeparateFromExecutionDecision(t *testing.T) {
 	runtimeDB := newCanonicalRuntimeDB(t)
-	selectorRaw, err := os.ReadFile(filepath.Join("..", "..", "workspace", "automation", "selector", "paper-selector-2.0.0.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	selectorDigest := sha256.Sum256(selectorRaw)
-	selectorSHA := hex.EncodeToString(selectorDigest[:])
 	proposal := encodeJSONWithoutHTML(map[string]any{
 		"daily_proposal_schema_version": 1,
 		"trading_date":                  "2026-09-23",
@@ -417,7 +411,7 @@ func TestReaderExposesDailySelectorSeparateFromExecutionDecision(t *testing.T) {
 			{"strategy": map[string]any{"strategy_id": "tmf-foreign-options-agreement-only", "strategy_version": "0.1.0", "stage": "experimental_paper"}, "eligible": true},
 			{"strategy": map[string]any{"strategy_id": "tmf-sector-relative-sideway-reversal-provisional", "strategy_version": "0.1.1", "stage": "provisional_paper"}, "eligible": true},
 		},
-		"selection": map[string]any{"mode": "ai"}, "selector_sha256": selectorSHA,
+		"selection":    map[string]any{"mode": "ai"},
 		"market_roots": []map[string]any{}, "market_bundle_sha256": strings.Repeat("e", 64),
 		"paper_position":     map[string]any{"verified": true, "as_of": "2026-09-23T08:14:00+08:00", "contracts": 0, "daily_realized_pnl_twd": 0, "daily_unrealized_pnl_twd": 0, "identifiers_redacted": true},
 		"new_risk_permitted": true, "simulation": true, "live_effect": "none",
@@ -455,7 +449,7 @@ func TestReaderExposesDailySelectorSeparateFromExecutionDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw := string(encodeJSONWithoutHTML(day.Today))
-	for _, expected := range []string{`"selection"`, `"selector_version":"2.0.0"`, `"proposal_action":"select"`, `"direction":"Sideway"`, `"volatility":"Normal"`, `"candidate_strategy_id":"tmf-sector-relative-sideway-reversal-provisional"`, `"spec_version":"3.0.0"`, `"direction_match":true`} {
+	for _, expected := range []string{`"selection"`, `"proposal_action":"select"`, `"direction":"Sideway"`, `"volatility":"Normal"`, `"candidate_strategy_id":"tmf-sector-relative-sideway-reversal-provisional"`, `"spec_version":"3.0.0"`, `"direction_match":true`} {
 		if !strings.Contains(raw, expected) {
 			t.Fatalf("daily selector summary missing %s: %s", expected, raw)
 		}

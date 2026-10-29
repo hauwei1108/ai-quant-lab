@@ -71,7 +71,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		actions := map[string]bool{
 			"plan": true, "propose": true, "capture-input": true, "validate-input": true,
 			"validate-proposal": true, "accept-decision": true, "notification": true,
-			"selection-source": true, "restore-decision": true, "market-roots": true, "accept-selection": true, "ensure-decision": true, "selector-config": true,
+			"selection-source": true, "restore-decision": true, "market-roots": true, "accept-selection": true, "ensure-decision": true,
 			"roster-preview": true, "roster-check": true, "rehearse-selection": true, "rehearse-active-selection": true, "rehearse-offsession-selection": true, "regime-shadow": true,
 			"status": true, "timeline": true, "trade-report": true, "replay-entry": true, "rehearse-control": true, "activate": true, "session": true, "eod-safety": true,
 		}
@@ -124,7 +124,6 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	selectionMode := flags.String("selection-mode", "", "manual or ai daily strategy selection")
 	selectionStrategy := flags.String("strategy-id", "", "manual daily strategy ID")
 	selectionVersion := flags.String("strategy-version", "", "manual daily strategy version")
-	selectorFile := flags.String("selector-file", "", "staged selector data JSON")
 	hostSnapshotPath := flags.String("host-snapshot", "", "fresh systemd Host snapshot JSON")
 	notificationOperation := flags.String("notification-operation", "", "check or mark one Paper day notification")
 	notificationComponent := flags.String("notification-component", "", "Paper day notification component")
@@ -477,22 +476,6 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			}
 		}
 		return encode(stdout, stderr, map[string]any{"status": "verified", "strategy_count": len(execution.DailyStrategies()), "live_effect": "none"})
-	case "selector-config":
-		if *selectorFile == "" || *dbPath == "" || filepath.Clean(filepath.Dir(*selectorFile)) != filepath.Clean(filepath.Dir(*dbPath)) {
-			fmt.Fprintln(stderr, "selector data must use the canonical staging directory")
-			return 2
-		}
-		raw, err := os.ReadFile(*selectorFile)
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		config, sha, err := paperday.DecodeSelectorConfig(raw)
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		return encode(stdout, stderr, map[string]any{"status": "validated", "version": config.Version, "model": config.Model, "sha256": sha, "live_effect": "none"})
 	case "ensure-decision":
 		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" {
 			fmt.Fprintln(stderr, "canonical Paper environment is required")
