@@ -1,6 +1,6 @@
 # 方案：Agent 自己建映像、建控制包與安裝控制面
 
-狀態：**待 Owner 核准**。本檔不授予任何 Paper／Live、Risk 或部署權限。延伸 `workspace/decisions/2026-10-28-agent-host-commands.md`。
+狀態：**已核准**（Owner 2026-10-29 在決定卡選「核准，全部照方案」），決定記在 `workspace/decisions/2026-10-29-agent-host-deploy.md`。本檔不授予任何 Paper／Live、Risk 或部署權限。延伸 `workspace/decisions/2026-10-28-agent-host-commands.md`。
 
 ## 1. 目標與完成條件
 
