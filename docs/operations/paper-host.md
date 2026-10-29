@@ -248,9 +248,9 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 
 日常 Portfolio 只由一個每分鐘的 `aiql-portfolio-paper-tick.timer` 喚醒 Go Planner；日曆、交易日、允許動作與期限由同一版本化 Plan 決定。盤前與盤中模型在獨立服務執行，最多兩次嘗試後才用明示原因的 fallback，不占風控或安全鎖。進場只能由原定分鐘啟動，晚到的喚醒不補進場。每分鐘風控、日盤 13:43／13:44 減倉與夜盤收尾依既有 Program 執行；失敗安全服務獨立降低風險，安全終態不明時保留 Context、pending 與 Gate。
 
-每日盤前 Selector 依 `rules/market-regime/tmf-daily-2.1.0.yaml`，只用前一個完整 TX 日盤判斷 TMF 的 Regime 與波動，在凍結名單與各策略硬條件內選一個策略或 cash。資料缺漏、過期、衝突或沒有策略符合時一律 cash；盤中不得換策略。已接受的 enter 被 Risk 拒絕時，原選擇保留，另以 `paper.portfolio_risk_rejected` 事件記錄固定理由。
+每日盤前由 Runtime 自己判斷（`--proposal-mode runtime`，不再呼叫 AI 選擇器）：先依 `rules/market-regime/tmf-daily-3.0.0.yaml` 用前一個完整 TX 日盤算出確定性的 Regime 與波動（固定規則就是權威，`regime-shadow` 服務只是事後重算稽核），再讓名單上每個 eligible 策略各自算凍結訊號，得到 `intents`（多／空／不做，各 1 口）。目前版本仍只執行 1 口：淨額方向上第一個策略成為代表策略，由既有 Decision 接收端重算其訊號；淨額為零（全部不做或多空互抵）就是 cash，所有 intents 仍記進已接受的 proposal 與每策略帳本。Owner 的 `select-strategy` manual 模式只縮小評估範圍到那一個策略或當日 cash。Regime 資料缺漏、過期、衝突時一律 cash（`regime_unavailable`）；盤中不得換策略。已接受的 enter 被 Risk 拒絕時，原選擇保留，另以 `paper.portfolio_risk_rejected` 事件記錄固定理由。
 
-決策容器使用與 Paper 相同的 exact image，但不掛 Broker socket、Shioaji／FinMind 秘密或 SQLite。`OPENAI_API_KEY` 由主機讀檔、只經 stdin 交給同版本官方 Responses proxy；Codex container 只和 proxy 共用當次 network namespace，本身拿不到 key。
+決策容器使用與 Paper 相同的 exact image，但不掛 Broker socket、Shioaji／FinMind 秘密或 SQLite，runtime 模式沒有網路。`OPENAI_API_KEY` 與 Responses proxy 現在只剩單日 Trial 的 Codex worker 使用；日常 Paper 不再讀取。
 
 所有交易服務以 ExecStopPost 派出終態收集器；收集器驗證原 InvocationID、systemd Result 與實際退出碼，觀察結果進 journal，服務自己的事件已在 SQLite。CLI、Dashboard 與告警共用 session 觀察模型；缺少 Host 終態或實際委託、成交、歸零證據時，不能回報完整週期完成。
 

@@ -59,7 +59,7 @@ func validationContextSHA(path string) string {
 
 func validationModelService(mode string) string {
 	switch mode {
-	case "codex":
+	case "runtime":
 		return "observed"
 	case "fallback":
 		return "unavailable_fallback_used"

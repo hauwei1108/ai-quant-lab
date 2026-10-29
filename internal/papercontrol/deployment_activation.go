@@ -205,7 +205,7 @@ func deploymentActiveEvidence(raw []byte) (recoveryObject, error) {
 	}
 	selected := v["proposal_action"] == "select" && recoveryHas([]string{"cash", "enter"}, recoveryString(v, "decision_action")) && v["active_regime_verified"] == true && v["strategy_eligibility_verified"] == true && v["cash_path_verified"] == false
 	cash := v["proposal_action"] == "cash" && v["decision_action"] == "cash" && v["active_regime_verified"] == false && v["strategy_eligibility_verified"] == false && v["cash_path_verified"] == true
-	if v["status"] != "passed" || v["execution_scope"] != "isolated_active_selection_and_acceptance" || v["selector_version"] != "2.0.0" || v["regime_spec_version"] != "2.1.0" || (!selected && !cash) || !recoverySHA.MatchString(recoveryString(v, "proposal_sha256")) || v["broker_access"] != false || !deploymentZero(v["orders_submitted"]) || v["canonical_decision_changed"] != false || v["simulation"] != true || v["live_effect"] != "none" {
+	if v["status"] != "passed" || v["execution_scope"] != "isolated_active_selection_and_acceptance" || v["selector_version"] != "2.0.0" || v["regime_spec_version"] != "3.0.0" || (!selected && !cash) || !recoverySHA.MatchString(recoveryString(v, "proposal_sha256")) || v["broker_access"] != false || !deploymentZero(v["orders_submitted"]) || v["canonical_decision_changed"] != false || v["simulation"] != true || v["live_effect"] != "none" {
 		return nil, fail("paper_active_rehearsal_invalid")
 	}
 	out := recoveryObject{"status": "active_selector_rehearsal_recorded"}
@@ -232,7 +232,7 @@ func deploymentOffsessionEvidence(raw []byte) (recoveryObject, error) {
 	anchor, e2 := time.Parse(time.DateOnly, recoveryString(v, "replay_anchor"))
 	age, ok := recoveryInt(v["replay_age_days"])
 	status, reason := recoveryString(v, "status"), recoveryString(v, "reason")
-	passed := status == "passed" && reason == "" && v["selector_version"] == "2.0.0" && v["regime_binding_version"] == "2.1.0" && recoveryHas([]string{"cash", "enter"}, recoveryString(v, "decision_action")) && v["strategy_eligibility_verified"] == true && v["historical_regime_binding_verified"] == true && v["canonical_shadow_reused"] == false
+	passed := status == "passed" && reason == "" && v["selector_version"] == "2.0.0" && v["regime_binding_version"] == "3.0.0" && recoveryHas([]string{"cash", "enter"}, recoveryString(v, "decision_action")) && v["strategy_eligibility_verified"] == true && v["historical_regime_binding_verified"] == true && v["canonical_shadow_reused"] == false
 	missing := status == "not_observed" && reason == "historical_control_incompatible"
 	if e1 != nil || e2 != nil || !ok || age < 0 || age > 7 || anchor.Sub(day) != time.Duration(age)*24*time.Hour || (!passed && !missing) || v["execution_scope"] != "isolated_selection_and_acceptance" || !recoverySHA.MatchString(recoveryString(v, "proposal_sha256")) || v["broker_access"] != false || !deploymentZero(v["orders_submitted"]) || v["canonical_decision_changed"] != false || v["transaction_authority"] != false || v["simulation"] != true || v["live_effect"] != "none" {
 		return nil, fail("paper_offsession_rehearsal_invalid")
@@ -242,7 +242,7 @@ func deploymentOffsessionEvidence(raw []byte) (recoveryObject, error) {
 		result["status"] = "offsession_selector_replay_not_observed"
 	} else {
 		result["selector_version"] = "2.0.0"
-		result["regime_binding_version"] = "2.1.0"
+		result["regime_binding_version"] = "3.0.0"
 		result["decision_action"] = v["decision_action"]
 	}
 	return result, nil
@@ -298,7 +298,7 @@ func deploymentRegimeEvidence(raw []byte) (recoveryObject, error) {
 			}
 		}
 	}
-	if !recoveryHas([]string{"", "tmf-daily-tx-source-two-dimensional"}, recoveryString(v, "spec_id")) || !recoveryHas([]string{"", "2.1.0"}, recoveryString(v, "spec_version")) {
+	if !recoveryHas([]string{"", "tmf-daily-tx-source-two-dimensional"}, recoveryString(v, "spec_id")) || !recoveryHas([]string{"", "3.0.0"}, recoveryString(v, "spec_version")) {
 		return nil, fail("paper_regime_rehearsal_invalid")
 	}
 	for _, key := range []string{"spec_sha256", "evidence_sha256"} {
@@ -328,7 +328,7 @@ func deploymentRegimeEvidence(raw []byte) (recoveryObject, error) {
 		}
 	}
 	if status == "observed" {
-		if recoveryString(v, "reason") != "" || source == "" || v["spec_id"] != "tmf-daily-tx-source-two-dimensional" || v["spec_version"] != "2.1.0" || v["spec_sha256"] != "4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa" || !recoveryHas(directions, direction) || !recoveryHas(vols, volatility) || !recoverySHA.MatchString(recoveryString(v, "evidence_sha256")) {
+		if recoveryString(v, "reason") != "" || source == "" || v["spec_id"] != "tmf-daily-tx-source-two-dimensional" || v["spec_version"] != "3.0.0" || v["spec_sha256"] != "9a5ae5cde8196a96228cc333ea5e4003de253c5680ca178faab3a73220ecc301" || !recoveryHas(directions, direction) || !recoveryHas(vols, volatility) || !recoverySHA.MatchString(recoveryString(v, "evidence_sha256")) {
 			return nil, fail("paper_regime_rehearsal_invalid")
 		}
 	} else {

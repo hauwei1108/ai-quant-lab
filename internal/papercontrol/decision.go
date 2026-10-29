@@ -368,13 +368,13 @@ func (c *Controller) Decide(ctx context.Context, phase string) (out Outcome, res
 		}
 		return proposal, nil
 	}
-	proposal, mode, fallbackReason := "", "codex", "chooser_unavailable"
+	proposal, mode, fallbackReason := "", "runtime", "chooser_unavailable"
 	if input.CashOnlyReason != "" || input.Selection.IsCash() {
 		mode = "fallback"
 		fallbackReason = "input_unavailable"
 	} else {
 		for i := 0; i < 2; i++ {
-			proposal, err = runModel("codex", "")
+			proposal, err = runModel("runtime", "")
 			if err == nil {
 				break
 			}

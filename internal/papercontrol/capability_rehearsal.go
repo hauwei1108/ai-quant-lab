@@ -58,7 +58,7 @@ func rehearsalFailureCode(output string) string {
 		{"agent Paper decision invalid: intraday quote prices", "intraday_quote_prices_invalid"},
 		{"agent Paper decision invalid: market evidence drift", "market_evidence_drift"},
 		{"agent Paper decision invalid: candidate availability", "candidate_availability_invalid"},
-		{"fresh selector proposal differs from deterministic v2.1 Regime", "selector_regime_mismatch"},
+		{"fresh proposal differs from the deterministic v3 Regime", "selector_regime_mismatch"},
 		{"market input binding is invalid", "market_input_invalid"},
 		{"canonical premarket input", "premarket_binding_invalid"},
 		{"agent Paper decision invalid", "invalid_decision"},
@@ -109,7 +109,7 @@ func receiptObject(raw []byte) (recoveryObject, error) {
 func activeAcceptanceValid(value recoveryObject) bool {
 	selected := value["proposal_action"] == "select" && value["active_regime_verified"] == true && value["strategy_eligibility_verified"] == true && value["cash_path_verified"] == false && recoveryHas([]string{"enter", "cash"}, recoveryString(value, "decision_action"))
 	cash := value["proposal_action"] == "cash" && value["active_regime_verified"] == false && value["strategy_eligibility_verified"] == false && value["cash_path_verified"] == true && value["decision_action"] == "cash"
-	return value["status"] == "passed" && value["execution_scope"] == "isolated_active_selection_and_acceptance" && value["selector_version"] == "2.0.0" && value["regime_spec_version"] == "2.1.0" && (selected || cash) && value["broker_access"] == false && deploymentZero(value["orders_submitted"]) && value["canonical_decision_changed"] == false && value["simulation"] == true && value["live_effect"] == "none"
+	return value["status"] == "passed" && value["execution_scope"] == "isolated_active_selection_and_acceptance" && value["selector_version"] == "2.0.0" && value["regime_spec_version"] == "3.0.0" && (selected || cash) && value["broker_access"] == false && deploymentZero(value["orders_submitted"]) && value["canonical_decision_changed"] == false && value["simulation"] == true && value["live_effect"] == "none"
 }
 
 func intradayAcceptanceValid(value recoveryObject) bool {
@@ -243,8 +243,13 @@ func (c *Controller) rehearseDecision(ctx context.Context, phase, contextPath, c
 			return report, report.failed("worker", "", err)
 		}
 	}
-	report.stage, report.mode = "worker", "codex"
-	if _, err := c.runModelAs(ctx, invocation, 8*time.Minute, phase, "codex", inputHost, outputRoot, premarketHost, contextHost); err != nil {
+	// The daily roster is judged by the Runtime itself; only the
+	// single-strategy Trial still runs the Codex worker.
+	report.stage, report.mode = "worker", "runtime"
+	if !daily {
+		report.mode = "codex"
+	}
+	if _, err := c.runModelAs(ctx, invocation, 8*time.Minute, phase, report.mode, inputHost, outputRoot, premarketHost, contextHost); err != nil {
 		// A lost worker may still be writing its output; nothing runs beside it.
 		if modelCleanupFailure(err) || c.commandLost || !daily {
 			return report, report.failed("worker", "", fail("paper_rehearsal_worker_failed"))

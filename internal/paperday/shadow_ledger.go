@@ -19,10 +19,10 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/toolclient"
 )
 
-// ShadowLedgerInputs is everything the per-strategy shadow needs for one
-// finished trading day: the roster the selector saw, the accepted decision,
-// the fixed-program regime shadow and, when the night lane produced it, the
-// day's Session Evidence.  Evaluate and Fill are the two read-only Tool seams;
+// ShadowLedgerInputs is everything the per-strategy ledger needs for one
+// finished trading day: the roster the Runtime judged, the accepted proposal
+// with every strategy's intent, the accepted decision, the deterministic
+// regime and, when the night lane produced it, the day's Session Evidence.  Evaluate and Fill are the two read-only Tool seams;
 // neither can place an order, create Risk or change a selection.
 type ShadowLedgerInputs struct {
 	Root                string
@@ -60,6 +60,11 @@ func ComputeStrategyShadows(ctx context.Context, in ShadowLedgerInputs) []opsrun
 	for _, candidate := range in.Candidates {
 		record := opsruntime.StrategyShadowRecord{SchemaVersion: 1, TradingDate: in.TradingDate, StrategyID: candidate.Strategy.ID, StrategyVersion: candidate.Strategy.Version, Session: "day", CandidateEligible: candidate.Eligible, CandidateReason: candidate.Reason, Regime: regime, SelectorEffect: "none", PaperEffect: "none", RiskEffect: "none", BrokerEffect: "none", LiveEffect: "none"}
 		record.Selected = in.Proposal.Action == "select" && in.Proposal.StrategyID == candidate.Strategy.ID && in.Proposal.StrategyVersion == candidate.Strategy.Version
+		for _, intent := range in.Proposal.Intents {
+			if intent.Strategy == candidate.Strategy {
+				record.Intent = &opsruntime.StrategyShadowIntent{Side: intent.Side, Contracts: intent.Contracts, Reason: intent.Reason}
+			}
+		}
 		if record.Selected {
 			record.Actual = shadowActual(in)
 		}
@@ -91,6 +96,12 @@ func shadowRegime(in ShadowLedgerInputs) (string, opsruntime.StrategyShadowRegim
 	}
 	if in.Regime.Status != "observed" {
 		regime.Reason = "regime_shadow_" + in.Regime.Reason
+		return "", regime
+	}
+	if in.Regime.SpecSHA256 != regimeShadowSpecSHA256 {
+		// A day observed under an earlier specification cannot be labelled as
+		// evidence of the current one.
+		regime.Reason = "regime_spec_superseded"
 		return "", regime
 	}
 	artifact := papercontract.MarketRegime{SchemaVersion: 1, RegimeID: agentpaper.ActiveDailyRegimeID, AsOf: in.TradingDate, Product: "TMF", Session: "day", Direction: in.Regime.Direction, Volatility: in.Regime.Volatility, Confidence: agentpaper.ActiveDailyRegimeConfidence, FinalDecider: shadowRegimeDecider, Evidence: []papercontract.Evidence{{Type: "regime_shadow_spec", Path: regimeShadowSpecPath, SHA256: in.Regime.SpecSHA256}}}

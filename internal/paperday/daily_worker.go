@@ -3,13 +3,26 @@ package paperday
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/strategypapereval"
+	"github.com/hauwei1108/ai-quant-lab/internal/toolclient"
 )
 
+// regimeObservationTimeout bounds the two read-only Market Tool calls behind
+// the deterministic regime; without an observed regime no strategy is
+// evaluated and the day is cash.
+const regimeObservationTimeout = 60 * time.Second
+
+// runDailySelectionWorker produces the premarket or intraday proposal for the
+// daily roster. In runtime mode the Runtime itself observes the deterministic
+// regime and lets every allowed strategy judge the day; the fallback mode
+// writes the bounded cash (or flatten) proposal with its explicit reason. No
+// mode can reach the Broker, Risk or the canonical SQLite.
 func runDailySelectionWorker(ctx context.Context, config WorkerConfig, snapshot agentpaper.InputSnapshot, inputSHA string) (ProposalResult, error) {
 	var err error
 	if err = os.MkdirAll(filepath.Dir(config.OutputPath), 0o700); err != nil {
@@ -25,9 +38,9 @@ func runDailySelectionWorker(ctx context.Context, config WorkerConfig, snapshot 
 	if !agentpaper.ValidFallbackReason(reason) {
 		return ProposalResult{}, agentpaper.ErrInvalidDecision
 	}
-	rationale := "Chooser did not produce a usable proposal; remain cash."
+	rationale := "Runtime did not produce a usable strategy intent proposal; remain cash."
 	if reason == "selection_rejected" {
-		rationale = "Runtime failed to accept or evaluate the strategy selection; remain cash."
+		rationale = "Runtime failed to accept or evaluate the strategy intents; remain cash."
 	}
 	if reason == "deadline" {
 		rationale = "No accepted selection at the daily deadline; remain cash."
@@ -47,37 +60,21 @@ func runDailySelectionWorker(ctx context.Context, config WorkerConfig, snapshot 
 		proposal.Rationale = "Owner selected cash for this trading day."
 		proposal.FallbackReason = ""
 	}
-	if config.Mode == ProposalModeCodex {
-		selector, selectorSHA, loadErr := LoadSelectorConfig(config.RepositoryRoot)
-		if loadErr != nil {
-			return ProposalResult{}, loadErr
-		}
-		if snapshot.SelectorSHA256 != selectorSHA {
-			return ProposalResult{}, fmt.Errorf("selector changed after the daily input was captured")
-		}
-
-		if config.RunCodex == nil {
-			config.RunCodex = runOfficialCodex
-		}
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return ProposalResult{}, err
-		}
-		prompt := selector.PremarketPrompt
-		if config.Phase == agentpaper.PhaseIntraday {
-			prompt = selector.IntradayPrompt
-		}
-		last := filepath.Join(filepath.Dir(config.OutputPath), "codex-result.json")
-		if err = removeWorkerOutput(last); err != nil {
-			return ProposalResult{}, err
-		}
-		request := CodexRequest{RepositoryRoot: config.RepositoryRoot, PromptContent: []byte(prompt), SchemaPath: filepath.Join(config.RepositoryRoot, "workspace", "automation", "schemas", "daily-paper-proposal-1.0.0.json"), LastMessage: last, CodexHome: filepath.Join(home, ".codex"), Log: config.Log, ObserveUsage: config.ObserveUsage, Model: selector.Model, Reasoning: selector.Reasoning, ImageDigest: config.RunningImageDigest}
-		if err = config.RunCodex(ctx, request); err != nil {
-			return ProposalResult{}, err
-		}
-		proposal, _, err = agentpaper.LoadDailyProposal(last)
-		if err != nil {
-			return ProposalResult{}, err
+	if config.Mode == ProposalModeRuntime {
+		switch config.Phase {
+		case agentpaper.PhaseIntraday:
+			// Independent strategies hold their own frozen signal through the
+			// session; there is no intraday chooser to advise otherwise.
+			proposal.FallbackReason = ""
+			proposal.Rationale = "Independent strategies hold through the session; no intraday advice exists."
+			if snapshot.Strategy.ID != "" {
+				proposal.Action, proposal.StrategyID, proposal.StrategyVersion = "hold", snapshot.Strategy.ID, snapshot.Strategy.Version
+			}
+		default:
+			proposal, err = runtimeIntentProposal(ctx, config, snapshot, inputSHA)
+			if err != nil {
+				return ProposalResult{}, err
+			}
 		}
 	}
 	if err = proposal.Validate(snapshot, inputSHA); err != nil {
@@ -94,5 +91,44 @@ func runDailySelectionWorker(ctx context.Context, config WorkerConfig, snapshot 
 	if err != nil {
 		return ProposalResult{}, err
 	}
-	return ProposalResult{Phase: config.Phase, Action: agentpaper.Action(proposal.Action), Mode: config.Mode, SHA256: sha, Simulation: true, LiveEffect: "none"}, nil
+	return ProposalResult{Phase: config.Phase, Action: agentpaper.Action(proposal.Action), Mode: config.Mode, SHA256: sha, Simulation: true, LiveEffect: "none", IntentCount: len(proposal.Intents), NetTarget: proposal.NetTarget}, nil
+}
+
+// runtimeIntentProposal is the Runtime's own premarket judgement: observe the
+// deterministic regime once, evaluate every allowed frozen strategy against it
+// and derive the bounded proposal. An unobservable regime is explicit cash.
+func runtimeIntentProposal(ctx context.Context, config WorkerConfig, snapshot agentpaper.InputSnapshot, inputSHA string) (agentpaper.DailyProposal, error) {
+	observe := config.ObserveRegime
+	if observe == nil {
+		observe = func(ctx context.Context, root, tradingDate string) RegimeShadowObservation {
+			return ObserveRegimeShadow(ctx, root, tradingDate, nil, nil)
+		}
+	}
+	regimeCtx, cancel := context.WithTimeout(ctx, regimeObservationTimeout)
+	regime := observe(regimeCtx, config.RepositoryRoot, snapshot.TradingDate)
+	cancel()
+	artifact, ok := RegimeArtifact(snapshot, regime)
+	if !ok {
+		reason := regime.Reason
+		if reason == "" {
+			reason = "regime_market_root_unbound"
+		}
+		return agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: snapshot.TradingDate, Phase: agentpaper.PhasePremarket, Action: "cash", Rationale: "Deterministic Market Regime unavailable (" + reason + "); remain cash.", InputSHA256: inputSHA, FallbackReason: "regime_unavailable"}, nil
+	}
+	evaluate := config.Evaluate
+	if evaluate == nil {
+		runner, err := toolclient.NewProductionAdapter(config.RepositoryRoot)
+		if err != nil {
+			return agentpaper.DailyProposal{}, err
+		}
+		evaluate = strategypapereval.NewAdapter(runner)
+	}
+	intents, err := ComputeStrategyIntents(ctx, StrategyIntentInputs{Root: config.RepositoryRoot, Snapshot: snapshot, Regime: regime, Evaluate: evaluate})
+	if errors.Is(err, ErrIntentEvaluationUnavailable) {
+		return agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: snapshot.TradingDate, Phase: agentpaper.PhasePremarket, Action: "cash", Rationale: "A roster strategy's frozen signal could not be calculated; the day fails closed to cash.", InputSHA256: inputSHA, FallbackReason: "evaluation_unavailable"}, nil
+	}
+	if err != nil {
+		return agentpaper.DailyProposal{}, err
+	}
+	return IntentProposal(snapshot, inputSHA, artifact, intents), nil
 }

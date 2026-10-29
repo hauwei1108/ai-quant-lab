@@ -20,7 +20,7 @@ func (c *Controller) Alert(ctx context.Context, component string) (Outcome, erro
 // answers, a receipt in Runtime SQLite that keeps the same alert from being
 // recorded twice on one trading day. There is no outbound delivery.
 func (c *Controller) Notify(ctx context.Context, component, status string) (Outcome, error) {
-	if !recoveryHas([]string{"premarket", "intraday", "session", "eod", "review", "market-closed"}, component) || !recoveryHas([]string{"ready", "codex", "fallback", "safe", "closed", "attention", "failed"}, status) {
+	if !recoveryHas([]string{"premarket", "intraday", "session", "eod", "review", "market-closed"}, component) || !recoveryHas([]string{"ready", "runtime", "fallback", "safe", "closed", "attention", "failed"}, status) {
 		return Outcome{}, fail("notification_component_invalid")
 	}
 	out := c.outcome("alert", "recorded", "", Binding{})
@@ -151,8 +151,8 @@ func notificationForResult(action string, value any, resultErr error) (string, s
 		return "market-closed", "closed"
 	}
 	if out.Status == "decision_accepted" || out.Status == "decision_ready" {
-		if out.Reason == "codex" {
-			return component, "codex"
+		if out.Reason == "runtime" {
+			return component, "runtime"
 		}
 		if recoveryHas([]string{"fallback", "chooser_unavailable", "selection_rejected", "input_unavailable"}, out.Reason) {
 			return component, "fallback"

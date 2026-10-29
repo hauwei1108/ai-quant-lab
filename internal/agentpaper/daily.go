@@ -71,8 +71,54 @@ type DailyCandidate struct {
 	Reason   string `json:"reason,omitempty"`
 }
 
-// DailyProposal is the entire manual/AI interface. It carries a selection and
-// market judgement, never executable signals, costs, stops or order authority.
+// IntentFor returns the intent recorded for one strategy, if any.
+func (p DailyProposal) IntentFor(strategy StrategyBinding) (StrategyIntent, bool) {
+	for _, intent := range p.Intents {
+		if intent.Strategy == strategy {
+			return intent, true
+		}
+	}
+	return StrategyIntent{}, false
+}
+
+// StrategyIntent is one frozen roster strategy's own premarket judgement for
+// the trading date: long, short or flat, one contract at most, evaluated by the
+// Runtime against the deterministic Market Regime. It is evidence of what the
+// strategy wanted; the accepted Decision still binds the executable signal.
+type StrategyIntent struct {
+	Strategy                     StrategyBinding `json:"strategy"`
+	Side                         string          `json:"side"`
+	Contracts                    int             `json:"contracts"`
+	Reason                       string          `json:"reason,omitempty"`
+	SignalID                     string          `json:"signal_id,omitempty"`
+	ArtifactSHA256               string          `json:"artifact_sha256,omitempty"`
+	RawSignal                    string          `json:"raw_signal,omitempty"`
+	ProtectiveStopDistancePoints float64         `json:"protective_stop_distance_points,omitempty"`
+}
+
+// Exposure is the intent's signed contract count: +1 long, -1 short, 0 flat.
+func (i StrategyIntent) Exposure() int {
+	switch i.Side {
+	case "long":
+		return i.Contracts
+	case "short":
+		return -i.Contracts
+	}
+	return 0
+}
+
+// NetIntentTarget sums every intent's exposure. Offsetting strategies cancel.
+func NetIntentTarget(intents []StrategyIntent) int {
+	total := 0
+	for _, intent := range intents {
+		total += intent.Exposure()
+	}
+	return total
+}
+
+// DailyProposal is the premarket handoff into the Decision receiver. The
+// Runtime fills it from every strategy's own intent; the Owner can still force
+// cash or one strategy. It carries no costs, stops or order authority.
 type DailyProposal struct {
 	SchemaVersion   int                         `json:"daily_proposal_schema_version"`
 	TradingDate     string                      `json:"trading_date"`
@@ -81,6 +127,8 @@ type DailyProposal struct {
 	StrategyID      string                      `json:"strategy_id,omitempty"`
 	StrategyVersion string                      `json:"strategy_version,omitempty"`
 	Regime          *papercontract.MarketRegime `json:"regime,omitempty"`
+	Intents         []StrategyIntent            `json:"intents,omitempty"`
+	NetTarget       int                         `json:"net_target,omitempty"`
 	Rationale       string                      `json:"rationale"`
 	InputSHA256     string                      `json:"input_sha256"`
 	FallbackReason  string                      `json:"fallback_reason,omitempty"`
@@ -109,6 +157,9 @@ func (p DailyProposal) Validate(input InputSnapshot, inputSHA string) error {
 	}
 	if p.Phase == PhasePremarket && p.Action != "select" && p.Action != "cash" || p.Phase == PhaseIntraday && p.Action != "hold" && p.Action != "flatten" {
 		return ErrInvalidDecision
+	}
+	if err := p.validateIntents(input); err != nil {
+		return err
 	}
 	if p.Action == "cash" || p.Action == "flatten" {
 		if p.StrategyID != "" || p.StrategyVersion != "" || p.Regime != nil {
@@ -147,8 +198,50 @@ func (p DailyProposal) Validate(input InputSnapshot, inputSHA string) error {
 	return nil
 }
 
+// validateIntents checks the per-strategy intents against the same snapshot
+// the proposal binds: the intents are exactly the roster candidates in roster
+// order, only an eligible candidate can carry a contract, the net target is
+// their sum, and a select names the first strategy on the net side while a
+// cash proposal with intents has nothing left after offsetting. A dropped or
+// reordered intent would move the representative, so both are rejected.
+func (p DailyProposal) validateIntents(input InputSnapshot) error {
+	if len(p.Intents) == 0 {
+		if p.NetTarget != 0 {
+			return ErrInvalidDecision
+		}
+		return nil
+	}
+	if p.Phase != PhasePremarket || p.FallbackReason != "" || len(p.Intents) != len(input.Candidates) {
+		return ErrInvalidDecision
+	}
+	seen := map[string]bool{}
+	representative := ""
+	net := NetIntentTarget(p.Intents)
+	for index, intent := range p.Intents {
+		key := intent.Strategy.ID + "@" + intent.Strategy.Version
+		candidate := &input.Candidates[index]
+		if candidate.Strategy != intent.Strategy {
+			return ErrInvalidDecision
+		}
+		if seen[key] || intent.Side != "long" && intent.Side != "short" && intent.Side != "flat" || intent.Side == "flat" && intent.Contracts != 0 || intent.Side != "flat" && (intent.Contracts != 1 || !candidate.Eligible || !hashPattern.MatchString(intent.ArtifactSHA256) || intent.SignalID == "" || !finitePositive(intent.ProtectiveStopDistancePoints)) || len(intent.Reason) > 400 {
+			return ErrInvalidDecision
+		}
+		seen[key] = true
+		if representative == "" && (net > 0 && intent.Side == "long" || net < 0 && intent.Side == "short") {
+			representative = key
+		}
+	}
+	if p.NetTarget != net {
+		return ErrInvalidDecision
+	}
+	if p.Action == "select" && (net == 0 || p.StrategyID+"@"+p.StrategyVersion != representative) || p.Action == "cash" && net != 0 {
+		return ErrInvalidDecision
+	}
+	return nil
+}
+
 func ValidFallbackReason(value string) bool {
-	return value == "chooser_unavailable" || value == "selection_rejected" || value == "input_unavailable" || value == "deadline"
+	return value == "chooser_unavailable" || value == "selection_rejected" || value == "input_unavailable" || value == "deadline" || value == "regime_unavailable" || value == "evaluation_unavailable"
 }
 
 // DailySelectionSource changes only who chooses. Both modes use the same

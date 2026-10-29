@@ -14,7 +14,7 @@ import (
 
 func TestNotificationMappingPreservesReadyAndSafeWithoutHidingToolCash(t *testing.T) {
 	for _, tc := range []struct{ action, status, reason, component, notice string }{
-		{"decide-premarket", "decision_accepted", "codex", "premarket", "codex"},
+		{"decide-premarket", "decision_accepted", "runtime", "premarket", "runtime"},
 		{"trial-decide-intraday", "decision_ready", "fallback", "intraday", "fallback"},
 		{"trial-decide-premarket", "decision_ready", "existing_decision", "premarket", "ready"},
 		{"trial-eod-safety", "paused_after_single_trial_day", "", "eod", "safe"},

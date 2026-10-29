@@ -76,6 +76,15 @@ type StrategyShadowActual struct {
 	ShadowMinusActualTWD *float64 `json:"shadow_minus_actual_twd,omitempty"`
 }
 
+// StrategyShadowIntent is the strategy's own premarket judgement the Runtime
+// recorded in the accepted proposal: the side it wanted, the contract it was
+// allowed, and why it stayed flat when it did.
+type StrategyShadowIntent struct {
+	Side      string `json:"side"`
+	Contracts int    `json:"contracts"`
+	Reason    string `json:"reason,omitempty"`
+}
+
 type StrategyShadowRecord struct {
 	SchemaVersion     int                   `json:"strategy_shadow_schema_version"`
 	TradingDate       string                `json:"trading_date"`
@@ -86,6 +95,7 @@ type StrategyShadowRecord struct {
 	CandidateEligible bool                  `json:"candidate_eligible"`
 	CandidateReason   string                `json:"candidate_reason,omitempty"`
 	Selected          bool                  `json:"selected"`
+	Intent            *StrategyShadowIntent `json:"intent,omitempty"`
 	Regime            StrategyShadowRegime  `json:"regime"`
 	Signal            StrategyShadowSignal  `json:"signal"`
 	Fill              StrategyShadowFill    `json:"fill"`
@@ -121,6 +131,9 @@ func validStrategyShadowRecord(record StrategyShadowRecord) bool {
 		return false
 	}
 	if record.Fill.Status == "filled" && (record.Fill.NetPNLTWD == nil || record.Fill.EntryPrice == nil || record.Fill.ExitPrice == nil) {
+		return false
+	}
+	if intent := record.Intent; intent != nil && (intent.Side != "long" && intent.Side != "short" && intent.Side != "flat" || intent.Side == "flat" && intent.Contracts != 0 || intent.Side != "flat" && intent.Contracts != 1) {
 		return false
 	}
 	return record.SelectorEffect == "none" && record.PaperEffect == "none" && record.RiskEffect == "none" && record.BrokerEffect == "none" && record.LiveEffect == "none"

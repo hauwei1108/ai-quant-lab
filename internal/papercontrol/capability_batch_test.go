@@ -109,7 +109,7 @@ func TestValidationBatchKeepsIndependentGroupsAndNeverInventsTheDependentIntrada
 			r.intradayAcceptance = recoveryObject{"status": "passed", "execution_scope": "isolated_intraday_selection_and_acceptance", "decision_action": "enter", "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
 		case "regime":
 			r.failure = "acceptance"
-			r.acceptanceStderr = "active daily selection rehearsal failed: fresh selector proposal differs from deterministic v2.1 Regime"
+			r.acceptanceStderr = "active daily selection rehearsal failed: fresh proposal differs from the deterministic v3 Regime"
 		case "drift":
 			previousRuns := r.f.runs
 			r.f.runs = func(cmd Command) (CommandResult, bool) {

@@ -76,7 +76,7 @@ func shadowInputs(t *testing.T, root string) (ShadowLedgerInputs, *shadowEvaluat
 	net, entry, exit := -120.0, 24000.0, 23988.0
 	filler := &shadowFiller{fill: map[string]any{"status": "filled", "fill_program": "day_flat_fixed_stop_fill", "label_convention": "source_minute_end_label", "direction": "long", "entry_price": entry, "exit_price": exit, "entry_source_bar_label": "08:48", "exit_source_bar_label": "13:42", "exit_reason": "scheduled_flatten_price_proxy", "gross_pnl_points": -12.0, "cost_points": 12.0, "net_pnl_points": -24.0, "net_pnl_twd": net, "session_evidence_sha256": shadowTestSHA, "near_contract": "TMFK5", "order_effect": "none", "paper_effect": "none", "risk_effect": "none", "broker_effect": "none", "live_effect": "none"}}
 	actual := -400.0
-	inputs := ShadowLedgerInputs{Root: root, TradingDate: day, Candidates: candidates, Proposal: agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: day, Phase: agentpaper.PhasePremarket, Action: "select", StrategyID: "bank", StrategyVersion: "0.1.0"}, Decision: agentpaper.Decision{TradingDate: day, Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Strategy: agentpaper.StrategyBinding{ID: "bank", Version: "0.1.0"}}, ActualNetPNLTWD: &actual, Regime: opsruntime.DailyRegimeShadowObservation{SchemaVersion: 1, Status: "observed", TradingDate: day, SourceProduct: "TX", SpecSHA256: regimeShadowSpecSHA256, Direction: "Sideway", Volatility: "Normal", EvidenceSHA256: shadowTestSHA}, RegimeFound: true, SessionEvidencePath: "workspace/data/market/session-evidence/tmf-" + day + "-rel.json", Evaluate: evaluator, Fill: filler}
+	inputs := ShadowLedgerInputs{Root: root, TradingDate: day, Candidates: candidates, Proposal: agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: day, Phase: agentpaper.PhasePremarket, Action: "select", StrategyID: "bank", StrategyVersion: "0.1.0", NetTarget: 1, Intents: []agentpaper.StrategyIntent{{Strategy: agentpaper.StrategyBinding{ID: "bank", Version: "0.1.0"}, Side: "long", Contracts: 1}, {Strategy: agentpaper.StrategyBinding{ID: "sector", Version: "0.1.0"}, Side: "flat", Reason: "signal_not_triggered"}, {Strategy: agentpaper.StrategyBinding{ID: "lending", Version: "0.1.0"}, Side: "flat", Reason: "regime_not_applicable"}}}, Decision: agentpaper.Decision{TradingDate: day, Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Strategy: agentpaper.StrategyBinding{ID: "bank", Version: "0.1.0"}}, ActualNetPNLTWD: &actual, Regime: opsruntime.DailyRegimeShadowObservation{SchemaVersion: 1, Status: "observed", TradingDate: day, SourceProduct: "TX", SpecSHA256: regimeShadowSpecSHA256, Direction: "Sideway", Volatility: "Normal", EvidenceSHA256: shadowTestSHA}, RegimeFound: true, SessionEvidencePath: "workspace/data/market/session-evidence/tmf-" + day + "-rel.json", Evaluate: evaluator, Fill: filler}
 	return inputs, evaluator, filler
 }
 
@@ -97,6 +97,9 @@ func TestShadowLedgerRecordsEveryCandidateWithoutAuthority(t *testing.T) {
 	bank := byID["bank"]
 	if !bank.Selected || bank.Signal.Status != "observed" || bank.Signal.Effective != "long" || bank.Signal.DecisionReason != "rule_bank" || bank.Signal.ExecutionContract != "202511" || bank.Signal.ProtectiveStopDistancePoints != 380 || bank.Fill.Status != "filled" || bank.Fill.NetPNLTWD == nil || *bank.Fill.NetPNLTWD != -120 || bank.Fill.SessionEvidencePath != inputs.SessionEvidencePath || bank.Fill.NearContract != "TMFK5" {
 		t.Fatalf("selected bank shadow: %+v", bank)
+	}
+	if bank.Intent == nil || bank.Intent.Side != "long" || bank.Intent.Contracts != 1 || byID["sector"].Intent == nil || byID["sector"].Intent.Side != "flat" || byID["sector"].Intent.Reason != "signal_not_triggered" {
+		t.Fatalf("intents were not carried into the ledger: %+v %+v", bank.Intent, byID["sector"].Intent)
 	}
 	if bank.Actual == nil || bank.Actual.Action != "enter" || bank.Actual.Side != string(agentpaper.SideBuy) || *bank.Actual.RealizedNetPNLTWD != -400 || bank.Actual.ShadowMinusActualTWD == nil || *bank.Actual.ShadowMinusActualTWD != 280 {
 		t.Fatalf("actual comparison: %+v", bank.Actual)
@@ -160,6 +163,17 @@ func TestShadowLedgerReportsMissingRegimeEvidenceAndFillAsNotObserved(t *testing
 	filler.fill = map[string]any{"status": "blocked", "reason": "opening_gap_guard", "direction": "long", "order_effect": "none", "paper_effect": "none", "risk_effect": "none", "broker_effect": "none", "live_effect": "none"}
 	if records = ComputeStrategyShadows(context.Background(), inputs); records[0].Fill.Status != "blocked" || records[0].Fill.Reason != "opening_gap_guard" || records[0].Actual.ShadowMinusActualTWD != nil {
 		t.Fatalf("blocked fill: %+v", records[0].Fill)
+	}
+	// A day observed under an earlier specification is not evidence of 3.0.0.
+	inputs, evaluator, _ = shadowInputs(t, root)
+	inputs.Regime.SpecSHA256 = shadowTestSHA
+	for _, record := range ComputeStrategyShadows(context.Background(), inputs) {
+		if record.Regime.Status != "not_observed" || record.Regime.Reason != "regime_spec_superseded" || record.Signal.Status != "not_observed" {
+			t.Fatalf("superseded regime spec was labelled as current: %+v", record)
+		}
+	}
+	if len(evaluator.requests) != 0 {
+		t.Fatal("evaluation ran under a superseded regime specification")
 	}
 	inputs, evaluator, _ = shadowInputs(t, root)
 	tampered := evaluator.results["bank"]

@@ -31,7 +31,7 @@ func TestRehearsedPremarketEnterFeedsIntradayCapture(t *testing.T) {
 		t.Run(string(side), func(t *testing.T) {
 			f := newLifecycleFixture(t, side)
 			f.acceptEntry(t, side)
-			for _, relative := range []string{"rules/market-regime/tmf-daily-2.1.0.yaml", "rules/calendars/taifex-2026.json"} {
+			for _, relative := range []string{"rules/market-regime/tmf-daily-3.0.0.yaml", "rules/calendars/taifex-2026.json"} {
 				raw, err := os.ReadFile(filepath.Join(f.source, relative))
 				if err != nil {
 					t.Fatal(err)

@@ -151,11 +151,11 @@ func TestFirstProvisionalEnterPassesTheActualSelectionReceiver(t *testing.T) {
 	}
 	observer := func(match bool) activeRegimeObserver {
 		return func(context.Context, string, string, *papercontract.MarketRegime) paperday.RegimeShadowObservation {
-			return paperday.RegimeShadowObservation{SchemaVersion: 1, Status: "observed", TradingDate: day, SourceProduct: "TX", SourceAsOf: "2026-09-15", SpecID: agentpaper.ActiveDailyRegimeID, SpecVersion: "2.1.0", SpecSHA256: "4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa", Direction: "Sideway", Volatility: "Normal", EvidenceSHA256: sha, ActiveRegimeObserved: true, ActiveDirection: "Sideway", ActiveVolatility: "Normal", DirectionMatch: &match, VolatilityMatch: &match, SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
+			return paperday.RegimeShadowObservation{SchemaVersion: 1, Status: "observed", TradingDate: day, SourceProduct: "TX", SourceAsOf: "2026-09-15", SpecID: agentpaper.ActiveDailyRegimeID, SpecVersion: "3.0.0", SpecSHA256: "9a5ae5cde8196a96228cc333ea5e4003de253c5680ca178faab3a73220ecc301", Direction: "Sideway", Volatility: "Normal", EvidenceSHA256: sha, ActiveRegimeObserved: true, ActiveDirection: "Sideway", ActiveVolatility: "Normal", DirectionMatch: &match, VolatilityMatch: &match, SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
 		}
 	}
 	if _, _, err = acceptDailySelection(ctx, root, dbPath, contextPath, inputPath, proposalPath, "", func() time.Time { return now }, observer(false)); err == nil {
-		t.Fatal("proposal differing from deterministic v2.1 Regime was accepted")
+		t.Fatal("proposal differing from the deterministic v3 Regime was accepted")
 	}
 	if _, found, readErr := store.AcceptedDailyDecision(ctx, day, agentpaper.PhasePremarket); readErr != nil || found {
 		t.Fatalf("rejected v2 proposal reached SQLite: %v", readErr)

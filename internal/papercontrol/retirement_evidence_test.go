@@ -8,7 +8,7 @@ import (
 )
 
 func retirementActiveEvidence() recoveryObject {
-	return recoveryObject{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "selector_version": "2.0.0", "regime_spec_version": "2.1.0", "proposal_action": "cash", "decision_action": "cash", "active_regime_verified": false, "strategy_eligibility_verified": false, "cash_path_verified": true, "proposal_sha256": strings.Repeat("c", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
+	return recoveryObject{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "selector_version": "2.0.0", "regime_spec_version": "3.0.0", "proposal_action": "cash", "decision_action": "cash", "active_regime_verified": false, "strategy_eligibility_verified": false, "cash_path_verified": true, "proposal_sha256": strings.Repeat("c", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}
 }
 
 func TestDeploymentRetirementActiveEvidenceCountsAndCashAreStrict(t *testing.T) {
@@ -40,7 +40,7 @@ func TestDeploymentRetirementActiveEvidenceCountsAndCashAreStrict(t *testing.T) 
 }
 
 func TestDeploymentRetirementOffsessionAndNightEvidenceStayReadOnly(t *testing.T) {
-	v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": "2026-09-23", "replay_anchor": "2026-09-24", "replay_age_days": 1, "selector_version": "2.0.0", "regime_binding_version": "2.1.0", "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "strategy_eligibility_verified": true, "decision_action": "cash", "proposal_sha256": strings.Repeat("c", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none", "private": "PRIVATE_ACCOUNT"}
+	v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": "2026-09-23", "replay_anchor": "2026-09-24", "replay_age_days": 1, "selector_version": "2.0.0", "regime_binding_version": "3.0.0", "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "strategy_eligibility_verified": true, "decision_action": "cash", "proposal_sha256": strings.Repeat("c", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none", "private": "PRIVATE_ACCOUNT"}
 	read := func() (recoveryObject, error) {
 		return deploymentOffsessionEvidence(recoveryCanonical(v))
 	}
@@ -76,7 +76,7 @@ func TestDeploymentRetirementOffsessionAndNightEvidenceStayReadOnly(t *testing.T
 }
 
 func TestDeploymentRetirementObservedRegimeMustMatchItsEvidence(t *testing.T) {
-	v := recoveryObject{"regime_shadow_observation_schema_version": 1, "status": "observed", "trading_date": "2026-09-23", "source_product": "TX", "source_as_of": "2026-09-22", "spec_id": "tmf-daily-tx-source-two-dimensional", "spec_version": "2.1.0", "spec_sha256": "4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa", "direction": "Bull", "volatility": "Normal", "evidence_sha256": strings.Repeat("a", 64), "active_regime_observed": true, "active_direction": "Bull", "active_volatility": "High", "direction_match": true, "volatility_match": false, "selector_effect": "none", "paper_effect": "none", "live_effect": "none", "private": "PRIVATE_ACCOUNT"}
+	v := recoveryObject{"regime_shadow_observation_schema_version": 1, "status": "observed", "trading_date": "2026-09-23", "source_product": "TX", "source_as_of": "2026-09-22", "spec_id": "tmf-daily-tx-source-two-dimensional", "spec_version": "3.0.0", "spec_sha256": "9a5ae5cde8196a96228cc333ea5e4003de253c5680ca178faab3a73220ecc301", "direction": "Bull", "volatility": "Normal", "evidence_sha256": strings.Repeat("a", 64), "active_regime_observed": true, "active_direction": "Bull", "active_volatility": "High", "direction_match": true, "volatility_match": false, "selector_effect": "none", "paper_effect": "none", "live_effect": "none", "private": "PRIVATE_ACCOUNT"}
 	envelope := recoveryObject{"status": "observed", "transaction_authority": false, "live_effect": "none", "observation": v}
 	read := func() (recoveryObject, error) {
 		return deploymentRegimeEvidence(recoveryCanonical(recoveryObject{"regime_shadow_rehearsal": envelope}))

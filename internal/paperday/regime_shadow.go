@@ -18,11 +18,20 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const regimeShadowSpecPath = "rules/market-regime/tmf-daily-2.1.0.yaml"
-const regimeShadowSpecSHA256 = "4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa"
+const regimeShadowSpecPath = "rules/market-regime/tmf-daily-3.0.0.yaml"
+const regimeShadowSpecSHA256 = "9a5ae5cde8196a96228cc333ea5e4003de253c5680ca178faab3a73220ecc301"
 
-// RegimeShadowObservation is passive research evidence. It has no decision,
-// Strategy, Risk, Broker, Paper, or Live authority.
+// RegimeSpecVersion is the only Market Regime specification the Runtime
+// evaluates. v3 made the deterministic calculation the authority: the premarket
+// worker computes it once for every frozen roster strategy and the separate
+// regime-shadow lane recomputes it as an audit.
+const RegimeSpecVersion = "3.0.0"
+
+// RegimeShadowObservation is the deterministic TX-derived regime for one
+// trading date. The premarket worker turns an observed one into the Market
+// Regime artifact every strategy evaluates against; the regime-shadow lane
+// records the same calculation as an audit. It has no Strategy, Risk, Broker
+// or Live authority of its own.
 type RegimeShadowObservation struct {
 	SchemaVersion        int    `json:"regime_shadow_observation_schema_version"`
 	Status               string `json:"status"`
@@ -237,7 +246,7 @@ func PriorTradingDate(root string, tradingDate time.Time) (time.Time, error) {
 
 func validRegimeShadowSpec(spec regimeShadowSpec) bool {
 	required := strings.Split(toolclient.TXRegimeShadowIndicators, ",")
-	return spec.ID == "tmf-daily-tx-source-two-dimensional" && spec.Version == "2.1.0" && spec.Status == "paper_active_canary" && spec.Market.Product == "TMF" && spec.Market.Session == "day" && spec.Market.SourceProduct == "TX" && spec.Purpose.ActiveSelectorEffect == "tx_derived_regime_selects_frozen_daily_strategy_or_cash" && spec.Purpose.StrategyEligibilityEffect == "preserve_strategy_specific_hard_gates" && spec.Purpose.PaperEffect == "premarket_daily_selector" && spec.Purpose.LiveEffect == "none" && spec.Active.Evaluator == "market_agent_with_deterministic_runtime_audit" && spec.Active.FinalDecider == "Market Agent" && spec.Active.CompleteEvidenceConfidence == 0.80 && !spec.Active.ConfidenceIsProfit && spec.Active.HardGatesRequired && spec.Active.NoMatchResult == "cash" && spec.Active.MissingResult == "cash" && spec.Active.IntradaySwitch == "forbidden" && spec.Active.MaximumSwitches == 0 && spec.Dimensions.Direction.SMAWindow > 1 && spec.Dimensions.Direction.ReturnLookback > 0 && spec.Dimensions.Direction.Bull.Minimum > 0 && spec.Dimensions.Direction.Bear.Maximum < 0 && spec.Dimensions.Volatility.Window > 1 && spec.Dimensions.Volatility.ReferenceWindow > 1 && spec.Dimensions.Volatility.LowPercentile >= 0 && spec.Dimensions.Volatility.LowPercentile < spec.Dimensions.Volatility.HighPercentile && spec.Dimensions.Volatility.HighPercentile <= 1 && slices.Equal(spec.Integrity.RequiredIndicators, required) && spec.Integrity.MaximumSourceCalendarGap == 4 && spec.Shadow.Evaluator == "deterministic_non_authoritative_runtime" && spec.Shadow.ActiveSelectorEffect == "none" && !spec.Shadow.SelectionAuthority && !spec.Shadow.QualificationAuthority && !spec.Shadow.RiskAuthority && !spec.Shadow.BrokerAuthority
+	return spec.ID == "tmf-daily-tx-source-two-dimensional" && spec.Version == RegimeSpecVersion && spec.Status == "paper_active" && spec.Market.Product == "TMF" && spec.Market.Session == "day" && spec.Market.SourceProduct == "TX" && spec.Purpose.ActiveSelectorEffect == "tx_derived_regime_gates_each_frozen_strategy_independently" && spec.Purpose.StrategyEligibilityEffect == "preserve_strategy_specific_hard_gates" && spec.Purpose.PaperEffect == "premarket_strategy_intents" && spec.Purpose.LiveEffect == "none" && spec.Active.Evaluator == "deterministic_runtime" && spec.Active.FinalDecider == "Runtime" && spec.Active.CompleteEvidenceConfidence == 0.80 && !spec.Active.ConfidenceIsProfit && spec.Active.HardGatesRequired && spec.Active.NoMatchResult == "cash" && spec.Active.MissingResult == "cash" && spec.Active.IntradaySwitch == "forbidden" && spec.Active.MaximumSwitches == 0 && spec.Dimensions.Direction.SMAWindow > 1 && spec.Dimensions.Direction.ReturnLookback > 0 && spec.Dimensions.Direction.Bull.Minimum > 0 && spec.Dimensions.Direction.Bear.Maximum < 0 && spec.Dimensions.Volatility.Window > 1 && spec.Dimensions.Volatility.ReferenceWindow > 1 && spec.Dimensions.Volatility.LowPercentile >= 0 && spec.Dimensions.Volatility.LowPercentile < spec.Dimensions.Volatility.HighPercentile && spec.Dimensions.Volatility.HighPercentile <= 1 && slices.Equal(spec.Integrity.RequiredIndicators, required) && spec.Integrity.MaximumSourceCalendarGap == 4 && spec.Shadow.Evaluator == "deterministic_runtime_recomputation" && spec.Shadow.ActiveSelectorEffect == "none" && !spec.Shadow.SelectionAuthority && !spec.Shadow.QualificationAuthority && !spec.Shadow.RiskAuthority && !spec.Shadow.BrokerAuthority
 }
 
 func finiteNumber(value any) (float64, bool) {
@@ -271,8 +280,8 @@ func (value RegimeShadowObservation) Details() map[string]any {
 	}
 }
 
-// ValidatesActiveSelector proves that the deterministic v2.1 calculation
-// matches the Market Agent's proposed labels before acceptance.
+// ValidatesActiveSelector proves that the proposal's Regime labels are the
+// deterministic v3 calculation for the same date before acceptance.
 func (value RegimeShadowObservation) ValidatesActiveSelector() bool {
-	return value.Status == "observed" && value.SpecID == "tmf-daily-tx-source-two-dimensional" && value.SpecVersion == "2.1.0" && value.SpecSHA256 == regimeShadowSpecSHA256 && value.ActiveRegimeObserved && value.DirectionMatch != nil && *value.DirectionMatch && value.VolatilityMatch != nil && *value.VolatilityMatch && value.SelectorEffect == "none" && value.PaperEffect == "none" && value.LiveEffect == "none"
+	return value.Status == "observed" && value.SpecID == "tmf-daily-tx-source-two-dimensional" && value.SpecVersion == RegimeSpecVersion && value.SpecSHA256 == regimeShadowSpecSHA256 && value.ActiveRegimeObserved && value.DirectionMatch != nil && *value.DirectionMatch && value.VolatilityMatch != nil && *value.VolatilityMatch && value.SelectorEffect == "none" && value.PaperEffect == "none" && value.LiveEffect == "none"
 }

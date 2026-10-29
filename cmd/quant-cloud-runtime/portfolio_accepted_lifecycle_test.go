@@ -125,7 +125,7 @@ func (f *lifecycleFixture) acceptEntry(t *testing.T, side agentpaperexecution.Si
 	}
 	observer := func(context.Context, string, string, *papercontract.MarketRegime) paperday.RegimeShadowObservation {
 		match := true
-		return paperday.RegimeShadowObservation{Status: "observed", SpecID: agentpaper.ActiveDailyRegimeID, SpecVersion: "2.1.0", SpecSHA256: "4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa", ActiveRegimeObserved: true, DirectionMatch: &match, VolatilityMatch: &match, SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
+		return paperday.RegimeShadowObservation{Status: "observed", SpecID: agentpaper.ActiveDailyRegimeID, SpecVersion: "3.0.0", SpecSHA256: "9a5ae5cde8196a96228cc333ea5e4003de253c5680ca178faab3a73220ecc301", ActiveRegimeObserved: true, DirectionMatch: &match, VolatilityMatch: &match, SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
 	}
 	receipt, _, err := acceptDailySelection(context.Background(), f.root, f.config.DBPath, contextPath, inputPath, proposalPath, "", f.config.Now, observer)
 	if err != nil || receipt.Action != agentpaper.ActionEnter {

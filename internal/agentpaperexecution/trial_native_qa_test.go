@@ -281,6 +281,11 @@ func nativeTrialInputHandoff(t *testing.T, loaded agentpaper.ExecutionContext, c
 		t.Fatalf("frozen capture failed: %v", err)
 	}
 	decisionPath := filepath.Join(root, "output", "decision.json")
+	// Runtime intents belong to the daily roster only; the single-strategy
+	// Trial must not be judged through that path.
+	if _, err = paperday.RunDecisionWorker(context.Background(), paperday.WorkerConfig{RepositoryRoot: root, TaskContextPath: contextPath, RunningImageDigest: *nativeTrialImage, InputPath: inputPath, OutputPath: decisionPath, Phase: agentpaper.PhasePremarket, Mode: paperday.ProposalModeRuntime, Now: func() time.Time { return at }}); err == nil {
+		t.Fatal("runtime mode was accepted for the Trial Context")
+	}
 	proposal, err := paperday.RunDecisionWorker(context.Background(), paperday.WorkerConfig{RepositoryRoot: root, TaskContextPath: contextPath, RunningImageDigest: *nativeTrialImage, InputPath: inputPath, OutputPath: decisionPath, Phase: agentpaper.PhasePremarket, Mode: paperday.ProposalModeFallback, Now: func() time.Time { return at }})
 	if err != nil || proposal.Action != agentpaper.ActionCash {
 		t.Fatalf("frozen proposal failed: %+v %v", proposal, err)

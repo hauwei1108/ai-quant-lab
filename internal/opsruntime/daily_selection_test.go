@@ -79,7 +79,7 @@ func TestDailyRegimeShadowBindsAcceptedProposalAndIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	match := true
-	observation := DailyRegimeShadowObservation{SchemaVersion: 1, Status: "observed", TradingDate: decision.TradingDate, SourceProduct: "TX", SourceAsOf: "2026-09-09", SpecID: "tmf-daily-tx-source-two-dimensional", SpecVersion: "2.1.0", SpecSHA256: testSHA256, Direction: "Bull", Volatility: "Normal", EvidenceSHA256: testSHA256, ActiveRegimeObserved: true, ActiveDirection: "Bull", ActiveVolatility: "Normal", DirectionMatch: &match, VolatilityMatch: &match, SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
+	observation := DailyRegimeShadowObservation{SchemaVersion: 1, Status: "observed", TradingDate: decision.TradingDate, SourceProduct: "TX", SourceAsOf: "2026-09-09", SpecID: "tmf-daily-tx-source-two-dimensional", SpecVersion: "3.0.0", SpecSHA256: testSHA256, Direction: "Bull", Volatility: "Normal", EvidenceSHA256: testSHA256, ActiveRegimeObserved: true, ActiveDirection: "Bull", ActiveVolatility: "Normal", DirectionMatch: &match, VolatilityMatch: &match, SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
 	observationRaw, _ := json.Marshal(observation)
 	if replay, err := store.RecordDailyRegimeShadow(ctx, decision.TradingDate, proposalRaw, observationRaw, now); err != nil || replay {
 		t.Fatalf("first shadow record: replay=%v err=%v", replay, err)

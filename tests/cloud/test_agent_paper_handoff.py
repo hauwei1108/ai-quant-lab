@@ -31,24 +31,34 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertNotIn("/run/aiql-broker", worker)
         self.assertFalse((ROOT / "deploy/host/aiql-paper-tools").exists())
 
-    def test_scheduled_decision_runs_pinned_official_codex_with_one_retry_and_fallback(self):
+    def test_daily_roster_is_judged_by_the_runtime_and_only_the_trial_keeps_codex(self):
         template = (ROOT / "internal/papercontrol/capability_model.go").read_text(encoding="utf-8")
         runner = self.runner_path.read_text(encoding="utf-8")
         dockerfile = (ROOT / "deploy/container/Dockerfile").read_text(encoding="utf-8")
+        decision = (ROOT / "internal/papercontrol/decision.go").read_text(encoding="utf-8")
+        daily_worker = (ROOT / "internal/paperday/daily_worker.go").read_text(encoding="utf-8")
+        regime = (ROOT / "rules/market-regime/tmf-daily-3.0.0.yaml").read_text(encoding="utf-8")
         self.assertFalse((ROOT / ".github/workflows/agent-paper-decisions.yml").exists())
+        self.assertFalse((ROOT / "rules/market-regime/tmf-daily-2.1.0.yaml").exists())
+        self.assertFalse((ROOT / "workspace/automation/schemas/daily-paper-proposal-1.0.0.json").exists())
+        # The scheduled daily decision never starts the model worker: the Runtime
+        # judges every frozen strategy against the deterministic v3 Regime.
+        self.assertIn('proposal, mode, fallbackReason := "", "runtime", "chooser_unavailable"', decision)
+        self.assertNotIn('runModel("codex"', decision)
+        self.assertIn("ComputeStrategyIntents", daily_worker)
+        self.assertNotIn("RunCodex", daily_worker)
+        self.assertIn("evaluator: deterministic_runtime", regime)
+        self.assertIn("final_decider: Runtime", regime)
+        self.assertNotIn("market_agent", regime)
+        self.assertIn('the daily roster has no AI chooser', runner)
+        self.assertIn('if mode == "codex" {', template)
+        # The single-strategy Trial still runs the pinned official Codex.
         self.assertIn("@openai/codex@${CODEX_VERSION}", dockerfile)
         self.assertIn("@openai/codex-responses-api-proxy@${CODEX_VERSION}", dockerfile)
         self.assertIn("ARG CODEX_VERSION=0.149.1", dockerfile)
         self.assertIn("HOME=/home/aiql", dockerfile)
         self.assertIn('exec.CommandContext(ctx, "codex"', runner)
         self.assertIn('"--model", model', runner)
-        selector = __import__("json").loads((ROOT / "workspace/automation/selector/paper-selector-2.0.0.json").read_bytes())
-        self.assertEqual(selector["model"], "gpt-5.6-sol")
-        self.assertEqual(selector["version"], "2.0.0")
-        self.assertIn("tmf-daily-2.1.0.yaml", selector["premarket_prompt"])
-        self.assertNotIn("tmf-daily-1.0.0.yaml", selector["premarket_prompt"])
-        self.assertIn("前一個已完成 TX 日盤", selector["premarket_prompt"])
-        self.assertIn("自身凍結 Regime 硬條件", selector["premarket_prompt"])
         self.assertIn("model_reasoning_effort", runner)
         self.assertIn("[shell_environment_policy]", runner)
         self.assertIn(
