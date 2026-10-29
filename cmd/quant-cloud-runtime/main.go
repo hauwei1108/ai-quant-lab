@@ -70,7 +70,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			"plan": true, "propose": true, "capture-input": true, "validate-input": true,
 			"validate-proposal": true, "accept-decision": true, "notification": true,
 			"selection-source": true, "restore-decision": true, "market-roots": true, "accept-selection": true, "ensure-decision": true,
-			"roster-preview": true, "roster-check": true, "rehearse-selection": true, "rehearse-active-selection": true, "rehearse-offsession-selection": true,
+			"roster-preview": true, "roster-check": true, "rehearse-selection": true, "rehearse-active-selection": true,
 			"status": true, "timeline": true, "trade-report": true, "replay-entry": true, "rehearse-control": true, "activate": true, "eod-safety": true,
 		}
 		dispatchCommand = arguments[1]
@@ -351,17 +351,6 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		result, err := rehearseActiveDailySelection(ctx, *repositoryRoot, *dbPath, *taskContextPath, *inputSnapshotPath, *proposalPath)
 		if err != nil {
 			fmt.Fprintln(stderr, "active daily selection rehearsal failed:", err)
-			return 1
-		}
-		return encode(stdout, stderr, result)
-	case "rehearse-offsession-selection":
-		if *environment != cloudruntime.EnvironmentDevelopment || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *tradingDateValue == "" {
-			fmt.Fprintln(stderr, "isolated off-session daily selection rehearsal configuration is incomplete")
-			return 2
-		}
-		result, err := rehearseOffsessionDailySelection(ctx, *repositoryRoot, *dbPath, *taskContextPath, *tradingDateValue)
-		if err != nil {
-			fmt.Fprintln(stderr, "off-session daily selection rehearsal failed:", err)
 			return 1
 		}
 		return encode(stdout, stderr, result)

@@ -182,7 +182,6 @@ def main(argv: list[str] | None = None, now: datetime | None = None, calendars: 
         "issued_at": body["issued_at"],
         "expires_at": body["expires_at"],
         "night_input_date": body["night_input_date"],
-        "offsession_replay": body["night_input_date"] != issued.date().isoformat(),
         "uploaded": False,
         "transaction_authority": False,
         "live_effect": "none",

@@ -39,38 +39,17 @@ func TestDeploymentRetirementActiveEvidenceCountsAndCashAreStrict(t *testing.T) 
 	}
 }
 
-func TestDeploymentRetirementOffsessionAndNightEvidenceStayReadOnly(t *testing.T) {
-	v := recoveryObject{"status": "passed", "execution_scope": "isolated_selection_and_acceptance", "trading_date": "2026-09-23", "replay_anchor": "2026-09-24", "replay_age_days": 1, "regime_binding_version": "3.0.0", "historical_regime_binding_verified": true, "canonical_shadow_reused": false, "strategy_eligibility_verified": true, "decision_action": "cash", "proposal_sha256": strings.Repeat("c", 64), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none", "private": "PRIVATE_ACCOUNT"}
-	read := func() (recoveryObject, error) {
-		return deploymentOffsessionEvidence(recoveryCanonical(v))
-	}
-	out, err := read()
-	if err != nil || out["status"] != "offsession_selector_replay_recorded" || out["replay_date"] != "2026-09-23" || strings.Contains(string(recoveryCanonical(out)), "PRIVATE") {
-		t.Fatal(out, err)
-	}
-	v["replay_age_days"] = 2
-	if _, err = read(); err == nil {
-		t.Fatal("inconsistent historical age accepted")
-	}
-	v["replay_age_days"] = 1
-	v["status"], v["reason"] = "not_observed", "historical_control_incompatible"
-	for _, key := range []string{"regime_binding_version", "decision_action", "strategy_eligibility_verified", "historical_regime_binding_verified", "canonical_shadow_reused"} {
-		delete(v, key)
-	}
-	out, err = read()
-	if err != nil || out["status"] != "offsession_selector_replay_not_observed" {
-		t.Fatal(out, err)
-	}
+func TestDeploymentRetirementNightEvidenceStaysReadOnly(t *testing.T) {
 	night := recoveryObject{"status": "night_input_rehearsal_passed", "evidence_mode": "historical-rehearsal", "image_digest": recoveryTestImage, "trading_date": "2026-09-29", "signal_date": "2026-09-24", "strategy_id": "tmf-day-price-shock-night-reversal", "strategy_version": "0.2.0", "signal": "flat", "regime_direction": "Sideway", "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none", "private": "PRIVATE_ACCOUNT"}
 	for _, mode := range []string{"historical-rehearsal", "current"} {
 		night["evidence_mode"] = mode
-		out, err = deploymentNightEvidence(recoveryCanonical(night))
+		out, err := deploymentNightEvidence(recoveryCanonical(night))
 		if err != nil || out["status"] != "night_input_rehearsal_recorded" || strings.Contains(string(recoveryCanonical(out)), "PRIVATE") {
 			t.Fatal(out, err)
 		}
 	}
 	night["orders_submitted"] = 1
-	if _, err = deploymentNightEvidence(recoveryCanonical(night)); err == nil {
+	if _, err := deploymentNightEvidence(recoveryCanonical(night)); err == nil {
 		t.Fatal("night rehearsal submitted orders")
 	}
 }

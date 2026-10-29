@@ -68,26 +68,14 @@ func (d *Deployment) activateDaily(ctx context.Context, metadata recoveryObject,
 	if _, err = d.runtimeCall(ctx, "paper-day", "rehearse-control", "--task-context", contextContainer); err != nil {
 		return err
 	}
-	offsession := request.NightInputDate != "" && request.NightInputDate != d.recovery.now().Format(time.DateOnly)
-	var raw []byte
-	if offsession {
-		raw, err = d.capability(ctx, "rehearse-offsession", 15*time.Minute, "paper_selector_rehearsal_failed", toolContextHost, request.Release, request.NightInputDate)
-	} else {
-		raw, err = d.capability(ctx, "rehearse-selector", 25*time.Minute, "paper_selector_rehearsal_failed", contextContainer, toolContextHost, request.Release)
-	}
-	if err != nil {
-		return err
-	}
-	if offsession {
-		evidence, err := deploymentOffsessionEvidence(raw)
+	// Outside the session the day has no live input to rehearse; the Owner
+	// dropped the replay of a past accepted decision (2026-10-30), because
+	// Paper itself is the dry run. In session the active selector still runs.
+	if request.NightInputDate == "" || request.NightInputDate == d.recovery.now().Format(time.DateOnly) {
+		raw, err := d.capability(ctx, "rehearse-selector", 25*time.Minute, "paper_selector_rehearsal_failed", contextContainer, toolContextHost, request.Release)
 		if err != nil {
 			return err
 		}
-		if recoveryString(evidence, "replay_anchor") != request.NightInputDate {
-			return fail("paper_offsession_rehearsal_invalid")
-		}
-		d.emitEvidence("offsession_selector_replay", evidence)
-	} else {
 		active, err := deploymentActiveEvidence(raw)
 		if err != nil {
 			return err
@@ -204,29 +192,6 @@ func deploymentActiveEvidence(raw []byte) (recoveryObject, error) {
 		}
 	}
 	return out, nil
-}
-func deploymentOffsessionEvidence(raw []byte) (recoveryObject, error) {
-	v, err := deploymentEvidence(raw, "")
-	if err != nil {
-		return nil, err
-	}
-	day, e1 := time.Parse(time.DateOnly, recoveryString(v, "trading_date"))
-	anchor, e2 := time.Parse(time.DateOnly, recoveryString(v, "replay_anchor"))
-	age, ok := recoveryInt(v["replay_age_days"])
-	status, reason := recoveryString(v, "status"), recoveryString(v, "reason")
-	passed := status == "passed" && reason == "" && v["regime_binding_version"] == "3.0.0" && recoveryHas([]string{"cash", "enter"}, recoveryString(v, "decision_action")) && v["strategy_eligibility_verified"] == true && v["historical_regime_binding_verified"] == true && v["canonical_shadow_reused"] == false
-	missing := status == "not_observed" && reason == "historical_control_incompatible"
-	if e1 != nil || e2 != nil || !ok || age < 0 || age > 7 || anchor.Sub(day) != time.Duration(age)*24*time.Hour || (!passed && !missing) || v["execution_scope"] != "isolated_selection_and_acceptance" || !recoverySHA.MatchString(recoveryString(v, "proposal_sha256")) || v["broker_access"] != false || !deploymentZero(v["orders_submitted"]) || v["canonical_decision_changed"] != false || v["transaction_authority"] != false || v["simulation"] != true || v["live_effect"] != "none" {
-		return nil, fail("paper_offsession_rehearsal_invalid")
-	}
-	result := recoveryObject{"status": "offsession_selector_replay_recorded", "reason": reason, "replay_date": day.Format(time.DateOnly), "replay_anchor": anchor.Format(time.DateOnly), "replay_age_days": age, "proposal_sha256": v["proposal_sha256"], "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
-	if missing {
-		result["status"] = "offsession_selector_replay_not_observed"
-	} else {
-		result["regime_binding_version"] = "3.0.0"
-		result["decision_action"] = v["decision_action"]
-	}
-	return result, nil
 }
 func deploymentNightEvidence(raw []byte) (recoveryObject, error) {
 	var selected recoveryObject

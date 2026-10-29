@@ -42,7 +42,7 @@ Agent 的呼叫方式（連接器 `run_script`）：`ssm` `SendCommand`，`Docum
 
 - `build-release <40 字元 commit>`：`/opt/ai-quant-lab` 先 `git fetch`，commit 不在 `origin/main` 上就拒絕；平日 08:00–13:59（台北）拒絕。在 `/opt/aiql-paper-build-<sha12>` 建 worktree，跑 `build-runtime-image.sh` 與 `build-host-control.py`，控制包解到 `/opt/aiql-host-control-<sha8>`，`host-control.conf` 由主機現有的 `/etc/aiql/host-control.conf` 只換 `CONTROL_BUNDLE_SHA256`。結果（`image_id`、`source_sha`、`bundle_sha256`）存在 build 目錄的 `agent-build.json`，同一 commit 再送只回傳既有結果。不改變 Paper。
 - `install-control <bundle sha256>`：核對壓縮檔與設定檔的 sha256 後執行 `install-control host-control.conf`。
-- `upgrade-paired <before release>/<before context sha256>/<before program sha256>/<before image>/<target release>/<target image>/<bundle sha256>`：以該控制包 build 目錄的 `paper-upgrade-request.py` 在 `/var/lib/aiql-host/agent-requests/` 寫請求檔（stderr 印出 `request_file=`），再執行成對升級。目標可以是任何已 `prepare-daily` 的候選，和 `migrate-daily` 一樣，日計畫、Program 與策略都可以和現行版本不同。
+- `upgrade-paired <before release>/<before context sha256>/<before program sha256>/<before image>/<target release>/<target image>/<bundle sha256>`：以該控制包 build 目錄的 `paper-upgrade-request.py` 在 `/var/lib/aiql-host/agent-requests/` 寫請求檔（stderr 印出 `request_file=`），再執行成對升級。目標可以是任何已 `prepare-daily` 的候選，和 `migrate-daily` 一樣，日計畫、Program 與策略都可以和現行版本不同。日盤開始前切換時不重播過去的決策（`workspace/decisions/2026-10-30-drop-offsession-replay.md`）。
 - `upgrade-paired-recover <bundle sha256>/<request_file>`：終態不明時以同一份請求 `recover`，不產生新請求。
 
 第一次要由 Owner 照「更新 Host 控制包」親自安裝含 `aiql-agent-deploy` 的控制包；之後都由 Agent 經指令單完成。`install-control` 與 `upgrade-paired` 都要先有 Owner 在對話中對該次動作的核准。

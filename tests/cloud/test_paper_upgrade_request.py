@@ -134,7 +134,6 @@ class CommandLineTests(unittest.TestCase):
             raw = output.read_bytes()
             self.assertEqual(summary["request_sha256"], hashlib.sha256(raw).hexdigest())
             self.assertEqual(summary["night_input_date"], "2026-10-22")
-            self.assertIs(summary["offsession_replay"], True)
             self.assertIs(summary["uploaded"], False)
             self.assertIs(summary["transaction_authority"], False)
             stderr = io.StringIO()

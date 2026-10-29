@@ -24,7 +24,7 @@ var hostCapability = (*Controller).runHostCapability
 // hostCapabilities names the Host capabilities the controller serves by name.
 // run-model has its own owner (model_process.go) and the candidate
 // materializer belongs to the deployment (candidate_daily.go).
-var hostCapabilities = map[string]bool{"prepare-input": true, "night-signal": true, "rehearse-night": true, "rehearse-portfolio": true, "rehearse-selector": true, "rehearse-offsession": true, "rehearse-batch": true}
+var hostCapabilities = map[string]bool{"prepare-input": true, "night-signal": true, "rehearse-night": true, "rehearse-portfolio": true, "rehearse-selector": true, "rehearse-batch": true}
 
 const (
 	containerRepository = "/opt/aiql"
@@ -75,10 +75,6 @@ func (c *Controller) runHostCapability(ctx context.Context, name string, args []
 				return CommandResult{ExitCode: 1}, err
 			}
 			return CommandResult{Stdout: recoveryCanonical(recoveryObject{"active_selector_rehearsal": report.active})}, nil
-		}
-	case "rehearse-offsession":
-		if len(args) == 3 {
-			return object(c.rehearseOffsession(ctx, args[0], args[1], args[2]))
 		}
 	case "rehearse-batch":
 		if len(args) == 1 {
