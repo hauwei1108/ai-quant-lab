@@ -46,4 +46,9 @@ live_effect: none
 
 ## 狀態
 
-兩個 stack 的更新、連接器改以 IAM 使用者登入、第一次經 Document 執行 `status` 都是 `not_observed`。新邊界以 `iam:SimulateCustomPolicy` 模擬：這份 Document＋這台主機 allowed；`AWS-RunShellScript`＋這台主機、這份 Document＋crypto 主機都是 explicitDeny。
+2026-10-29（台北時間）實際觀察：
+
+- 09:28 Owner 更新 `ai-quant-lab-paper-host`（`UPDATE_COMPLETE`），Document `ai-quant-lab-agent-paper-ops` 為 Active；主機 LaunchTime 仍是 2026-10-27，沒有重開或替換。第一次更新因 `allowedPattern` 的 `{0,8192}` 不是合法 Go regexp 而 `CREATE_FAILED` 並自動回滾，PR #171 修正。
+- 09:31 Owner 更新 `ai-quant-lab-codex-development-access`（`UPDATE_COMPLETE`）。`iam:SimulatePrincipalPolicy`（該使用者）：這份 Document＋Paper 主機 allowed；`AWS-RunShellScript`＋Paper 主機 explicitDeny；這份 Document＋crypto 主機 explicitDeny；`ssm:CreateDocument`（同名）與 `ssm:StartSession` explicitDeny。
+- 連接器身分 `arn:aws:iam::681311246911:user/ai-quant-lab-codex-development`。
+- 09:33 Agent 經 Document 執行 `status`：Run Command `Success`、exit 0，取回結果 JSON（Paper container healthy、Live skeleton stopped、Host Broker active、零部位零委託）。
