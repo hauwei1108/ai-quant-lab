@@ -270,7 +270,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn('import-release|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument"', template)
         self.assertIn("exec /usr/local/bin/aiql-agent-deploy", template)
         # 2026-10-30 widening: every remaining Owner host action except the never-list below. Each one
-        # keeps its own Go checks (paused Paper, locks, zero positions); `logs` takes `<environment>:<lines>`.
+        # keeps its own Go checks (see the decision for the ones without a pause or lock); `logs` takes `<environment>:<lines>`.
         self.assertIn("  install|recover-stale-context) test -z \"$argument\"", template)
         self.assertIn("  release-development|stop|recovery-order|select-strategy|prepare-input|rehearse|portfolio-rehearse|replay-entry) test -n \"$argument\"", template)
         self.assertIn('exec /usr/local/bin/aiql-agent-paper logs "${argument%%:*}" "${argument#*:}"', template)
