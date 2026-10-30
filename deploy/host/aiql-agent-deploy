@@ -244,6 +244,10 @@ case "$action" in
     # release-dashboard checks the component label, keeps Paper's protected state
     # unchanged and restores the previous Dashboard on failure.
     aiql-agent-paper release-dashboard "$local_id" 9>&- || exit $?
+    # Older imported Dashboard tags go; one still used by a container stays, since rm has no -f.
+    docker image ls --format '{{.Repository}}:{{.Tag}}' aiql-dashboard | grep -vx "$tag" | while read -r old; do
+      docker image rm "$old" >/dev/null 2>&1 || true
+    done
     printf '%s\n' "$commit" > "$last_dashboard.tmp"
     mv "$last_dashboard.tmp" "$last_dashboard"
     ;;

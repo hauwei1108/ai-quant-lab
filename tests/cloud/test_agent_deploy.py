@@ -62,7 +62,7 @@ DOCKER = r'''#!/bin/bash
 echo "docker $*" >> "$AIQL_CALLS"
 case "$1" in
   load) echo "Loaded image: $AIQL_FAKE_TAG" ;;
-  image) case "$2" in inspect) echo "$AIQL_FAKE_ID $AIQL_FAKE_LAYERS $AIQL_FAKE_PLATFORM" ;; esac ;;
+  image) case "$2" in inspect) echo "$AIQL_FAKE_ID $AIQL_FAKE_LAYERS $AIQL_FAKE_PLATFORM" ;; ls) echo "$AIQL_FAKE_TAG"; echo aiql-dashboard:older ;; esac ;;
 esac
 '''
 PASS = '#!/bin/bash\nwhile test "${1#-}" != "$1"; do shift 2; done\nexec "$@"\n'
@@ -328,6 +328,9 @@ class AgentDeployTests(unittest.TestCase):
         self.assertEqual([line for line in calls.splitlines() if line.startswith("aiql-agent-paper")], [f"aiql-agent-paper release-dashboard {LOCAL_ID}"])
         self.assertEqual((self.tmp / "state" / "agent-last-dashboard").read_text(), COMMIT + "\n")
         self.assertEqual(list((self.tmp / "opt").glob("aiql-import.*")), [])
+        # Only older Dashboard tags are removed, never the one just released.
+        self.assertIn("docker image rm aiql-dashboard:older\n", calls)
+        self.assertNotIn(f"docker image rm {tag}", calls)
         # A Dashboard import neither changes the Paper build floor nor writes a host control bundle.
         self.assertFalse((self.tmp / "state" / "agent-last-build").exists())
         self.assertEqual(list((self.tmp / "opt").glob("aiql-host-control-*")), [])
