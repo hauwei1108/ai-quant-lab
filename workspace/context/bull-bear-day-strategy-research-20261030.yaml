@@ -1,0 +1,19 @@
+task_id: bull-bear-day-strategy-research-20261030
+mode: research
+status: active
+decision: workspace/decisions/2026-10-30-research-host.md
+plan: workspace/plans/2026-10-30-bull-bear-day-strategy-research.md
+purpose: research batch 1 for issue #164 - find TMF day candidates that act in Bull and
+  Bear regimes using frozen rules on the research host; exploration only, no admission
+cycle_id: research-20261030-bull-bear-day-candidates
+product: TMF
+signal_product: TX
+session: day
+maximum_ideas: 15
+maximum_formal_candidates: 2
+evaluation_use: exploratory_only
+execution_host: research-host i-00a653885562dc4aa (exploratory evidence only)
+paper: false
+risk: false
+broker: false
+live_effect: none
