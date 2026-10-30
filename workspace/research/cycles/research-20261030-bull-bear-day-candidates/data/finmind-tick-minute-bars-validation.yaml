@@ -59,5 +59,19 @@ backfill:
   started: 2026-10-30T19:45:00+08:00
   order: TMF 2024-07-29..2026-09-30 first, then TX 2021-01-04..2026-09-30; October 2026 already present
   batch_rule: at most 14 calendar days per run-tool, outside the day session
+  completed: 2026-10-30T22:05:00+08:00
+  interruption: AWS connector session expired 20:10-20:25 Taipei (AdministratorAccess permission set was 1 h; Owner raised it to 12 h); no batch lost
+  batches: {TMF: 57, TX: 150, failed: 0}
+  development_status_after_backfill:
+    TX: {data_start: 2021-01-04, data_end: 2026-10-28, complete_day_count: 1408, record_count: 733791, partition_count: 152}
+    TMF: {data_start: 2024-07-29, data_end: 2026-10-28, complete_day_count: 544, record_count: 321689, partition_count: 59}
+  excluded_signal_dates:
+    TX:
+      2025-04-07: {reason: incomplete_day, contract: '202504', observed_bar_count: 103}
+      2025-04-10: {reason: incomplete_day, contract: '202504', observed_bar_count: 90}
+    TMF:
+      2025-04-07: {reason: incomplete_day, contract: '202504', observed_bar_count: 205}
+      2025-04-10: {reason: incomplete_day, contract: '202504', observed_bar_count: 210}
+    note: both days were limit-down lock days (2025-04 tariff shock); minutes without any trade produce no bar, so the day is excluded rather than filled
 qualification_eligible: false
 research_only: true
