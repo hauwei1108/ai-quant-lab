@@ -1,9 +1,29 @@
 name: Repo Guard
 on:
   # Branch pushes are checked through their pull request; only main runs on push.
+  # A change that only touches prose no other file reads skips the whole run;
+  # the local commit gate still runs repository hygiene and the secret scan.
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/architecture/**'
+      - 'docs/dashboard/**'
+      - 'workspace/plans/**'
+      - 'workspace/logs/**'
+      - 'workspace/tool-gaps/**'
+      - 'workspace/README.md'
+      - 'README.md'
+      - 'CONTEXT.md'
   pull_request:
+    paths-ignore:
+      - 'docs/architecture/**'
+      - 'docs/dashboard/**'
+      - 'workspace/plans/**'
+      - 'workspace/logs/**'
+      - 'workspace/tool-gaps/**'
+      - 'workspace/README.md'
+      - 'README.md'
+      - 'CONTEXT.md'
 permissions:
   contents: read
 concurrency:
