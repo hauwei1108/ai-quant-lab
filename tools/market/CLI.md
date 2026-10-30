@@ -327,9 +327,11 @@ FinMind 逐筆衍生的日盤分鐘資料保存於：
 `futures-kbars-from-tick` 以 FinMind `TaiwanFuturesTick` 每個交易日一次請求的全部逐筆，決定性地算出
 與 `FuturesKbars1m` 同形狀的日盤分鐘棒（方案 `workspace/plans/2026-10-30-finmind-tick-minute-bars.md`）：
 只取 08:45:00 至 13:45:00 的六碼單月契約逐筆，排除價差契約與夜盤；近月是當日有成交、第三個星期三
-不早於交易日的最小月份，次月是其後一個；分鐘標記是「分鐘結束」（08:45:xx 歸 08:46），13:45:00 的
-收盤撮合歸入 13:45 那根；OHLC 取該分鐘首、高、低、末筆價，`volume` 為逐筆量加總（未換算，
-`derivation.volume_basis` 明示），`amount` 為 Σ價×量。列仍用 `TXFR1`／`TXFR2`（`TMFR1`／`TMFR2`）
+晚於交易日的最小月份（到期月在它的第三個星期三當天只交易到 13:30，當天近月已是次一個月，與 Shioaji R1
+一致），次月是其後一個；分鐘標記是「分鐘結束」（08:45:xx 歸 08:46），13:45:00 的收盤撮合歸入 13:45
+那根；OHLC 取該分鐘首、高、低、末筆價；FinMind 逐筆 `volume` 是買賣雙邊計數，所以 `volume` 為逐筆量
+加總除以 2、`amount` 為 Σ價×量除以 2，才等於 Shioaji 的口數（`derivation.volume_basis` 明示；2026-10
+重疊比對見 `workspace/research/cycles/research-20261030-bull-bear-day-candidates/data/finmind-tick-minute-bars-validation.yaml`）。列仍用 `TXFR1`／`TXFR2`（`TMFR1`／`TMFR2`）
 當近月／次月的角色標籤，另附實際 `contract_date` 與 `tick_count`；`source=finmind`、
 `dataset=FuturesKbars1mFromTick`，不冒充 Shioaji。近月必須恰好 300 根 08:46–13:45，否則整日列入
 `excluded_signal_dates`、不補值；次月只做 roll observation。不保存逐筆原始資料。每批最多 14 個日曆日，
