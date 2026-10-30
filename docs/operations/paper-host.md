@@ -146,8 +146,8 @@ Paper 先 `safe-close` 並確認零部位與對帳，主控台關掉 instance �
 
 Paper 主機是 arm64，研究機是 amd64：Go 與前端在原生速度編譯，其餘 arm64 stage 以 QEMU 模擬。研究機（Amazon Linux 2023）的 arm64 binfmt 註冊在關機後就消失，所以 `build-paper` 發現 `/proc/sys/fs/binfmt_misc/qemu-aarch64` 不在時，先以釘住 digest 的 `tonistiigi/binfmt` 映像（`--privileged`）重新註冊；仍然沒有就回 `arm64_emulation_missing`。註冊是整台機器共用的，只多了執行 arm64 程式的能力，不影響 crypto 的 amd64 工作。
 
-1. 產生兩組預簽網址（30 分鐘內有效）：PUT 給研究機、GET 給 Paper 主機，key 為 `transfers/paper/builds/<commit12>/runtime-image.tar.gz` 與 `host-control.tar.gz`。
-2. 開機研究機，`build-paper <commit>:{"schema_version":1,"image_url":<PUT>,"bundle_url":<PUT>}`：只接受 `origin/main` 上的 commit；在 `/opt/ai-quant-lab-research/paper-builds/<commit12>` 建 worktree，以 `build-runtime-image.sh --platform linux/arm64 --tag aiql-paper-runtime:<commit12>` 建映像，以 Dockerfile 的 `host-control` target 建控制包（研究機不需要 Go），上傳兩個檔案，回傳 `image_id`、`image_sha256`、`bundle_sha256`。建置 log 留在 `<commit12>.out/build.log`；上傳後刪掉映像壓縮檔與 tag。閒置計時器的規則同研究工作。
+1. 建好之後才產生預簽網址（15 分鐘內有效）：PUT 給研究機、GET 給 Paper 主機，key 為 `transfers/paper/builds/<commit12>/runtime-image.tar.gz` 與 `host-control.tar.gz`。
+2. 開機研究機，`build-paper <commit>`：只接受 `origin/main` 上的 commit；在 `/opt/ai-quant-lab-research/paper-builds/<commit12>` 建 worktree，以 `build-runtime-image.sh --platform linux/arm64 --tag aiql-paper-runtime:<commit12>` 建映像，以 Dockerfile 的 `host-control` target 建控制包（研究機不需要 Go），保留兩個檔案並回傳 `image_id`、`image_sha256`、`bundle_sha256`。建置 log 在 `<commit12>.out/build.log`。建置比預簽網址的效期（連接器最多 15 分鐘）長，所以上傳另外一次呼叫：`build-paper <commit>:{"schema_version":1,"image_url":<PUT>,"bundle_url":<PUT>}` 上傳已建好的檔案（還沒建就先建），上傳後刪掉映像壓縮檔。閒置計時器的規則同研究工作。
 3. Paper 主機 `import-release <commit>:<請求>`（見上）。
 4. 刪掉 bucket 上 `transfers/paper/builds/<commit12>/`。安裝控制包或換版仍要 Owner 對該次動作的核准，且 Paper 要空手。
 

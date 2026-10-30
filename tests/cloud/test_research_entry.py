@@ -167,7 +167,7 @@ while [ $# -gt 0 ]; do case "$1" in -o) cp {self.fixture} "$2"; shift 2;; -T) cp
     def test_build_paper_builds_arm64_on_main_and_uploads_both_archives(self) -> None:
         commit = "a" * 40
         other = f"https://{HOST}/transfers/paper/builds/{'b' * 12}/runtime-image.tar.gz?X-Amz-Signature=s"
-        for argument in (self.paper_build("a" * 39), self.paper_build(commit, image_url=other), "a" * 40,
+        for argument in (self.paper_build("a" * 39), self.paper_build(commit, image_url=other), "a" * 39,
                          self.paper_build(commit, bundle_url=url("runs", "b1")), self.paper_build(commit, extra="x")):
             code, result, _ = self.run_entry("build-paper", argument)
             self.assertEqual((code, result.get("error_code")), (1, "argument_invalid"), argument)
@@ -193,19 +193,30 @@ esac
         code, result, _ = self.run_entry("build-paper", self.paper_build(commit))
         self.assertEqual(result.get("error_code"), "commit_not_on_main")
         os.environ["AIQL_ON_MAIN"] = "yes"
-        code, result, stderr = self.run_entry("build-paper", self.paper_build(commit))
+        # A build outlasts a presigned URL: the commit alone builds and keeps the archives.
+        code, result, stderr = self.run_entry("build-paper", commit)
         self.assertEqual((code, result.get("status")), (0, "built"), stderr)
         self.assertEqual((result["source_sha"], result["image_id"], result["platform"]), (commit, "sha256:" + "c" * 64, "linux/arm64"))
         self.assertEqual(result["bundle_sha256"], hashlib.sha256(b"bundle\n").hexdigest())
-        self.assertEqual(result["image_sha256"], hashlib.sha256((self.work / "put-runtime-image.tar.gz").read_bytes()).hexdigest())
+        out = self.base / f"paper-builds/{commit[:12]}.out"
+        self.assertEqual(result["image_sha256"], hashlib.sha256((out / "runtime-image.tar.gz").read_bytes()).hexdigest())
         calls = self.calls_text()
+        self.assertNotIn("curl", calls)
         self.assertIn(f"worktree add --quiet --detach {self.base}/paper-builds/{commit[:12]} {commit}", calls)
         self.assertIn("docker buildx build --platform linux/arm64 --target host-control", calls)
         self.assertIn(f"docker save aiql-paper-runtime:{commit[:12]}", calls)
         self.assertIn(f"docker image rm aiql-paper-runtime:{commit[:12]}", calls)
         self.assertLess(calls.index("shutdown -c"), calls.index("docker buildx"))
-        self.assertIn("shutdown -h +60", calls.split("curl", 1)[1])
-        self.assertFalse((self.base / f"paper-builds/{commit[:12]}.out/runtime-image.tar.gz").exists())
+        self.assertIn("shutdown -h +60", calls.split("docker save", 1)[1])
+        # With fresh URLs it uploads the kept build without building again, then drops the archive.
+        self.calls.unlink()
+        code, uploaded, stderr = self.run_entry("build-paper", self.paper_build(commit))
+        self.assertEqual((code, uploaded.get("status")), (0, "uploaded"), stderr)
+        self.assertEqual({k: v for k, v in uploaded.items() if k != "status"}, {k: v for k, v in result.items() if k != "status"})
+        self.assertNotIn("docker buildx", self.calls_text())
+        self.assertEqual(hashlib.sha256((self.work / "put-runtime-image.tar.gz").read_bytes()).hexdigest(), result["image_sha256"])
+        self.assertFalse((out / "runtime-image.tar.gz").exists())
+        self.assertFalse((out / "result.json").exists())
 
     def test_document_runs_only_the_entry_with_an_allowlisted_action(self) -> None:
         template = (ROOT / "deploy/aws-research/template.yaml").read_text(encoding="utf-8")
