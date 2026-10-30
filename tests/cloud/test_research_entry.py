@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
+import json
+import os
+import pathlib
+import subprocess
+import tarfile
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+ENTRY = ROOT / "deploy/research-host/aiql-research-entry"
+HOST = "ai-quant-lab-artifactbucket-rmywyeyqr838.s3.ap-east-2.amazonaws.com"
+
+
+def encode(value: dict) -> str:
+    return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
+
+
+def url(kind: str, batch: str) -> str:
+    return f"https://{HOST}/research/{kind}/{batch}/{kind}.tar.gz?X-Amz-Signature=abc&X-Amz-Expires=600"
+
+
+class ResearchEntryTests(unittest.TestCase):
+    """The research host entry, with docker, curl and shutdown replaced by recording fakes."""
+
+    def setUp(self) -> None:
+        self.work = pathlib.Path(tempfile.mkdtemp())
+        self.base = self.work / "base"
+        (self.base / "etc").mkdir(parents=True)
+        self.bin = self.work / "bin"
+        self.bin.mkdir()
+        self.calls = self.work / "calls"
+        self.running = self.work / "running"
+        self.running.write_text("")
+        self.fixture = self.work / "fixture.tar.gz"
+        # docker ps prints the running list; docker run records its args and writes a Run file.
+        self.fake("docker", f"""#!/bin/bash
+echo "docker $*" >> {self.calls}
+case "$1" in
+  ps) if [ "${{@: -1}}" = "label=research-job=ai-quant-lab" ]; then grep job {self.running} || true; else cat {self.running}; fi ;;
+  image) exit 0 ;;
+  run) for a in "$@"; do case "$a" in type=bind,source=*,target=/opt/aiql/workspace/backtests/runs) d=${{a#type=bind,source=}}; d=${{d%%,target=*}};; esac; done
+       echo '{{"run_id":"bt-0123456789abcdef0123"}}' > "$d/bt-0123456789abcdef0123.json"; echo tool-output; exit 3 ;;
+esac
+""")
+        self.fake("shutdown", f'#!/bin/bash\necho "shutdown $*" >> {self.calls}\n')
+        self.fake("curl", f"""#!/bin/bash
+echo "curl $*" >> {self.calls}
+while [ $# -gt 0 ]; do case "$1" in -o) cp {self.fixture} "$2"; shift 2;; -T) cp "$2" {self.work}/uploaded.tar.gz; shift 2;; *) shift;; esac; done
+""")
+        self.fake("chown", "#!/bin/bash\nexit 0\n")
+        self.fake("install", '#!/bin/bash\nargs=(); while [ $# -gt 0 ]; do case "$1" in -o|-g) shift 2;; *) args+=("$1"); shift;; esac; done\nexec /usr/bin/install "${args[@]}"\n')
+
+    def fake(self, name: str, body: str) -> None:
+        path = self.bin / name
+        path.write_text(body)
+        path.chmod(0o755)
+
+    def run_entry(self, *args: str) -> tuple[int, dict, str]:
+        environment = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "AIQL_RESEARCH_BASE": str(self.base),
+                       "AIQL_RESEARCH_SHUTDOWN": str(self.bin / "shutdown")}
+        result = subprocess.run(["bash", str(ENTRY), *args], capture_output=True, text=True, env=environment, timeout=60)
+        lines = result.stdout.strip().splitlines()
+        return result.returncode, json.loads(lines[-1]) if lines else {}, result.stderr
+
+    def calls_text(self) -> str:
+        return self.calls.read_text() if self.calls.exists() else ""
+
+    def market_archive(self, members: dict[str, bytes], symlink: str | None = None) -> str:
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+            for name, content in members.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(content)
+                archive.addfile(info, io.BytesIO(content))
+            if symlink:
+                info = tarfile.TarInfo(symlink)
+                info.type = tarfile.SYMTYPE
+                info.linkname = "/etc/passwd"
+                archive.addfile(info)
+        self.fixture.write_bytes(buffer.getvalue())
+        return hashlib.sha256(buffer.getvalue()).hexdigest()
+
+    def test_unknown_actions_and_malformed_arguments_are_refused(self) -> None:
+        for args in (["shell"], ["status", "x"], ["prepare", "main"], ["sync-data", "B/../x:abc"], ["run-tool", "b1"],
+                     ["upload-runs", "b1"], ["cleanup", "../etc"]):
+            code, result, _ = self.run_entry(*args)
+            self.assertNotEqual(code, 0, args)
+            self.assertEqual(result["status"], "failed", args)
+
+    def test_transfer_urls_must_be_the_batch_key_of_the_project_bucket(self) -> None:
+        digest = self.market_archive({"market/a.json": b"{}"})
+        for bad in (url("data", "other"), url("runs", "d1"), "https://example.com/research/data/d1/data.tar.gz?X-Amz-Signature=a",
+                    f"https://{HOST}/research/data/d1/data.tar.gz"):
+            code, result, _ = self.run_entry("sync-data", "d1:" + encode({"schema_version": 1, "url": bad, "sha256": digest}))
+            self.assertEqual((code, result.get("error_code")), (1, "argument_invalid"), bad)
+        self.assertNotIn("curl", self.calls_text())
+
+    def test_sync_data_checks_the_digest_and_refuses_anything_but_market_files(self) -> None:
+        digest = self.market_archive({"market/finmind/TX/2026.json": b'{"rows":1}'})
+        code, result, _ = self.run_entry("sync-data", "d1:" + encode({"schema_version": 1, "url": url("data", "d1"), "sha256": "0" * 64}))
+        self.assertEqual(result["error_code"], "sha256_mismatch")
+        self.assertFalse((self.base / "data/d1").exists())
+        code, result, _ = self.run_entry("sync-data", "d1:" + encode({"schema_version": 1, "url": url("data", "d1"), "sha256": digest}))
+        self.assertEqual((code, result["status"], result["files"]), (0, "synced", 1))
+        self.assertEqual((self.base / "data/d1/market/finmind/TX/2026.json").read_text(), '{"rows":1}')
+        for members, link in (({"etc/passwd": b"x"}, None), ({"market/../../x": b"x"}, None), ({"market/a": b"x"}, "market/link")):
+            digest = self.market_archive(members, link)
+            code, result, _ = self.run_entry("sync-data", "d2:" + encode({"schema_version": 1, "url": url("data", "d2"), "sha256": digest}))
+            self.assertEqual(result.get("error_code"), "archive_invalid", members)
+            self.assertFalse((self.base / "data/d2").exists())
+
+    def test_run_tool_runs_an_isolated_labelled_container_and_rearms_the_idle_stop_only_when_nothing_runs(self) -> None:
+        (self.base / "data/d1").mkdir(parents=True)
+        (self.base / "etc/current-image").write_text("aiql-research-runtime:abc\n")
+        request = encode({"schema_version": 1, "tool": "backtest", "arguments": ["coverage"]})
+        code, result, _ = self.run_entry("run-tool", f"b1:d1:{request}")
+        self.assertEqual((code, result["status"], result["exit_code"]), (0, "failed", 3))
+        self.assertIn("tool-output", result["stdout"])
+        calls = self.calls_text()
+        run = next(line for line in calls.splitlines() if line.startswith("docker run"))
+        for expected in ("--rm", "--pull never", "--label research-job=ai-quant-lab", "--network none", "--memory 8g", "--cpus 2",
+                         "--cap-drop ALL", "AIQL_ENVIRONMENT=development", f"source={self.base}/data/d1,target=/opt/aiql/workspace/data",
+                         f"aiql-research-runtime:abc quant-cloud-tool --request {request}"):
+            self.assertIn(expected, run)
+        self.assertNotIn("secrets", run)
+        self.assertLess(calls.index("shutdown -c"), calls.index("docker run"))
+        self.assertIn("shutdown -h +60", calls.split("docker run", 1)[1])
+        # Another project's container still running: the idle stop stays cancelled.
+        self.calls.unlink()
+        self.running.write_text("crypto-container\n")
+        self.run_entry("run-tool", f"b1:d1:{request}")
+        self.assertIn("shutdown -c", self.calls_text())
+        self.assertNotIn("shutdown -h", self.calls_text())
+
+    def test_upload_runs_sends_only_flat_run_files(self) -> None:
+        runs = self.base / "batches/b1/runs"
+        runs.mkdir(parents=True)
+        (runs / "bt-0123456789abcdef0123.json").write_text('{"run_id":"bt-0123456789abcdef0123"}')
+        (runs / "notes.txt").write_text("x")
+        code, result, _ = self.run_entry("upload-runs", "b1:" + encode({"schema_version": 1, "url": url("runs", "b1")}))
+        self.assertEqual((code, result["status"], result["runs"]), (0, "uploaded", 1))
+        uploaded = self.work / "uploaded.tar.gz"
+        self.assertEqual(result["sha256"], hashlib.sha256(uploaded.read_bytes()).hexdigest())
+        with tarfile.open(uploaded) as archive:
+            self.assertEqual(archive.getnames(), ["runs/bt-0123456789abcdef0123.json"])
+
+    def test_document_runs_only_the_entry_with_an_allowlisted_action(self) -> None:
+        template = (ROOT / "deploy/aws-research/template.yaml").read_text(encoding="utf-8")
+        self.assertIn("Name: !Sub ${ProjectName}-research", template)
+        self.assertIn('allowedPattern: "^[A-Za-z0-9_.:/=-]*$"', template)
+        self.assertIn('exec /opt/ai-quant-lab-research/bin/aiql-research-entry "$action"', template)
+        # SendCommand cannot tie this document to the research host: it refuses a host with the Paper control.
+        self.assertLess(template.index("test ! -e /usr/local/bin/aiql-agent-paper"), template.index("case \"$action\" in"))
+        for never in ("/opt/crypto-quant-lab", "cql-live", "secrets", "AWS::IAM::"):
+            self.assertNotIn(never, template, never)
+        access = (ROOT / "deploy/aws-access/codex-development-access.yaml").read_text(encoding="utf-8")
+        allowlist = access[access.index("Sid: Floor1DenyHostCommandsOutsideAllowlist"):access.index("# Floor 2:")]
+        self.assertIn("document/${ProjectName}-research\n", allowlist)
+        self.assertIn("instance/${ResearchHostInstanceId}\n", allowlist)
+
+
+if __name__ == "__main__":
+    unittest.main()

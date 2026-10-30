@@ -1,0 +1,198 @@
+#!/bin/bash
+# The agent's only way onto the shared research host for ai-quant-lab
+# (workspace/decisions/2026-10-30-research-host.md). Run as root by the SSM
+# document of deploy/aws-research/template.yaml, one action per call:
+#
+#   status
+#   prepare <commit>                       fetch, build aiql-research-runtime:<commit> (main commits only)
+#   sync-data <data-batch>:<request>       download and unpack one Paper host market-data export
+#   run-tool <batch>:<data-batch>:<request> run one Development Tool request in a fresh container
+#   upload-runs <batch>:<request>          upload the batch's Run files and exports
+#   cleanup <batch|data-batch>             remove one batch or one data batch
+#
+# <request> is base64url JSON. Transfers use one presigned URL of the project
+# bucket for the batch's fixed key, as the Paper host's research-export and
+# research-import do. Containers get no secret, no network and no host path
+# besides their batch. The host is shared with crypto-quant-lab: nothing of
+# theirs is read, changed or stopped. The idle stop is re-armed only when no
+# container at all is running, so neither project stops the other's research.
+set -euo pipefail
+
+BASE=${AIQL_RESEARCH_BASE:-/opt/ai-quant-lab-research}
+BUCKET_HOST=${AIQL_RESEARCH_BUCKET_HOST:-ai-quant-lab-artifactbucket-rmywyeyqr838.s3.ap-east-2.amazonaws.com}
+DOCKER=${AIQL_RESEARCH_DOCKER:-docker}
+SHUTDOWN=${AIQL_RESEARCH_SHUTDOWN:-/usr/sbin/shutdown}
+RUNTIME_UID=10001
+LABEL=research-job=ai-quant-lab
+
+fail() { printf '{"status":"failed","error_code":"%s"}\n' "$1"; exit 1; }
+
+batch_ok() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]]; }
+
+# decode <base64url> prints the JSON (at most 64 KiB) or returns non-zero.
+decode() {
+  local value=$1 pad
+  [ "${#value}" -ge 1 ] && [ "${#value}" -le 87382 ] && [[ "$value" =~ ^[A-Za-z0-9_-]+$ ]] || return 1
+  pad=$(( (4 - ${#value} % 4) % 4 ))
+  value=$(printf '%s%*s' "$value" "$pad" '' | tr ' ' '=' | tr '_-' '/+')
+  printf '%s' "$value" | base64 -d 2>/dev/null
+}
+
+# transfer <json> <keys> <path> prints the presigned URL and the sha256 (or an
+# empty line) when the request has exactly those keys and the URL is the
+# project bucket's fixed key for the batch; otherwise it returns non-zero.
+transfer() {
+  python3 -I -c '
+import json, sys, urllib.parse
+request = json.loads(sys.argv[1]); keys = set(sys.argv[3].split(","))
+if set(request) != keys | {"schema_version"} or request["schema_version"] != 1: sys.exit(2)
+url = urllib.parse.urlsplit(request["url"])
+query = urllib.parse.parse_qs(url.query)
+if url.scheme != "https" or url.netloc != sys.argv[2] or url.fragment or url.path != sys.argv[4] or not query.get("X-Amz-Signature"): sys.exit(2)
+digest = request.get("sha256", "")
+if "sha256" in keys and (len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest)): sys.exit(2)
+print(request["url"]); print(digest)
+' "$1" "$BUCKET_HOST" "$2" "$3" 2>/dev/null
+}
+
+idle_begin() { "$SHUTDOWN" -c >/dev/null 2>&1 || true; }
+
+idle_end() {
+  if [ -z "$("$DOCKER" ps -q)" ]; then
+    "$SHUTDOWN" -h +60 "research box idle" >/dev/null 2>&1 || true
+  fi
+}
+
+action=${1:-}
+argument=${2:-}
+
+case "$action" in
+  status)
+    [ -z "$argument" ] || fail argument_not_allowed
+    image=$(cat "$BASE/etc/current-image" 2>/dev/null || true)
+    jobs=$("$DOCKER" ps -q --filter "label=$LABEL" | wc -l)
+    others=$(( $("$DOCKER" ps -q | wc -l) - jobs ))
+    scheduled=$(test -f /run/systemd/shutdown/scheduled && echo true || echo false)
+    batches=$(ls -1 "$BASE/batches" 2>/dev/null | tr '\n' ' ')
+    data=$(ls -1 "$BASE/data" 2>/dev/null | tr '\n' ' ')
+    disk=$(df -P "$BASE" | awk 'NR==2 {print $4}')
+    printf '{"status":"ok","image":"%s","running_jobs":%d,"other_containers":%d,"idle_stop_scheduled":%s,"batches":"%s","data_batches":"%s","free_kib":%s}\n' \
+      "$image" "$jobs" "$others" "$scheduled" "$batches" "$data" "$disk"
+    ;;
+  prepare)
+    [[ "$argument" =~ ^[0-9a-f]{40}$ ]] || fail argument_invalid
+    idle_begin
+    trap idle_end EXIT
+    repo=$BASE/repo
+    # The build reads the aiql-research checkout as root; trust it for this call only.
+    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$repo"
+    as_research() { runuser -u aiql-research -- env HOME="$BASE" "$@"; }
+    as_research git -C "$repo" fetch --quiet origin main || fail fetch_failed
+    as_research git -C "$repo" merge-base --is-ancestor "$argument" origin/main || fail commit_not_on_main
+    as_research git -C "$repo" checkout --quiet --detach "$argument" || fail checkout_failed
+    tag=aiql-research-runtime:$argument
+    built=$(cd "$repo" && bash scripts/build-runtime-image.sh --platform linux/amd64 --tag "$tag" | tail -n 1) || fail build_failed
+    image=$(printf '%s' "$built" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["image_id"])') || fail build_failed
+    install -d -m 0755 "$BASE/etc" "$BASE/bin"
+    printf '%s\n' "$tag" > "$BASE/etc/current-image"
+    # The entry itself follows main: the next call runs the commit just built.
+    install -m 0755 "$repo/deploy/research-host/aiql-research-entry" "$BASE/bin/aiql-research-entry"
+    printf '{"status":"prepared","tag":"%s","image_id":"%s","source_sha":"%s"}\n' "$tag" "$image" "$argument"
+    ;;
+  sync-data)
+    data_batch=${argument%%:*}; encoded=${argument#*:}
+    batch_ok "$data_batch" && [ "$encoded" != "$argument" ] || fail argument_invalid
+    request=$(decode "$encoded") || fail argument_invalid
+    checked=$(transfer "$request" url,sha256 "/research/data/$data_batch/data.tar.gz") || fail argument_invalid
+    { read -r url; read -r digest; } <<< "$checked"
+    target=$BASE/data/$data_batch
+    [ ! -e "$target" ] || fail data_batch_exists
+    idle_begin
+    trap idle_end EXIT
+    install -d -m 0750 "$BASE/data"
+    staging=$(mktemp -d "$BASE/data/.sync-XXXXXX")
+    curl -fsS --max-time 1800 --max-filesize 4294967296 -o "$staging/data.tar.gz" "$url" || { rm -rf "$staging"; fail download_failed; }
+    [ "$(sha256sum "$staging/data.tar.gz" | cut -d' ' -f1)" = "$digest" ] || { rm -rf "$staging"; fail sha256_mismatch; }
+    # The Paper host writes only market/<regular file>; refuse anything else.
+    types=$(tar -tvzf "$staging/data.tar.gz") || { rm -rf "$staging"; fail archive_invalid; }
+    names=$(tar -tzf "$staging/data.tar.gz") || { rm -rf "$staging"; fail archive_invalid; }
+    if grep -qv '^-' <<< "$types" || grep -qvE '^market/[^[:cntrl:]]+$' <<< "$names" || grep -qE '(^|/)\.\.(/|$)' <<< "$names"; then
+      rm -rf "$staging"; fail archive_invalid
+    fi
+    # The disk is shared with crypto-quant-lab: unpack only with 10 GiB to spare.
+    need=$(awk '{s += $3} END {printf "%d", s / 1024}' <<< "$types")
+    free=$(df -Pk "$BASE" | awk 'NR==2 {print $4}')
+    [ $(( free - need )) -gt 10485760 ] || { rm -rf "$staging"; fail disk_space_low; }
+    install -d -m 0750 "$staging/data"
+    tar -xzf "$staging/data.tar.gz" -C "$staging/data" --no-same-owner --no-same-permissions || { rm -rf "$staging"; fail archive_invalid; }
+    files=$(find "$staging/data" -type f | wc -l)
+    chown -R "$RUNTIME_UID:$RUNTIME_UID" "$staging/data"
+    mv "$staging/data" "$target"
+    rm -rf "$staging"
+    printf '{"status":"synced","data_batch":"%s","files":%d,"sha256":"%s"}\n' "$data_batch" "$files" "$digest"
+    ;;
+  run-tool)
+    IFS=: read -r batch data_batch encoded <<< "$argument"
+    batch_ok "$batch" && batch_ok "$data_batch" && [ -n "$encoded" ] || fail argument_invalid
+    decode "$encoded" > /dev/null || fail argument_invalid
+    [ -d "$BASE/data/$data_batch" ] || fail data_batch_missing
+    tag=$(cat "$BASE/etc/current-image" 2>/dev/null) || fail image_missing
+    "$DOCKER" image inspect "$tag" > /dev/null 2>&1 || fail image_missing
+    dir=$BASE/batches/$batch
+    install -d -m 0750 "$BASE/batches" "$dir"
+    install -d -m 0750 -o "$RUNTIME_UID" -g "$RUNTIME_UID" "$dir/runs" "$dir/exports" "$dir/logs"
+    idle_begin
+    trap idle_end EXIT
+    log=$dir/logs/$(date -u +%Y%m%dT%H%M%SZ)-$$
+    set +e
+    "$DOCKER" run --rm --pull never --label "$LABEL" --network none --memory 8g --cpus 2 \
+      --security-opt no-new-privileges:true --cap-drop ALL \
+      --env AIQL_ENVIRONMENT=development --env AIQL_TRANSACTION_AUTHORITY=false --env AIQL_LIVE_EFFECT=none \
+      --mount "type=bind,source=$BASE/data/$data_batch,target=/opt/aiql/workspace/data" \
+      --mount "type=bind,source=$dir/runs,target=/opt/aiql/workspace/backtests/runs" \
+      --mount "type=bind,source=$dir/exports,target=/opt/aiql/workspace/exports" \
+      "$tag" quant-cloud-tool --request "$encoded" > "$log.stdout" 2> "$log.stderr"
+    code=$?
+    set -e
+    python3 -I -c '
+import json, sys
+def tail(path, limit):
+    data = open(path, "rb").read()
+    return data[-limit:].decode("utf-8", "replace")
+print(json.dumps({"status": "completed" if sys.argv[1] == "0" else "failed", "exit_code": int(sys.argv[1]), "batch_id": sys.argv[2],
+                  "image": sys.argv[3], "stdout": tail(sys.argv[4] + ".stdout", 16000), "stderr": tail(sys.argv[4] + ".stderr", 4000),
+                  "log": sys.argv[4], "transaction_authority": False, "live_effect": "none"}, ensure_ascii=False))
+' "$code" "$batch" "$tag" "$log"
+    ;;
+  upload-runs)
+    batch=${argument%%:*}; encoded=${argument#*:}
+    batch_ok "$batch" && [ "$encoded" != "$argument" ] || fail argument_invalid
+    request=$(decode "$encoded") || fail argument_invalid
+    checked=$(transfer "$request" url "/research/runs/$batch/runs.tar.gz") || fail argument_invalid
+    url=${checked%%$'\n'*}
+    dir=$BASE/batches/$batch
+    [ -d "$dir/runs" ] || fail batch_missing
+    archive=$(mktemp "$BASE/batches/.upload-XXXXXX.tar.gz")
+    trap 'rm -f "$archive"' EXIT
+    # Run files only, flat, as the Paper host's research-import accepts them.
+    (cd "$dir" && find runs -maxdepth 1 -type f -regextype posix-extended -regex 'runs/bt-[0-9a-f]{20}\.json' -print0 | sort -z |
+      tar --null -T - -czf "$archive" --owner=0 --group=0 --numeric-owner) || fail archive_failed
+    runs=$(tar -tzf "$archive" | wc -l)
+    [ "$runs" -gt 0 ] || fail no_runs
+    digest=$(sha256sum "$archive" | cut -d' ' -f1)
+    curl -fsS --max-time 1800 -T "$archive" "$url" > /dev/null || fail upload_failed
+    printf '{"status":"uploaded","batch_id":"%s","runs":%d,"sha256":"%s"}\n' "$batch" "$runs" "$digest"
+    ;;
+  cleanup)
+    batch_ok "$argument" || fail argument_invalid
+    [ -z "$("$DOCKER" ps -q --filter "label=$LABEL")" ] || fail job_running
+    removed=false
+    for target in "$BASE/batches/$argument" "$BASE/data/$argument"; do
+      if [ -e "$target" ]; then rm -rf -- "$target"; removed=true; fi
+    done
+    printf '{"status":"cleaned","batch":"%s","removed":%s}\n' "$argument" "$removed"
+    ;;
+  *)
+    fail action_not_allowed
+    ;;
+esac
