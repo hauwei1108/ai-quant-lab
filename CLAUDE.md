@@ -30,8 +30,8 @@ Owner 個人的台指期量化交易平台：Go Runtime 在 AWS 台北（ap-east
 ## Repository
 
 - 取代即刪除：舊檔、引用、測試、產生器在同一變更移除；不留相容副本、不建 `archive/`，歷史只在 Git。
-- Runtime Evidence 存主機 SQLite，不進 Repo。Source、Policy、Context、Strategy Version、Release 變更在可驗證里程碑 commit 並 push。
-- 紀錄類變更可直進 `main`（見 `.claude/rules/git-flow.md`），其餘走 PR。
+- Runtime Evidence 只存主機 SQLite。Source、Policy、Context、Strategy Version、Release 變更在可驗證里程碑 commit 並 push。
+- 交易、Paper、部署走 PR（`.claude/rules/git-flow.md`），其餘直進 `main`。
 - 不得混入、覆寫、reset 或刪除他人、其他 Agent 或排程的並行變更。
 - `rules/` 是 Runtime 讀取的政策資料；其中 `experimental-paper-entry.md`、`experimental-paper-fast-path.md`、`tmf-multi-day-paper-1.1.0.yaml` 綁定 SHA，只隨新 Paper Release 修改。
 - Owner 指令：`/deploy`、`/live-readiness`、`/standards-spec-review`。
