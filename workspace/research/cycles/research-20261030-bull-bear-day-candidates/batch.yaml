@@ -34,7 +34,7 @@ ideas:
     parent_hypothesis: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/bear-vwap/hypothesis-0.1.0.yaml
     mechanism: 前一完成日 Bear 且 09:15 close 嚴格低於 08:46–09:15 HLC3 成交量 VWAP 時做空；TX 研究 97 筆、8 點成本後 +681
     selected_for_formal_candidate: true
-    blocked_on: Development 沒有 TXFR1／TMF 分鐘棒；由工作串「用 FinMind 逐筆資料建分鐘 K 棒資料集」補齊後再跑 0916 的 baseline／stress config
+    blocked_on: resolved 2026-10-30 22:35（FinMind 衍生分鐘棒回補完成；假說與 Config 重新凍結為 0.1.1，只改結束日）
   - idea_id: S2
     family_id: bear-continuation-coverage-insufficient-engines
     mechanism: 四碼弱勢收盤廣度、ATM 隱含波動、下檔偏斜、融資去槓桿等 Bear continuation 在 2025-08-19 前 coverage_insufficient
@@ -91,7 +91,17 @@ outputs:
       run_id: bt-ffc440cb6a04a7e44000
       host: research-host
       imported_to_development: true
+    - idea_id: S1
+      name: baseline
+      run_id: bt-c9b94ad8a85f45d08f0b
+      host: research-host
+      imported_to_development: true（ledger pending release-development）
+    - idea_id: S1
+      name: stress
+      run_id: bt-d25d61120e1bcf0ae34d
+      host: research-host
+      imported_to_development: true（ledger pending release-development）
   conclusion:
     B1: conclusion-b1.yaml
-    S1: pending_minute_bars
-status: in_progress_b1_closed_s1_blocked
+    S1: conclusion-s1.yaml
+status: closed_b1_weak_or_sparse_s1_promising_unqualified

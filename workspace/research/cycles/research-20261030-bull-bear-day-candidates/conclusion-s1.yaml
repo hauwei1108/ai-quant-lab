@@ -1,0 +1,89 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261030-bull-bear-day-candidates
+idea_id: S1
+completed_at: 2026-10-30T22:50:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/bull-bear-day-strategy-research-20261030.yaml
+  sha256: 598a8fa55f386be9e1e8d5321c67174c4f4708e7221935f2729134824b31e3c6
+execution_host: research-host i-00a653885562dc4aa（映像 aiql-research-runtime:412ea455011d99eca568127855c5189b73320dca，image_id sha256:3fef8d99eb4d3abb993bb3c52a0abae99513e8e72bc216a0ab6f46ab58645a38）
+data_batch: rd-20261030-02（Development workspace/data/market 全量 457 檔、230,287,079 bytes、sha256 fd4a69611fdb5fd08c170dec1a861d265d255dd61741c8d892e95a4a3bf8e52f；含 FinMind FuturesKbars1mFromTick TX 2021-01-04～2026-10-28、TMF 2024-07-29～2026-10-28，各排除 2025-04-07、2025-04-10）
+minute_market_source: finmind-tick
+minute_market_evidence_ceiling: exploratory_only
+evaluation_use: exploratory_only
+decision: promising_unqualified_pending_shioaji_minute_rerun
+classification: promising_unqualified
+frozen_inputs:
+  hypothesis: hypotheses/s1-bear-vwap-hypothesis-0.1.1.yaml
+  hypothesis_sha256: 3895d4ac32fb2202885f316207bf1aba701701255993e656bff656e5acbfb937
+  parent_hypothesis: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/bear-vwap/hypothesis-0.1.0.yaml
+  change_from_parent: sample_plan.evaluation_end 2025-07-23 → 2026-10-29 only（執行契約要求 end_date == evaluation_end；Development 日線 Snapshot 請求到 2026-10-29，bounded loader 拒絕更早的結束日）
+  two_failed_attempts_before_this_version:
+    - {run_ids: [cf0acb1b562c4e0685828b7ad1f79c68, 02ab32a15cbc415db1f81ff4f1e347c8], error: bounded_market_snapshot_missing, config: 0916 baseline/stress-0.1.0（end 2025-07-23）}
+    - {run_ids: [4562518f621b4343ba1721317ad01371, e6ca93856a914486a654b225856f942e], error: paper_candidate_contract_invalid, config: configs/s1-*-0.1.1 first draft（end 2026-10-29, evaluation_end 2026-10-28）}
+  rules_changed: false
+  parameter_search: forbidden
+candidate_results:
+  - hypothesis_id: tmf-bear-opening-vwap-acceptance-short-provisional
+    version: 0.1.1
+    engine: tmf-bear-opening-vwap-paper@3.6.0
+    decision: promising_unqualified
+    runs:
+      - name: baseline
+        run_id: bt-c9b94ad8a85f45d08f0b
+        config: configs/s1-bear-vwap-baseline-0.1.1.yaml
+        config_sha256: a632fac48dc16e8bfc0ba49a4b4484128ce3fbfb409b7abb300b5aff14d407fc
+        cost_points_per_side: 6
+        artifact_sha256: 6737ecbd088f9dc9c4cec53faf4229191d209a267950b9797169e809215cf70f
+        metrics:
+          evaluation_window: 2024-07-30～2026-10-29（546 個 TMF 日盤）
+          round_trips: 18
+          short_round_trips: 18
+          long_round_trips: 0
+          gross_pnl_points: 800
+          total_cost_points: 216
+          net_pnl_points_after_cost: 584
+          net_pnl_twd_per_contract: 5840
+          largest_winner_points: 240
+          net_without_largest_winner_points: 344
+          winning_trades: 14
+          exit_reasons: {scheduled_flatten_price_proxy: 17, protective_stop: 1}
+          protective_stop_trade: {entry_date: 2024-08-06, net_pnl_points: -392}
+          trades_by_year: {2024: 3, 2025: 15, 2026: 0}
+          last_trade: 2025-05-29
+          end_of_day_open_positions: 0
+          future_signal_observations_used: 0
+          missing_signal_sessions: 1
+      - name: stress
+        run_id: bt-d25d61120e1bcf0ae34d
+        config: configs/s1-bear-vwap-stress-0.1.1.yaml
+        config_sha256: bba658945f5f9604b6b39b57f472d96cf70fd7a78ab4332c75d8fe0a07a5c2e9
+        cost_points_per_side: 8
+        artifact_sha256: b90161630ec47ae8949c8eb2fded0a50cbe5fadecc455cace1efc67de1122a44
+        metrics:
+          round_trips: 18
+          net_pnl_points_after_cost: 512
+          net_pnl_twd_per_contract: 5120
+          net_without_largest_winner_points: 276
+          winning_trades: 14
+          protective_stop_trade: {entry_date: 2024-08-06, net_pnl_points: -396}
+    shared_fingerprints:
+      data_sha256: 36c2a02a6959b9ed11291cc8683f5ea3a0fd574950b1128508e438c3548d13ee
+      engine_source_sha256: 6c406e65a3594d91dda14b0342932f3d47158e0afbe96c579d6048b6bb44fe72
+      regime_sha256: 784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b
+      product_spec_sha256: 54d346393cbb9fcc6a1f0820346f3ffaf815acdcef41202c117608b842e14e03
+reading:
+  - 成本後為正（6 點 +584、8 點 +512），拿掉最大贏家仍為正（+344／+276），14/18 勝，與 0825 TX 研究的方向一致（TX 97 筆、8 點後 +681）。
+  - 樣本只有 18 筆，且 2025-05-29 之後 17 個月零訊號：前一完成日 TX Regime 沒有再出現 Bear，策略整段持現金。這是 Regime specialist 的預期行為，不是失效，但也表示近期沒有新證據。
+  - 唯一一次保護停損 −392 點（TMF 10 元／點 = −3,920），在計畫虧損 3,960 內。
+  - 分鐘棒是 FinMind 逐筆衍生（決定 2026-10-30-finmind-tick-minute-bars D1(a)），證據上限 exploratory_only；Research 機結果一律探索證據。此結論不授予 Paper、Risk、Broker 或 Live 任何權限。
+next_step_if_pursued: 在 Paper 主機 Development 以 Shioaji FuturesKbars1m（需先回補 TMF／TX 日盤分鐘棒，每次 30 個日曆日）對同一凍結假說重跑一次作為准入證據；另需 Owner 決定是否進入暫定准入流程（issue #145）。
+development_trial_ledger:
+  runs_copied_into_development: true（research-import rb-20261030-04，added_runs 2，conflicting_runs 0）
+  ledger_status: unavailable_subjects（Development 映像的 repo 沒有 hypotheses/s1-bear-vwap-hypothesis-0.1.1.yaml，trial-history 無法解析 subject；下次 release-development 含 main 412ea455 之後重跑 `backtest trial-history --import-existing` 即可登錄）
+cleanup:
+  research_batches_removed: [rb-20261030-02, rb-20261030-03]
+  research_batch_kept_for_c2_c1: [rb-20261030-04, rd-20261030-02]
+  s3_runs_object_deleted: transfers/research/runs/rb-20261030-04/runs.tar.gz
+paper_effect: none
+live_effect: none
