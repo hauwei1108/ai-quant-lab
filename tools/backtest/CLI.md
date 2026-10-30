@@ -285,6 +285,9 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   只有前一完成 Regime 為 Bear Low／Normal／High、指標嚴格高於 prior-only 門檻且 TX 訊號日收跌，
   才計下一完整同契約、到期安全 TX 日盤空方事件。Coverage 只核對總數與空方各100、2019–2022與
   2023–2025各40，不計 PnL、勝率、Sharpe、Stop成交或 Signal，並禁止讀取2025-08-20之後資料。
+  例外只有一種：Coverage Config 的 `final_unseen_history` 精確等於
+  `{start: 2025-08-20, end: 2026-10-28, access: opened_by_decision, decision: workspace/plans/2026-10-30-research-batch-2.md}`
+  時，才把封印邊界改到 2026-10-28（研究批次 2 的重算）；其他任何描述子都維持 2025-08-19。
   通過前不支援 `run`、Paper、Risk、Broker 或 Live。
 - `txo-downside-skew-bear-continuation-intraday` 是 coverage-only Research Engine。它只使用 FinMind
   `TaiwanOptionDaily` 的 TXO 日盤結算價：每個完整觀察日選第三個星期三到期尚有 15–45 日的最近月契約，
@@ -293,7 +296,8 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   訊號日收跌，且前一完成 Regime 為 Bear Low／Normal／High，才計入下一完整 TX 日盤空方事件。
   下一日必須維持同一明確 TX 契約、open／close 完整、間隔不超過四日且到期安全；否則持有現金。
   Coverage 只核對總數與空方各 100、2019–2022 與 2023–2025 各 40，不計 PnL、勝率、Sharpe 或 Signal，
-  並禁止讀取 2025-08-20 之後的封存資料。資料由 Market CLI 寫入本機研究 DuckDB，Backtest 只透過
+  並禁止讀取 2025-08-20 之後的封存資料（同上，只有批次 2 的 `opened_by_decision` 描述子能把邊界
+  改到 2026-10-28）。資料由 Market CLI 寫入本機研究 DuckDB，Backtest 只透過
   `load_txo_option_daily` 的唯讀邊界讀取指定日期；缺少批次、雜湊不一致或封存範圍外資料一律 fail-closed。
   通過以前不支援 `run`、Paper、Risk、Broker 或 Live。
 - `tx-taiwan-market-cap-leadership-bull-continuation-intraday` 先以 `coverage` 檢查 Bull 權值領導事件。
@@ -333,7 +337,8 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
 - `tx-taiwan-weak-close-breadth-bear-continuation-intraday` 是 coverage-only Engine。它使用四碼證券
   收盤位於各自日內高低區間底部 20% 的家數比例，以排除當日的前 252 筆、最少 126 筆參考資料
   計算第 80 百分位；只計入前一完成 Regime 為 Bear、訊號日 TX 收跌、下一完整日仍是同一明確
-  契約且到期安全的空方事件。Artifact 同時計算 2018–2021 與 2022–2025 兩個事前窗口；目前不支援
+  契約且到期安全的空方事件。Artifact 同時計算 2018–2021 與 2022–2025 兩個事前窗口；第二個窗口
+  只接受原本的 2025-08-19 或研究批次 2 的 2026-10-28 結束日，其他日期一律拒絕。目前不支援
   `run`、`signal`、績效或交易效果。
 - `tx-taiwan-cross-sectional-coherence-continuation-intraday` 是 coverage-only Engine。它使用四碼證券
   開盤到收盤報酬的中位數絕對偏差，以排除當日的前 252 筆、最少 126 筆參考資料計算第 30 百分位；
@@ -771,6 +776,7 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 可選擇綁定一個版本化的日頻 Regime Specification 與一個單一方向 Specialist Gate；Gate 只接受 Bull-long 或 Bear-short，且 Low／Normal／High 波動都適用，Sideway、uncertain、相反 Regime 或相反開盤訊號固定為現金。
 - Regime Gate 固定使用交易日前一個完整交易日的標籤；不得使用交易日當天尚未完成的日線 close、當日 Regime 或未來 Regime。Artifact 會逐日保存 Regime 資訊日期、方向、波動、Gate 理由與禁止狀態零曝險證據。
 - 支援 opening impulse、opening range close location、opening volume expansion 與 failed opening drive 四種固定 family；方向、觀察時間、退出與保護倍數都必須寫在凍結假說內。
+- Engine 3.6.0 起另支援 `opening_range_breakout` family（研究批次 2，`workspace/plans/2026-10-30-research-batch-2.md` C2）：`observation_minutes` 根 K 棒形成區間高低點後，從下一根起到 `latest_trigger_time`（含）為止，第一根 close 嚴格高於區間高點為多方訊號、嚴格低於區間低點為空方訊號；等於邊界不算。進場固定在觸發 K 棒的下一根 open；`latest_trigger_time` 之後出現的突破一律放棄。此 family 不用 prior-distribution 門檻，假說不得帶 `feature_percentile`、`minimum_prior_observations` 或區間倍數停損／停利；必須寫 `signal_direction: continuation`、`stop_rule: nearer_of_opening_range_opposite_side_and_protective_points`、正的 `protective_stop_points`，以及 `exit: {type: fixed_time_close, time: HH:MM}`（時間必須晚於 `latest_trigger_time`、不晚於 13:45）。停損價＝多單取 `max(區間低點, 進場價 − protective_stop_points)`、空單取 `min(區間高點, 進場價 + protective_stop_points)`；同根碰停損仍停損優先、跳空越過停損以 open 成交。持有部位當日缺少 `fixed_time_close` 那根 K 棒時硬失敗。Artifact 逐日保存 `opening_high`／`opening_low`、`breakout_trigger_timestamp`、`breakout_trigger_clock` 與每筆 `stop_price`。Regime Gate、Shioaji／FinMind 來源規則與零隔夜契約與其他 family 相同。
 - 固定持有從進場 K 棒起算；`day_close` 最晚在 13:45 close 歸零。任一結果的 `end_of_day_position` 固定為 0。
 - 同一根 K 棒同時碰到停損與停利時保守採停損優先；持倉後若跳空越過保護價，以該 K 棒 open 成交，不假設能成交在較佳的保護價。
 - Artifact 明示資訊截止、進出時間、方向別損益、退出原因、無未來參考與零隔夜曝險；此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。

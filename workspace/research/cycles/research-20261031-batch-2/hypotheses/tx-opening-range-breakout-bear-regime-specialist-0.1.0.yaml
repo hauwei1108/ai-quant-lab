@@ -1,0 +1,45 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-opening-range-breakout-bear-regime-specialist
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-10-30T23:40:00+08:00
+owner: Research Agent
+cycle_id: research-20261031-batch-2
+plan: workspace/plans/2026-10-30-research-batch-2.md
+family_id: opening-range-breakout-regime-specialist
+strategy_role: regime_specialist
+engine_id: tx-same-day-opening-intraday
+minimum_engine_version: 3.6.0
+hypothesis: 前一完整交易日已屬 Bear 時，08:46–09:00 形成的開盤區間若在 11:30 前被收盤價明確向下跌破，開盤未完成的賣壓可能延續到日盤收盤前。
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+minute_source: finmind-tick
+minute_market_evidence_ceiling: exploratory_only
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_position: short}
+  forbidden: [Bull, Sideway, uncertain]
+  signal_conflict: cash
+  missing_prior_complete_regime: cash
+parameters:
+  signal_family: opening_range_breakout
+  signal_direction: continuation
+  observation_minutes: 15
+  latest_trigger_time: "11:30"
+  stop_rule: nearer_of_opening_range_opposite_side_and_protective_points
+  protective_stop_points: 380
+  exit: {type: fixed_time_close, time: "13:43"}
+survival_gate_declared_before_result:
+  net_pnl_points_after_cost: "> 0"
+  round_trips: ">= 40"
+  net_pnl_points_without_largest_winner: "> 0"
+  directions_judged_separately: true
+evaluation_use: exploratory_only
+prospective_evidence_required: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

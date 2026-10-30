@@ -1,0 +1,110 @@
+research_batch_schema_version: 1
+cycle_id: research-20261031-batch-2
+created_at: 2026-10-30T23:10:00+08:00
+owner: Research Agent
+plan: workspace/plans/2026-10-30-research-batch-2.md
+plan_approval: PR #221 merged by Owner 2026-10-30 (main 4cd179c); D1(a) confirmed by Owner in thread 2026-10-30
+context:
+  path: workspace/context/research-batch-2-20261030.yaml
+  sha256: 107108d82ae897f16cd16e97eec9e57582cc96c4de79033958aa1765eb292247
+execution_host: Coverage in Paper host Development container (run-tool); baseline/stress and C2 on research-host i-00a653885562dc4aa (exploratory evidence only)
+objective_product: TMF
+discovery_product: TX
+evaluation_end_date: 2026-10-28
+exposure_scope:
+  signal: C1 前一完整日盤 TXO／廣度資料；C2 執行日 08:46–09:00 區間後第一根收在區間外的分鐘棒
+  execution: C1 次一完整日盤（開盤至收盤）；C2 觸發後下一根 open 進場、13:43 歸零、停損 min(區間另一側, 380 點)、11:30 後不再進場
+  holding: 日盤內最多一口
+  exit: 日盤收盤前強制歸零
+  overnight: forbidden
+maximum_ideas: 15
+ideas_considered: 6
+maximum_formal_candidates: 2
+formal_candidates_selected: 0
+selection_completed_before_new_backtests: true
+selection_rule: C1 四個只看 Coverage 觀察數排序、不看損益，取至多 2 個；C2 的 TMF 轉移只有 TX 發現存活才算正式候選
+ideas:
+  - idea_id: C1-SKEW
+    family_id: txo-downside-skew-bear-continuation
+    candidate: workspace/research/cycles/research-20261031-batch-2/candidates/txo-downside-skew-bear-continuation-0.1.1.yaml
+    candidate_sha256: 5fa77a6d061e4d1c96fd6fc1d70aa4a076f6fa72c4f716e3d4164b5d84980d46
+    parent_cycle: research-20260825-finmind-txo-downside-skew
+    mechanism: TXO 0.95 put／1.05 call ln 比值五日上升且 TX 收跌、前一日 Bear 時隔日做空；規則與門檻逐字沿用 0.1.0，只把 recent_oos_2 結束日延到 2026-10-28
+    prior_result: rejected_coverage_insufficient（2025-08-19 前）
+    expectation_declared_before_result: 多 14.5 個月的 Bear 樣本可能讓 recent_oos_2 過 40 筆門檻；通過與否都不改門檻
+  - idea_id: C1-ATM
+    family_id: txo-atm-implied-move-bear-continuation
+    candidate: workspace/research/cycles/research-20261031-batch-2/candidates/txo-atm-implied-move-bear-continuation-0.1.1.yaml
+    candidate_sha256: d4938fdaaa546e57593fbb502d110bce95a07fd6fd993bdd81a20d7464e83383
+    parent_cycle: research-20260825-txo-atm-implied-move-bear-continuation
+    mechanism: ATM 跨式價格／TX 參考價高於 prior-only 第 80 百分位且 TX 收跌、前一日 Bear 時隔日做空
+    prior_result: rejected_coverage_insufficient（2025-08-19 前）
+    expectation_declared_before_result: 同 C1-SKEW
+  - idea_id: C1-WEAK
+    family_id: tx-taiwan-weak-close-breadth-bear-continuation
+    candidate: workspace/research/cycles/research-20261031-batch-2/candidates/tx-taiwan-weak-close-breadth-bear-continuation-0.1.1.yaml
+    candidate_sha256: 4dceef40ebe07edb5a574eff6898d95444b4daccdd8ed21a4a7714e2f469dfb3
+    parent_cycle: research-20260824-finmind-weak-close-breadth
+    mechanism: 四碼證券收在日內區間底部 20% 的家數比例高於 prior-only 第 80 百分位、TX 收跌、前一日 Bear 時隔日做空
+    prior_result: rejected_coverage_insufficient（2025-08-19 前）
+    expectation_declared_before_result: 同 C1-SKEW
+  - idea_id: C1-MCAP
+    family_id: tx-taiwan-market-cap-relative-breadth-bear-continuation
+    candidate: workspace/research/cycles/research-20261031-batch-2/candidates/tx-taiwan-market-cap-relative-breadth-bear-continuation-0.1.1.yaml
+    candidate_sha256: 64cb1ee557274f8ad88831218a930680fdf40762bd4c163684b92561dc1f8d4b
+    parent_cycle: research-20260825-finmind-market-cap-relative-breadth-bear-continuation
+    mechanism: 市值相對廣度（大型股相對弱）、TX 收跌、前一日 Bear 時隔日做空
+    prior_result: rejected_coverage_insufficient（2025-08-19 前）
+    expectation_declared_before_result: 同 C1-SKEW
+  - idea_id: C2-BULL
+    family_id: tx-opening-range-breakout-regime-specialist
+    direction: long
+    hypothesis: workspace/research/cycles/research-20261031-batch-2/hypotheses/tx-opening-range-breakout-bull-regime-specialist-0.1.0.yaml
+    transfer_hypothesis: workspace/research/cycles/research-20261031-batch-2/hypotheses/tmf-opening-range-breakout-bull-regime-specialist-0.1.0.yaml
+    engine: tx-same-day-opening-intraday@3.6.0 opening_range_breakout family
+    mechanism: 前一完成日 Bull；08:46–09:00 區間；09:01 起第一根 close 嚴格高於區間高點，下一根 open 做多；停損 min(區間低點, 380)；11:30 前未觸發放棄；13:43 歸零
+    prior_result: 同家族開盤衝擊 Bull 在 0813 TX 發現否定（13 筆 −663）；本規則未測
+    expectation_declared_before_result: 存活機率低；TX 發現門檻（成本後正、≥40 趟、拿掉最大贏家仍正）事前固定
+  - idea_id: C2-BEAR
+    family_id: tx-opening-range-breakout-regime-specialist
+    direction: short
+    hypothesis: workspace/research/cycles/research-20261031-batch-2/hypotheses/tx-opening-range-breakout-bear-regime-specialist-0.1.0.yaml
+    transfer_hypothesis: workspace/research/cycles/research-20261031-batch-2/hypotheses/tmf-opening-range-breakout-bear-regime-specialist-0.1.0.yaml
+    engine: tx-same-day-opening-intraday@3.6.0 opening_range_breakout family
+    mechanism: 前一完成日 Bear；第一根 close 嚴格低於區間低點，下一根 open 做空；停損 min(區間高點, 380)；其餘同 C2-BULL
+    prior_result: 開盤衝擊 Bear 在 0813 為 18 筆 +157（拿掉最大贏家 +36），未存活
+    expectation_declared_before_result: 同 C2-BULL
+formal_selection: []
+data_reuse:
+  prior_tx_results_seen: true
+  prior_results_for_c1_rules_seen: true
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+  final_unseen_history: C1 用 final_unseen_history opened_by_decision（2025-08-20～2026-10-28，決定 workspace/plans/2026-10-30-research-batch-2.md）；C2 的 TX 發現 2021-01-04～2024-12-31，TMF 轉移 2024-07-30～2026-10-28 只看一次
+  minute_market_evidence_ceiling: exploratory_only（FinMind 衍生分鐘棒，決定 2026-10-30-finmind-tick-minute-bars D1）
+baseline_stop_rule: 成本後整體 Edge 不為正、交易集中於少數極端值、樣本不足以判讀，或日盤歸零完整性失敗即停止該版本；不降低門檻、不跑鄰近參數、不改方向、Regime、區間長度、截止時間或停損
+configs:
+  C1-SKEW_coverage: workspace/research/cycles/research-20261031-batch-2/configs/c1-txo-downside-skew-coverage.yaml
+  C1-SKEW_baseline: workspace/research/cycles/research-20261031-batch-2/configs/c1-txo-downside-skew-baseline.yaml
+  C1-SKEW_stress: workspace/research/cycles/research-20261031-batch-2/configs/c1-txo-downside-skew-stress.yaml
+  C1-ATM_coverage: workspace/research/cycles/research-20261031-batch-2/configs/c1-txo-atm-implied-move-coverage.yaml
+  C1-ATM_baseline: workspace/research/cycles/research-20261031-batch-2/configs/c1-txo-atm-implied-move-baseline.yaml
+  C1-ATM_stress: workspace/research/cycles/research-20261031-batch-2/configs/c1-txo-atm-implied-move-stress.yaml
+  C1-WEAK_coverage: workspace/research/cycles/research-20261031-batch-2/configs/c1-weak-close-breadth-coverage.yaml
+  C1-WEAK_baseline: workspace/research/cycles/research-20261031-batch-2/configs/c1-weak-close-breadth-baseline.yaml
+  C1-WEAK_stress: workspace/research/cycles/research-20261031-batch-2/configs/c1-weak-close-breadth-stress.yaml
+  C1-MCAP_coverage: workspace/research/cycles/research-20261031-batch-2/configs/c1-market-cap-relative-breadth-coverage.yaml
+  C1-MCAP_baseline: workspace/research/cycles/research-20261031-batch-2/configs/c1-market-cap-relative-breadth-baseline.yaml
+  C1-MCAP_stress: workspace/research/cycles/research-20261031-batch-2/configs/c1-market-cap-relative-breadth-stress.yaml
+  C2_tx_discovery_baseline: workspace/research/cycles/research-20261031-batch-2/configs/c2-tx-discovery-baseline.yaml
+  C2_tx_discovery_stress: workspace/research/cycles/research-20261031-batch-2/configs/c2-tx-discovery-stress.yaml
+  C2_tmf_transfer_baseline: workspace/research/cycles/research-20261031-batch-2/configs/c2-tmf-transfer-baseline.yaml
+  C2_tmf_transfer_stress: workspace/research/cycles/research-20261031-batch-2/configs/c2-tmf-transfer-stress.yaml
+paper_effect: none
+live_effect: none
+outputs:
+  data_refill: pending（TXO-OPTION-DAILY、TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH、TAIWAN-MARKET-CAP-NARROW-LEADERSHIP 到 2026-10-28，日盤外）
+  coverage_artifacts: []
+  backtest_runs: []
+  conclusion: {}
+status: frozen_waiting_for_data_refill_and_tx_minute_backfill

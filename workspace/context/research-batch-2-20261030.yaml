@@ -1,0 +1,21 @@
+task_id: research-batch-2-20261030
+mode: research
+status: active
+decision: workspace/decisions/2026-10-30-research-host.md
+plan: workspace/plans/2026-10-30-research-batch-2.md
+purpose: research batch 2 - recompute Coverage for the Bear continuation candidates that were
+  stopped before performance (C1) and freeze one new opening-range breakout hypothesis (C2);
+  exploration only, no admission
+cycle_id: research-20261031-batch-2
+product: TMF
+signal_product: TX
+session: day
+maximum_ideas: 15
+maximum_formal_candidates: 2
+evaluation_use: exploratory_only
+evaluation_end_date: 2026-10-28
+execution_host: research-host i-00a653885562dc4aa (exploratory evidence only)
+paper: false
+risk: false
+broker: false
+live_effect: none

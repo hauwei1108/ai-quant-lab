@@ -1,0 +1,10 @@
+# C2 TX discovery (research batch 2); regime warm-up from 2020-01-02, evaluation 2021-01-04..2024-12-31
+start_date: 2020-01-02
+end_date: 2024-12-31
+evaluation_start_date: 2021-01-04
+evaluation_end_date: 2024-12-31
+session: day
+cost_points_per_side: 8
+annualization_periods: 252
+point_value_twd: 200
+performance_metrics: exploratory_only

@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "3.5.0"
+ENGINE_VERSION = "3.6.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-trend-following-full-session-fixed-stop",
     "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
@@ -3138,6 +3138,11 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             {"name": "recent_oos_1", "start": "2018-01-02", "end": "2021-12-30"},
             {"name": "recent_oos_2", "start": "2022-01-03", "end": "2025-08-19"},
         ]
+        # Research batch 2 (research_holdout_boundary) may extend only the second window's end.
+        extended_windows = [
+            expected_windows[0],
+            {**expected_windows[1], "end": RESEARCH_BATCH_2_END.isoformat()},
+        ]
         windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
         normalized_windows = [
             {
@@ -3152,7 +3157,7 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         if (
             not isinstance(event_filter, dict)
             or any(event_filter.get(key) != value for key, value in expected_fixed.items())
-            or normalized_windows != expected_windows
+            or normalized_windows not in (expected_windows, extended_windows)
             or not isinstance(minimum_direction_events, int)
             or isinstance(minimum_direction_events, bool)
             or minimum_direction_events < 1
@@ -3169,7 +3174,7 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             **expected_fixed,
             "minimum_direction_events": minimum_direction_events,
             "minimum_events_each_recent_window": minimum_each_window,
-            "recent_windows": expected_windows,
+            "recent_windows": normalized_windows,
             "minimum_long_events": 0,
             "minimum_short_events": minimum_direction_events,
         }
@@ -17053,6 +17058,24 @@ def run_minute_structure_intraday(
     }
 
 
+def opening_session_clock(value: Any) -> str | None:
+    """Return an ``HH:MM`` day-session minute label inside 08:46..13:45, else None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if len(text) != 5 or text[2] != ":" or not (text[:2] + text[3:]).isdigit():
+        return None
+    hour, minute = int(text[:2]), int(text[3:])
+    if minute > 59 or not "08:46" <= text <= "13:45":
+        return None
+    return f"{hour:02d}:{minute:02d}"
+
+
+def minute_bar_clock(bar: dict[str, Any]) -> str:
+    """Return the ``HH:MM`` label of a minute bar timestamp such as ``2026-08-05T09:01:00+08:00``."""
+    return str(bar.get("timestamp", ""))[11:16]
+
+
 def run_same_day_opening_intraday(
     minute_days: list[dict[str, Any]],
     trading_calendar: list[str],
@@ -17068,6 +17091,7 @@ def run_same_day_opening_intraday(
     signal_family = str(frozen.get("signal_family", ""))
     signal_direction = str(frozen.get("signal_direction", ""))
     observation_minutes = int(frozen.get("observation_minutes", 0))
+    breakout_family = signal_family == "opening_range_breakout"
     minimum_prior = int(frozen.get("minimum_prior_observations", 0))
     feature_percentile = float(frozen.get("feature_percentile", -1))
     exit_spec = frozen.get("exit")
@@ -17081,22 +17105,57 @@ def run_same_day_opening_intraday(
             "opening_range_close_location",
             "opening_volume_expansion",
             "failed_opening_drive",
+            "opening_range_breakout",
         }
         or signal_direction not in {"continuation", "reversal"}
         or not 5 <= observation_minutes < 300
-        or minimum_prior < 2
-        or not 0 < feature_percentile < 1
+        or (not breakout_family and (minimum_prior < 2 or not 0 < feature_percentile < 1))
         or not isinstance(exit_spec, dict)
         or cost < 0
         or annualization <= 0
         or point_value <= 0
     ):
         raise CliError(2, "opening_hypothesis_invalid", "Opening hypothesis parameters are invalid")
+    latest_trigger_time: str | None = None
+    protective_stop_points: float | None = None
+    if breakout_family:
+        latest_trigger_time = opening_session_clock(frozen.get("latest_trigger_time"))
+        protective_stop_points = frozen.get("protective_stop_points")
+        if (
+            signal_direction != "continuation"
+            or "minimum_prior_observations" in frozen
+            or "feature_percentile" in frozen
+            or "stop_loss_opening_range_multiple" in frozen
+            or "take_profit_opening_range_multiple" in frozen
+            or frozen.get("stop_rule") != "nearer_of_opening_range_opposite_side_and_protective_points"
+            or latest_trigger_time is None
+            or not isinstance(protective_stop_points, (int, float))
+            or isinstance(protective_stop_points, bool)
+            or float(protective_stop_points) <= 0
+        ):
+            raise CliError(
+                2,
+                "opening_hypothesis_invalid",
+                "Opening range breakout requires continuation, a latest trigger clock, positive protective stop points and no percentile threshold",
+            )
+        protective_stop_points = float(protective_stop_points)
     exit_type = str(exit_spec.get("type", ""))
     holding_minutes = int(exit_spec.get("holding_minutes", 0))
-    if exit_type not in {"fixed_holding", "day_close"} or (
-        exit_type == "fixed_holding"
-        and (holding_minutes <= 0 or observation_minutes + holding_minutes > 300)
+    fixed_exit_time = opening_session_clock(exit_spec.get("time")) if exit_type == "fixed_time_close" else None
+    if (
+        exit_type not in {"fixed_holding", "day_close", "fixed_time_close"}
+        or (
+            exit_type == "fixed_holding"
+            and (holding_minutes <= 0 or observation_minutes + holding_minutes > 300)
+        )
+        or (exit_type == "fixed_time_close" and fixed_exit_time is None)
+        or (breakout_family != (exit_type == "fixed_time_close"))
+        or (
+            breakout_family
+            and latest_trigger_time is not None
+            and fixed_exit_time is not None
+            and fixed_exit_time <= latest_trigger_time
+        )
     ):
         raise CliError(2, "opening_hypothesis_invalid", "Opening exit definition is invalid")
     stop_multiple = frozen.get("stop_loss_opening_range_multiple")
@@ -17192,7 +17251,29 @@ def run_same_day_opening_intraday(
         first_half_return = half_close / session_open - 1
         second_half_return = observation_close / half_close - 1 if half_close > 0 else 0.0
         family_condition = True
-        if signal_family == "opening_impulse":
+        breakout_trigger_index: int | None = None
+        breakout_trigger_clock: str | None = None
+        if breakout_family:
+            signed_signal = 0.0
+            for bar_index in range(observation_minutes, len(bars)):
+                bar_clock = minute_bar_clock(bars[bar_index])
+                if latest_trigger_time is not None and bar_clock > latest_trigger_time:
+                    break
+                bar_close = float(bars[bar_index]["close"])
+                if bar_close > opening_high:
+                    signed_signal = bar_close - opening_high
+                elif bar_close < opening_low:
+                    signed_signal = bar_close - opening_low
+                else:
+                    continue
+                breakout_trigger_index = bar_index
+                breakout_trigger_clock = bar_clock
+                break
+            strength = abs(signed_signal)
+            family_condition = bool(
+                breakout_trigger_index is not None and breakout_trigger_index + 1 < len(bars)
+            )
+        elif signal_family == "opening_impulse":
             strength = abs(opening_return)
             signed_signal = opening_return
         elif signal_family == "opening_range_close_location":
@@ -17214,14 +17295,19 @@ def run_same_day_opening_intraday(
             )
         boundary = (
             percentile(prior_strengths, feature_percentile)
-            if len(prior_strengths) >= minimum_prior
+            if not breakout_family and len(prior_strengths) >= minimum_prior
             else None
         )
         triggered = bool(
-            boundary is not None
+            (breakout_family or boundary is not None)
             and family_condition
-            and strength >= float(boundary)
+            and (breakout_family or strength >= float(boundary))
             and signed_signal != 0
+        )
+        information_cutoff = (
+            bars[breakout_trigger_index]["timestamp"]
+            if breakout_family and breakout_trigger_index is not None
+            else observation[-1]["timestamp"]
         )
         position = 0
         if triggered:
@@ -17250,8 +17336,14 @@ def run_same_day_opening_intraday(
                 )
         feature = {
             "date": day_text,
-            "information_cutoff": observation[-1]["timestamp"],
+            "information_cutoff": information_cutoff,
             "observation_minutes": observation_minutes,
+            "opening_high": opening_high,
+            "opening_low": opening_low,
+            "breakout_trigger_timestamp": (
+                bars[breakout_trigger_index]["timestamp"] if breakout_trigger_index is not None else None
+            ),
+            "breakout_trigger_clock": breakout_trigger_clock,
             "opening_return": opening_return,
             "opening_range": opening_range,
             "opening_close_location": close_location,
@@ -17277,22 +17369,43 @@ def run_same_day_opening_intraday(
         trading_day = parse_day(day_text, "opening execution date")
         if not evaluation_start <= trading_day <= evaluation_end:
             continue
-        entry_index = observation_minutes
-        scheduled_exit_index = (
-            observation_minutes + holding_minutes - 1
-            if exit_type == "fixed_holding"
-            else len(bars) - 1
+        entry_index = (
+            breakout_trigger_index + 1
+            if breakout_family and position and breakout_trigger_index is not None
+            else observation_minutes
         )
+        if exit_type == "fixed_holding":
+            scheduled_exit_index = observation_minutes + holding_minutes - 1
+        elif exit_type == "fixed_time_close":
+            matching = [
+                bar_index
+                for bar_index in range(len(bars))
+                if minute_bar_clock(bars[bar_index]) == fixed_exit_time
+            ]
+            if position and (len(matching) != 1 or matching[0] <= entry_index):
+                raise CliError(
+                    4,
+                    "minute_market_data_invalid",
+                    f"Opening breakout exit bar {fixed_exit_time} is missing or precedes entry on {day_text}",
+                )
+            scheduled_exit_index = matching[0] if len(matching) == 1 else len(bars) - 1
+        else:
+            scheduled_exit_index = len(bars) - 1
         entry_price = float(bars[entry_index]["open"]) if position else None
         exit_price = None
         exit_timestamp = None
         exit_reason = None
         if position:
-            stop_price = (
-                float(entry_price) - position * opening_range * float(stop_multiple)
-                if stop_multiple is not None
-                else None
-            )
+            if breakout_family and protective_stop_points is not None:
+                range_stop = opening_low if position > 0 else opening_high
+                points_stop = float(entry_price) - position * protective_stop_points
+                stop_price = max(range_stop, points_stop) if position > 0 else min(range_stop, points_stop)
+            else:
+                stop_price = (
+                    float(entry_price) - position * opening_range * float(stop_multiple)
+                    if stop_multiple is not None
+                    else None
+                )
             target_price = (
                 float(entry_price) + position * opening_range * float(target_multiple)
                 if target_multiple is not None
@@ -17368,9 +17481,12 @@ def run_same_day_opening_intraday(
                     "regime_direction": regime_tag.get("direction") if regime_tag else None,
                     "regime_volatility": regime_tag.get("volatility") if regime_tag else None,
                     "regime_decision_reason": regime_decision_reason,
-                    "information_cutoff": observation[-1]["timestamp"],
+                    "information_cutoff": information_cutoff,
                     "entry_date": day_text,
                     "entry_timestamp": bars[entry_index]["timestamp"],
+                    "stop_price": stop_price,
+                    "opening_high": opening_high,
+                    "opening_low": opening_low,
                     "entry_price": entry_price,
                     "exit_date": day_text,
                     "exit_timestamp": exit_timestamp,
@@ -17421,8 +17537,15 @@ def run_same_day_opening_intraday(
         },
         "minute_integrity_evidence": {
             "signal_contract": signal_contract,
-            "signal_information_cutoff": "same_day_frozen_completed_opening_window",
+            "signal_information_cutoff": (
+                "same_day_first_completed_close_outside_frozen_opening_range_before_latest_trigger"
+                if breakout_family
+                else "same_day_frozen_completed_opening_window"
+            ),
             "entry_uses_next_bar_open": True,
+            "breakout_latest_trigger_time": latest_trigger_time,
+            "breakout_protective_stop_points": protective_stop_points,
+            "fixed_exit_time": fixed_exit_time,
             "reference_includes_current": False,
             "reference_uses_future_observations": False,
             "same_bar_stop_and_target_resolution": "stop_first",
@@ -19945,6 +20068,36 @@ def foreign_positioning_multiday_daily_decisions(
     return decisions
 
 
+RESEARCH_SEALED_END = date(2025, 8, 19)
+RESEARCH_SEALED_FINAL_UNSEEN = {"start": "2025-08-20", "end": "2026-08-19", "access": "sealed"}
+# Research batch 2 (workspace/plans/2026-10-30-research-batch-2.md, D3, merged 2026-10-30) opened the
+# former final-unseen history for exploratory_only reruns of coverage-stopped Bear candidates. A Config
+# gets the extended boundary only when it names that decision verbatim; everything else stays sealed.
+RESEARCH_BATCH_2_END = date(2026, 10, 28)
+RESEARCH_BATCH_2_OPENED_FINAL_UNSEEN = {
+    "start": "2025-08-20",
+    "end": "2026-10-28",
+    "access": "opened_by_decision",
+    "decision": "workspace/plans/2026-10-30-research-batch-2.md",
+}
+
+
+def research_holdout_boundary(config: dict[str, Any]) -> tuple[date, dict[str, Any]]:
+    """Return (last readable date, expected final_unseen_history) for a research Coverage Config."""
+
+    raw = config.get("final_unseen_history")
+    if isinstance(raw, dict):
+        normalized = {
+            "start": str(raw.get("start")),
+            "end": str(raw.get("end")),
+            "access": raw.get("access"),
+            "decision": raw.get("decision"),
+        }
+        if normalized == RESEARCH_BATCH_2_OPENED_FINAL_UNSEEN:
+            return RESEARCH_BATCH_2_END, dict(RESEARCH_BATCH_2_OPENED_FINAL_UNSEEN)
+    return RESEARCH_SEALED_END, dict(RESEARCH_SEALED_FINAL_UNSEEN)
+
+
 def command_coverage(args: argparse.Namespace):
     """在正式登錄前檢查 Regime 專長策略的歷史樣本覆蓋；不計算績效。"""
     candidate, candidate_path, candidate_hash = load_yaml(
@@ -20215,12 +20368,7 @@ def command_coverage(args: argparse.Namespace):
                 "VWAP excessive-gap veto Coverage Config must match the frozen base, gap, sample, and sealed-window rules",
             )
     if txo_downside_skew_engine:
-        sealed_end = date(2025, 8, 19)
-        expected_final_unseen = {
-            "start": "2025-08-20",
-            "end": "2026-08-19",
-            "access": "sealed",
-        }
+        sealed_end, expected_final_unseen = research_holdout_boundary(config)
         event_filter = profile["event_filter"]
         parameters = profile["parameters"]
         normalized_config_windows = (
@@ -20241,6 +20389,11 @@ def command_coverage(args: argparse.Namespace):
                 "start": str(raw_final_unseen.get("start")),
                 "end": str(raw_final_unseen.get("end")),
                 "access": raw_final_unseen.get("access"),
+                **(
+                    {"decision": raw_final_unseen.get("decision")}
+                    if "decision" in expected_final_unseen
+                    else {}
+                ),
             }
             if isinstance(raw_final_unseen, dict)
             else None
@@ -20267,12 +20420,7 @@ def command_coverage(args: argparse.Namespace):
                 "TXO downside-skew Coverage may not read data after 2025-08-19",
             )
     if txo_atm_implied_move_engine:
-        sealed_end = date(2025, 8, 19)
-        expected_final_unseen = {
-            "start": "2025-08-20",
-            "end": "2026-08-19",
-            "access": "sealed",
-        }
+        sealed_end, expected_final_unseen = research_holdout_boundary(config)
         event_filter = profile["event_filter"]
         parameters = profile["parameters"]
         normalized_config_windows = (
@@ -20293,6 +20441,11 @@ def command_coverage(args: argparse.Namespace):
                 "start": str(raw_final_unseen.get("start")),
                 "end": str(raw_final_unseen.get("end")),
                 "access": raw_final_unseen.get("access"),
+                **(
+                    {"decision": raw_final_unseen.get("decision")}
+                    if "decision" in expected_final_unseen
+                    else {}
+                ),
             }
             if isinstance(raw_final_unseen, dict)
             else None

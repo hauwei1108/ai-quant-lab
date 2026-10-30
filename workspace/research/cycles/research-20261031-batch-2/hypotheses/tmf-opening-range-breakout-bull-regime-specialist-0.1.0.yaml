@@ -1,0 +1,44 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tmf-opening-range-breakout-bull-regime-specialist
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-10-30T23:40:00+08:00
+owner: Research Agent
+cycle_id: research-20261031-batch-2
+plan: workspace/plans/2026-10-30-research-batch-2.md
+family_id: opening-range-breakout-regime-specialist
+strategy_role: regime_specialist
+transfer_of: tx-opening-range-breakout-bull-regime-specialist:0.1.0
+transfer_rule_change: product_contract_and_versioned_product_regime_spec_only
+transfer_precondition: TX discovery survival gate passed for this direction (see batch.yaml); otherwise this file is never run
+engine_id: tx-same-day-opening-intraday
+minimum_engine_version: 3.6.0
+hypothesis: TX 事前凍結的 Bull 開盤區間突破規則若存活，完全相同的區間、觸發、截止、停損與 13:43 歸零規則應能在 TMF 分鐘資料保留同方向經濟效果。
+market: {product: TMF, contract: TMFR1, session: day, frequency: 1m}
+minute_source: finmind-tick
+minute_market_evidence_ceiling: exploratory_only
+product_spec: {id: taifex-tmf-monthly-contract, version: 1.0.0, path: rules/product-specs/tmf-1.0.0.json}
+regime_spec: {id: tmf-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tmf-daily-1.0.0.yaml}
+regime_warmup_note: TMF 日線自 2024-07-29 起；120／60／252 日暖身期間 Regime 為 uncertain、固定現金，有效樣本集中在 2025 年中之後，與 0813 的 TMF 轉移相同
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_position: long}
+  forbidden: [Bear, Sideway, uncertain]
+  signal_conflict: cash
+  missing_prior_complete_regime: cash
+parameters:
+  signal_family: opening_range_breakout
+  signal_direction: continuation
+  observation_minutes: 15
+  latest_trigger_time: "11:30"
+  stop_rule: nearer_of_opening_range_opposite_side_and_protective_points
+  protective_stop_points: 380
+  exit: {type: fixed_time_close, time: "13:43"}
+evaluation_use: exploratory_only
+prospective_evidence_required: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

@@ -4108,6 +4108,225 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertFalse(artifact["performance_metrics_calculated"])
         self.assertFalse(artifact["signal_generated"])
 
+    def test_txo_downside_skew_coverage_reads_past_sealed_end_only_with_batch2_decision(self):
+        dates = []
+        cursor = date(2024, 1, 2)
+        while len(dates) < 140:
+            if cursor.weekday() < 5:
+                dates.append(cursor)
+            cursor += timedelta(days=1)
+        windows = [
+            {"name": "recent_oos_1", "start": dates[0].isoformat(), "end": dates[69].isoformat(), "minimum_events": 40},
+            {"name": "recent_oos_2", "start": dates[70].isoformat(), "end": "2026-10-28", "minimum_events": 40},
+        ]
+        parameters = {
+            "option_session": "position",
+            "monthly_contract_only": True,
+            "expiry_calendar_days": {"minimum": 15, "maximum": 45},
+            "put_target_moneyness": 0.95,
+            "call_target_moneyness": 1.05,
+            "maximum_absolute_target_moneyness_error": 0.005,
+            "option_price_field": "settlement_price",
+            "minimum_open_interest": 1,
+            "skew_formula": "natural_log_put_over_call",
+            "skew_change_lookback": 5,
+            "minimum_trading_days_to_expiry": 3,
+        }
+        event_filter = {
+            "minimum_total_events": 100,
+            "minimum_short_events": 100,
+            "minimum_long_events": 0,
+            "minimum_recent_window_events": {"recent_oos_1": 40, "recent_oos_2": 40},
+            "recent_windows": windows,
+        }
+        self.candidate.update(
+            {
+                "engine_id": "txo-downside-skew-bear-continuation-intraday",
+                "market": {"product": "TX", "signal_product": "TXO", "execution_product": "TX"},
+                "parameters": parameters,
+                "regime_attribution_lag": "prior_complete_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {"direction": "Bear", "volatility": ["Low", "Normal", "High"], "allowed_positions": ["short"]}
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 100,
+                    "event_filter": event_filter,
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": "2026-10-28",
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": "2026-10-28",
+                "minimum_calendar_days_to_option_expiry": 15,
+                "maximum_calendar_days_to_option_expiry": 45,
+                "put_target_moneyness": 0.95,
+                "call_target_moneyness": 1.05,
+                "maximum_absolute_target_moneyness_error": 0.005,
+                "minimum_option_open_interest": 1,
+                "skew_change_lookback": 5,
+                "minimum_trading_days_to_expiry": 3,
+                "recent_oos_windows": windows,
+                "minimum_total_events": 100,
+                "minimum_short_events": 100,
+                "minimum_long_events": 0,
+                "final_unseen_history": {
+                    "start": date(2025, 8, 20),
+                    "end": date(2026, 10, 28),
+                    "access": "opened_by_decision",
+                    "decision": "workspace/plans/2026-10-30-research-batch-2.md",
+                },
+                "performance_metrics": "forbidden_in_coverage_scope",
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202412",
+                "near_contract": "202412",
+                "open": 100.0,
+                "close": 99.0,
+                "trading_days_to_last_trading_day": 10,
+            }
+            for trading_day in dates
+        ]
+        curve_series = []
+        option_rows = []
+        for index, trading_day in enumerate(dates):
+            expiry_year = trading_day.year
+            expiry_month = trading_day.month
+            first = date(expiry_year, expiry_month, 1)
+            expiry = first + timedelta(days=(2 - first.weekday()) % 7 + 14)
+            if (expiry - trading_day).days < 15:
+                expiry_month += 1
+                if expiry_month == 13:
+                    expiry_month = 1
+                    expiry_year += 1
+            contract = f"{expiry_year:04d}{expiry_month:02d}"
+            curve_series.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "settlement_by_contract": {contract: 18000.0},
+                    "close_by_contract": {contract: 18000.0},
+                }
+            )
+            option_rows.extend(
+                [
+                    {
+                        "date": trading_day.isoformat(),
+                        "option_id": "TXO",
+                        "contract_date": contract,
+                        "strike_price": 17100.0,
+                        "call_put": "put",
+                        "settlement_price": 10.0 + index,
+                        "open_interest": 100.0,
+                        "trading_session": "position",
+                    },
+                    {
+                        "date": trading_day.isoformat(),
+                        "option_id": "TXO",
+                        "contract_date": contract,
+                        "strike_price": 18900.0,
+                        "call_put": "call",
+                        "settlement_price": 10.0,
+                        "open_interest": 100.0,
+                        "trading_session": "position",
+                    },
+                ]
+            )
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.load_bounded_market_snapshot = lambda *_args: (
+            [],
+            [{"type": "market_manifest", "sha256": "market-hash"}],
+        )
+        BACKTEST.term_structure_series = lambda *_args: curve_series
+        BACKTEST.tag_regimes = lambda *_args: [
+            {"direction": "Bear", "volatility": "Normal"} for _ in dates
+        ]
+        BACKTEST.apply_contract_expiry_calendar = lambda *_args: None
+        database = self.root / "workspace" / "data" / "market" / "research-history.duckdb"
+        store = historical_store.HistoricalStore(database)
+        safety_contract = {
+            "provider_product": "TXO",
+            "sessions": ["position"],
+            "immutable": True,
+            "read_only": True,
+            "qualification_eligible": False,
+            "account_queries": False,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        }
+        store.ingest_option_daily(
+            batch_id="bounded-batch",
+            source="finmind",
+            dataset="TaiwanOptionDaily",
+            product="TXO-OPTION-DAILY",
+            requested_start=dates[0],
+            requested_end=date(2025, 8, 19),
+            fetched_at="2026-08-25T12:00:00+08:00",
+            rows=option_rows,
+            safety_contract=safety_contract,
+        )
+        sealed_row = dict(option_rows[-1])
+        sealed_row["date"] = "2025-08-20"
+        store.ingest_option_daily(
+            batch_id="sealed-batch",
+            source="finmind",
+            dataset="TaiwanOptionDaily",
+            product="TXO-OPTION-DAILY",
+            requested_start=date(2025, 8, 20),
+            requested_end=date(2026, 10, 28),
+            fetched_at="2026-08-25T12:01:00+08:00",
+            rows=[sealed_row],
+            safety_contract=safety_contract,
+        )
+        BACKTEST.TXO_OPTION_DAILY_DATABASE = database
+
+        args = self.args("txo-downside-skew.json")
+        args.data = "TX"
+        payload, code = BACKTEST.command_coverage(args)
+
+        self.assertEqual(code, 0)
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertGreaterEqual(coverage["eligible_short_events"], 120)
+        self.assertEqual(coverage["failed_gates"], [])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+        self.assertEqual(
+            artifact["final_unseen_history"]["access"] if "final_unseen_history" in artifact else "opened_by_decision",
+            "opened_by_decision",
+        )
+
+        # The same window without the named decision stays sealed at 2025-08-19.
+        self.config["final_unseen_history"] = {
+            "start": date(2025, 8, 20),
+            "end": date(2026, 8, 19),
+            "access": "sealed",
+        }
+        with self.assertRaises(BACKTEST.CliError) as raised:
+            BACKTEST.command_coverage(self.args("txo-downside-skew-sealed.json"))
+        self.assertEqual(raised.exception.error_code, "research_coverage_holdout_forbidden")
+
+        # A different decision path does not open the history either.
+        self.config["final_unseen_history"] = {
+            "start": date(2025, 8, 20),
+            "end": date(2026, 10, 28),
+            "access": "opened_by_decision",
+            "decision": "workspace/plans/some-other-plan.md",
+        }
+        with self.assertRaises(BACKTEST.CliError) as raised:
+            BACKTEST.command_coverage(self.args("txo-downside-skew-other-decision.json"))
+        self.assertEqual(raised.exception.error_code, "research_coverage_holdout_forbidden")
+
+
     def test_txo_atm_implied_move_coverage_counts_prior_only_bear_short_events_without_performance(self):
         dates = []
         cursor = date(2024, 1, 2)
@@ -5545,6 +5764,115 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         BACKTEST.load_taiwan_weak_close_breadth = load_weak_close
 
         payload, code = BACKTEST.command_coverage(self.args("weak-close.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertEqual(coverage["eligible_short_events"], 62)
+        self.assertEqual(
+            coverage["recent_window_event_counts"],
+            {"recent_oos_1": 31, "recent_oos_2": 31},
+        )
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertEqual(
+            required_dates_seen,
+            {date.fromisoformat(row["date"]) for row in self.series},
+        )
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+
+    def test_weak_close_coverage_accepts_the_batch2_extended_second_window(self):
+        warmup_dates = [date(2017, 8, 1) + timedelta(days=offset) for offset in range(126)]
+        first_window_dates = [date(2018, 1, 2) + timedelta(days=offset) for offset in range(32)]
+        second_window_dates = [date(2026, 9, 1) + timedelta(days=offset) for offset in range(32)]
+        dates = [*warmup_dates, *first_window_dates, *second_window_dates]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bear",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["short"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 60,
+                    "event_filter": {
+                        "source_product": "TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH",
+                        "close_location_threshold": 0.20,
+                        "minimum_eligible_security_count": 500,
+                        "reference_observations": 252,
+                        "minimum_prior_observations": 126,
+                        "upper_percentile": 0.80,
+                        "require_signal_day_tx_open_to_close_negative": True,
+                        "direction": "short",
+                        "regime_direction": "Bear",
+                        "minimum_direction_events": 60,
+                        "minimum_events_each_recent_window": 20,
+                        "recent_windows": [
+                            {"name": "recent_oos_1", "start": "2018-01-02", "end": "2021-12-30"},
+                            {"name": "recent_oos_2", "start": "2022-01-03", "end": "2026-10-28"},
+                        ],
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": "2026-10-28",
+                "evaluation_start_date": "2018-01-02",
+                "evaluation_end_date": "2026-10-28",
+                "close_location_threshold": 0.20,
+                "minimum_eligible_security_count": 500,
+                "reference_observations": 252,
+                "minimum_prior_observations": 126,
+                "upper_percentile": 0.80,
+                "require_signal_day_tx_open_to_close_negative": True,
+                "minimum_trading_days_to_expiry": 3,
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202612",
+                "open": 100.0,
+                "close": 99.0,
+            }
+            for trading_day in dates
+        ]
+        self.tags = [{"direction": "Bear", "volatility": "Normal"} for _ in dates]
+        weak_close_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "eligible_security_count": 500,
+                "weak_close_share": 0.5 if index < 126 else 0.9,
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+        required_dates_seen = None
+
+        def load_weak_close(_start, _end, *, required_dates):
+            nonlocal required_dates_seen
+            required_dates_seen = required_dates
+            return (
+                weak_close_rows,
+                [{"type": "market_manifest", "sha256": "weak-close-hash"}],
+            )
+
+        BACKTEST.load_taiwan_weak_close_breadth = load_weak_close
+
+        payload, code = BACKTEST.command_coverage(self.args("weak-close-batch2.json"))
 
         self.assertEqual(code, 0)
         self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
@@ -12086,6 +12414,310 @@ class MinuteStructureResearchCliTests(unittest.TestCase):
         gap_trade = gap["result"]["round_trip_log"][0]
         self.assertEqual(gap_trade["exit_reason"], "stop_loss_gap")
         self.assertEqual(gap_trade["exit_price"], 100.0)
+
+    # --- opening_range_breakout family (Engine 3.6.0) -------------------------------------
+    @staticmethod
+    def _breakout_parameters(**overrides):
+        parameters = {
+            "signal_family": "opening_range_breakout",
+            "signal_direction": "continuation",
+            "observation_minutes": 15,
+            "latest_trigger_time": "11:30",
+            "stop_rule": "nearer_of_opening_range_opposite_side_and_protective_points",
+            "protective_stop_points": 380,
+            "exit": {"type": "fixed_time_close", "time": "13:43"},
+        }
+        parameters.update(overrides)
+        return parameters
+
+    @staticmethod
+    def _breakout_day(trigger_index=None, trigger_close=None, entry_open=None, post_entry=None, exit_close=120.0):
+        """08:46–09:00 range 100..110; closes 105 inside until ``trigger_index``; flat after."""
+        bars = []
+        for index in range(300):
+            if index < 15:
+                high, low, close = 110.0, 100.0, 105.0
+                bar = {"open": 105.0, "high": high, "low": low, "close": close, "volume": 1.0}
+            elif trigger_index is not None and index == trigger_index:
+                bar = {"open": 105.0, "high": max(105.0, trigger_close), "low": min(105.0, trigger_close), "close": trigger_close, "volume": 1.0}
+            elif trigger_index is not None and index == trigger_index + 1:
+                price = entry_open if entry_open is not None else trigger_close
+                bar = {"open": price, "high": price, "low": price, "close": price, "volume": 1.0}
+            elif trigger_index is not None and post_entry is not None and index == trigger_index + 2:
+                bar = dict(post_entry)
+            elif index == 297:
+                bar = {"open": exit_close, "high": exit_close, "low": exit_close, "close": exit_close, "volume": 1.0}
+            elif index > 297:
+                bar = {"open": 130.0, "high": 130.0, "low": 130.0, "close": 130.0, "volume": 1.0}
+            else:
+                price = 105.0 if trigger_index is None or index < trigger_index else (
+                    entry_open if entry_open is not None else trigger_close
+                )
+                bar = {"open": price, "high": price, "low": price, "close": price, "volume": 1.0}
+            bars.append(bar)
+        return bars
+
+    def test_opening_range_breakout_enters_bar_after_first_close_outside_range_and_exits_at_1343(self):
+        day_prices = [
+            (date(2026, 8, 3), 100, 105, 105),
+            (date(2026, 8, 4), 100, 105, 105),
+            (date(2026, 8, 5), 100, 105, 120),
+        ]
+        payload, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-opening-range-breakout-test",
+            self._breakout_parameters(),
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                "2026-08-03": self._breakout_day(),
+                "2026-08-04": self._breakout_day(trigger_index=15, trigger_close=110.0),  # equals the high: not outside
+                "2026-08-05": self._breakout_day(trigger_index=20, trigger_close=111.0, entry_open=112.0),
+            },
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["status"], "ok")
+        trades = artifact["result"]["round_trip_log"]
+        self.assertEqual(len(trades), 1)
+        trade = trades[0]
+        self.assertEqual(trade["direction"], "long")
+        self.assertEqual(trade["signal_date"], "2026-08-05")
+        self.assertEqual(trade["information_cutoff"], "2026-08-05T09:06:00+08:00")
+        self.assertEqual(trade["entry_timestamp"], "2026-08-05T09:07:00+08:00")
+        self.assertEqual(trade["entry_price"], 112.0)
+        self.assertEqual(trade["stop_price"], 100.0)
+        self.assertEqual(trade["exit_timestamp"], "2026-08-05T13:43:00+08:00")
+        self.assertEqual(trade["exit_price"], 120.0)
+        self.assertEqual(trade["exit_reason"], "fixed_time_close")
+        self.assertEqual(trade["net_pnl_points"], 8.0 - 12.0)
+        self.assertEqual(trade["end_of_day_position"], 0)
+        features = {item["date"]: item for item in artifact["result"]["feature_log"]}
+        self.assertFalse(features["2026-08-03"]["triggered"])
+        self.assertFalse(features["2026-08-04"]["triggered"])
+        self.assertIsNone(features["2026-08-04"]["breakout_trigger_timestamp"])
+        self.assertEqual(features["2026-08-05"]["breakout_trigger_clock"], "09:06")
+        self.assertIsNone(features["2026-08-05"]["feature_boundary"])
+        evidence = artifact["result"]["minute_integrity_evidence"]
+        self.assertEqual(evidence["signal_contract"], "TXFR1")
+        self.assertTrue(evidence["entry_uses_next_bar_open"])
+        self.assertEqual(evidence["breakout_latest_trigger_time"], "11:30")
+        self.assertEqual(evidence["fixed_exit_time"], "13:43")
+        self.assertEqual(artifact["result"]["metrics"]["end_of_day_open_position_observations"], 0)
+        self.assertEqual(artifact["input_fingerprint"]["engine_version"], BACKTEST.ENGINE_VERSION)
+
+    def test_opening_range_breakout_ignores_a_breakout_after_the_latest_trigger_clock(self):
+        day_prices = [
+            (date(2026, 8, 3), 100, 105, 105),
+            (date(2026, 8, 4), 100, 105, 105),
+            (date(2026, 8, 5), 100, 105, 105),
+        ]
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-opening-range-breakout-late-test",
+            self._breakout_parameters(),
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                "2026-08-03": self._breakout_day(),
+                "2026-08-04": self._breakout_day(trigger_index=164, trigger_close=99.0),  # 11:30 close below the low
+                "2026-08-05": self._breakout_day(trigger_index=165, trigger_close=99.0),  # 11:31: too late
+            },
+        )
+
+        self.assertEqual(exit_code, 0)
+        trades = artifact["result"]["round_trip_log"]
+        self.assertEqual([item["signal_date"] for item in trades], ["2026-08-04"])
+        self.assertEqual(trades[0]["direction"], "short")
+        self.assertEqual(trades[0]["information_cutoff"], "2026-08-04T11:30:00+08:00")
+        self.assertEqual(trades[0]["entry_timestamp"], "2026-08-04T11:31:00+08:00")
+        self.assertEqual(trades[0]["stop_price"], 110.0)
+        features = {item["date"]: item for item in artifact["result"]["feature_log"]}
+        self.assertFalse(features["2026-08-05"]["triggered"])
+        self.assertIsNone(features["2026-08-05"]["breakout_trigger_timestamp"])
+
+    def test_opening_range_breakout_stop_uses_the_nearer_of_range_side_and_protective_points(self):
+        day_prices = [
+            (date(2026, 8, 3), 100, 105, 105),
+            (date(2026, 8, 4), 100, 105, 105),
+        ]
+        # entry 112; range low 100 is 12 points away, protective 5 points is nearer -> stop 107
+        _, _, points_artifact = run_minute_research_cli_fixture(
+            "tx-opening-range-breakout-points-stop",
+            self._breakout_parameters(protective_stop_points=5),
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                "2026-08-03": self._breakout_day(),
+                "2026-08-04": self._breakout_day(
+                    trigger_index=20,
+                    trigger_close=111.0,
+                    entry_open=112.0,
+                    post_entry={"open": 112.0, "high": 113.0, "low": 106.0, "close": 108.0, "volume": 1.0},
+                ),
+            },
+        )
+        trade = points_artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["stop_price"], 107.0)
+        self.assertEqual(trade["exit_reason"], "stop_loss")
+        self.assertEqual(trade["exit_price"], 107.0)
+        self.assertEqual(trade["exit_timestamp"], "2026-08-04T09:08:00+08:00")
+
+        # same bars with 380 protective points -> range low 100 is nearer; low 106 does not touch it
+        _, _, range_artifact = run_minute_research_cli_fixture(
+            "tx-opening-range-breakout-range-stop",
+            self._breakout_parameters(),
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                "2026-08-03": self._breakout_day(),
+                "2026-08-04": self._breakout_day(
+                    trigger_index=20,
+                    trigger_close=111.0,
+                    entry_open=112.0,
+                    post_entry={"open": 112.0, "high": 113.0, "low": 106.0, "close": 108.0, "volume": 1.0},
+                ),
+            },
+        )
+        trade = range_artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["stop_price"], 100.0)
+        self.assertEqual(trade["exit_reason"], "fixed_time_close")
+
+        # gap through the stop fills at the bar open, never at the stop price
+        _, _, gap_artifact = run_minute_research_cli_fixture(
+            "tx-opening-range-breakout-gap-stop",
+            self._breakout_parameters(),
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                "2026-08-03": self._breakout_day(),
+                "2026-08-04": self._breakout_day(
+                    trigger_index=20,
+                    trigger_close=111.0,
+                    entry_open=112.0,
+                    post_entry={"open": 95.0, "high": 96.0, "low": 94.0, "close": 95.0, "volume": 1.0},
+                ),
+            },
+        )
+        trade = gap_artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["exit_reason"], "stop_loss_gap")
+        self.assertEqual(trade["exit_price"], 95.0)
+
+    def test_opening_range_breakout_bear_specialist_shorts_breakdowns_and_keeps_breakouts_cash(self):
+        trading_days = [date(2026, 8, day) for day in range(3, 9)]
+        daily_closes = [100, 98, 96, 94, 92, 90]
+        day_prices = [
+            (trading_day, 100, 105, daily_close)
+            for trading_day, daily_close in zip(trading_days, daily_closes)
+        ]
+        regime_spec = {
+            "regime_spec_id": "test-daily-two-dimensional",
+            "version": "1.0.0",
+            "dimensions": {
+                "direction": {
+                    "close_sma_window": 2,
+                    "return_lookback": 1,
+                    "bull": {"minimum_return": 0.01},
+                    "bear": {"maximum_return": -0.01},
+                },
+                "volatility": {
+                    "realized_window": 2,
+                    "annualization_periods": 252,
+                    "trailing_reference_window": 2,
+                    "reference_includes_current": False,
+                    "low_percentile": 0.30,
+                    "high_percentile": 0.70,
+                },
+            },
+        }
+        minute_bars_by_date = {day.isoformat(): self._breakout_day() for day in trading_days}
+        minute_bars_by_date["2026-08-07"] = self._breakout_day(trigger_index=30, trigger_close=111.0, entry_open=112.0)
+        minute_bars_by_date["2026-08-08"] = self._breakout_day(trigger_index=30, trigger_close=99.0, entry_open=98.0, exit_close=90.0)
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-opening-range-breakout-bear-specialist",
+            self._breakout_parameters(),
+            day_prices,
+            evaluation_start="2026-08-07",
+            evaluation_end="2026-08-08",
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date=minute_bars_by_date,
+            hypothesis_fields={
+                "regime_spec": {
+                    "id": "test-daily-two-dimensional",
+                    "version": "1.0.0",
+                    "path": "rules/market-regime/test-daily.yaml",
+                },
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bear",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_position": "short",
+                        }
+                    ]
+                },
+            },
+            regime_spec=regime_spec,
+        )
+
+        self.assertEqual(exit_code, 0)
+        trades = artifact["result"]["round_trip_log"]
+        self.assertEqual([item["signal_date"] for item in trades], ["2026-08-08"])
+        trade = trades[0]
+        self.assertEqual(trade["direction"], "short")
+        self.assertEqual(trade["regime_information_date"], "2026-08-07")
+        self.assertEqual(trade["regime_direction"], "Bear")
+        self.assertEqual(trade["entry_price"], 98.0)
+        self.assertEqual(trade["stop_price"], 110.0)
+        self.assertEqual(trade["exit_price"], 90.0)
+        features = {item["date"]: item for item in artifact["result"]["feature_log"]}
+        self.assertEqual(features["2026-08-07"]["raw_position"], 1)
+        self.assertEqual(features["2026-08-07"]["position_after_regime_gate"], 0)
+        self.assertEqual(
+            artifact["result"]["regime_integrity_evidence"],
+            {
+                "gate_uses_prior_complete_day": True,
+                "same_day_regime_use": False,
+                "future_regime_use": False,
+                "forbidden_or_uncertain_exposure_observations": 0,
+            },
+        )
+
+    def test_opening_range_breakout_rejects_percentile_thresholds_and_other_exits(self):
+        day_prices = [
+            (date(2026, 8, 3), 100, 105, 105),
+            (date(2026, 8, 4), 100, 105, 105),
+        ]
+        for label, parameters in (
+            ("percentile", self._breakout_parameters(feature_percentile=0.8, minimum_prior_observations=2)),
+            ("day_close_exit", self._breakout_parameters(exit={"type": "day_close"})),
+            ("exit_before_trigger", self._breakout_parameters(exit={"type": "fixed_time_close", "time": "11:00"})),
+            ("missing_stop_rule", self._breakout_parameters(stop_rule=None)),
+            ("range_multiple", self._breakout_parameters(stop_loss_opening_range_multiple=0.5)),
+            ("reversal", self._breakout_parameters(signal_direction="reversal")),
+            ("impulse_with_fixed_time", {
+                "signal_family": "opening_impulse",
+                "signal_direction": "continuation",
+                "observation_minutes": 15,
+                "minimum_prior_observations": 2,
+                "feature_percentile": 0.8,
+                "exit": {"type": "fixed_time_close", "time": "13:43"},
+            }),
+        ):
+            with self.subTest(label), self.assertRaises(BACKTEST.CliError) as raised:
+                run_minute_research_cli_fixture(
+                    f"tx-opening-range-breakout-invalid-{label}",
+                    parameters,
+                    day_prices,
+                    use_hypothesis_file=True,
+                    engine_id="tx-same-day-opening-intraday",
+                    minute_bars_by_date={day.isoformat(): self._breakout_day() for day, *_ in day_prices},
+                )
+            self.assertEqual(raised.exception.error_code, "opening_hypothesis_invalid")
 
     def test_run_parser_accepts_research_hypothesis_without_strategy_version(self):
         args = BACKTEST.build_parser().parse_args(

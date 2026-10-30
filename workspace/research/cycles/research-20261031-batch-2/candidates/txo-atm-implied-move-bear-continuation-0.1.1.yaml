@@ -1,0 +1,93 @@
+candidate_schema_version: 5
+strategy_id: txo-atm-implied-move-bear-continuation
+version: 0.1.1
+stage: idea
+created_at: 2026-08-25T23:25:00+08:00
+owner: Research Agent
+engine_id: txo-atm-implied-move-bear-continuation-intraday
+strategy_role: regime_specialist
+hypothesis: Bear 中 ATM Call 加 Put 的總保費相對 TX 價格高於 prior-only 第 80 百分位且 TX 收跌後，下一完整日盤做空至 380 點停損或收盤。
+falsifiable_claim: 封存前至少100次空方事件，2019–2022與2023–2025各至少40次；通過後在6與8點單邊成本下總體均為正、2023–2025為正、移除最大贏家後仍為正，且380點停損加8點單邊成本換算TMF不超過4,000元。
+market: {product: TX, signal_product: TXO, execution_product: TX, session: day, frequency: daily}
+rules:
+  signal: prior Bear plus negative TX signal-day body plus ATM same-strike Call-and-Put settlement sum relative to TX above its prior-only 252-observation p80
+  direction: short only; all missing, invalid, non-Bear or nonmatching cases are cash
+  entry: next complete TX day-session explicit near-month contract open
+  stop: 380 points above short entry
+  exit: stop first, otherwise same-contract day-session close
+parameters:
+  option_session: position
+  monthly_contract_only: true
+  expiry_calendar_days: {minimum: 15, maximum: 45}
+  maximum_absolute_atm_moneyness_error: 0.005
+  option_price_field: settlement_price
+  minimum_open_interest_each_leg: 1
+  implied_move_formula: atm_call_plus_put_divided_by_tx_reference
+  premium_lookback_observations: 252
+  minimum_prior_premium_observations: 126
+  premium_percentile: 0.80
+  premium_comparison: strictly_above_prior_percentile
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  protective_stop_points: 380
+parameter_space:
+  expiry_calendar_days: [{minimum: 15, maximum: 45}]
+  maximum_absolute_atm_moneyness_error: [0.005]
+  premium_lookback_observations: [252]
+  minimum_prior_premium_observations: [126]
+  premium_percentile: [0.80]
+  protective_stop_points: [380]
+  direction: [short]
+parameter_constraints:
+  - monthly TXO contracts and position session only
+  - corresponding same-month TX settlement or positive close is required
+  - Call and Put must share the same ATM strike and each have positive settlement and open interest
+  - percentile reference contains only prior complete implied-move observations and excludes current day
+  - previous complete day Bear Regime and negative TX body are required
+  - entry is next complete day open; stop or day close flat is mandatory
+  - same explicit TX contract is required and unsafe expiry means cash
+regime_attribution_lag: prior_complete_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}]
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 100 exact executable short events
+  - fewer than 40 events in either recent window
+  - total net points nonpositive at either 6 or 8 points per side
+  - 2023–2025 net points nonpositive at 6 points per side
+  - net without largest winner nonpositive at 6 points per side
+  - stop plus stress cost exceeds TWD 4,000 when transferred unchanged to one TMF contract
+  - any future data, contract substitution, forbidden Regime, overnight or day-close integrity failure
+research_lineage:
+  family_id: txo-atm-implied-move-bear-continuation
+  cycle_id: research-20261031-batch-2
+  parent_candidate: workspace/research/cycles/research-20260825-txo-atm-implied-move-bear-continuation/candidates/txo-atm-implied-move-bear-continuation-0.1.0.yaml
+  change: only recent_oos_2 end extended to 2026-10-28 per workspace/plans/2026-10-30-research-batch-2.md D3; rules, parameters and gates unchanged
+  hypothesis_fingerprint: c8308844953e00e33ad33506c49f20e720304057cda2908fe371ea3325af0d65
+  fingerprint_method: frozen_hypothesis_file_sha256
+  prior_result_access: full library and rejected TXO ratio, positioning and downside-skew families seen; exact ATM total-premium rule not previously tested
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 使用者批准尋找與價格形狀不同、日盤歸零且 Bear 專用的獨立資訊；ATM 總保費直接表示市場為預期波動支付的價格。
+  data_reuse_disclosure: TX、TXO與Bear歷史已被多次查看；本地結果只能探索，任何升級必須相同凍結規則在AWS Development重跑並取得前瞻證據。
+research_coverage:
+  minimum_eligible_regime_observations: 100
+  event_filter:
+    minimum_total_events: 100
+    minimum_short_events: 100
+    minimum_long_events: 0
+    minimum_recent_window_events: {recent_oos_1: 40, recent_oos_2: 40}
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2026-10-28'}
