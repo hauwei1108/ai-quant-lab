@@ -23,13 +23,13 @@ Paper 主機（Owner 的 Linux 機器）上的秘密只來自 root 專用目錄 
 
 決策容器以 `--network none` 執行，不掛載 Broker socket、Shioaji／FinMind secrets、SQLite、主機秘密目錄或 Live capability，也不取得任何 API key。
 
-## AWS（已撤除）
+## AWS
 
-本專案 2026-10-22 起不使用 AWS（`workspace/decisions/2026-10-22-aws-decommission-and-local-paper.md`），帳號內的資源由 Owner 自行處理。
+Paper 主機、共用研究機與 AWS 連接器的使用範圍由 `workspace/decisions/2026-10-27-aws-paper-host.md`、`2026-10-28-agent-host-commands.md`、`2026-10-29-agent-host-deploy.md`、`2026-10-30-research-host.md` 與 `2026-10-30-identity-center-agent-login.md` 決定。
 
-- 開發用憑證 `ai-quant-lab-codex-development` 與 `workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md` 的授權只是歷史，不再是本專案的能力。互動式開發 Agent 不為本專案使用任何 AWS 身分、AWS CLI 或 AWS MCP 連接器。
-- `.claude/hooks/guard.py` 仍擋下 `ai-quant-lab`（SSO）或 `default` profile、未指定 profile 的 AWS CLI 指令，以及設定 `AWS_PROFILE`、`AWS_ACCESS_KEY_ID` 或 `AWS_SECRET_ACCESS_KEY`；這些規則保留。
-- 任何 AWS Access Key 或憑證都不得進入 Repository、聊天、log、Runtime 或主機秘密目錄。
+- Agent 對 AWS 的唯一身分是 AWS MCP 連接器登入的 IAM Identity Center 權限集 `AIQuantLabAgent`，其授權與 permissions boundary 都是 `deploy/aws-access/codex-development-access.yaml` 的四條底線；下主機指令前先核對 GetCallerIdentity 的角色名稱，不含 `AIQuantLabAgent`（例如 root 或 AdministratorAccess）就不下指令。主機的唯一入口是各主機的固定動作 SSM Document；Session Manager、EC2 Instance Connect、修改 Document、IAM 寫入與讀取秘密值一律被 boundary 拒絕。
+- 開發用憑證 `ai-quant-lab-codex-development`（IAM 使用者與其唯一 Access Key）只供 Owner 本機 CLI。`.claude/hooks/guard.py` 仍擋下 `ai-quant-lab`（SSO AdministratorAccess）或 `default` profile、未指定 profile 的 AWS CLI 指令，以及設定 `AWS_PROFILE`、`AWS_ACCESS_KEY_ID` 或 `AWS_SECRET_ACCESS_KEY`。
+- 任何 AWS Access Key、SSO／OAuth token 或憑證都不得進入 Repository、聊天、log、Runtime 或主機秘密目錄。
 - 從 `main` 安裝到 Paper 主機的程式（Host 控制包、Runtime 映像）以 root 執行、讀得到主機上的秘密。這一點靠 `main` 的審查與 Owner 安裝前的核對守住。
 
 ## Owner 憑證交付例外：已廢除

@@ -10,6 +10,10 @@ Description: Broad long-term AWS development identity for AI Quant Lab (default 
 # read-only for this user as well (Floor2DenyAccessStackChanges).
 # 2026-10-28 (workspace/decisions/2026-10-28-agent-host-commands.md): ssm:SendCommand is allowed
 # only for the Paper host's allowlist document on the Paper host; every other host command stays denied.
+# 2026-10-30 (workspace/decisions/2026-10-30-identity-center-agent-login.md): the AWS MCP connector signs
+# in through IAM Identity Center with a permission set that attaches this same policy as grant and
+# permissions boundary, so the floors hold for that identity too. The allowlist gains crypto-quant-lab's
+# CQL-Research document and its live/forward-test host, so the connector can operate every host.
 
 Parameters:
   ProjectName:
@@ -22,7 +26,7 @@ Parameters:
     AllowedPattern: "[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]"
   PaperHostInstanceId:
     Type: String
-    Default: i-07dbc937878f3c26a
+    Default: i-03f68dda93a361e03
     AllowedPattern: "i-[0-9a-f]{8,17}"
     Description: The Paper host of stack ai-quant-lab-paper-host (its InstanceId output).
   ResearchHostInstanceId:
@@ -30,6 +34,16 @@ Parameters:
     Default: i-00a653885562dc4aa
     AllowedPattern: "i-[0-9a-f]{8,17}"
     Description: The shared research host of crypto-quant-lab's stack cql-research-box (its ResearchInstanceId output).
+  CryptoHostInstanceId:
+    Type: String
+    Default: i-0505322df6b72ab44
+    AllowedPattern: "i-[0-9a-f]{8,17}"
+    Description: crypto-quant-lab's always-on live/forward-test host (parameter InstanceId of stack cql-research-access).
+  CryptoResearchDocumentName:
+    Type: String
+    Default: CQL-Research
+    AllowedPattern: "[A-Za-z0-9_.-]{3,128}"
+    Description: crypto-quant-lab's fixed-action SSM document (output DocumentName of stack cql-research-access).
 
 Resources:
   CodexDevelopmentBoundary:
@@ -95,10 +109,12 @@ Resources:
               - ssm:UpdateMaintenanceWindowTask
             Resource: "*"
           # The only host commands: the allowlist document of deploy/aws-host/template.yaml on the Paper
-          # host, and (2026-10-30, workspace/decisions/2026-10-30-research-host.md) the research document
-          # of deploy/aws-research/template.yaml on the shared research host. A document and an instance
-          # must both be listed; any other document or instance is denied. A document sent to the other
-          # host finds no entry there and exits without running anything.
+          # host, (2026-10-30, workspace/decisions/2026-10-30-research-host.md) the research document
+          # of deploy/aws-research/template.yaml on the shared research host, and (2026-10-30,
+          # workspace/decisions/2026-10-30-identity-center-agent-login.md) crypto-quant-lab's fixed-action
+          # document on its live/forward-test host. A document and an instance must both be listed; any
+          # other document or instance is denied. A document sent to another listed host finds no entry
+          # there and exits without running anything.
           - Sid: Floor1DenyHostCommandsOutsideAllowlist
             Effect: Deny
             Action: ssm:SendCommand
@@ -107,13 +123,16 @@ Resources:
               - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${PaperHostInstanceId}
               - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-research
               - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${ResearchHostInstanceId}
-          # The allowlist documents are owned by the Owner's stacks; this user may not create them first.
+              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${CryptoResearchDocumentName}
+              - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${CryptoHostInstanceId}
+          # The allowlist documents are owned by the Owner's stacks; this identity may not create them first.
           - Sid: Floor1DenyAllowlistDocumentCreation
             Effect: Deny
             Action: ssm:CreateDocument
             Resource:
               - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-agent-paper-ops
               - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-research
+              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${CryptoResearchDocumentName}
           # Floor 2: permanent identities, privilege escalation, account and audit.
           - Sid: Floor2DenyIdentityAndEscalation
             Effect: Deny

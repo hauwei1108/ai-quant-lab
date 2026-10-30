@@ -294,7 +294,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("instance/${PaperHostInstanceId}\n", allowlist)
         self.assertIn("document/${ProjectName}-research\n", allowlist)
         self.assertIn("instance/${ResearchHostInstanceId}\n", allowlist)
-        self.assertEqual(allowlist.count("\n              - "), 6)
+        # 2026-10-30 (identity-center-agent-login): crypto-quant-lab's fixed-action document on its host.
+        self.assertIn("document/${CryptoResearchDocumentName}\n", allowlist)
+        self.assertIn("instance/${CryptoHostInstanceId}\n", allowlist)
+        self.assertEqual(allowlist.count("\n              - "), 9)
         # Nobody but the Paper host stack may create the allowlist document, and that stack stays read-only.
         self.assertIn("Sid: Floor1DenyAllowlistDocumentCreation\n            Effect: Deny\n            Action: ssm:CreateDocument", allowlist)
         self.assertIn("stack/${ProjectName}-paper-host/*", access[access.index("Sid: Floor2DenyAccessStackChanges"):])

@@ -37,9 +37,9 @@ IAM User `ai-quant-lab-codex-development` 及其唯一一把長期 Access Key �
 
 AWS MCP 連接器的工具，包含執行程式的 `run_script` 與 `call_aws`，依 Owner 決定 3（改選 B）開放使用，不由守門 hook 拒絕。Owner 連接此連接器時，只能授權開發用憑證所代表的 IAM 身分，或權限不超過它的身分，否則等於繞過 4 條底線。
 
-## 不再使用短期 SSO
+## 不再使用短期 SSO（2026-10-30 部分取代）
 
-Agent 的工作流程不再要求 Owner 完成 AWS SSO 或手機裝置授權。`ai-quant-lab` profile 仍留在 Owner 的電腦上，供 Owner 自行使用，Agent 不使用。
+Agent 的工作流程不再要求 Owner 每次完成 AWS SSO 或手機裝置授權。`ai-quant-lab` profile 仍留在 Owner 的電腦上，供 Owner 自行使用，Agent 不使用。2026-10-30 起 AWS MCP 連接器改以 IAM Identity Center 的受限權限集登入（最長 90 天重新登入一次），見 `workspace/decisions/2026-10-30-identity-center-agent-login.md`。
 
 ## 全自動基礎設施變更（待實作）
 
