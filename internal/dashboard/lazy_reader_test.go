@@ -77,7 +77,7 @@ func TestHealthReportsDataSourceAndConfigurationWithoutFailing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := testAppConfig(ModePaper, "http://paper.example.test")
+	config := testAppConfig(ModePaper)
 	config.Configuration = ConfigurationUnavailable
 	app, err := NewApp(missing, config)
 	if err != nil {
@@ -95,7 +95,7 @@ func TestHealthReportsDataSourceAndConfigurationWithoutFailing(t *testing.T) {
 		t.Fatalf("health=%d %s", recorder.Code, recorder.Body.String())
 	}
 
-	open, err := NewApp(&fakeQuery{}, testAppConfig(ModePaper, "http://paper.example.test"))
+	open, err := NewApp(&fakeQuery{}, testAppConfig(ModePaper))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestHealthReportsDataSourceAndConfigurationWithoutFailing(t *testing.T) {
 		t.Fatalf("health=%s", recorder.Body.String())
 	}
 
-	invalid := testAppConfig(ModePaper, "http://paper.example.test")
+	invalid := testAppConfig(ModePaper)
 	invalid.Configuration = "partial"
 	if _, err = NewApp(&fakeQuery{}, invalid); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("unknown configuration status accepted: %v", err)

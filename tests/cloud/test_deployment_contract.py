@@ -326,7 +326,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn('"live_skeleton_stopped":%s', self.host_control_script)
         self.assertIn('docker stop -t 20 "$live_container"', self.host_control_script)
 
-    def test_paper_dashboard_is_local_read_only_and_uses_runtime_secret_stdin(self) -> None:
+    def test_paper_dashboard_is_local_read_only_and_reads_access_settings_from_stdin(self) -> None:
         actions = (ROOT / "internal/papercontrol/host_actions.go").read_text(encoding="utf-8")
         status = (ROOT / "internal/papercontrol/host_status.go").read_text(encoding="utf-8")
         runner = (ROOT / "deploy/host/aiql-dashboard-paper-run").read_text(encoding="utf-8")
@@ -335,16 +335,16 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn('dashboardRunnerPath  = "/usr/local/bin/aiql-dashboard-paper-run"', actions)
         self.assertIn("aiql-dashboard.service", self.dockerfile)
         self.assertIn("deploy/host/aiql-dashboard-paper-run", self.dockerfile)
-        self.assertIn('SECRET_FILE="${SECRETS_DIR:-/etc/aiql/secrets}/DASHBOARD_GOOGLE_OAUTH"', runner)
+        self.assertIn('ACCESS_FILE="${SECRETS_DIR:-/etc/aiql/secrets}/DASHBOARD_CLOUDFLARE_ACCESS"', runner)
         self.assertNotIn("aws ", runner)
-        self.assertIn("--env AIQL_DASHBOARD_GOOGLE_OAUTH_FROM_STDIN=true", runner)
+        self.assertIn('printf \'%s\' "$settings" |', runner)
         self.assertIn("--env AIQL_DASHBOARD_MODE=paper", runner)
         # Bridge networking keeps the IMDS hop limit effective for the internet-facing
         # Dashboard; only loopback 8088 is published on the Host for cloudflared.
         self.assertIn("--env AIQL_DASHBOARD_LISTEN=0.0.0.0:8088", runner)
         self.assertIn("--network bridge", runner)
         self.assertIn("--publish 127.0.0.1:8088:8088", runner)
-        self.assertIn("--env AIQL_DASHBOARD_PUBLIC_URL=https://paper.aiquantstack.com", runner)
+        self.assertNotIn("GOOGLE", runner)
         # The Paper container owns the Runtime store; the Dashboard mounts only
         # the read API socket directory, never the database.
         self.assertIn("--env AIQL_DASHBOARD_READ_API_SOCKET=/run/aiql-read-api/dashboard.sock", runner)
@@ -360,7 +360,6 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn('aiql-host ', runner)
         self.assertNotIn("--network host", runner)
         self.assertNotIn("0.0.0.0:8088:8088", runner)
-        self.assertNotIn("google_client_secret", runner)
         self.assertIn("ExecStart=/usr/local/bin/aiql-dashboard-paper-run", unit)
         self.assertIn("After=docker.service network-online.target cloudflared.service", unit)
         self.assertNotIn("0.0.0.0:8088", unit)

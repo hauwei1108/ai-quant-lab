@@ -26,8 +26,8 @@ class DashboardRunnerBehaviour(unittest.TestCase):
             (root / "srv/aiql/deployments/dashboard.current").write_text(IMAGE + "\n")
             secrets_dir = root / "etc/aiql/secrets"
             secrets_dir.mkdir(parents=True)
-            if not overrides.pop("secret_missing", False):
-                (secrets_dir / "DASHBOARD_GOOGLE_OAUTH").write_text('{"google_client_id":"id","google_client_secret":"fixture-secret","allowed_email":"owner@example.test"}', encoding="utf-8")
+            if not overrides.pop("access_missing", False):
+                (secrets_dir / "DASHBOARD_CLOUDFLARE_ACCESS").write_text('{"team_domain":"fixture-team.cloudflareaccess.com","audience":"' + "c" * 64 + '","allowed_email":"owner@example.test"}', encoding="utf-8")
             state = {"calls": [], "images": [IMAGE], "containers": {}, "run_exit": 0}
             state.update(overrides)
             state_path = root / "state.json"
@@ -98,13 +98,13 @@ class DashboardRunnerBehaviour(unittest.TestCase):
         self.assertEqual(self.calls(observed, "docker", "create"), [])
         self.assertEqual(self.calls(observed, "docker", "rm"), [])
 
-    def test_secret_goes_only_through_stdin_and_every_mount_is_read_only(self):
+    def test_access_settings_go_only_through_stdin_and_every_mount_is_read_only(self):
         result, observed = self.run_runner()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         (run,) = self.calls(observed, "docker", "run")
-        self.assertIn("fixture-secret", run["stdin"])
-        self.assertFalse(any("fixture-secret" in arg for c in observed["calls"] for arg in c["args"]))
-        self.assertNotIn("fixture-secret", result.stdout + result.stderr)
+        self.assertIn("fixture-team", run["stdin"])
+        self.assertFalse(any("fixture-team" in arg for c in observed["calls"] for arg in c["args"]))
+        self.assertNotIn("fixture-team", result.stdout + result.stderr)
         mounts = [run["args"][i + 1] for i, arg in enumerate(run["args"]) if arg == "--mount"]
         self.assertGreaterEqual(len(mounts), 1)
         for mount in mounts:
@@ -135,12 +135,11 @@ class DashboardRunnerBehaviour(unittest.TestCase):
         self.assertEqual((memory, limits), ("128m", ["GOMEMLIMIT=96MiB"]))
         self.assertLess(int(limits[0].removeprefix("GOMEMLIMIT=").removesuffix("MiB")), int(memory.removesuffix("m")))
 
-    def test_missing_secret_file_keeps_a_classified_reason_and_never_starts_the_dashboard(self):
-        result, observed = self.run_runner(secret_missing=True)
+    def test_missing_access_file_keeps_a_classified_reason_and_never_starts_the_dashboard(self):
+        result, observed = self.run_runner(access_missing=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("No such file or directory", result.stderr)  # the Go status classifies path_missing
-        self.assertIn("DASHBOARD_GOOGLE_OAUTH", result.stderr)
-        self.assertNotIn("fixture-secret", result.stdout + result.stderr)
+        self.assertIn("DASHBOARD_CLOUDFLARE_ACCESS", result.stderr)
         # Starting with empty input would log "authentication configuration is invalid" last and mask it.
         self.assertEqual(self.calls(observed, "docker", "run"), [])
 

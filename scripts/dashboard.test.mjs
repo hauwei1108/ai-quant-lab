@@ -69,38 +69,23 @@ test("an in-process step failure stops the run like a failed command", () => {
   assert.throws(() => runSteps([{ name: "committed artifact" }], () => ({ status: 1, error: new Error("drift") }), () => {}), /committed artifact failed.*drift/);
 });
 
-const contractCSP = readFileSync(new URL("../frontend/contract/content-security-policy.txt", import.meta.url), "utf8").trim();
-const committedAsset = name => readFileSync(new URL("../internal/dashboard/web/" + name, import.meta.url));
+const accessLogin = "https://team.cloudflareaccess.com/cdn-cgi/access/login/paper.aiquantstack.com?kid=x";
 function liveResponses(overrides = {}) {
-  const health = { status: "ok", mode: "paper", read_only: true, data_source: "available", configuration: "available" };
-  const responses = {
-    "/healthz": { status: 200, body: JSON.stringify(health) },
-    "/dashboard.js": { status: 200, body: committedAsset("dashboard.js") },
-    "/dashboard.css": { status: 200, body: committedAsset("dashboard.css") },
-    "/": { status: 302, body: "", headers: { location: "/auth/google" } },
-    "/api/history/day": { status: 401, body: JSON.stringify({ error: "authentication_required" }) },
-    ...overrides,
-  };
+  const wall = { status: 302, headers: { location: accessLogin } };
+  const responses = { "/healthz": wall, "/dashboard.js": wall, "/dashboard.css": wall, "/": wall, "/api/history/day": wall, ...overrides };
   const requests = [];
   const request = async (url, init) => {
     requests.push({ url, init });
-    const path = new URL(url).pathname;
-    const { status, body, headers = {} } = responses[path];
-    return new Response(status === 302 ? null : body, { status, headers: { "content-security-policy": contractCSP, ...headers } });
+    const { status, body = null, headers = {} } = responses[new URL(url).pathname];
+    return new Response(status === 302 ? null : body, { status, headers });
   };
   return { request, requests };
 }
 
-test("the probe targets the origin the runner publishes", () => {
-  const runner = readFileSync(new URL("../deploy/host/aiql-dashboard-paper-run", import.meta.url), "utf8");
-  assert.ok(runner.includes("AIQL_DASHBOARD_PUBLIC_URL=" + publicDashboardURL + " "), "runner public URL");
-});
-
-test("a healthy Dashboard passes the probe with anonymous GET requests only", async () => {
+test("the probe passes when Cloudflare Access asks for sign-in on every path, with anonymous GET requests only", async () => {
   const { request, requests } = liveResponses();
   const report = await probe(request);
   assert.deepEqual(report.problems, []);
-  assert.equal(report.health.data_source, "available");
   assert.deepEqual(requests.map(item => new URL(item.url).pathname), ["/healthz", "/dashboard.js", "/dashboard.css", "/", "/api/history/day"]);
   for (const { url, init } of requests) {
     assert.ok(url.startsWith(publicDashboardURL + "/"));
@@ -110,18 +95,12 @@ test("a healthy Dashboard passes the probe with anonymous GET requests only", as
   }
 });
 
-test("each degraded public signal is reported, not passed", async () => {
-  const health = fields => ({ "/healthz": { status: 200, body: JSON.stringify({ status: "ok", mode: "paper", read_only: true, data_source: "available", configuration: "available", ...fields }) } });
+test("any path the origin answers without the Access sign-in is reported", async () => {
   const cases = [
-    [health({ data_source: "unavailable" }), "data_source is unavailable"],
-    [health({ configuration: "unavailable" }), "configuration is unavailable"],
-    [health({ read_only: false }), "/healthz is not ok"],
-    [{ "/healthz": { status: 502, body: "bad gateway" } }, "data_source is missing"],
-    [{ "/dashboard.js": { status: 200, body: "stale build" } }, "/dashboard.js differs"],
-    [{ "/dashboard.css": { status: 404, body: "" } }, "/dashboard.css differs"],
-    [{ "/": { status: 200, body: "<html>" } }, "/ does not send an anonymous visitor to Google sign-in"],
-    [{ "/api/history/day": { status: 200, body: "{}" } }, "/api/history/day answers an anonymous request with 200"],
-    [{ "/dashboard.js": { status: 200, body: committedAsset("dashboard.js"), headers: { "content-security-policy": "default-src *" } } }, "/dashboard.js does not carry the contract CSP"],
+    [{ "/healthz": { status: 200, body: "{}" } }, "/healthz answers an anonymous request with 200"],
+    [{ "/": { status: 403, body: "{}" } }, "/ answers an anonymous request with 403"],
+    [{ "/api/history/day": { status: 302, headers: { location: "https://evil.example.com/cdn-cgi/access/login" } } }, "/api/history/day answers an anonymous request with 302"],
+    [{ "/dashboard.js": { status: 502, body: "bad gateway" } }, "/dashboard.js answers an anonymous request with 502"],
   ];
   for (const [overrides, expected] of cases) {
     const { request } = liveResponses(overrides);
