@@ -79,5 +79,18 @@ configs:
 paper_effect: none
 live_effect: none
 outputs:
-  backtest_runs: []
-  conclusion: pending
+  backtest_runs:
+    - idea_id: B1
+      name: baseline
+      run_id: bt-ab9aa98c7772ba12e459
+      host: research-host
+      imported_to_development: true
+    - idea_id: B1
+      name: stress
+      run_id: bt-ffc440cb6a04a7e44000
+      host: research-host
+      imported_to_development: true
+  conclusion:
+    B1: conclusion-b1.yaml
+    S1: pending_minute_bars
+status: in_progress_b1_closed_s1_blocked
