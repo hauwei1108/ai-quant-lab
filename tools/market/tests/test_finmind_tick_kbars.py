@@ -1,0 +1,209 @@
+"""FinMind TaiwanFuturesTick → day-session minute bars (FuturesKbars1mFromTick)."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[3]
+MODULE_PATH = ROOT / "tools" / "market" / "bin" / "market.py"
+SPEC = importlib.util.spec_from_file_location("market_cli_tick", MODULE_PATH)
+assert SPEC is not None and SPEC.loader is not None
+market_cli = importlib.util.module_from_spec(SPEC)
+sys.modules["market_cli_tick"] = market_cli
+SPEC.loader.exec_module(market_cli)
+
+
+def tick(trading_date: date, hour: int, minute: int, second: float, contract: str, price: float, volume: int = 1, futures_id: str = "TX") -> dict:
+    whole = int(second)
+    micro = int(round((second - whole) * 1_000_000))
+    stamp = datetime.combine(trading_date, time(hour, minute, whole, micro))
+    return {"date": stamp.strftime("%Y-%m-%d %H:%M:%S.%f"), "futures_id": futures_id, "contract_date": contract, "price": price, "volume": volume}
+
+
+def complete_day_ticks(trading_date: date, contract: str, *, base: float = 20000.0, skip_minutes: set[int] = frozenset(), futures_id: str = "TX") -> list[dict]:
+    rows = []
+    for index in range(300):
+        if index in skip_minutes:
+            continue
+        hour, minute = divmod(8 * 60 + 45 + index, 60)
+        rows.append(tick(trading_date, hour, minute, 0.5, contract, base + index, 2, futures_id))
+        rows.append(tick(trading_date, hour, minute, 30.0, contract, base + index + 1, 1, futures_id))
+        rows.append(tick(trading_date, hour, minute, 59.9, contract, base + index - 1, 1, futures_id))
+    return rows
+
+
+class AggregationTest(unittest.TestCase):
+    def test_complete_day_builds_300_minute_end_labelled_bars(self) -> None:
+        day = date(2026, 1, 5)
+        rows = complete_day_ticks(day, "202601")
+        rows.append(tick(day, 13, 45, 0.0, "202601", 20500.0, 7))  # closing match joins 13:45
+        rows.append(tick(day, 13, 46, 0.0, "202601", 1.0, 1))  # after the session, ignored
+        rows.append(tick(day, 9, 0, 1.0, "202601/202602", 50.0, 1))  # spread, ignored
+        rows.append(tick(day, 9, 0, 1.0, "202602", 20100.0, 3))  # next month, sparse
+        rows.append(tick(day - timedelta(days=1), 9, 0, 1.0, "202601", 1.0, 1))  # night session of prior date
+        aggregate = market_cli.aggregate_tick_day_session_bars(rows, futures_id="TX", trading_date=day)
+        self.assertTrue(aggregate["complete"])
+        self.assertEqual((aggregate["near_contract"], aggregate["next_contract"]), ("202601", "202602"))
+        bars = aggregate["near_bars"]
+        self.assertEqual(len(bars), 300)
+        self.assertEqual(bars[0]["timestamp"], datetime.combine(day, time(8, 46), tzinfo=market_cli.TAIPEI).isoformat())
+        self.assertEqual(bars[-1]["timestamp"], datetime.combine(day, time(13, 45), tzinfo=market_cli.TAIPEI).isoformat())
+        first = bars[0]
+        self.assertEqual((first["open"], first["high"], first["low"], first["close"], first["volume"]), (20000.0, 20001.0, 19999.0, 19999.0, 4))
+        self.assertEqual(first["amount"], 20000.0 * 2 + 20001.0 + 19999.0)
+        self.assertEqual(first["tick_count"], 3)
+        last = bars[-1]
+        self.assertEqual((last["close"], last["volume"], last["tick_count"]), (20500.0, 11, 4))
+        self.assertEqual(len(aggregate["next_bars"]), 1)
+        self.assertEqual(aggregate["near_tick_count"], 901)
+
+    def test_missing_minute_marks_day_incomplete_without_filling(self) -> None:
+        day = date(2026, 1, 5)
+        aggregate = market_cli.aggregate_tick_day_session_bars(complete_day_ticks(day, "202601", skip_minutes={120}), futures_id="TX", trading_date=day)
+        self.assertFalse(aggregate["complete"])
+        self.assertEqual(aggregate["exclusion_reason"], "incomplete_day")
+        self.assertEqual(len(aggregate["near_bars"]), 299)
+
+    def test_near_month_follows_third_wednesday_expiry(self) -> None:
+        expiry = market_cli.third_wednesday(2026, 1)
+        self.assertEqual(market_cli.select_tick_continuous_contracts({"202601", "202602", "202603"}, expiry), ("202601", "202602"))
+        self.assertEqual(market_cli.select_tick_continuous_contracts({"202601", "202602", "202603"}, expiry + timedelta(days=1)), ("202602", "202603"))
+        self.assertEqual(market_cli.select_tick_continuous_contracts({"202601/202602", "2026W1"}, expiry), (None, None))
+
+    def test_foreign_product_rows_are_rejected(self) -> None:
+        day = date(2026, 1, 5)
+        with self.assertRaises(market_cli.CliError) as raised:
+            market_cli.aggregate_tick_day_session_bars([tick(day, 9, 0, 1.0, "202601", 100.0, 1, futures_id="MTX")], futures_id="TX", trading_date=day)
+        self.assertEqual(raised.exception.error_code, "futures_tick_schema_invalid")
+
+
+class SyncTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.original_root = market_cli.DATA_ROOT
+        market_cli.DATA_ROOT = Path(self.temp.name)
+        self.addCleanup(setattr, market_cli, "DATA_ROOT", self.original_root)
+        self.days = [date(2026, 1, 5), date(2026, 1, 6), date(2026, 1, 7)]
+        patcher = patch.object(market_cli, "taiwan_research_request_dates", side_effect=lambda start, end: [day for day in self.days if start <= day <= end])
+        patcher.start(); self.addCleanup(patcher.stop)
+        sleep = patch.object(market_cli.time_module, "sleep", return_value=None)
+        self.sleep = sleep.start(); self.addCleanup(sleep.stop)
+
+    def args(self, **overrides) -> SimpleNamespace:
+        values = {"context": None, "source": "finmind", "dataset": "futures-kbars-from-tick", "product": "TMF", "start": "2026-01-05", "end": "2026-01-07", "session": "day", "dry_run": False}
+        values.update(overrides)
+        return SimpleNamespace(**values)
+
+    def test_dry_run_lists_dates_and_writes_nothing(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            envelope, code = market_cli.command_data_sync(self.args(dry_run=True))
+        self.assertEqual(code, 0)
+        self.assertTrue(envelope["data"]["dry_run"])
+        self.assertEqual(envelope["data"]["trading_dates"], ["2026-01-05", "2026-01-06", "2026-01-07"])
+        self.assertEqual(envelope["data"]["contracts"], ["TMFR1", "TMFR2"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(list(Path(self.temp.name).rglob("*")), [])
+
+    def test_sync_requires_token_and_bounded_range(self) -> None:
+        with patch.dict(os.environ, {}, clear=True), self.assertRaises(market_cli.CliError) as raised:
+            market_cli.command_data_sync(self.args())
+        self.assertEqual(raised.exception.error_code, "secret_unavailable")
+        with patch.dict(os.environ, {"FINMIND_TOKEN": "t"}), self.assertRaises(market_cli.CliError) as raised:
+            market_cli.command_data_sync(self.args(end="2026-01-20"))
+        self.assertEqual(raised.exception.error_code, "finmind_tick_kbars_range_too_large")
+        with patch.dict(os.environ, {"FINMIND_TOKEN": "t"}), self.assertRaises(market_cli.CliError) as raised:
+            market_cli.command_data_sync(self.args(product="MTX"))
+        self.assertEqual(raised.exception.error_code, "finmind_tick_kbars_product_unsupported")
+        self.assertEqual(list(Path(self.temp.name).rglob("*")), [])
+
+    def test_sync_writes_same_shape_snapshot_and_excludes_incomplete_days(self) -> None:
+        calls: list[tuple[str, date]] = []
+
+        def fake_request(token, futures_id, day):
+            calls.append((futures_id, day))
+            if day == self.days[1]:
+                raise market_cli.CliError(4, "empty_dataset", "none")
+            skip = {10} if day == self.days[2] else set()
+            rows = complete_day_ticks(day, "202601", skip_minutes=skip, futures_id="TMF")
+            rows.append(tick(day, 9, 0, 1.0, "202602", 20100.0, 3, futures_id="TMF"))
+            return rows
+
+        with patch.dict(os.environ, {"FINMIND_TOKEN": "t"}), patch.object(market_cli, "request_finmind_futures_tick", side_effect=fake_request):
+            envelope, code = market_cli.command_data_sync(self.args())
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [("TMF", day) for day in self.days])
+        self.assertEqual(self.sleep.call_count, 2)
+        data = envelope["data"]
+        self.assertEqual((data["source"], data["dataset"], data["product"]), ("finmind", "FuturesKbars1mFromTick", "TMF"))
+        self.assertEqual((data["data_start"], data["data_end"], data["trading_date_count"]), ("2026-01-05", "2026-01-05", 1))
+        self.assertEqual(data["excluded_signal_dates"]["2026-01-06"]["reason"], "no_ticks")
+        self.assertEqual(data["excluded_signal_dates"]["2026-01-07"], {"reason": "incomplete_day", "contract": "202601", "observed_bar_count": 299, "expected_bar_count": 300})
+        self.assertEqual(data["record_count"], 301)
+        root = Path(self.temp.name) / "finmind" / "FuturesKbars1mFromTick" / "TMF"
+        index = json.loads((root / "latest-index.json").read_text(encoding="utf-8"))
+        self.assertEqual((index["source"], index["dataset"], index["product"], len(index["snapshots"])), ("finmind", "FuturesKbars1mFromTick", "TMF", 1))
+        manifest = json.loads(Path(data["manifest"]).read_text(encoding="utf-8"))
+        for field, value in market_cli.MINUTE_SNAPSHOT_SAFETY_FIELDS.items():
+            self.assertEqual(manifest[field], value)
+        self.assertFalse(manifest["qualification_eligible"])
+        self.assertTrue(manifest["research_only"])
+        self.assertEqual(manifest["derivation"], market_cli.FINMIND_TICK_DERIVATION)
+        coverage = manifest["contract_coverage"]["TMFR1"]
+        self.assertEqual((coverage["role"], coverage["signal_eligible"], coverage["requires_complete_day"]), ("signal_source", True, True))
+        self.assertEqual(coverage["dates"]["2026-01-05"]["status"], "complete")
+        self.assertEqual(coverage["dates"]["2026-01-05"]["contract_date"], "202601")
+        self.assertEqual(manifest["contract_coverage"]["TMFR2"]["dates"]["2026-01-05"]["observed_bar_count"], 1)
+        rows = [json.loads(line) for line in Path(data["artifact"]).read_text(encoding="utf-8").splitlines()]
+        signal_rows = [row for row in rows if row["contract"] == "TMFR1"]
+        self.assertEqual(len(signal_rows), 300)
+        self.assertEqual({row["trading_date"] for row in signal_rows}, {"2026-01-05"})
+        self.assertEqual({row["session"] for row in rows}, {"day"})
+        self.assertEqual({row["research_role"] for row in signal_rows}, {"signal_source"})
+        self.assertTrue(all(row["signal_eligible"] for row in signal_rows))
+        self.assertEqual(set(signal_rows[0]) >= {"source", "dataset", "product", "contract", "continuous_contract", "research_role", "signal_eligible", "trading_date", "session", "timestamp", "open", "high", "low", "close", "volume", "amount", "contract_date", "tick_count"}, True)
+        # A second batch appends a new immutable snapshot and leaves the first untouched.
+        with patch.dict(os.environ, {"FINMIND_TOKEN": "t"}), patch.object(market_cli, "request_finmind_futures_tick", side_effect=fake_request):
+            market_cli.command_data_sync(self.args(start="2026-01-05", end="2026-01-05"))
+        index = json.loads((root / "latest-index.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(index["snapshots"]), 2)
+        self.assertTrue(Path(data["artifact"]).is_file())
+        status, code = market_cli.command_data_status(SimpleNamespace(context=None, product="TMF", dataset="futures-kbars-from-tick"))
+        self.assertEqual(code, 0)
+        self.assertEqual((status["data"]["complete_day_count"], status["data"]["partition_count"], status["data"]["data_start"]), (1, 2, "2026-01-05"))
+        self.assertFalse(status["data"]["qualification_eligible"])
+        self.assertIn("2026-01-07", status["data"]["excluded_signal_dates"])
+
+    def test_sync_retries_throttling_then_fails_whole_batch_without_writing(self) -> None:
+        attempts = []
+
+        def throttled(token, futures_id, day):
+            attempts.append(day)
+            raise market_cli.CliError(6, "finmind_http_error", "throttled", {"http_status": 429})
+
+        with patch.dict(os.environ, {"FINMIND_TOKEN": "t"}), patch.object(market_cli, "request_finmind_futures_tick", side_effect=throttled), self.assertRaises(market_cli.CliError) as raised:
+            market_cli.command_data_sync(self.args())
+        self.assertEqual(raised.exception.error_code, "finmind_http_error")
+        self.assertEqual(len(attempts), market_cli.FINMIND_TICK_MAX_ATTEMPTS)
+        self.assertEqual(list(Path(self.temp.name).rglob("*")), [])
+
+    def test_sync_rejects_foreign_index_without_writing(self) -> None:
+        root = Path(self.temp.name) / "finmind" / "FuturesKbars1mFromTick" / "TMF"
+        root.mkdir(parents=True)
+        (root / "latest-index.json").write_text(json.dumps({"source": "shioaji", "dataset": "FuturesKbars1m", "product": "TMF", "snapshots": []}), encoding="utf-8")
+        with patch.dict(os.environ, {"FINMIND_TOKEN": "t"}), patch.object(market_cli, "request_finmind_futures_tick", side_effect=AssertionError("must not fetch")), self.assertRaises(market_cli.CliError) as raised:
+            market_cli.command_data_sync(self.args())
+        self.assertEqual(raised.exception.error_code, "snapshot_index_invalid")
+        self.assertEqual(sorted(path.name for path in root.iterdir()), ["latest-index.json"])
+
+
+if __name__ == "__main__":
+    unittest.main()

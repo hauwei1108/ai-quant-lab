@@ -363,6 +363,11 @@ TAIFEX_CLOSING_BID_ASK_ROOT = (
     / "TAIFEX-TX-CLOSING-BID-ASK"
 )
 SHIOAJI_MINUTE_ROOT = ROOT / "workspace" / "data" / "market" / "shioaji" / "FuturesKbars1m"
+FINMIND_TICK_MINUTE_ROOT = ROOT / "workspace" / "data" / "market" / "finmind" / "FuturesKbars1mFromTick"
+MINUTE_MARKET_SOURCES = {
+    "shioaji": {"source": "shioaji", "dataset": "FuturesKbars1m", "evidence_type": "shioaji_futures_kbars_1m_manifest"},
+    "finmind-tick": {"source": "finmind", "dataset": "FuturesKbars1mFromTick", "evidence_type": "finmind_tick_minute_kbars_manifest"},
+}
 RESEARCH_HISTORY_DATABASE = historical_store.database_path(
     ROOT / "workspace" / "data" / "market"
 )
@@ -12132,39 +12137,49 @@ def load_finmind_market_cap_narrow_leadership(
     return [selected[key] for key in sorted(selected)], evidence
 
 
-def load_shioaji_minute_market(
+def load_minute_market(
     product: str,
     start: date,
     end: date,
     *,
     sealed_end: date | None = None,
     session: str = "day",
+    source: str = "shioaji",
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Load complete R1 sessions; night dates identify the physical opening day.
+    """Load complete R1 sessions from one declared minute source.
 
-    sealed_end is the last physical calendar date that may be read, including
-    the following morning of a night session.
+    ``shioaji`` reads the broker's FuturesKbars1m snapshots; ``finmind-tick``
+    reads the FuturesKbars1mFromTick snapshots derived from FinMind ticks
+    (day session only, research evidence only). Night dates identify the
+    physical opening day; sealed_end is the last physical calendar date that
+    may be read, including the following morning of a night session.
     """
     if session not in {"day", "night"}:
         raise CliError(2, "minute_market_session_invalid", "Unsupported minute session")
+    identity = MINUTE_MARKET_SOURCES.get(source)
+    if identity is None:
+        raise CliError(2, "minute_market_source_invalid", "Unsupported minute market source")
+    if source == "finmind-tick" and session != "day":
+        raise CliError(2, "minute_market_session_invalid", "FinMind tick-derived minute bars cover the day session only")
     physical_end = end + timedelta(days=1) if session == "night" else end
     if sealed_end is not None and physical_end > sealed_end:
         raise CliError(4, "minute_market_sealed_end_exceeded", "Minute Market request crosses the sealed research end")
     normalized_product = product.upper()
     signal_contract = "TXFR1" if normalized_product == "TX" else f"{normalized_product}R1"
-    root = SHIOAJI_MINUTE_ROOT / product.upper() if session == "day" else SHIOAJI_MINUTE_ROOT / "night" / product.upper()
+    minute_root = SHIOAJI_MINUTE_ROOT if source == "shioaji" else FINMIND_TICK_MINUTE_ROOT
+    root = minute_root / product.upper() if session == "day" else minute_root / "night" / product.upper()
     expected_count = 300 if session == "day" else 840
     index_path = root / "latest-index.json"
     if not index_path.is_file():
-        raise CliError(4, "minute_market_data_missing", "Shioaji minute Market data is unavailable")
+        raise CliError(4, "minute_market_data_missing", f"{source} minute Market data is unavailable")
     try:
         index = json.loads(index_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise CliError(4, "minute_market_index_invalid", "Shioaji minute snapshot index is invalid") from exc
+        raise CliError(4, "minute_market_index_invalid", f"{source} minute snapshot index is invalid") from exc
     snapshots = index.get("snapshots")
     if (
-        index.get("source") != "shioaji"
-        or index.get("dataset") != "FuturesKbars1m"
+        index.get("source") != identity["source"]
+        or index.get("dataset") != identity["dataset"]
         or str(index.get("product", "")).upper() != product.upper()
         or not isinstance(snapshots, list)
         or index.get("session", "day") != session
@@ -12215,15 +12230,16 @@ def load_shioaji_minute_market(
         except (OSError, json.JSONDecodeError) as exc:
             raise CliError(4, "minute_market_manifest_invalid", "Shioaji minute manifest is invalid") from exc
         if (
-            manifest.get("source") != "shioaji"
-            or manifest.get("dataset") != "FuturesKbars1m"
+            manifest.get("source") != identity["source"]
+            or manifest.get("dataset") != identity["dataset"]
             or str(manifest.get("product", "")).upper() != product.upper()
             or manifest.get("sha256") != data_hash
             or any(manifest.get(field) != value for field, value in expected_fields.items())
             or manifest.get("session", "day") != session
             or session == "night" and (manifest.get("date_kind") != "session_open_calendar_date" or manifest.get("requested_physical_end") != requested_physical_end.isoformat())
+            or source == "finmind-tick" and (not isinstance(manifest.get("derivation"), dict) or manifest.get("qualification_eligible") is not False or manifest.get("research_only") is not True)
         ):
-            raise CliError(4, "minute_market_manifest_invalid", "Shioaji minute manifest safety contract is invalid")
+            raise CliError(4, "minute_market_manifest_invalid", f"{source} minute manifest safety contract is invalid")
         coverage = manifest.get("contract_coverage", {}).get(signal_contract)
         coverage_dates = coverage.get("dates") if isinstance(coverage, dict) else None
         if (
@@ -12255,8 +12271,8 @@ def load_shioaji_minute_market(
             if trading_day not in relevant_dates or row.get("contract") != signal_contract:
                 continue
             if (
-                row.get("source") != "shioaji"
-                or row.get("dataset") != "FuturesKbars1m"
+                row.get("source") != identity["source"]
+                or row.get("dataset") != identity["dataset"]
                 or str(row.get("product", "")).upper() != product.upper()
                 or row.get("session") != session
                 or row.get("research_role") != "signal_source"
@@ -12308,12 +12324,14 @@ def load_shioaji_minute_market(
             selected_days[day_text] = bars
         evidence.append(
             {
-                "type": "shioaji_futures_kbars_1m_manifest",
+                "type": identity["evidence_type"],
                 "path": str(manifest_path),
                 "manifest_sha256": manifest_hash,
                 "data_path": str(data_path),
                 "sha256": data_hash,
                 "sealed_research_snapshot": sealed_end is not None,
+                "minute_market_source": source,
+                "qualification_eligible": source == "shioaji",
             }
         )
     if not selected_days:
@@ -20609,11 +20627,12 @@ def command_coverage(args: argparse.Namespace):
     minute_coverage_days: list[dict[str, Any]] = []
     minute_coverage_evidence: list[dict[str, Any]] = []
     if bounded_opening_minute_engine:
-        minute_coverage_days, minute_coverage_evidence = load_shioaji_minute_market(
+        minute_coverage_days, minute_coverage_evidence = load_minute_market(
             args.data,
             start,
             end,
             sealed_end=date(2025, 8, 19),
+            source="shioaji",
         )
     institutional_multiday_rows: list[dict[str, Any]] = []
     institutional_multiday_evidence: list[dict[str, Any]] = []
@@ -24118,6 +24137,15 @@ def command_run(args: argparse.Namespace):
         raise CliError(4, "research_engine_subject_invalid", "Research-only engine requires a frozen Research Hypothesis")
     if engine_id not in SUPPORTED_STRATEGIES:
         raise CliError(3, "strategy_unsupported", "Backtest Engine 尚未支援此策略")
+    minute_source = getattr(args, "minute_source", None) or "shioaji"
+    if minute_source not in MINUTE_MARKET_SOURCES:
+        raise CliError(2, "minute_market_source_invalid", "Unsupported minute market source")
+    if minute_source != "shioaji" and subject_type != "research_hypothesis":
+        raise CliError(4, "minute_source_requires_research_hypothesis", "FinMind tick-derived minute bars only serve frozen Research Hypotheses; Strategy Library runs keep the Shioaji source")
+    minute_market_declaration = {
+        "minute_market_source": minute_source,
+        "minute_market_evidence_ceiling": "exploratory_only" if minute_source != "shioaji" else None,
+    }
     config, config_path, config_hash = load_yaml(args.config, "Backtest Config")
     bias_probe = getattr(args, "bias_probe", None)
     if bias_probe is not None:
@@ -24300,10 +24328,11 @@ def command_run(args: argparse.Namespace):
         "tx-intraday-mechanism-research",
         "tx-foreign-positioning-global-intraday",
     } or regime_shock_flip:
-        minute_days, minute_evidence = load_shioaji_minute_market(
+        minute_days, minute_evidence = load_minute_market(
             args.data,
             start,
             end,
+            source=minute_source,
             **(
                 {"sealed_end": date(2025, 8, 19)}
                 if engine_id in {
@@ -24533,17 +24562,17 @@ def command_run(args: argparse.Namespace):
             sector_transfer_regime_tags = [tx_tags.get(str(item["date"]), {"direction":"uncertain","volatility":"uncertain"}) for item in series]
             data_evidence = [*data_evidence, *tx_evidence]
             if config.get("earlier_exit_at") is not None:
-                sector_exit_minutes, minute_evidence = load_shioaji_minute_market("TMF", start, end, sealed_end=end)
+                sector_exit_minutes, minute_evidence = load_minute_market("TMF", start, end, sealed_end=end, source=minute_source)
                 data_evidence = [*data_evidence, *minute_evidence]
     tmf_paper_inputs = None
     if engine_id in tmf_paper_candidates.ENGINES:
         signal_start = parse_day(config["signal_data_start_date"], "TX signal data start")
         tx_rows, tx_evidence = load_bounded_market_snapshot("TX", signal_start, end)
         tx_series = front_series(tx_rows, "day")
-        tmf_minutes, minute_evidence = load_shioaji_minute_market("TMF", start, end, sealed_end=end)
+        tmf_minutes, minute_evidence = load_minute_market("TMF", start, end, sealed_end=end, source=minute_source)
         auxiliary_rows, auxiliary_evidence, tx_minutes = [], [], []
         if engine_id == tmf_paper_candidates.BEAR:
-            tx_minutes, auxiliary_evidence = load_shioaji_minute_market("TX", start, end, sealed_end=end)
+            tx_minutes, auxiliary_evidence = load_minute_market("TX", start, end, sealed_end=end, source=minute_source)
         elif engine_id == tmf_paper_candidates.BANK:
             auxiliary_rows, auxiliary_evidence = load_finmind_government_bank_buy_sell_support(parse_day(config["auxiliary_start_date"], "support data start"), end)
         elif engine_id == tmf_paper_candidates.FEE:
@@ -25385,6 +25414,7 @@ def command_run(args: argparse.Namespace):
             "product_spec_sha256": product_spec_hash,
             "config": json_safe(config),
             "input_fingerprint": input_fingerprint,
+            **minute_market_declaration,
             "result": None,
             "integrity_failure": {
                 "code": exc.error_code,
@@ -25549,6 +25579,7 @@ def command_run(args: argparse.Namespace):
         "product_spec_sha256": product_spec_hash,
         "config": json_safe(config),
         "input_fingerprint": input_fingerprint,
+        **minute_market_declaration,
         "coverage_binding": coverage_binding,
         "result": result,
         "evidence": artifact_evidence,
@@ -28273,6 +28304,7 @@ def build_parser():
     run.add_argument("--data", required=True)
     run.add_argument("--config", required=True)
     run.add_argument("--trial-ledger", help="正式 Development 使用專用持久 SQLite；本機僅供有界 QA")
+    run.add_argument("--minute-source", choices=tuple(MINUTE_MARKET_SOURCES), default="shioaji", help="分鐘棒來源；finmind-tick 只供凍結 Research Hypothesis 的探索證據")
     run.set_defaults(handler=command_run, label="run")
     signal = commands.add_parser("signal")
     signal.add_argument("--strategy", required=True)

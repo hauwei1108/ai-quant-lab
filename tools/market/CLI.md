@@ -34,6 +34,7 @@ market data sync --source finmind --dataset margin-short-covering-breadth-four-d
 market data sync --source finmind --dataset leveraged-inverse-etf-attention --product TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset large-holder-share-four-digit --product TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE --start <date> --end <same-date> [--dry-run]
 market data sync --source shioaji --dataset futures-kbars --product TX|TMF --start <date> --end <date> [--session day|night] [--dry-run]
+market data sync --source finmind --dataset futures-kbars-from-tick --product TX|TMF --start <date> --end <date> [--dry-run]
 market data sync --source official-us-close --dataset global-daily --product US-RISK --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL|TX-DEALER-HEDGING --start <date> --end <date> [--dry-run]
 market data sync --source taifex --dataset large-trader-open-interest --product TX-LARGE-TRADER --start <date> --end <date>
@@ -44,6 +45,7 @@ market data sync --source twse --dataset sector-total-return --product TWSE-ELEC
 market data sync --source finmind --dataset taiex-tpex-total-return-relative --product TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset government-bank-buy-sell-support --product TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset market-cap-narrow-leadership --product TAIWAN-MARKET-CAP-NARROW-LEADERSHIP --start <date> --end <date> [--dry-run]
+market data status --product TX|TMF [--dataset futures-kbars|futures-kbars-from-tick]
 market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN|TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE|TAIWAN-MARKET-CAP-NARROW-LEADERSHIP|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION|TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-MARGIN-MAINTENANCE-ALL|TAIWAN-SECURITIES-LENDING-ALL|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-DAY-TRADING-BREADTH|TAIWAN-SBL-SHORT-PRESSURE|TAIWAN-MARGIN-SHORT-COVERING-BREADTH|TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION|TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
@@ -317,6 +319,24 @@ Shioaji 歷史分鐘資料保存於：
 R1 必須具有 840 根 15:01 至次日 05:00 的完整連續分鐘標記；不補造缺根，
 R2 只記錄換月觀察，失敗不冒充可用資料，也不阻塞完整 R1。
 歷史成交模型須另行聲明分鐘標記與送單時間的對應假設，不能把標記直接當成交保證。
+
+FinMind 逐筆衍生的日盤分鐘資料保存於：
+
+`workspace/data/market/finmind/FuturesKbars1mFromTick/<TX|TMF>/`
+
+`futures-kbars-from-tick` 以 FinMind `TaiwanFuturesTick` 每個交易日一次請求的全部逐筆，決定性地算出
+與 `FuturesKbars1m` 同形狀的日盤分鐘棒（方案 `workspace/plans/2026-10-30-finmind-tick-minute-bars.md`）：
+只取 08:45:00 至 13:45:00 的六碼單月契約逐筆，排除價差契約與夜盤；近月是當日有成交、第三個星期三
+不早於交易日的最小月份，次月是其後一個；分鐘標記是「分鐘結束」（08:45:xx 歸 08:46），13:45:00 的
+收盤撮合歸入 13:45 那根；OHLC 取該分鐘首、高、低、末筆價，`volume` 為逐筆量加總（未換算，
+`derivation.volume_basis` 明示），`amount` 為 Σ價×量。列仍用 `TXFR1`／`TXFR2`（`TMFR1`／`TMFR2`）
+當近月／次月的角色標籤，另附實際 `contract_date` 與 `tick_count`；`source=finmind`、
+`dataset=FuturesKbars1mFromTick`，不冒充 Shioaji。近月必須恰好 300 根 08:46–13:45，否則整日列入
+`excluded_signal_dates`、不補值；次月只做 roll observation。不保存逐筆原始資料。每批最多 14 個日曆日，
+逐日請求、請求間停 1 秒，429／逾時退避最多 3 次，任一日失敗整批不寫。Manifest 固定
+`research_only=true`、`qualification_eligible=false`；它只是探索證據，Risk CLI 不接受，
+暫定准入的凍結重跑仍須 Shioaji 來源或另一次 Owner 決定。`data status --dataset` 回報兩個分鐘資料集的
+完整日覆蓋與排除日。
 
 官方美國日收盤資料保存於：
 

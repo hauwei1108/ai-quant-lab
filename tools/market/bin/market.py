@@ -2836,10 +2836,327 @@ def command_data_ensure(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         raise CliError(exc.exit_code,exc.error_code,exc.message,exc.details) from exc
 
 
+
+FINMIND_TICK_KBARS_DATASET = "FuturesKbars1mFromTick"
+FINMIND_TICK_REQUEST_INTERVAL_SECONDS = 1.0
+FINMIND_TICK_RETRY_WAIT_SECONDS = 60.0
+FINMIND_TICK_MAX_ATTEMPTS = 3
+FINMIND_TICK_MAX_CALENDAR_DAYS = 13
+DAY_SESSION_BAR_COUNT = 300
+MINUTE_SNAPSHOT_SAFETY_FIELDS = {
+    "immutable": True,
+    "read_only": True,
+    "account_queries": False,
+    "subscribe_trade": False,
+    "order_effect": "none",
+    "paper_effect": "none",
+    "live_effect": "none",
+}
+FINMIND_TICK_DERIVATION = {
+    "provider_dataset": "TaiwanFuturesTick",
+    "request_scope": "one_futures_id_one_trading_date_all_contracts",
+    "contract_rule": "near_month_is_smallest_six_digit_contract_date_whose_third_wednesday_is_not_before_trading_date_next_month_follows",
+    "spread_contracts": "excluded",
+    "session": "08:45:00_to_13:45:00_day_session_ticks_only",
+    "bar_label": "minute_end",
+    "closing_match_rule": "ticks_timestamped_13:45:00_join_the_13:45_bar",
+    "ohlc_basis": "first_max_min_last_tick_price_per_minute",
+    "volume_basis": "finmind_tick_volume_sum_unscaled",
+    "amount_basis": "sum_price_times_volume",
+    "missing_minutes": "day_excluded_not_filled",
+    "raw_ticks_retained": False,
+}
+
+
+def load_minute_snapshot_index(index_path: Path, *, source: str, dataset: str, product: str, session: str) -> list[dict[str, Any]]:
+    """Return the existing selector entries; refuse an index with a different identity."""
+    if not index_path.is_file():
+        return []
+    try:
+        existing_index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "snapshot_index_invalid", f"{source} 分鐘 Snapshot Index 格式無效") from exc
+    if (
+        not isinstance(existing_index, dict)
+        or existing_index.get("source") != source
+        or existing_index.get("dataset") != dataset
+        or existing_index.get("product") != product
+        or (session == "night" and (existing_index.get("session") != "night" or existing_index.get("date_kind") != "session_open_calendar_date"))
+        or not isinstance(existing_index.get("snapshots"), list)
+    ):
+        raise CliError(4, "snapshot_index_invalid", f"{source} 分鐘 Snapshot Index 識別不一致")
+    return list(existing_index["snapshots"])
+
+
+def write_minute_kbars_snapshot(
+    *,
+    target_root: Path,
+    snapshot_name: str,
+    run_id: str,
+    source: str,
+    dataset: str,
+    product: str,
+    session: str,
+    start_date: date,
+    end_date: date,
+    trading_dates: list[str],
+    rows: list[dict[str, Any]],
+    contract_codes: list[str],
+    contract_coverage: dict[str, Any],
+    excluded_signal_dates: dict[str, Any],
+    existing_snapshots: list[dict[str, Any]],
+    manifest_extra: dict[str, Any],
+    evidence: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Write one immutable minute-bar partition, its manifest and the mutable selector index."""
+    data_path = target_root / f"{snapshot_name}.jsonl"
+    manifest_path = target_root / f"{snapshot_name}.manifest.json"
+    index_path = target_root / "latest-index.json"
+    raw = canonical_rows(rows)
+    digest = hashlib.sha256(raw).hexdigest()
+    target_root.mkdir(parents=True, exist_ok=True)
+    temporary_path = target_root / f".{snapshot_name}.jsonl.tmp"
+    temporary_path.write_bytes(raw)
+    temporary_path.replace(data_path)
+    fetched_at = now_iso()
+    manifest = {
+        "schema_version": "1",
+        "snapshot_id": run_id,
+        "run_id": run_id,
+        "source": source,
+        **manifest_extra,
+        "dataset": dataset,
+        "product": product,
+        "requested_start": start_date.isoformat(),
+        "requested_end": end_date.isoformat(),
+        "data_start": trading_dates[0],
+        "data_end": trading_dates[-1],
+        "fetched_at": fetched_at,
+        "record_count": len(rows),
+        "sessions": [session],
+        "contracts": list(contract_codes),
+        "contract_coverage": contract_coverage,
+        "excluded_signal_dates": excluded_signal_dates,
+        "data_path": str(data_path),
+        "sha256": digest,
+        **MINUTE_SNAPSHOT_SAFETY_FIELDS,
+    }
+    if session == "night":
+        manifest.update(session="night", date_kind="session_open_calendar_date", requested_physical_end=(end_date + timedelta(days=1)).isoformat())
+    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    manifest_temporary_path = target_root / f".{snapshot_name}.manifest.json.tmp"
+    manifest_temporary_path.write_bytes(manifest_bytes)
+    manifest_temporary_path.replace(manifest_path)
+    manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
+    index: dict[str, Any] = {
+        "schema_version": "1",
+        "source": source,
+        "dataset": dataset,
+        "product": product,
+        "updated_at": fetched_at,
+        "snapshots": existing_snapshots,
+    }
+    if session == "night":
+        index.update(session="night", date_kind="session_open_calendar_date")
+    index["snapshots"].append(
+        {
+            "snapshot_id": run_id,
+            "requested_start": start_date.isoformat(),
+            "requested_end": end_date.isoformat(),
+            "data_start": trading_dates[0],
+            "data_end": trading_dates[-1],
+            "fetched_at": fetched_at,
+            "manifest_path": str(manifest_path),
+            "manifest_sha256": manifest_hash,
+            "data_path": str(data_path),
+            "data_sha256": digest,
+        }
+    )
+    index_bytes = (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    index_temporary_path = target_root / f".latest-index.{run_id}.json.tmp"
+    index_temporary_path.write_bytes(index_bytes)
+    index_temporary_path.replace(index_path)
+    index_hash = hashlib.sha256(index_bytes).hexdigest()
+    evidence.extend(
+        [
+            {"type": "dataset", "path": str(data_path), "sha256": digest},
+            {"type": "manifest", "path": str(manifest_path), "sha256": manifest_hash},
+            {"type": "snapshot_index", "path": str(index_path), "sha256": index_hash, "mutable_selector_only": True},
+        ]
+    )
+    return {"data_path": data_path, "sha256": digest, "manifest_path": manifest_path, "manifest_sha256": manifest_hash, "index_path": index_path, "index_sha256": index_hash}
+
+
+def select_tick_continuous_contracts(contracts: set[str], trading_date: date) -> tuple[str | None, str | None]:
+    """Near month = smallest listed month whose third Wednesday is not before the trading date."""
+    listed = sorted(contract for contract in contracts if re.fullmatch(r"\d{6}", contract) and 1 <= int(contract[4:]) <= 12)
+    live = [contract for contract in listed if third_wednesday(int(contract[:4]), int(contract[4:])) >= trading_date]
+    if not live:
+        return None, None
+    return live[0], (live[1] if len(live) > 1 else None)
+
+
+def aggregate_tick_day_session_bars(raw_rows: list[dict[str, Any]], *, futures_id: str, trading_date: date) -> dict[str, Any]:
+    """Build minute-end labelled day-session bars per outright contract from one day of FinMind ticks."""
+    session_open = datetime.combine(trading_date, time(8, 45), tzinfo=TAIPEI)
+    closing_match = datetime.combine(trading_date, time(13, 45), tzinfo=TAIPEI)
+    buckets: dict[str, dict[datetime, dict[str, Any]]] = defaultdict(dict)
+    tick_counts: dict[str, int] = defaultdict(int)
+    for row in raw_rows:
+        if str(row.get("futures_id")) != futures_id:
+            raise CliError(4, "futures_tick_schema_invalid", "Tick商品不符", {"futures_id": row.get("futures_id")})
+        contract = str(row.get("contract_date", ""))
+        if not re.fullmatch(r"\d{6}", contract):
+            continue
+        try:
+            observed_at = datetime.fromisoformat(str(row["date"]))
+            price = float(row["price"])
+            volume = float(row["volume"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise CliError(4, "futures_tick_value_invalid", "Tick時間或數值無效") from exc
+        if observed_at.tzinfo is None:
+            observed_at = observed_at.replace(tzinfo=TAIPEI)
+        if observed_at.date() != trading_date or observed_at < session_open or observed_at >= closing_match + timedelta(seconds=1):
+            continue
+        if not math.isfinite(price) or price <= 0 or not math.isfinite(volume) or volume <= 0 or not volume.is_integer():
+            raise CliError(4, "futures_tick_value_invalid", "Tick價格或數量無效", {"contract_date": contract, "price": row.get("price"), "volume": row.get("volume")})
+        label = closing_match if observed_at >= closing_match else observed_at.replace(second=0, microsecond=0) + timedelta(minutes=1)
+        bar = buckets[contract].get(label)
+        tick_counts[contract] += 1
+        if bar is None:
+            buckets[contract][label] = {"timestamp": label.isoformat(), "open": price, "high": price, "low": price, "close": price, "volume": int(volume), "amount": price * volume, "tick_count": 1, "contract_date": contract, "timestamp_normalization": "finmind_tick_minute_end_label"}
+            continue
+        bar["high"] = max(bar["high"], price)
+        bar["low"] = min(bar["low"], price)
+        bar["close"] = price
+        bar["volume"] += int(volume)
+        bar["amount"] += price * volume
+        bar["tick_count"] += 1
+    near, following = select_tick_continuous_contracts(set(buckets), trading_date)
+    expected_times = [(datetime.combine(trading_date, time(8, 46), tzinfo=TAIPEI) + timedelta(minutes=index)) for index in range(DAY_SESSION_BAR_COUNT)]
+    def ordered(contract: str | None) -> list[dict[str, Any]]:
+        return [buckets[contract][label] for label in sorted(buckets[contract])] if contract else []
+    near_bars = ordered(near)
+    complete = near is not None and [datetime.fromisoformat(bar["timestamp"]) for bar in near_bars] == expected_times
+    return {
+        "trading_date": trading_date.isoformat(),
+        "near_contract": near,
+        "next_contract": following,
+        "near_bars": near_bars,
+        "next_bars": ordered(following),
+        "near_tick_count": tick_counts.get(near, 0) if near else 0,
+        "next_tick_count": tick_counts.get(following, 0) if following else 0,
+        "complete": complete,
+        "exclusion_reason": None if complete else ("no_outright_ticks" if near is None else "incomplete_day"),
+    }
+
+
+def request_finmind_futures_tick_with_backoff(token: str, futures_id: str, trading_date: date) -> list[dict[str, Any]]:
+    """Retry provider throttling or outages a bounded number of times; never retry data errors."""
+    for attempt in range(1, FINMIND_TICK_MAX_ATTEMPTS + 1):
+        try:
+            return request_finmind_futures_tick(token, futures_id, trading_date)
+        except CliError as exc:
+            retryable = exc.error_code == "finmind_unavailable" or (exc.error_code == "finmind_http_error" and exc.details.get("http_status") in {429, 500, 502, 503, 504})
+            if not retryable or attempt == FINMIND_TICK_MAX_ATTEMPTS:
+                raise
+            time_module.sleep(FINMIND_TICK_RETRY_WAIT_SECONDS * attempt)
+    raise AssertionError("unreachable")
+
+
+def sync_finmind_tick_minute_bars(args: argparse.Namespace, evidence: list[dict[str, Any]]) -> tuple[dict[str, Any], int]:
+    product = args.product.upper()
+    if product not in {"TX", "TMF"}:
+        raise CliError(2, "finmind_tick_kbars_product_unsupported", "FinMind 逐筆分鐘棒只接受TX或TMF")
+    if getattr(args, "session", "day") != "day":
+        raise CliError(2, "session_unsupported", "FinMind 逐筆分鐘棒只建日盤")
+    start_date = parse_date(args.start, "開始日期")
+    end_date = parse_date(args.end, "結束日期")
+    if end_date < start_date:
+        raise CliError(2, "invalid_date_range", "結束日期不可早於開始日期")
+    if (end_date - start_date).days > FINMIND_TICK_MAX_CALENDAR_DAYS:
+        raise CliError(2, "finmind_tick_kbars_range_too_large", f"FinMind 逐筆分鐘棒每批最多{FINMIND_TICK_MAX_CALENDAR_DAYS + 1}個日曆日")
+    dates = taiwan_research_request_dates(start_date, end_date)
+    run_id = uuid.uuid4().hex
+    signal_contract = ("TXF" if product == "TX" else product) + "R1"
+    roll_contract = ("TXF" if product == "TX" else product) + "R2"
+    target_root = DATA_ROOT / "finmind" / FINMIND_TICK_KBARS_DATASET / product
+    snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+    if args.dry_run:
+        return make_envelope("data sync", run_id=run_id, data={"dry_run": True, "source": "finmind", "dataset": FINMIND_TICK_KBARS_DATASET, "provider_dataset": "TaiwanFuturesTick", "product": product, "contracts": [signal_contract, roll_contract], "trading_dates": [day.isoformat() for day in dates], "target": str(target_root / f"{snapshot_name}.jsonl"), "finmind_token": "可用" if os.environ.get("FINMIND_TOKEN") else "不可用", "research_only": True, "qualification_eligible": False, **MINUTE_SNAPSHOT_SAFETY_FIELDS}, evidence=evidence), 0
+    token = os.environ.get("FINMIND_TOKEN")
+    if not token:
+        raise CliError(3, "secret_unavailable", "FINMIND_TOKEN不可用")
+    existing_snapshots = load_minute_snapshot_index(target_root / "latest-index.json", source="finmind", dataset=FINMIND_TICK_KBARS_DATASET, product=product, session="day")
+    rows: list[dict[str, Any]] = []
+    excluded_signal_dates: dict[str, dict[str, Any]] = {}
+    coverage_dates: dict[str, dict[str, dict[str, Any]]] = {signal_contract: {}, roll_contract: {}}
+    contract_dates: dict[str, dict[str, Any]] = {}
+    for index, day in enumerate(dates):
+        if index:
+            time_module.sleep(FINMIND_TICK_REQUEST_INTERVAL_SECONDS)
+        try:
+            raw_rows = request_finmind_futures_tick_with_backoff(token, product, day)
+        except CliError as exc:
+            if exc.error_code == "empty_dataset":
+                excluded_signal_dates[day.isoformat()] = {"reason": "no_ticks", "contract": None}
+                continue
+            raise
+        aggregate = aggregate_tick_day_session_bars(raw_rows, futures_id=product, trading_date=day)
+        del raw_rows
+        day_text = day.isoformat()
+        if not aggregate["complete"]:
+            excluded_signal_dates[day_text] = {"reason": aggregate["exclusion_reason"], "contract": aggregate["near_contract"], "observed_bar_count": len(aggregate["near_bars"]), "expected_bar_count": DAY_SESSION_BAR_COUNT}
+            continue
+        contract_dates[day_text] = {"near": aggregate["near_contract"], "next": aggregate["next_contract"]}
+        for contract_code, bars, tick_count, role in ((signal_contract, aggregate["near_bars"], aggregate["near_tick_count"], "signal_source"), (roll_contract, aggregate["next_bars"], aggregate["next_tick_count"], "roll_observation_only")):
+            if contract_code == roll_contract and not bars:
+                coverage_dates[roll_contract][day_text] = {"status": "no_trades", "expected_bar_count": DAY_SESSION_BAR_COUNT, "observed_bar_count": 0, "missing_bar_count": DAY_SESSION_BAR_COUNT, "contract_date": aggregate["next_contract"], "tick_count": 0}
+                continue
+            coverage_dates[contract_code][day_text] = {"status": "complete" if len(bars) == DAY_SESSION_BAR_COUNT else "partial", "expected_bar_count": DAY_SESSION_BAR_COUNT, "observed_bar_count": len(bars), "missing_bar_count": DAY_SESSION_BAR_COUNT - len(bars), "contract_date": bars[0]["contract_date"], "tick_count": tick_count}
+            rows.extend({"source": "finmind", "dataset": FINMIND_TICK_KBARS_DATASET, "product": product, "contract": contract_code, "continuous_contract": True, "research_role": role, "signal_eligible": contract_code == signal_contract, "trading_date": day_text, "session": "day", **bar} for bar in bars)
+    trading_dates = sorted(contract_dates)
+    if not rows:
+        raise CliError(4, "finmind_tick_kbars_data_unavailable", "本批沒有任何完整日盤的FinMind逐筆分鐘棒", {"excluded_signal_dates": excluded_signal_dates})
+    contract_coverage = {
+        signal_contract: {"role": "signal_source", "signal_eligible": True, "requires_complete_day": True, "request_status": "ok", "request_error_type": None, "dates": coverage_dates[signal_contract]},
+        roll_contract: {"role": "roll_observation_only", "signal_eligible": False, "requires_complete_day": False, "request_status": "ok", "request_error_type": None, "dates": coverage_dates[roll_contract]},
+    }
+    written = write_minute_kbars_snapshot(target_root=target_root, snapshot_name=snapshot_name, run_id=run_id, source="finmind", dataset=FINMIND_TICK_KBARS_DATASET, product=product, session="day", start_date=start_date, end_date=end_date, trading_dates=trading_dates, rows=rows, contract_codes=[signal_contract, roll_contract], contract_coverage=contract_coverage, excluded_signal_dates=excluded_signal_dates, existing_snapshots=existing_snapshots, manifest_extra={"provider_dataset": "TaiwanFuturesTick", "derivation": FINMIND_TICK_DERIVATION, "contract_dates": contract_dates, "research_only": True, "qualification_eligible": False}, evidence=evidence)
+    return make_envelope("data sync", run_id=run_id, data={"source": "finmind", "dataset": FINMIND_TICK_KBARS_DATASET, "provider_dataset": "TaiwanFuturesTick", "product": product, "record_count": len(rows), "data_start": trading_dates[0], "data_end": trading_dates[-1], "trading_date_count": len(trading_dates), "requested_trading_dates": [day.isoformat() for day in dates], "sessions": ["day"], "contracts": [signal_contract, roll_contract], "contract_dates": contract_dates, "excluded_signal_dates": excluded_signal_dates, "derivation": FINMIND_TICK_DERIVATION, "artifact": str(written["data_path"]), "manifest": str(written["manifest_path"]), "manifest_sha256": written["manifest_sha256"], "snapshot_index": str(written["index_path"]), "snapshot_index_sha256": written["index_sha256"], "immutable_snapshot": True, "sha256": written["sha256"], "research_only": True, "qualification_eligible": False, **MINUTE_SNAPSHOT_SAFETY_FIELDS}, evidence=evidence), 0
+
+
+def minute_kbars_status(root: Path, *, source: str, dataset: str, product: str) -> dict[str, Any]:
+    """Summarize one minute-bar dataset from its selector index and manifests."""
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "data_unavailable", f"找不到 {product} 的 {dataset} 分鐘資料")
+    snapshots = load_minute_snapshot_index(index_path, source=source, dataset=dataset, product=product, session="day")
+    complete_dates: set[str] = set()
+    excluded: dict[str, Any] = {}
+    record_count = 0
+    signal_contract = ("TXF" if product == "TX" else product) + "R1"
+    for snapshot in snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, str(snapshot.get("manifest_path", "")))
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "market_manifest_invalid", "分鐘 Manifest 無效", {"path": str(manifest_path)}) from exc
+        record_count += int(manifest.get("record_count", 0))
+        coverage = manifest.get("contract_coverage", {}).get(signal_contract, {}).get("dates", {})
+        complete_dates.update(day for day, status in coverage.items() if isinstance(status, dict) and status.get("status") == "complete")
+        excluded.update(manifest.get("excluded_signal_dates", {}))
+    if not complete_dates:
+        raise CliError(4, "data_unavailable", f"{product} 的 {dataset} 沒有完整日盤")
+    return {"product": product, "source": source, "dataset": dataset, "partition_count": len(snapshots), "record_count": record_count, "complete_day_count": len(complete_dates), "data_start": min(complete_dates), "data_end": max(complete_dates), "excluded_signal_dates": dict(sorted(excluded.items())), "sessions": ["day"], "artifact_root": str(root)}
+
+
 def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if getattr(args, "session", "day") != "day" and (args.source != "shioaji" or args.dataset != "futures-kbars"):
         raise CliError(2, "session_unsupported", "Night history is supported only by Shioaji futures-kbars")
     evidence = validate_context(args.context)
+    if args.source == "finmind" and args.dataset == "futures-kbars-from-tick":
+        return sync_finmind_tick_minute_bars(args, evidence)
     if args.source == "finmind" and args.dataset == "market-cap-narrow-leadership":
         product = args.product.upper()
         if product != "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP":
@@ -5479,30 +5796,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 },
                 evidence=evidence,
             ), 0
-        existing_snapshots: list[dict[str, Any]] = []
-        if index_path.is_file():
-            try:
-                existing_index = json.loads(index_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                raise CliError(
-                    4,
-                    "snapshot_index_invalid",
-                    "Shioaji Snapshot Index 格式無效",
-                ) from exc
-            if (
-                not isinstance(existing_index, dict)
-                or existing_index.get("source") != "shioaji"
-                or existing_index.get("dataset") != "FuturesKbars1m"
-                or existing_index.get("product") != product
-                or (requested_session == "night" and (existing_index.get("session") != "night" or existing_index.get("date_kind") != "session_open_calendar_date"))
-                or not isinstance(existing_index.get("snapshots"), list)
-            ):
-                raise CliError(
-                    4,
-                    "snapshot_index_invalid",
-                    "Shioaji Snapshot Index 識別不一致",
-                )
-            existing_snapshots = list(existing_index["snapshots"])
+        existing_snapshots = load_minute_snapshot_index(index_path, source="shioaji", dataset="FuturesKbars1m", product=product, session=requested_session)
         rows: list[dict[str, Any]] = []
         contract_dates: dict[str, list[str]] = {}
         contract_coverage: dict[str, dict[str, Any]] = {}
@@ -5653,98 +5947,26 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 },
             )
 
-        raw = canonical_rows(rows)
-        digest = hashlib.sha256(raw).hexdigest()
-        manifest_path = target_root / f"{snapshot_name}.manifest.json"
-        target_root.mkdir(parents=True, exist_ok=True)
-        temporary_path = target_root / f".{snapshot_name}.jsonl.tmp"
-        temporary_path.write_bytes(raw)
-        temporary_path.replace(data_path)
-        fetched_at = now_iso()
-        manifest = {
-            "schema_version": "1",
-            "snapshot_id": run_id,
-            "run_id": run_id,
-            "source": "shioaji",
-            "sdk_version": sdk_version,
-            "dataset": "FuturesKbars1m",
-            "product": product,
-            "requested_start": start_date.isoformat(),
-            "requested_end": end_date.isoformat(),
-            "data_start": trading_dates[0],
-            "data_end": trading_dates[-1],
-            "fetched_at": fetched_at,
-            "record_count": len(rows),
-            "sessions": [requested_session],
-            "contracts": list(contract_codes),
-            "contract_coverage": contract_coverage,
-            "excluded_signal_dates": excluded_signal_dates,
-            "data_path": str(data_path),
-            "sha256": digest,
-            "immutable": True,
-            "read_only": True,
-            "account_queries": False,
-            "subscribe_trade": False,
-            "order_effect": "none",
-            "paper_effect": "none",
-            "live_effect": "none",
-        }
-        if requested_session == "night":
-            manifest.update(session="night", date_kind="session_open_calendar_date", requested_physical_end=(end_date + timedelta(days=1)).isoformat())
-        manifest_bytes = (
-            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
-        ).encode("utf-8")
-        manifest_temporary_path = target_root / f".{snapshot_name}.manifest.json.tmp"
-        manifest_temporary_path.write_bytes(manifest_bytes)
-        manifest_temporary_path.replace(manifest_path)
-        manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
-        index: dict[str, Any] = {
-            "schema_version": "1",
-            "source": "shioaji",
-            "dataset": "FuturesKbars1m",
-            "product": product,
-            "updated_at": fetched_at,
-            "snapshots": existing_snapshots,
-        }
-        if requested_session == "night":
-            index.update(session="night", date_kind="session_open_calendar_date")
-        index["snapshots"].append(
-            {
-                "snapshot_id": run_id,
-                "requested_start": start_date.isoformat(),
-                "requested_end": end_date.isoformat(),
-                "data_start": trading_dates[0],
-                "data_end": trading_dates[-1],
-                "fetched_at": fetched_at,
-                "manifest_path": str(manifest_path),
-                "manifest_sha256": manifest_hash,
-                "data_path": str(data_path),
-                "data_sha256": digest,
-            }
+        written = write_minute_kbars_snapshot(
+            target_root=target_root,
+            snapshot_name=snapshot_name,
+            run_id=run_id,
+            source="shioaji",
+            dataset="FuturesKbars1m",
+            product=product,
+            session=requested_session,
+            start_date=start_date,
+            end_date=end_date,
+            trading_dates=trading_dates,
+            rows=rows,
+            contract_codes=list(contract_codes),
+            contract_coverage=contract_coverage,
+            excluded_signal_dates=excluded_signal_dates,
+            existing_snapshots=existing_snapshots,
+            manifest_extra={"sdk_version": sdk_version},
+            evidence=evidence,
         )
-        index_bytes = (
-            json.dumps(index, ensure_ascii=False, indent=2) + "\n"
-        ).encode("utf-8")
-        index_temporary_path = target_root / f".latest-index.{run_id}.json.tmp"
-        index_temporary_path.write_bytes(index_bytes)
-        index_temporary_path.replace(index_path)
-        index_hash = hashlib.sha256(index_bytes).hexdigest()
-        evidence.extend(
-            [
-                {"type": "dataset", "path": str(data_path), "sha256": digest},
-                {
-                    "type": "manifest",
-                    "path": str(manifest_path),
-                    "sha256": manifest_hash,
-                },
-                {
-                    "type": "snapshot_index",
-                    "path": str(index_path),
-                    "sha256": index_hash,
-                    "mutable_selector_only": True,
-                },
-            ]
-        )
+        digest, manifest_path, manifest_hash, index_path, index_hash = (written["sha256"], written["manifest_path"], written["manifest_sha256"], written["index_path"], written["index_sha256"])
         return make_envelope(
             "data sync",
             run_id=run_id,
@@ -6572,6 +6794,17 @@ def load_manifests(product: str, *, strict=False) -> list[dict[str, Any]]:
 def command_data_status(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evidence = validate_context(args.context)
     product = args.product.upper()
+    minute_dataset = getattr(args, "dataset", None)
+    if minute_dataset is not None:
+        if product not in {"TX", "TMF"}:
+            raise CliError(2, "minute_status_product_unsupported", "分鐘資料狀態只接受TX或TMF")
+        if minute_dataset == "futures-kbars":
+            status = minute_kbars_status(DATA_ROOT / "shioaji" / "FuturesKbars1m" / product, source="shioaji", dataset="FuturesKbars1m", product=product)
+        else:
+            status = minute_kbars_status(DATA_ROOT / "finmind" / FINMIND_TICK_KBARS_DATASET / product, source="finmind", dataset=FINMIND_TICK_KBARS_DATASET, product=product)
+        evidence.append({"type": "snapshot_index", "path": str(Path(status["artifact_root"]) / "latest-index.json"), "mutable_selector_only": True})
+        days_old = (datetime.now(TAIPEI).date() - date.fromisoformat(status["data_end"])).days
+        return make_envelope("data status", data={**status, "days_old": days_old, "qualification_eligible": minute_dataset == "futures-kbars"}, evidence=evidence, warnings=["最新資料距今天超過五個日曆日，使用前需確認交易日"] if days_old > 5 else []), 0
     if product == "TXO-OPTION-DAILY":
         path = historical_store.database_path(DATA_ROOT)
         store = historical_store.HistoricalStore(path)
@@ -9157,6 +9390,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     status = data_commands.add_parser("status", help="檢查本地資料狀態")
     status.add_argument("--product", required=True)
+    status.add_argument("--dataset", choices=("futures-kbars", "futures-kbars-from-tick"), help="TX|TMF 日盤分鐘棒資料集的覆蓋狀態")
     add_common_options(status)
     status.set_defaults(handler=command_data_status, command_label="data status")
 

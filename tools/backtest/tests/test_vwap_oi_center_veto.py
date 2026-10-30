@@ -273,7 +273,7 @@ class VwapOiCenterVetoTests(unittest.TestCase):
                 patch.object(BACKTEST, "front_series", return_value=series),
                 patch.object(
                     BACKTEST,
-                    "load_shioaji_minute_market",
+                    "load_minute_market",
                     return_value=(
                         [minute_day(days[2]), minute_day(days[3])],
                         [{"type": "minute_manifest", "sha256": "minute-hash"}],
