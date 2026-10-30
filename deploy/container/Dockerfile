@@ -90,8 +90,9 @@ RUN microdnf -y --setopt=install_weak_deps=0 install \
       /root/rpmbuild/BUILD /root/rpmbuild/BUILDROOT /root/rpmbuild/RPMS /root/rpmbuild/SRPMS
 COPY deploy/container/zlib/zlib.spec /root/rpmbuild/SPECS/zlib.spec
 COPY deploy/container/zlib/zlib-1.3.2-cve-2026-85091.patch /root/rpmbuild/SOURCES/zlib-1.3.2-cve-2026-85091.patch
+# zlib.net/fossils returned other bytes on 2026-10-30; the upstream GitHub release matches the pinned SHA-256.
 RUN curl --fail --silent --show-error --location \
-      "https://zlib.net/fossils/zlib-${ZLIB_VERSION}.tar.gz" \
+      "https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.gz" \
       --output "/root/rpmbuild/SOURCES/zlib-${ZLIB_VERSION}.tar.gz" && \
     printf '%s  %s\n' "$ZLIB_SHA256" "/root/rpmbuild/SOURCES/zlib-${ZLIB_VERSION}.tar.gz" | sha256sum --check && \
     rpmbuild -bb /root/rpmbuild/SPECS/zlib.spec && \
