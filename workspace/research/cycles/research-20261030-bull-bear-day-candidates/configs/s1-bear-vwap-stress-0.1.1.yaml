@@ -3,7 +3,8 @@
 # only TMF/TX TaiwanFuturesDaily snapshots there were requested through 2026-10-29 and the bounded loader
 # rejects snapshots whose request crosses end_date (bounded_market_snapshot_missing on 2026-10-30 22:18 Taipei,
 # research host runs cf0acb1b562c4e0685828b7ad1f79c68 / 02ab32a15cbc415db1f81ff4f1e347c8). Evaluation end follows
-# batch 1 D3 (2026-10-28, as for B1); minute bars are FinMind tick-derived (exploratory_only).
+# batch 1 D3 (2026-10-29, as for B1; the frozen execution contract requires end_date == evaluation_end, so the
+# hypothesis is re-frozen as hypotheses/s1-bear-vwap-hypothesis-0.1.1.yaml with sample_plan.evaluation_end 2026-10-29); minute bars are FinMind tick-derived (exploratory_only).
 backtest_config_schema_version: 1
 status: frozen
 mode: research
@@ -14,7 +15,7 @@ start_date: '2024-07-29'
 signal_data_start_date: '2021-01-04'
 auxiliary_start_date: '2021-01-04'
 evaluation_start_date: '2024-07-30'
-evaluation_end_date: '2026-10-28'
+evaluation_end_date: '2026-10-29'
 end_date: '2026-10-29'
 point_value_twd: 10
 cost_points_per_side: 8
