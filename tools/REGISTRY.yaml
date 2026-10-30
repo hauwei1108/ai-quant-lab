@@ -33,7 +33,8 @@ tools:
       request_scope: one_futures_id_one_trading_date_all_contracts
       bar_label: minute_end
       expected_bars_per_complete_day: 300
-      contract_rule: near_month_smallest_six_digit_month_with_third_wednesday_after_trading_date_rolls_on_expiry_day
+      contract_rule: near_month_smallest_six_digit_month_with_third_wednesday_not_before_trading_date
+      expiry_day_rule: expiring_month_through_13_30_bar_then_next_month_from_13_31_bar_matches_shioaji_r1_r2
       volume_basis: finmind_tick_volume_sum_divided_by_2_double_sided_equals_shioaji_volume
       validation: workspace/research/cycles/research-20261030-bull-bear-day-candidates/data/finmind-tick-minute-bars-validation.yaml
       raw_ticks_retained: false

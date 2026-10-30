@@ -73,12 +73,39 @@ class AggregationTest(unittest.TestCase):
         self.assertEqual(aggregate["exclusion_reason"], "incomplete_day")
         self.assertEqual(len(aggregate["near_bars"]), 299)
 
-    def test_near_month_rolls_on_third_wednesday_expiry_day(self) -> None:
+    def test_near_month_follows_third_wednesday_and_flags_expiry_day(self) -> None:
         expiry = market_cli.third_wednesday(2026, 1)
-        self.assertEqual(market_cli.select_tick_continuous_contracts({"202601", "202602", "202603"}, expiry - timedelta(days=1)), ("202601", "202602"))
-        self.assertEqual(market_cli.select_tick_continuous_contracts({"202601", "202602", "202603"}, expiry), ("202602", "202603"))
-        self.assertEqual(market_cli.select_tick_continuous_contracts({"202601", "202602", "202603"}, expiry + timedelta(days=1)), ("202602", "202603"))
-        self.assertEqual(market_cli.select_tick_continuous_contracts({"202601/202602", "2026W1"}, expiry), (None, None))
+        months = {"202601", "202602", "202603"}
+        self.assertEqual(market_cli.select_tick_continuous_contracts(months, expiry - timedelta(days=1)), ("202601", "202602", "202603", False))
+        self.assertEqual(market_cli.select_tick_continuous_contracts(months, expiry), ("202601", "202602", "202603", True))
+        self.assertEqual(market_cli.select_tick_continuous_contracts(months, expiry + timedelta(days=1)), ("202602", "202603", None, False))
+        self.assertEqual(market_cli.select_tick_continuous_contracts({"202601/202602", "2026W1"}, expiry), (None, None, None, False))
+
+    def test_expiry_day_splices_expiring_month_through_13_30_then_next_month(self) -> None:
+        expiry = market_cli.third_wednesday(2026, 1)
+        expiring = [row for row in complete_day_ticks(expiry, "202601", base=20000.0) if row["date"] < f"{expiry} 13:30:00"]
+        expiring.append(tick(expiry, 13, 30, 0.2, "202601", 1.0, 2))  # 13:30:00.2 tick of the expiring month is dropped, as in Shioaji
+        following = complete_day_ticks(expiry, "202602", base=21000.0)
+        third = complete_day_ticks(expiry, "202603", base=22000.0)
+        aggregate = market_cli.aggregate_tick_day_session_bars(expiring + following + third, futures_id="TX", trading_date=expiry)
+        self.assertTrue(aggregate["complete"])
+        self.assertEqual((aggregate["near_contract"], aggregate["next_contract"]), ("202601", "202602"))
+        self.assertEqual(aggregate["expiry_day_roll"], {"last_expiring_bar": "13:30", "near_after_roll": "202602", "next_after_roll": "202603"})
+        bars = aggregate["near_bars"]
+        self.assertEqual(len(bars), 300)
+        by_time = {bar["timestamp"][11:16]: bar for bar in bars}
+        self.assertEqual((by_time["13:30"]["contract_date"], by_time["13:30"]["open"]), ("202601", 20000.0 + 284))
+        self.assertEqual((by_time["13:31"]["contract_date"], by_time["13:31"]["open"]), ("202602", 21000.0 + 285))
+        self.assertEqual({bar["contract_date"] for bar in bars[:285]}, {"202601"})
+        self.assertEqual({bar["contract_date"] for bar in bars[285:]}, {"202602"})
+        self.assertEqual(aggregate["near_tick_count"], 900)
+        next_bars = aggregate["next_bars"]
+        self.assertEqual(len(next_bars), 300)
+        self.assertEqual(({bar["contract_date"] for bar in next_bars[:285]}, {bar["contract_date"] for bar in next_bars[285:]}), ({"202602"}, {"202603"}))
+        # A day before expiry is not spliced.
+        plain = market_cli.aggregate_tick_day_session_bars(complete_day_ticks(expiry - timedelta(days=1), "202601") + complete_day_ticks(expiry - timedelta(days=1), "202602", base=21000.0), futures_id="TX", trading_date=expiry - timedelta(days=1))
+        self.assertIsNone(plain["expiry_day_roll"])
+        self.assertEqual({bar["contract_date"] for bar in plain["near_bars"]}, {"202601"})
 
     def test_foreign_product_rows_are_rejected(self) -> None:
         day = date(2026, 1, 5)
