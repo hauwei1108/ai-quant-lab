@@ -15,6 +15,7 @@ import hashlib
 import io
 import json
 import os
+import resource
 from pathlib import Path
 import subprocess
 import tarfile
@@ -88,12 +89,13 @@ class AgentDeployTests(unittest.TestCase):
 
     def run_deploy(self, action: str, argument: str, *, ancestors: str = "", extra: list[str] | None = None,
                    tag: str = "aiql-paper-runtime:" + COMMIT[:12], image_id: str = IMAGE_ID,
-                   platform: str = "linux/arm64") -> subprocess.CompletedProcess[str]:
+                   platform: str = "linux/arm64", memory_limit: int | None = None) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ, AIQL_FAKE_ANCESTORS=ancestors, AIQL_CALLS=str(self.calls),
                    AIQL_FIXTURES=str(self.tmp / "fixtures"), AIQL_FAKE_TAG=tag, AIQL_FAKE_ID=image_id,
                    AIQL_FAKE_PLATFORM=platform)
+        limit = (lambda: resource.setrlimit(resource.RLIMIT_AS, (memory_limit, memory_limit))) if memory_limit else None
         return subprocess.run(["bash", str(self.script), action, argument, *(extra or [])],
-                              capture_output=True, text=True, env=env, timeout=30)
+                              capture_output=True, text=True, env=env, timeout=30, preexec_fn=limit)
 
     def error(self, result: subprocess.CompletedProcess[str]) -> str:
         self.assertEqual(result.returncode, 2, result.stderr)
@@ -142,6 +144,7 @@ class AgentDeployTests(unittest.TestCase):
             ("import-release", COMMIT.upper() + ":e30", "commit_invalid"),
             ("import-release", COMMIT, "argument_invalid"),
             ("import-release", COMMIT + ";id", "argument_invalid"),
+            ("import-release", COMMIT + ":" + "e" * 16385, "argument_invalid"),
             ("import-release", COMMIT + ":e30", "request_invalid"),
             ("import-release", self.request(image_url=other), "request_invalid"),
             ("import-release", self.request(bundle_url="https://example.com/transfers/paper/builds/aaaaaaaaaaaa/host-control.tar.gz?X-Amz-Signature=s"), "request_invalid"),
@@ -164,6 +167,13 @@ class AgentDeployTests(unittest.TestCase):
 
     def test_imports_only_main_commits_never_downgrade(self) -> None:
         self.assertEqual(self.error(self.run_deploy("import-release", self.request())), "commit_not_on_main")
+        # A real request is about 5 KB (presigned URLs carry a session token); checking it
+        # must fit in a small fraction of the 2 GB Paper host.
+        prefix = f"https://{HOST}/transfers/paper/builds/{COMMIT[:12]}/"
+        query = "?X-Amz-Security-Token=" + "t" * 1800 + "&X-Amz-Signature=s"
+        real = self.request(image_url=prefix + "runtime-image.tar.gz" + query, bundle_url=prefix + "host-control.tar.gz" + query)
+        self.assertGreater(len(real), 4800)
+        self.assertEqual(self.error(self.run_deploy("import-release", real, memory_limit=512 << 20)), "commit_not_on_main")
         (self.tmp / "state" / "agent-last-build").write_text(OLDER + "\n")
         on_main = f"{COMMIT}..origin/main"
         self.assertEqual(self.error(self.run_deploy("import-release", self.request(), ancestors=on_main)),

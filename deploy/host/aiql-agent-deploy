@@ -19,6 +19,9 @@ fail() { printf '{"status":"rejected","error_code":"%s","live_effect":"none"}\n'
 test "$#" -eq 2 || fail usage_invalid
 action=$1
 argument=$2
+# If memory runs out during an import, the kernel kills it (and its children)
+# before Paper's trading processes; it ties only with the Dashboard read API.
+if test "$action" = import-release; then echo 1000 > /proc/self/oom_score_adj || fail oom_score_failed; fi
 case "$argument" in ''|*[!A-Za-z0-9_.:/=-]*) fail argument_invalid ;; esac
 sha256_hex() { [[ "$1" =~ ^[a-f0-9]{64}$ ]]; }
 # Every argument is checked before anything on the host is touched.
@@ -28,7 +31,9 @@ case "$action" in
     # host's build, its image ID and both archive digests.
     commit=${argument%%:*}; encoded=${argument#*:}
     [[ "$commit" =~ ^[a-f0-9]{40}$ ]] || fail commit_invalid
-    { test "$encoded" != "$argument" && [[ "$encoded" =~ ^[A-Za-z0-9_-]{1,16384}$ ]]; } || fail argument_invalid
+    # Length is checked apart from the pattern: a bounded repeat like {1,16384}
+    # made bash's regex take over 4 GB and the kernel killed processes (2026-10-30).
+    { test "$encoded" != "$argument" && test "${#encoded}" -le 16384 && [[ "$encoded" =~ ^[A-Za-z0-9_-]+$ ]]; } || fail argument_invalid
     checked=$(python3 -I -c '
 import base64, json, re, sys, urllib.parse
 value = sys.argv[1]
@@ -102,9 +107,6 @@ case "$action" in
     # Checkout only: upgrade-paired runs this commit's paper-upgrade-request.py.
     git -C "$repo" worktree add --quiet --detach "$build" "$commit" >/dev/null 2>&1 || fail checkout_failed
     # /opt and Docker's images share the root volume, which Paper's container also writes to.
-    # If memory still runs out, the kernel kills this import (and its children)
-    # before anything in Paper's container, which runs at the same score but smaller.
-    echo 1000 > /proc/self/oom_score_adj || fail oom_score_failed
     # A killed import skips its EXIT trap; drop its download before checking disk.
     rm -rf -- /opt/aiql-import.*
     free_kib=$(df -Pk /opt | awk 'NR==2 {print $4}')
@@ -117,8 +119,7 @@ case "$action" in
     test "$(sha256sum "$staging/host-control.tar.gz" | cut -d' ' -f1)" = "$bundle" || fail bundle_sha256_mismatch
     # Loading is the only heavy step left on this host. nice/ionice lower only the
     # client; dockerd still unpacks the layers at normal priority. The output goes
-    # to a file, never into this shell's memory: on 2026-10-30 capturing it grew this
-    # process to 1.5 GB and the kernel killed a Paper process first.
+    # to a file, never into this shell's memory.
     nice -n 19 ionice -c 3 docker load -q -i "$staging/runtime-image.tar.gz" > "$staging/load.out" 9>&- || fail image_load_failed
     tag="aiql-paper-runtime:${commit:0:12}"
     # An image that fails a check does not stay on the host under the expected tag.
