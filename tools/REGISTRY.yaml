@@ -21,6 +21,33 @@ tools:
       - session-evidence
       - margin
       - news
+    finmind_futures_kbars_from_tick:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanFuturesTick
+      dataset: futures-kbars-from-tick
+      artifact_dataset: FuturesKbars1mFromTick
+      products: [TX, TMF]
+      session: day
+      plan: workspace/plans/2026-10-30-finmind-tick-minute-bars.md
+      request_scope: one_futures_id_one_trading_date_all_contracts
+      bar_label: minute_end
+      expected_bars_per_complete_day: 300
+      contract_rule: near_month_smallest_six_digit_month_with_third_wednesday_not_before_trading_date
+      volume_basis: finmind_tick_volume_sum_unscaled
+      raw_ticks_retained: false
+      max_calendar_days_per_batch: 14
+      request_interval_seconds: 1
+      retry_on_throttle_or_outage: 3
+      local_storage_path: workspace/data/market/finmind/FuturesKbars1mFromTick/<TX|TMF>/
+      immutable_artifact: true
+      consumer: backtest run --minute-source finmind-tick (research hypotheses only)
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     finmind_entitlement:
       command: entitlement
       source: finmind_user_info

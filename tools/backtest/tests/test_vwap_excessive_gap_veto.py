@@ -193,7 +193,7 @@ class VwapExcessiveGapVetoTests(unittest.TestCase):
                 patch.object(BACKTEST, "validate_product_alignment", return_value=None),
                 patch.object(BACKTEST, "load_bounded_market_snapshot", return_value=([], [{"type": "market_manifest", "sha256": "market-hash"}])),
                 patch.object(BACKTEST, "front_series", return_value=series),
-                patch.object(BACKTEST, "load_shioaji_minute_market", return_value=(minutes, [{"type": "minute_manifest", "sha256": "minute-hash"}])),
+                patch.object(BACKTEST, "load_minute_market", return_value=(minutes, [{"type": "minute_manifest", "sha256": "minute-hash"}])),
                 patch.object(BACKTEST, "tag_regimes", return_value=raw_tags),
             ):
                 payload, code = BACKTEST.command_coverage(

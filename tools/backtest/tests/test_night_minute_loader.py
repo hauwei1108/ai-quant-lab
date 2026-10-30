@@ -36,7 +36,7 @@ class NightMinuteLoaderTests(unittest.TestCase):
 
     def test_real_market_writer_and_reader_agree_across_friday_midnight(self):
         with self.snapshot():
-            sessions, evidence = backtest.load_shioaji_minute_market("TMF", date(2026, 9, 18), date(2026, 9, 18), session="night", sealed_end=date(2026, 9, 19))
+            sessions, evidence = backtest.load_minute_market("TMF", date(2026, 9, 18), date(2026, 9, 18), session="night", sealed_end=date(2026, 9, 19))
         self.assertEqual(len(sessions), 1)
         self.assertEqual(sessions[0]["date"], "2026-09-18")
         self.assertEqual(len(sessions[0]["bars"]), 840)
@@ -46,7 +46,7 @@ class NightMinuteLoaderTests(unittest.TestCase):
     def test_night_cannot_read_the_morning_after_the_sealed_date(self):
         with self.snapshot():
             with self.assertRaises(backtest.CliError) as error:
-                backtest.load_shioaji_minute_market("TMF", date(2026, 9, 18), date(2026, 9, 18), session="night", sealed_end=date(2026, 9, 18))
+                backtest.load_minute_market("TMF", date(2026, 9, 18), date(2026, 9, 18), session="night", sealed_end=date(2026, 9, 18))
         self.assertEqual(error.exception.error_code, "minute_market_sealed_end_exceeded")
 
     def test_valid_hash_cannot_disguise_wrong_physical_window(self):
@@ -60,7 +60,7 @@ class NightMinuteLoaderTests(unittest.TestCase):
             index["snapshots"][0]["manifest_sha256"] = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
             index_path.write_text(json.dumps(index), encoding="utf-8")
             with self.assertRaises(backtest.CliError) as error:
-                backtest.load_shioaji_minute_market("TMF", date(2026, 9, 18), date(2026, 9, 18), session="night")
+                backtest.load_minute_market("TMF", date(2026, 9, 18), date(2026, 9, 18), session="night")
         self.assertEqual(error.exception.error_code, "minute_market_manifest_invalid")
 
 

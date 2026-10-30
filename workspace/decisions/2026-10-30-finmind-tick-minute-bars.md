@@ -1,0 +1,31 @@
+---
+decision_schema_version: 1
+decision_id: finmind-tick-minute-bars-20261030
+date: 2026-10-30
+owner: Repository Owner
+status: approved_for_research_data_only
+decision_source: On 2026-10-30 the Owner asked in the project thread 研究可用策略 "Bear 候選要的分鐘 K 棒資料從哪裡來? finmind拿不到?" and confirmed "本機沒有" (15:09–15:10 Taipei), then merged PR #210, which carried the plan workspace/plans/2026-10-30-finmind-tick-minute-bars.md (15:41 Taipei).
+authority_effect: no_change_to_paper_or_live_authority
+investment_decision: false
+risk_approval: false
+execution_authorization: false
+live_effect: none
+---
+
+# 用 FinMind 逐筆資料建 TX／TMF 日盤分鐘 K 棒（研究資料）
+
+## Owner 決定（2026-10-30）
+
+1. Market CLI 新增研究用唯讀資料集 `market data sync --source finmind --dataset futures-kbars-from-tick --product TX|TMF`：以 FinMind `TaiwanFuturesTick` 每個交易日一次請求，決定性算出近月／次月日盤分鐘棒，存 `workspace/data/market/finmind/FuturesKbars1mFromTick/<TX|TMF>/`，形狀同 Shioaji `FuturesKbars1m`，來源欄位、目錄與 Manifest 明寫 FinMind。只存分鐘棒，不存逐筆。聚合規則固定在方案 §4.2 與 `tools/market/CLI.md`。
+2. **證據地位（方案 D1 選 (a)）**：FinMind 衍生棒只算探索證據。`backtest run --minute-source finmind-tick` 只接受凍結 Research Hypothesis，Artifact 標 `minute_market_evidence_ceiling=exploratory_only`；Strategy Library 的 `--strategy` 執行與 Risk CLI 的 Paper 候選評估只認 Shioaji 來源。要用它做暫定准入的凍結重跑，需另一次 Owner 決定。
+3. 回補範圍：TX 2021-01-04 起、TMF 2024-07-29 起，到 2026-10-28；在 Paper 主機 Development container 以 `run-tool` 執行，只在日盤之外（台北 14:30 後或 08:00 前），每批最多 14 個日曆日。不碰 Paper、Live、Risk、Broker、Host Broker 或秘密檔。
+4. 驗證門檻：與 Shioaji `futures-kbars` 重疊的近 30 個日曆日逐根比對，同一分鐘標記的 OHLC 必須完全相同、Volume 對應必須是常數並寫進 Manifest `derivation.volume_basis`；不成立就停下回報，不以「大致相同」放行。比對結果寫進 `workspace/research/cycles/research-20261030-bull-bear-day-candidates/data/finmind-tick-minute-bars-validation.yaml`。
+5. **一次主機操作（方案 D2）**：新 CLI 進 Development 需 Owner 在 Paper 主機執行一次 `sudo aiql-agent-paper release-development <image>`；Agent 在研究機建映像並 `import-release` 後給出精確指令。
+
+## 明確不包含
+
+夜盤分鐘棒、其他商品、保存逐筆原始資料、SponsorPro 全市場 Parquet 路線、Go Runtime 讀分鐘棒、任何 Paper／Live 訊號、Risk CLI 接受 FinMind 衍生證據、Shioaji 分鐘棒的回補、研究批次 1 本身的回測與結論。
+
+## 狀態
+
+- 2026-10-30：決定記錄；實作 PR 開立中。比對結果與回補進度另記於本檔「狀態」。

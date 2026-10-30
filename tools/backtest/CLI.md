@@ -51,7 +51,7 @@ backtest regime-diagnostic --plan <same_frozen_plan.yaml> --coverage <passed_cov
 backtest drift-coverage --plan <frozen_research_method.yaml> --output <workspace/research/cycles/.../coverage.json>
 backtest drift-diagnostic --plan <frozen_benchmark_plan.yaml> --run <bt-id> --output <workspace/research/cycles/.../diagnostic.json>
 backtest run --strategy <id> --version <version> --data <product> --config <file>
-backtest run --hypothesis-file <frozen_research_hypothesis.yaml> --data <product> --config <file>
+backtest run --hypothesis-file <frozen_research_hypothesis.yaml> --data <product> --config <file> [--minute-source shioaji|finmind-tick]
 backtest signal --strategy <id> --version <version> --data <product> --config <file> --as-of <YYYY-MM-DD> [--allow-prospective-as-of] [--session-evidence <artifact>]
 backtest compare --runs <run_id,run_id,...>
 backtest portfolio-compare --runs <run_id,run_id,...> --plan <multi_strategy_assessment.yaml>
@@ -159,6 +159,11 @@ Broker、Automation、部署或 Live。
 - Artifact 保留 `research_hypothesis` 類型及假說、Config、資料集合、Engine 版本與 Engine 原始碼的 SHA-256 輸入指紋；不註冊或改變正式 Strategy 狀態。
 - Coverage 未達正式門檻時，只有 Engine 已支援確定性績效、凍結 Hypothesis 與 Coverage Evidence 完全綁定、資料完整且 Config 保持 final holdout 封存，才可依 `rules/research-sample-recency.md` 執行一次探索損益。Artifact 必須標記 `exploratory_performance_screen_only`，不得用於 Strategy 登錄、Validation、Qualification、Paper 或 Live。
 - 這不是 Release、Qualification 或交易例外路徑；若研究結果存活，仍須另行建立正式策略並完成目標 Runtime 的驗證。
+- `--minute-source` 預設 `shioaji`（Market CLI 的 immutable Shioaji `FuturesKbars1m`）。`finmind-tick` 改讀 Market CLI 的
+  `FuturesKbars1mFromTick`（FinMind 逐筆衍生，日盤限定），只接受 `--hypothesis-file`；Artifact 寫入
+  `minute_market_source` 與 `minute_market_evidence_ceiling=exploratory_only`，evidence 類型為
+  `finmind_tick_minute_kbars_manifest` 且 `qualification_eligible=false`。兩個來源不混用、不互補；
+  Strategy Library 的 `--strategy` 執行與 Risk CLI 的 Paper 候選評估只認 Shioaji 來源。
 
 ## 自主研究 Regime 覆蓋率預檢
 

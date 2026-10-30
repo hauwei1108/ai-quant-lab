@@ -1,6 +1,6 @@
 # 方案：用 FinMind 逐筆資料建 TX／TMF 日盤分鐘 K 棒資料集
 
-狀態：**待核准**（合併本 PR 即核准）。本檔是 plan-change 方案，只新增一個研究用的唯讀資料能力與回測的資料來源選項；不授予任何 Strategy 升級、Paper、Risk、Broker 或 Live 權限，也不改研究證據的資格規則。
+狀態：**已核准**（2026-10-30 合併 PR #210；決定記錄 `workspace/decisions/2026-10-30-finmind-tick-minute-bars.md`）。本檔是 plan-change 方案，只新增一個研究用的唯讀資料能力與回測的資料來源選項；不授予任何 Strategy 升級、Paper、Risk、Broker 或 Live 權限，也不改研究證據的資格規則。
 
 來源：2026-10-30 Owner 在工作串「研究可用策略」問「Bear 候選要的分鐘 K 棒資料從哪裡來? finmind拿不到?」並確認「本機沒有」。研究批次 1（`workspace/plans/2026-10-30-bull-bear-day-strategy-research.md` §6 D2）的 Bear 候選 S1 需要 TXFR1 分鐘棒 2021 年起、TMF 分鐘棒 2024-07 起；舊 AWS Development 的分鐘棒已隨舊 stack 刪除，Owner 本機也沒有，Shioaji 每次只能回補 30 個日曆日且可回補多久 `UNKNOWN`。
 

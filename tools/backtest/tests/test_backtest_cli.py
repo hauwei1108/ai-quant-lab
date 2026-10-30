@@ -717,7 +717,7 @@ class InstitutionalRegimeAttributionCommandTests(unittest.TestCase):
             "load_market",
             "front_series",
             "contract_series",
-            "load_shioaji_minute_market",
+            "load_minute_market",
             "load_official_us_risk_market",
             "load_institutional_derivatives_market",
             "tag_regimes",
@@ -777,7 +777,7 @@ class InstitutionalRegimeAttributionCommandTests(unittest.TestCase):
             ]
             BACKTEST.front_series = lambda _rows, _session: series
             BACKTEST.contract_series = lambda _rows, _session: []
-            BACKTEST.load_shioaji_minute_market = lambda *_args: (
+            BACKTEST.load_minute_market = lambda *_args, **_kwargs: (
                 [],
                 [{"type": "minute_manifest", "sha256": "minute-hash"}],
             )
@@ -1109,7 +1109,7 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             "validate_product_alignment": BACKTEST.validate_product_alignment,
             "load_market": BACKTEST.load_market,
             "load_bounded_market_snapshot": BACKTEST.load_bounded_market_snapshot,
-            "load_shioaji_minute_market": BACKTEST.load_shioaji_minute_market,
+            "load_minute_market": BACKTEST.load_minute_market,
             "load_taiwan_top10_turnover_concentration": BACKTEST.load_taiwan_top10_turnover_concentration,
             "load_taiwan_down_turnover_share": BACKTEST.load_taiwan_down_turnover_share,
             "load_taiwan_day_trading_breadth": getattr(
@@ -3886,7 +3886,7 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                 BACKTEST.tag_regimes = lambda *_args: self.tags
                 sealed_end_seen = None
 
-                def load_minutes(_product, _start, _end, *, sealed_end):
+                def load_minutes(_product, _start, _end, *, sealed_end, **_kwargs):
                     nonlocal sealed_end_seen
                     sealed_end_seen = sealed_end
                     return (
@@ -3894,7 +3894,7 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                         [{"type": "shioaji_futures_kbars_1m_manifest", "sha256": f"minute-{specialist}"}],
                     )
 
-                BACKTEST.load_shioaji_minute_market = load_minutes
+                BACKTEST.load_minute_market = load_minutes
                 args = self.args(f"opening-countermove-{specialist}.json")
                 args.data = "TX"
                 payload, code = BACKTEST.command_coverage(args)
@@ -4623,7 +4623,7 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                 BACKTEST.tag_regimes = lambda *_args: self.tags
                 sealed_end_seen = None
 
-                def load_minutes(_product, _start, _end, *, sealed_end):
+                def load_minutes(_product, _start, _end, *, sealed_end, **_kwargs):
                     nonlocal sealed_end_seen
                     sealed_end_seen = sealed_end
                     return (
@@ -4631,7 +4631,7 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                         [{"type": "shioaji_futures_kbars_1m_manifest", "sha256": f"vwap-{specialist}"}],
                     )
 
-                BACKTEST.load_shioaji_minute_market = load_minutes
+                BACKTEST.load_minute_market = load_minutes
                 args = self.args(f"opening-vwap-{specialist}.json")
                 args.data = "TX"
                 payload, code = BACKTEST.command_coverage(args)
@@ -6284,7 +6284,7 @@ class OpeningVwapAcceptanceBullResearchRunTests(unittest.TestCase):
         originals = {
             "RUN_ROOT": BACKTEST.RUN_ROOT,
             "load_bounded_market_snapshot": BACKTEST.load_bounded_market_snapshot,
-            "load_shioaji_minute_market": BACKTEST.load_shioaji_minute_market,
+            "load_minute_market": BACKTEST.load_minute_market,
             "front_series": BACKTEST.front_series,
             "tag_regimes": BACKTEST.tag_regimes,
         }
@@ -6477,12 +6477,12 @@ class OpeningVwapAcceptanceBullResearchRunTests(unittest.TestCase):
             ]
             sealed_end_seen = None
 
-            def load_minutes(_product, _start, _end, *, sealed_end):
+            def load_minutes(_product, _start, _end, *, sealed_end, **_kwargs):
                 nonlocal sealed_end_seen
                 sealed_end_seen = sealed_end
                 return minute_days, [{"type": "shioaji_futures_kbars_1m_manifest", "sha256": "minute-hash"}]
 
-            BACKTEST.load_shioaji_minute_market = load_minutes
+            BACKTEST.load_minute_market = load_minutes
             try:
                 payload, code = BACKTEST.command_run(Namespace(
                     strategy=None,
