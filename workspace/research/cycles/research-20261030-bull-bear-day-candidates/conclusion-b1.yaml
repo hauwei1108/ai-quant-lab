@@ -1,0 +1,82 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261030-bull-bear-day-candidates
+idea_id: B1
+completed_at: 2026-10-30T16:05:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/bull-bear-day-strategy-research-20261030.yaml
+  sha256: 598a8fa55f386be9e1e8d5321c67174c4f4708e7221935f2729134824b31e3c6
+execution_host: research-host i-00a653885562dc4aa（映像 aiql-research-runtime:78abe85e8cd9b1f0f925ae6263e96c6773cd1204，image_id sha256:63f3e7f109a6be03b3ccb70825b7325cfb5eef97e234841a5094d0d8899424fb）
+data_batch: rd-20261030-01（TMF 日線 2024-07-29～2026-10-29，manifest 0c9e4c60f03a47449e3f6873fb8bb627；資料與 Run 批次已於同日清理，S3 暫存物件已刪）
+evaluation_use: exploratory_only
+decision: weak_or_sparse_confirmed
+classification: weak_or_sparse
+candidate_results:
+  - strategy_id: tmf-prior-day-volume-confirmed-return-long-only
+    version: 0.1.0
+    strategy_sha256: ddec1b6183bdfb3b6475ae753adf3f91714fcbe8acba214fe33f28d56a2556a5
+    decision: retained_as_unqualified_lead_no_new_evidence
+    runs:
+      - name: baseline
+        run_id: bt-ab9aa98c7772ba12e459
+        config: configs/b1-volume-confirmed-long-only-baseline.yaml
+        config_sha256: a8ec158b911723ea9786cea7de465f892489d9b8a71eade84137ab02fcd1f647
+        cost_points_per_side: 6
+        artifact_sha256: ea99aa72ef9ec3df11bb6cb1568b94ab09df07bd41edba448b9e1d957362d261
+        trial_record_sha256: d66c7d54e90649a249a42509f3ae874b73aa84edab1c380538c3bf776f45f6c1
+        metrics:
+          effective_sample: 2025-08-11～2026-10-29（252 日參考期吃掉 TMF 第一年）
+          reference_ready_observations: 295
+          applicable_regime_observations: 274
+          round_trips: 2
+          long_round_trips: 2
+          short_round_trips: 0
+          total_pnl_points_after_cost: 1275
+          total_pnl_twd_per_contract: 12750
+          win_rate: 1.0
+          sharpe_zero_rate: 1.235319423665226
+          max_drawdown: 0
+          market_exposure_ratio: 0.006779661016949152
+          overnight_exposure_observations: 0
+          end_of_day_open_position_observations: 0
+          expiry_unsafe_exposure_observations: 0
+      - name: stress
+        run_id: bt-ffc440cb6a04a7e44000
+        config: configs/b1-volume-confirmed-long-only-stress.yaml
+        config_sha256: 3a33ebe4abc9407324b53bc2692196fb8132d8434a3d0b8b4c7f24a1d146100a
+        cost_points_per_side: 8
+        artifact_sha256: 36c014abc574acf424df4d6914554faad8ee7b316eb73502b807057db42f30aa
+        trial_record_sha256: 072f562aa1e53edc8bfa80bb514b1b04dfb47be407db381adaf21449264c5a5c
+        metrics:
+          round_trips: 2
+          total_pnl_points_after_cost: 1267
+          total_pnl_twd_per_contract: 12670
+          sharpe_zero_rate: 1.233883808487871
+          overnight_exposure_observations: 0
+          end_of_day_open_position_observations: 0
+    largest_winner_check:
+      method: baseline 總損益 1275 與 0811 週期（bt-06e5b16aaa1eb18c0efd）完全相同，stress 1267 等於 1275 減去 2 趟×2 邊×2 點，故兩筆交易即 0811 的 2026-01-06（+319）與 2026-06-09（+956）
+      largest_trade_pnl_points: 956
+      largest_trade_share_of_total_pnl: 0.7498
+      pnl_after_removing_largest_winner_points: 319
+      new_trades_in_2026_08_11_to_2026_10_29: 0
+    reason: 多出的 2026-08-11～2026-10-29 區間沒有新觸發；證據與 0811 週期完全相同（2 筆、最大一筆占 75%），不足以判斷統計可信度與穩定性
+review:
+  facts:
+    - 規則、參數、評估窗口與成本在看結果前凍結於 PR #211（commit ef5e4a1，合併 78abe85）；每個 Run 只跑一次，沒有參數搜尋
+    - Run 在研究機 --network none 容器執行，結果經 upload-runs → research-import 進 Paper 主機 Development 試驗紀錄（ledger run 8a1d259b27614c88b0869816b7be53ce，imported_runs 含兩個 bt id）；trial-history --run 查得到
+    - Paper 主機 status 在匯入前檢查：unknown_order_count 0；匯入 live_effect none、transaction_authority false
+    - 零隔夜、零收盤未平倉、零結算日不安全曝險
+  interpretation:
+    - 有效樣本只有 2025-08-11 起（252 日 warmup），所謂「完整 TMF 歷史」實際上與 0811 一樣短；再往前只能靠 TX 代理（已在 0811 TX 週期看過）
+    - 兩筆全贏、零回撤、Sharpe 1.2 全由兩個正報酬點造成，不是穩健性證據
+  unknowns:
+    - 真實 Paper 成交與滑價後 Edge 為 UNKNOWN
+    - 觸發頻率約每年 1～2 次，累積到可判讀樣本所需時間 UNKNOWN
+validation:
+  executed: false
+  reason: exploratory_only 且樣本 2 筆
+paper_qualification:
+  executed: false
+  reason: 不符 Paper 准入；Bull 日盤仍無候選
+next_step: 不調低門檻、不跑鄰近參數；B1 關閉。Bull 走 B2 多日路線（另案）或新 Bull 日盤假說（需新 Engine，先記 Tool Gap）。本批次剩 S1，等分鐘棒資料集
