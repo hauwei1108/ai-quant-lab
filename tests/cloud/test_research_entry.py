@@ -43,6 +43,9 @@ echo "docker $*" >> {self.calls}
 case "$1" in
   ps) if [ "${{@: -1}}" = "label=research-job=ai-quant-lab" ]; then grep job {self.running} || true; else cat {self.running}; fi ;;
   image) exit 0 ;;
+  buildx) for a in "$@"; do case "$a" in type=local,dest=*) d=${{a#type=local,dest=}};; esac; done
+          mkdir -p "$d"; echo bundle > "$d/host-control.tar.gz" ;;
+  save) echo image-bytes ;;
   run) for a in "$@"; do case "$a" in type=bind,source=*,target=/opt/aiql/workspace/backtests/runs) d=${{a#type=bind,source=}}; d=${{d%%,target=*}};; esac; done
        echo '{{"run_id":"bt-0123456789abcdef0123"}}' > "$d/bt-0123456789abcdef0123.json"; echo tool-output; exit 3 ;;
 esac
@@ -50,7 +53,7 @@ esac
         self.fake("shutdown", f'#!/bin/bash\necho "shutdown $*" >> {self.calls}\n')
         self.fake("curl", f"""#!/bin/bash
 echo "curl $*" >> {self.calls}
-while [ $# -gt 0 ]; do case "$1" in -o) cp {self.fixture} "$2"; shift 2;; -T) cp "$2" {self.work}/uploaded.tar.gz; shift 2;; *) shift;; esac; done
+while [ $# -gt 0 ]; do case "$1" in -o) cp {self.fixture} "$2"; shift 2;; -T) cp "$2" {self.work}/uploaded.tar.gz; cp "$2" "{self.work}/put-${{2##*/}}"; shift 2;; *) shift;; esac; done
 """)
         self.fake("chown", "#!/bin/bash\nexit 0\n")
         self.fake("install", '#!/bin/bash\nargs=(); while [ $# -gt 0 ]; do case "$1" in -o|-g) shift 2;; *) args+=("$1"); shift;; esac; done\nexec /usr/bin/install "${args[@]}"\n')
@@ -62,7 +65,8 @@ while [ $# -gt 0 ]; do case "$1" in -o) cp {self.fixture} "$2"; shift 2;; -T) cp
 
     def run_entry(self, *args: str) -> tuple[int, dict, str]:
         environment = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "AIQL_RESEARCH_BASE": str(self.base),
-                       "AIQL_RESEARCH_SHUTDOWN": str(self.bin / "shutdown")}
+                       "AIQL_RESEARCH_SHUTDOWN": str(self.bin / "shutdown"),
+                       "AIQL_RESEARCH_BINFMT": str(self.work / "qemu-aarch64")}
         result = subprocess.run(["bash", str(ENTRY), *args], capture_output=True, text=True, env=environment, timeout=60)
         lines = result.stdout.strip().splitlines()
         return result.returncode, json.loads(lines[-1]) if lines else {}, result.stderr
@@ -153,6 +157,55 @@ while [ $# -gt 0 ]; do case "$1" in -o) cp {self.fixture} "$2"; shift 2;; -T) cp
         self.assertEqual(result["sha256"], hashlib.sha256(uploaded.read_bytes()).hexdigest())
         with tarfile.open(uploaded) as archive:
             self.assertEqual(archive.getnames(), ["runs/bt-0123456789abcdef0123.json"])
+
+    def paper_build(self, commit: str, **change: str) -> str:
+        prefix = f"https://{HOST}/transfers/paper/builds/{commit[:12]}/"
+        value = {"schema_version": 1, "image_url": prefix + "runtime-image.tar.gz?X-Amz-Signature=s",
+                 "bundle_url": prefix + "host-control.tar.gz?X-Amz-Signature=s", **change}
+        return f"{commit}:{encode(value)}"
+
+    def test_build_paper_builds_arm64_on_main_and_uploads_both_archives(self) -> None:
+        commit = "a" * 40
+        other = f"https://{HOST}/transfers/paper/builds/{'b' * 12}/runtime-image.tar.gz?X-Amz-Signature=s"
+        for argument in (self.paper_build("a" * 39), self.paper_build(commit, image_url=other), "a" * 40,
+                         self.paper_build(commit, bundle_url=url("runs", "b1")), self.paper_build(commit, extra="x")):
+            code, result, _ = self.run_entry("build-paper", argument)
+            self.assertEqual((code, result.get("error_code")), (1, "argument_invalid"), argument)
+        self.assertEqual(self.calls_text(), "")
+        # Emulation lost at the last stop is registered again from the pinned image only.
+        code, result, _ = self.run_entry("build-paper", self.paper_build(commit))
+        self.assertEqual(result.get("error_code"), "arm64_emulation_missing")
+        self.assertIn("docker run --rm --privileged tonistiigi/binfmt:qemu-v10.2.3@sha256:", self.calls_text())
+        self.assertIn("--install arm64", self.calls_text())
+        self.assertNotIn("git", self.calls_text())
+        (self.work / "qemu-aarch64").write_text("enabled\n")
+        # runuser runs the command as given; git's worktree add makes a checkout whose build script prints the image.
+        self.fake("runuser", '#!/bin/bash\nwhile [ "$1" != -- ]; do shift; done; shift; exec "$@"\n')
+        self.fake("git", f"""#!/bin/bash
+echo "git $*" >> {self.calls}
+case "$3" in
+  merge-base) [ "$AIQL_ON_MAIN" = yes ] ;;
+  worktree) if [ "$4" = add ]; then mkdir -p "$7/scripts"; printf '%s\\n' 'echo "{{\\"image_id\\":\\"sha256:{"c" * 64}\\",\\"source_sha\\":\\"{commit}\\",\\"source_dirty\\":false,\\"platform\\":\\"$2\\"}}"' > "$7/scripts/build-runtime-image.sh"; fi ;;
+esac
+""")
+        os.environ["AIQL_ON_MAIN"] = "no"
+        self.addCleanup(os.environ.pop, "AIQL_ON_MAIN", None)
+        code, result, _ = self.run_entry("build-paper", self.paper_build(commit))
+        self.assertEqual(result.get("error_code"), "commit_not_on_main")
+        os.environ["AIQL_ON_MAIN"] = "yes"
+        code, result, stderr = self.run_entry("build-paper", self.paper_build(commit))
+        self.assertEqual((code, result.get("status")), (0, "built"), stderr)
+        self.assertEqual((result["source_sha"], result["image_id"], result["platform"]), (commit, "sha256:" + "c" * 64, "linux/arm64"))
+        self.assertEqual(result["bundle_sha256"], hashlib.sha256(b"bundle\n").hexdigest())
+        self.assertEqual(result["image_sha256"], hashlib.sha256((self.work / "put-runtime-image.tar.gz").read_bytes()).hexdigest())
+        calls = self.calls_text()
+        self.assertIn(f"worktree add --quiet --detach {self.base}/paper-builds/{commit[:12]} {commit}", calls)
+        self.assertIn("docker buildx build --platform linux/arm64 --target host-control", calls)
+        self.assertIn(f"docker save aiql-paper-runtime:{commit[:12]}", calls)
+        self.assertIn(f"docker image rm aiql-paper-runtime:{commit[:12]}", calls)
+        self.assertLess(calls.index("shutdown -c"), calls.index("docker buildx"))
+        self.assertIn("shutdown -h +60", calls.split("curl", 1)[1])
+        self.assertFalse((self.base / f"paper-builds/{commit[:12]}.out/runtime-image.tar.gz").exists())
 
     def test_document_runs_only_the_entry_with_an_allowlisted_action(self) -> None:
         template = (ROOT / "deploy/aws-research/template.yaml").read_text(encoding="utf-8")

@@ -1,8 +1,10 @@
 #!/bin/bash
-# Fixed build and install steps the agent may run through the SSM allowlist
-# document (workspace/decisions/2026-10-29-agent-host-deploy.md). It builds only
-# commits already on origin/main, installs only bundles it built itself, and
-# never reads or prints secrets. Paper changes stay with install-control and Go,
+# Fixed import and install steps the agent may run through the SSM allowlist
+# document (workspace/decisions/2026-10-29-agent-host-deploy.md,
+# 2026-10-30-build-on-research-host.md). The research host builds; this script
+# imports only builds of commits already on origin/main whose digests and image
+# ID match, installs only bundles it imported itself, and never reads or prints
+# secrets. Paper changes stay with install-control and Go,
 # which re-verify everything; this script grants no Paper, Risk or Live authority.
 set -euo pipefail
 umask 022
@@ -10,7 +12,8 @@ export PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:
 export HOME=/root GOTOOLCHAIN=local
 repo=/opt/ai-quant-lab
 requests=/var/lib/aiql-host/agent-requests
-# The newest commit this script built; later builds may only move forward.
+bucket_host=ai-quant-lab-artifactbucket-rmywyeyqr838.s3.ap-east-2.amazonaws.com
+# The newest commit this script imported; later imports may only move forward.
 last_build=/var/lib/aiql-host/agent-last-build
 fail() { printf '{"status":"rejected","error_code":"%s","live_effect":"none"}\n' "$1" >&2; exit 2; }
 test "$#" -eq 2 || fail usage_invalid
@@ -20,7 +23,31 @@ case "$argument" in ''|*[!A-Za-z0-9_.:/=-]*) fail argument_invalid ;; esac
 sha256_hex() { [[ "$1" =~ ^[a-f0-9]{64}$ ]]; }
 # Every argument is checked before anything on the host is touched.
 case "$action" in
-  build-release) [[ "$argument" =~ ^[a-f0-9]{40}$ ]] || fail commit_invalid ;;
+  import-release)
+    # <commit>:<base64url request> with the two presigned GET URLs of the research
+    # host's build, its image ID and both archive digests.
+    commit=${argument%%:*}; encoded=${argument#*:}
+    [[ "$commit" =~ ^[a-f0-9]{40}$ ]] || fail commit_invalid
+    { test "$encoded" != "$argument" && [[ "$encoded" =~ ^[A-Za-z0-9_-]{1,16384}$ ]]; } || fail argument_invalid
+    checked=$(python3 -I -c '
+import base64, json, re, sys, urllib.parse
+value = sys.argv[1]
+request = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
+keys = {"schema_version", "image_url", "bundle_url", "image_id", "image_sha256", "bundle_sha256"}
+assert set(request) == keys and request["schema_version"] == 1
+assert re.fullmatch(r"sha256:[a-f0-9]{64}", request["image_id"])
+for key in ("image_sha256", "bundle_sha256"):
+    assert re.fullmatch(r"[a-f0-9]{64}", request[key])
+for key, name in (("image_url", "runtime-image.tar.gz"), ("bundle_url", "host-control.tar.gz")):
+    url = urllib.parse.urlsplit(request[key])
+    assert url.scheme == "https" and url.netloc == sys.argv[2] and not url.fragment
+    assert url.path == "/transfers/paper/builds/" + sys.argv[3][:12] + "/" + name
+    assert urllib.parse.parse_qs(url.query).get("X-Amz-Signature")
+for key in ("image_url", "bundle_url", "image_id", "image_sha256", "bundle_sha256"):
+    print(request[key])
+' "$encoded" "$bucket_host" "$commit" 2>/dev/null) || fail request_invalid
+    { read -r image_url; read -r bundle_url; read -r image_id; read -r image_sha; read -r bundle; } <<< "$checked"
+    ;;
   install-control) sha256_hex "$argument" || fail bundle_sha256_invalid ;;
   upgrade-paired)
     # <before release>/<before context sha256>/<before program sha256>/<before image>/<target release>/<target image>/<bundle sha256>
@@ -44,7 +71,7 @@ install -d -m 0755 /run/lock
 exec 9>/run/lock/aiql-agent-deploy.lock
 flock -n 9 || fail deploy_busy
 
-# The bundle directory build-release wrote for one bundle SHA-256, verified
+# The bundle directory import-release wrote for one bundle SHA-256, verified
 # again here so a changed or replaced archive is never installed.
 bundle_dir() {
   sha256_hex "$1" || fail bundle_sha256_invalid
@@ -56,54 +83,61 @@ bundle_dir() {
 }
 
 case "$action" in
-  build-release)
-    # Builds use most of the host's memory and run 20-40 minutes, so on weekdays
-    # they must also finish clear of pre-open (07:45 review, 08:15 decision) and
-    # of the 14:05 failure-safety deadline: start only 14:30-05:59 Taipei.
-    weekday=$(TZ=Asia/Taipei date +%u)
-    minute=$(( 10#$(TZ=Asia/Taipei date +%H) * 60 + 10#$(TZ=Asia/Taipei date +%M) ))
-    if test "$weekday" -le 5 && test "$minute" -ge 360 && test "$minute" -lt 870; then fail build_window_closed; fi
+  import-release)
     git -C "$repo" fetch --quiet origin main >/dev/null 2>&1 || fail fetch_failed
-    git -C "$repo" cat-file -e "$argument^{commit}" 2>/dev/null || fail commit_unknown
-    git -C "$repo" merge-base --is-ancestor "$argument" origin/main || fail commit_not_on_main
-    # No downgrades: the commit must contain the last commit built here.
+    git -C "$repo" cat-file -e "$commit^{commit}" 2>/dev/null || fail commit_unknown
+    git -C "$repo" merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main
+    # No downgrades: the commit must contain the last commit imported here.
     if test -f "$last_build"; then
       previous=$(cat "$last_build")
       [[ "$previous" =~ ^[a-f0-9]{40}$ ]] || fail last_build_invalid
-      git -C "$repo" merge-base --is-ancestor "$previous" "$argument" || fail commit_older_than_last_build
+      git -C "$repo" merge-base --is-ancestor "$previous" "$commit" || fail commit_older_than_last_build
     fi
-    build="/opt/aiql-paper-build-${argument:0:12}"
+    build="/opt/aiql-paper-build-${commit:0:12}"
     if test -f "$build/agent-build.json"; then cat "$build/agent-build.json"; exit 0; fi
     if test -e "$build"; then
       git -C "$repo" worktree remove --force "$build" 2>/dev/null || rm -rf -- "$build"
       git -C "$repo" worktree prune
     fi
-    git -C "$repo" worktree add --quiet --detach "$build" "$argument" >/dev/null 2>&1
-    # Build output stays in a root-only log on the host; only the result JSON
-    # returns through Run Command.
-    log="/var/log/aiql-agent-build-${argument:0:12}.log"
-    install -m 0600 /dev/null "$log"
-    image=$(cd "$build" && bash scripts/build-runtime-image.sh 2>>"$log" 9>&- | tail -n 1) || fail image_build_failed
-    (cd "$build" && python3 -B scripts/build-host-control.py --output "$build/host-control.tar.gz" >>"$log" 2>&1 9>&-) || fail bundle_build_failed
-    bundle=$(sha256sum "$build/host-control.tar.gz" | cut -d' ' -f1)
+    # Checkout only: upgrade-paired runs this commit's paper-upgrade-request.py.
+    git -C "$repo" worktree add --quiet --detach "$build" "$commit" >/dev/null 2>&1 || fail checkout_failed
+    # /opt and Docker's images share the root volume, which Paper's container also writes to.
+    free_kib=$(df -Pk /opt | awk 'NR==2 {print $4}')
+    test "$free_kib" -ge 10485760 || fail disk_space_low
+    staging=$(mktemp -d /opt/aiql-import.XXXXXX)
+    trap 'rm -rf -- "$staging"' EXIT
+    curl -fsS --max-time 1800 --limit-rate 20M --max-filesize 3221225472 -o "$staging/runtime-image.tar.gz" "$image_url" 9>&- || fail download_failed
+    test "$(sha256sum "$staging/runtime-image.tar.gz" | cut -d' ' -f1)" = "$image_sha" || fail image_sha256_mismatch
+    curl -fsS --max-time 600 --limit-rate 20M --max-filesize 67108864 -o "$staging/host-control.tar.gz" "$bundle_url" 9>&- || fail download_failed
+    test "$(sha256sum "$staging/host-control.tar.gz" | cut -d' ' -f1)" = "$bundle" || fail bundle_sha256_mismatch
+    # Loading is the only heavy step left on this host. nice/ionice lower only the
+    # client; dockerd still unpacks the layers at normal priority.
+    loaded=$(nice -n 19 ionice -c 3 docker load -i "$staging/runtime-image.tar.gz" 9>&-) || fail image_load_failed
+    tag="aiql-paper-runtime:${commit:0:12}"
+    # An image that fails a check does not stay on the host under the expected tag.
+    reject_image() { docker image rm "$tag" >/dev/null 2>&1 || true; fail "$1"; }
+    grep -qx "Loaded image: $tag" <<< "$loaded" || reject_image image_tag_mismatch
+    test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$image_id" || reject_image image_id_mismatch
+    test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")" = "linux/arm64" || reject_image image_platform_mismatch
     target="/opt/aiql-host-control-${bundle:0:8}"
     if ! test -f "$target/host-control.tar.gz"; then
-      staging=$(mktemp -d "$target.XXXXXX")
-      # Copy once, verify the copy, and unpack only the verified copy.
-      cp "$build/host-control.tar.gz" "$staging/host-control.tar.gz"
-      test "$(sha256sum "$staging/host-control.tar.gz" | cut -d' ' -f1)" = "$bundle" || fail bundle_sha256_mismatch
-      tar -xzf "$staging/host-control.tar.gz" -C "$staging"
+      unpacked=$(mktemp -d "$target.XXXXXX")
+      cp "$staging/host-control.tar.gz" "$unpacked/host-control.tar.gz"
+      test "$(sha256sum "$unpacked/host-control.tar.gz" | cut -d' ' -f1)" = "$bundle" || fail bundle_sha256_mismatch
+      tar -xzf "$unpacked/host-control.tar.gz" -C "$unpacked" --no-same-owner
+      python3 -I -c 'import json,sys; assert json.load(open(sys.argv[1]))["target"] == "linux/arm64"' \
+        "$unpacked/host-control-build.json" 2>/dev/null || { rm -rf -- "$unpacked"; fail bundle_platform_mismatch; }
       # Only the bundle SHA-256 changes; the installed file's other lines stay.
-      sed "s/^CONTROL_BUNDLE_SHA256=.*/CONTROL_BUNDLE_SHA256='$bundle'/" /etc/aiql/host-control.conf > "$staging/host-control.conf"
-      chmod 0600 "$staging/host-control.conf"
+      sed "s/^CONTROL_BUNDLE_SHA256=.*/CONTROL_BUNDLE_SHA256='$bundle'/" /etc/aiql/host-control.conf > "$unpacked/host-control.conf"
+      chmod 0600 "$unpacked/host-control.conf"
       rm -rf -- "$target"
-      mv "$staging" "$target"
+      mv "$unpacked" "$target"
     fi
     bundle_dir "$bundle" >/dev/null
-    python3 -B -c 'import json,sys; i=json.loads(sys.argv[1]); assert i["source_sha"]==sys.argv[2] and i["source_dirty"] is False, "source_sha"; print(json.dumps({"status":"built","source_sha":i["source_sha"],"image_id":i["image_id"],"platform":i["platform"],"bundle_sha256":sys.argv[3],"bundle_dir":sys.argv[4],"build_dir":sys.argv[5],"paper_changed":False,"live_effect":"none"},separators=(",",":")))' \
-      "$image" "$argument" "$bundle" "$target" "$build" > "$build/agent-build.json.tmp"
+    python3 -B -c 'import json,sys; print(json.dumps({"status":"imported","source_sha":sys.argv[1],"image_id":sys.argv[2],"image_tag":sys.argv[3],"platform":"linux/arm64","built_on":"research-host","bundle_sha256":sys.argv[4],"bundle_dir":sys.argv[5],"build_dir":sys.argv[6],"paper_changed":False,"live_effect":"none"},separators=(",",":")))' \
+      "$commit" "$image_id" "$tag" "$bundle" "$target" "$build" > "$build/agent-build.json.tmp"
     mv "$build/agent-build.json.tmp" "$build/agent-build.json"
-    printf '%s\n' "$argument" > "$last_build.tmp"
+    printf '%s\n' "$commit" > "$last_build.tmp"
     mv "$last_build.tmp" "$last_build"
     cat "$build/agent-build.json"
     ;;

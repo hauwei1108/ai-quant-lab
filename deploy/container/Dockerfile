@@ -35,6 +35,18 @@ RUN for package in agentpaper agentpaperexecution paperday paperrisk; do \
     done
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go test -c -o /out/qa-portfolio.test ./cmd/quant-cloud-runtime
 
+# The Host control bundle for TARGETARCH, compiled natively and cross-built like
+# scripts/build-host-control.py does on the Paper host. Only `--target
+# host-control --output type=local` uses it; the runtime image does not.
+FROM go-deps AS host-control-build
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
+COPY . .
+RUN python3 -B scripts/build-host-control.py --arch "$TARGETARCH" --output /out/host-control.tar.gz
+
+FROM scratch AS host-control
+COPY --from=host-control-build /out/host-control.tar.gz /host-control.tar.gz
+
 FROM go-deps AS dashboard-go-build
 ARG TARGETOS
 ARG TARGETARCH
@@ -78,8 +90,9 @@ RUN microdnf -y --setopt=install_weak_deps=0 install \
       /root/rpmbuild/BUILD /root/rpmbuild/BUILDROOT /root/rpmbuild/RPMS /root/rpmbuild/SRPMS
 COPY deploy/container/zlib/zlib.spec /root/rpmbuild/SPECS/zlib.spec
 COPY deploy/container/zlib/zlib-1.3.2-cve-2026-85091.patch /root/rpmbuild/SOURCES/zlib-1.3.2-cve-2026-85091.patch
+# zlib.net/fossils returned other bytes on 2026-10-30; the upstream GitHub release matches the pinned SHA-256.
 RUN curl --fail --silent --show-error --location \
-      "https://zlib.net/fossils/zlib-${ZLIB_VERSION}.tar.gz" \
+      "https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.gz" \
       --output "/root/rpmbuild/SOURCES/zlib-${ZLIB_VERSION}.tar.gz" && \
     printf '%s  %s\n' "$ZLIB_SHA256" "/root/rpmbuild/SOURCES/zlib-${ZLIB_VERSION}.tar.gz" | sha256sum --check && \
     rpmbuild -bb /root/rpmbuild/SPECS/zlib.spec && \
