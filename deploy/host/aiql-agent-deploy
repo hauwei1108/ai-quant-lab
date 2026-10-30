@@ -1,7 +1,8 @@
 #!/bin/bash
 # Fixed import and install steps the agent may run through the SSM allowlist
 # document (workspace/decisions/2026-10-29-agent-host-deploy.md,
-# 2026-10-30-build-on-research-host.md). The research host builds; this script
+# 2026-10-30-build-on-research-host.md, 2026-10-30-agent-dashboard-deploy.md).
+# The research host builds; this script
 # imports only builds of commits already on origin/main whose digests, config and
 # layers match, installs only bundles it imported itself, and never reads or prints
 # secrets. Paper changes stay with install-control and Go,
@@ -15,13 +16,14 @@ requests=/var/lib/aiql-host/agent-requests
 bucket_host=ai-quant-lab-artifactbucket-rmywyeyqr838.s3.ap-east-2.amazonaws.com
 # The newest commit this script imported; later imports may only move forward.
 last_build=/var/lib/aiql-host/agent-last-build
+last_dashboard=/var/lib/aiql-host/agent-last-dashboard
 fail() { printf '{"status":"rejected","error_code":"%s","live_effect":"none"}\n' "$1" >&2; exit 2; }
 test "$#" -eq 2 || fail usage_invalid
 action=$1
 argument=$2
 # If memory runs out during an import, the kernel kills it (and its children)
 # before Paper's trading processes; it ties only with the Dashboard read API.
-if test "$action" = import-release; then echo 1000 > /proc/self/oom_score_adj || fail oom_score_failed; fi
+if test "$action" = import-release || test "$action" = import-dashboard; then echo 1000 > /proc/self/oom_score_adj || fail oom_score_failed; fi
 case "$argument" in ''|*[!A-Za-z0-9_.:/=-]*) fail argument_invalid ;; esac
 sha256_hex() { [[ "$1" =~ ^[a-f0-9]{64}$ ]]; }
 # Every argument is checked before anything on the host is touched.
@@ -52,6 +54,28 @@ for key in ("image_url", "bundle_url", "image_id", "image_sha256", "bundle_sha25
     print(request[key])
 ' "$encoded" "$bucket_host" "$commit" 2>/dev/null) || fail request_invalid
     { read -r image_url; read -r bundle_url; read -r image_id; read -r image_sha; read -r bundle; } <<< "$checked"
+    ;;
+  import-dashboard)
+    # <commit>:<base64url request> with the presigned GET URL of the research host's
+    # Dashboard build, its image ID and the archive digest.
+    commit=${argument%%:*}; encoded=${argument#*:}
+    [[ "$commit" =~ ^[a-f0-9]{40}$ ]] || fail commit_invalid
+    { test "$encoded" != "$argument" && test "${#encoded}" -le 16384 && [[ "$encoded" =~ ^[A-Za-z0-9_-]+$ ]]; } || fail argument_invalid
+    checked=$(python3 -I -c '
+import base64, json, re, sys, urllib.parse
+value = sys.argv[1]
+request = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
+assert set(request) == {"schema_version", "image_url", "image_id", "image_sha256"} and request["schema_version"] == 1
+assert re.fullmatch(r"sha256:[a-f0-9]{64}", request["image_id"])
+assert re.fullmatch(r"[a-f0-9]{64}", request["image_sha256"])
+url = urllib.parse.urlsplit(request["image_url"])
+assert url.scheme == "https" and url.netloc == sys.argv[2] and not url.fragment
+assert url.path == "/transfers/paper/builds/" + sys.argv[3][:12] + "/dashboard-image.tar.gz"
+assert urllib.parse.parse_qs(url.query).get("X-Amz-Signature")
+for key in ("image_url", "image_id", "image_sha256"):
+    print(request[key])
+' "$encoded" "$bucket_host" "$commit" 2>/dev/null) || fail request_invalid
+    { read -r image_url; read -r image_id; read -r image_sha; } <<< "$checked"
     ;;
   install-control) sha256_hex "$argument" || fail bundle_sha256_invalid ;;
   upgrade-paired)
@@ -87,6 +111,61 @@ bundle_dir() {
   printf '%s\n' "$dir"
 }
 
+# check_archive <archive> <image ID> <tag> prints the manifest digest, the layer
+# diff IDs and the platform of the one arm64 image in a research host archive.
+# The research host reports the config digest as the image ID; this host's
+# containerd image store names an image by the manifest its OCI index points to.
+# So the archive must hold exactly one manifest for this tag whose config is the
+# requested one, and the loaded image must have that manifest's digest. Reading
+# it unzips the archive.
+check_archive() {
+  nice -n 19 ionice -c 3 python3 -I -c '
+import hashlib, json, sys, tarfile
+small = {}
+with tarfile.open(sys.argv[1], "r|gz") as archive:
+    for member in archive:
+        if member.isfile() and member.size <= 1048576:
+            small[member.name] = archive.extractfile(member).read()
+image_id, tag = sys.argv[2], sys.argv[3]
+def blob(digest):
+    assert digest.startswith("sha256:") and len(digest) == 71
+    content = small["blobs/sha256/" + digest[7:]]
+    assert "sha256:" + hashlib.sha256(content).hexdigest() == digest
+    return content
+assert json.loads(small["oci-layout"])["imageLayoutVersion"] == "1.0.0"
+index = json.loads(small["index.json"])["manifests"]
+assert len(index) == 1 and index[0]["annotations"]["io.containerd.image.name"] == "docker.io/library/" + tag
+assert index[0]["mediaType"] in ("application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json")
+manifest = json.loads(blob(index[0]["digest"]))
+assert manifest["config"]["digest"] == image_id
+legacy = json.loads(small["manifest.json"])
+assert len(legacy) == 1 and legacy[0]["RepoTags"] == [tag] and legacy[0]["Config"] == "blobs/sha256/" + image_id[7:]
+config = json.loads(blob(image_id))
+assert config["os"] + "/" + config["architecture"] == "linux/arm64"
+assert len(config["rootfs"]["diff_ids"]) == len(manifest["layers"])
+print(index[0]["digest"], json.dumps(config["rootfs"]["diff_ids"], separators=(",", ":")), "linux/arm64")
+' "$1" "$2" "$3" 2>/dev/null 9>&-
+}
+
+# load_image <archive> <tag> <check_archive output> loads the archive and prints
+# the local image ID once tag, layers, platform and ID match; an image that fails
+# a check does not stay on the host under the expected tag.
+load_image() {
+  local expected_id expected_layers expected_platform local_id local_layers local_platform
+  # nice/ionice lower only the client; dockerd still unpacks the layers at normal
+  # priority. The output goes to a file, never into this shell's memory.
+  nice -n 19 ionice -c 3 docker load -q -i "$1" > "$1.load" 9>&- || fail image_load_failed
+  reject_image() { docker image rm "$2" >/dev/null 2>&1 || true; fail "$1"; }
+  grep -qx "Loaded image: $2" "$1.load" || reject_image image_tag_mismatch "$2"
+  read -r expected_id expected_layers expected_platform <<< "$3"
+  read -r local_id local_layers local_platform <<< "$(docker image inspect --format '{{.Id}} {{json .RootFS.Layers}} {{.Os}}/{{.Architecture}}' "$2")"
+  test "$local_layers" = "$expected_layers" || reject_image image_layers_mismatch "$2"
+  test "$local_platform" = "$expected_platform" || reject_image image_platform_mismatch "$2"
+  # Releases name images by this ID.
+  test "$local_id" = "$expected_id" || reject_image image_id_mismatch "$2"
+  printf '%s\n' "$local_id"
+}
+
 case "$action" in
   import-release)
     git -C "$repo" fetch --quiet origin main >/dev/null 2>&1 || fail fetch_failed
@@ -115,51 +194,11 @@ case "$action" in
     trap 'rm -rf -- "$staging"' EXIT
     curl -fsS --max-time 1800 --limit-rate 20M --max-filesize 3221225472 -o "$staging/runtime-image.tar.gz" "$image_url" 9>&- || fail download_failed
     test "$(sha256sum "$staging/runtime-image.tar.gz" | cut -d' ' -f1)" = "$image_sha" || fail image_sha256_mismatch
-    # The research host reports the config digest as the image ID; this host's containerd
-    # image store names an image by the manifest its OCI index points to. So the archive
-    # must hold exactly one manifest for this tag whose config is the requested one, and
-    # the loaded image must have that manifest's digest. Reading it unzips the archive.
-    checked_image=$(nice -n 19 ionice -c 3 python3 -I -c '
-import hashlib, json, sys, tarfile
-small = {}
-with tarfile.open(sys.argv[1], "r|gz") as archive:
-    for member in archive:
-        if member.isfile() and member.size <= 1048576:
-            small[member.name] = archive.extractfile(member).read()
-image_id, tag = sys.argv[2], sys.argv[3]
-def blob(digest):
-    assert digest.startswith("sha256:") and len(digest) == 71
-    content = small["blobs/sha256/" + digest[7:]]
-    assert "sha256:" + hashlib.sha256(content).hexdigest() == digest
-    return content
-assert json.loads(small["oci-layout"])["imageLayoutVersion"] == "1.0.0"
-index = json.loads(small["index.json"])["manifests"]
-assert len(index) == 1 and index[0]["annotations"]["io.containerd.image.name"] == "docker.io/library/" + tag
-assert index[0]["mediaType"] in ("application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json")
-manifest = json.loads(blob(index[0]["digest"]))
-assert manifest["config"]["digest"] == image_id
-legacy = json.loads(small["manifest.json"])
-assert len(legacy) == 1 and legacy[0]["RepoTags"] == [tag] and legacy[0]["Config"] == "blobs/sha256/" + image_id[7:]
-config = json.loads(blob(image_id))
-assert config["os"] + "/" + config["architecture"] == "linux/arm64"
-assert len(config["rootfs"]["diff_ids"]) == len(manifest["layers"])
-print(index[0]["digest"], json.dumps(config["rootfs"]["diff_ids"], separators=(",", ":")), "linux/arm64")
-' "$staging/runtime-image.tar.gz" "$image_id" "aiql-paper-runtime:${commit:0:12}" 2>/dev/null 9>&-) || fail image_archive_mismatch
+    checked_image=$(check_archive "$staging/runtime-image.tar.gz" "$image_id" "aiql-paper-runtime:${commit:0:12}") || fail image_archive_mismatch
     curl -fsS --max-time 600 --limit-rate 20M --max-filesize 67108864 -o "$staging/host-control.tar.gz" "$bundle_url" 9>&- || fail download_failed
     test "$(sha256sum "$staging/host-control.tar.gz" | cut -d' ' -f1)" = "$bundle" || fail bundle_sha256_mismatch
-    # nice/ionice lower only the client; dockerd still unpacks the layers at normal
-    # priority. The output goes to a file, never into this shell's memory.
-    nice -n 19 ionice -c 3 docker load -q -i "$staging/runtime-image.tar.gz" > "$staging/load.out" 9>&- || fail image_load_failed
     tag="aiql-paper-runtime:${commit:0:12}"
-    # An image that fails a check does not stay on the host under the expected tag.
-    reject_image() { docker image rm "$tag" >/dev/null 2>&1 || true; fail "$1"; }
-    grep -qx "Loaded image: $tag" "$staging/load.out" || reject_image image_tag_mismatch
-    read -r expected_id expected_layers expected_platform <<< "$checked_image"
-    read -r local_id local_layers local_platform <<< "$(docker image inspect --format '{{.Id}} {{json .RootFS.Layers}} {{.Os}}/{{.Architecture}}' "$tag")"
-    test "$local_layers" = "$expected_layers" || reject_image image_layers_mismatch
-    test "$local_platform" = "$expected_platform" || reject_image image_platform_mismatch
-    # Releases name images by this ID.
-    test "$local_id" = "$expected_id" || reject_image image_id_mismatch
+    local_id=$(load_image "$staging/runtime-image.tar.gz" "$tag" "$checked_image")
     target="/opt/aiql-host-control-${bundle:0:8}"
     if ! test -f "$target/host-control.tar.gz"; then
       unpacked=$(mktemp -d "$target.XXXXXX")
@@ -181,6 +220,36 @@ print(index[0]["digest"], json.dumps(config["rootfs"]["diff_ids"], separators=("
     printf '%s\n' "$commit" > "$last_build.tmp"
     mv "$last_build.tmp" "$last_build"
     cat "$build/agent-build.json"
+    ;;
+  import-dashboard)
+    git -C "$repo" fetch --quiet origin main >/dev/null 2>&1 || fail fetch_failed
+    git -C "$repo" cat-file -e "$commit^{commit}" 2>/dev/null || fail commit_unknown
+    git -C "$repo" merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main
+    # No downgrades: the commit must contain the last Dashboard commit installed here.
+    if test -f "$last_dashboard"; then
+      previous=$(cat "$last_dashboard")
+      [[ "$previous" =~ ^[a-f0-9]{40}$ ]] || fail last_dashboard_invalid
+      git -C "$repo" merge-base --is-ancestor "$previous" "$commit" || fail commit_older_than_last_dashboard
+    fi
+    rm -rf -- /opt/aiql-import.*
+    free_kib=$(df -Pk /opt | awk 'NR==2 {print $4}')
+    test "$free_kib" -ge 2097152 || fail disk_space_low
+    staging=$(mktemp -d /opt/aiql-import.XXXXXX)
+    trap 'rm -rf -- "$staging"' EXIT
+    curl -fsS --max-time 900 --limit-rate 20M --max-filesize 536870912 -o "$staging/dashboard-image.tar.gz" "$image_url" 9>&- || fail download_failed
+    test "$(sha256sum "$staging/dashboard-image.tar.gz" | cut -d' ' -f1)" = "$image_sha" || fail image_sha256_mismatch
+    tag="aiql-dashboard:${commit:0:12}"
+    checked_image=$(check_archive "$staging/dashboard-image.tar.gz" "$image_id" "$tag") || fail image_archive_mismatch
+    local_id=$(load_image "$staging/dashboard-image.tar.gz" "$tag" "$checked_image")
+    # release-dashboard checks the component label, keeps Paper's protected state
+    # unchanged and restores the previous Dashboard on failure.
+    aiql-agent-paper release-dashboard "$local_id" 9>&- || exit $?
+    # Older imported Dashboard tags go; one still used by a container stays, since rm has no -f.
+    docker image ls --format '{{.Repository}}:{{.Tag}}' aiql-dashboard | grep -vx "$tag" | while read -r old; do
+      docker image rm "$old" >/dev/null 2>&1 || true
+    done
+    printf '%s\n' "$commit" > "$last_dashboard.tmp"
+    mv "$last_dashboard.tmp" "$last_dashboard"
     ;;
   install-control)
     dir=$(bundle_dir "$argument")

@@ -250,7 +250,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertEqual(allowed, ["status", "recovery-status", "timeline", "verify-runtime", "run-tool",
                                    "dashboard-read", "research-export", "research-import", "deactivate", "safe-close", "heal", "acknowledge-alerts", "prepare-daily",
                                    "migrate-daily", "release",
-                                   "import-release", "install-control", "upgrade-paired", "upgrade-paired-recover",
+                                   "import-release", "import-dashboard", "install-control", "upgrade-paired", "upgrade-paired-recover",
                                    "release-development", "logs", "stop", "install", "recover-stale-context",
                                    "recovery-order", "select-strategy", "prepare-input", "rehearse",
                                    "portfolio-rehearse", "replay-entry"])
@@ -267,7 +267,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         # Build imports and control installs go through one fixed script, which imports only
         # research-host builds of commits on origin/main, installs only the bundles it imported
         # and never touches secrets.
-        self.assertIn('import-release|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument"', template)
+        self.assertIn('import-release|import-dashboard|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument"', template)
         self.assertIn("exec /usr/local/bin/aiql-agent-deploy", template)
         # 2026-10-30 widening: every remaining Owner host action except the never-list below. Each one
         # keeps its own Go checks (see the decision for the ones without a pause or lock); `logs` takes `<environment>:<lines>`.
@@ -283,8 +283,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         for retired in ("build-release", "build_window_closed", "build-runtime-image.sh", "build-host-control.py"):
             self.assertNotIn(retired, deploy, retired)
         self.assertIn('test "$(sha256sum "$dir/host-control.tar.gz" | cut -d\' \' -f1)" = "$1" || fail bundle_sha256_mismatch', deploy)
-        for never in ("/etc/aiql/secrets", "/run/aiql-secrets", "refresh-secrets", "stage-live", "aiql-agent-paper"):
+        for never in ("/etc/aiql/secrets", "/run/aiql-secrets", "refresh-secrets", "stage-live"):
             self.assertNotIn(never, deploy, never)
+        # The only Paper control action it runs is release-dashboard, on the image it just imported.
+        self.assertEqual(re.findall(r"aiql-agent-paper [^\n]*", deploy), ['aiql-agent-paper release-dashboard "$local_id" 9>&- || exit $?'])
         for never in ("stage-live", "refresh-secrets", "install-host-broker", "bootstrap", "complete-recovery",
                       "portfolio-recover", "recover-release", "switch-paper", "run-host-tool", "start paper",
                       "validate-shioaji"):

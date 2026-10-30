@@ -5,8 +5,8 @@ The deploy script's host paths are rewritten into a temporary directory and
 its PATH gets a stub directory first (flock, tar, sha256sum stay real). Each
 case checks that bad arguments and requests, downgrades, wrong digests or image
 IDs, a busy lock and a changed bundle are refused, that a research-host build
-is imported at any time of day, and that a verified bundle reaches
-install-control with fd 9 closed.
+is imported at any time of day, that a verified bundle reaches install-control
+and a verified Dashboard image reaches release-dashboard, both with fd 9 closed.
 """
 from __future__ import annotations
 
@@ -62,10 +62,17 @@ DOCKER = r'''#!/bin/bash
 echo "docker $*" >> "$AIQL_CALLS"
 case "$1" in
   load) echo "Loaded image: $AIQL_FAKE_TAG" ;;
-  image) case "$2" in inspect) echo "$AIQL_FAKE_ID $AIQL_FAKE_LAYERS $AIQL_FAKE_PLATFORM" ;; esac ;;
+  image) case "$2" in inspect) echo "$AIQL_FAKE_ID $AIQL_FAKE_LAYERS $AIQL_FAKE_PLATFORM" ;; ls) echo "$AIQL_FAKE_TAG"; echo aiql-dashboard:older ;; esac ;;
 esac
 '''
 PASS = '#!/bin/bash\nwhile test "${1#-}" != "$1"; do shift 2; done\nexec "$@"\n'
+# aiql-agent-paper: records its arguments and whether fd 9 (the lock) leaked; AIQL_FAKE_RELEASE sets the exit code.
+PAPER = r'''#!/bin/bash
+echo "aiql-agent-paper $*" >> "$AIQL_CALLS"
+if test -e /proc/self/fd/9; then echo "aiql-agent-paper leaked" >> "$AIQL_CALLS"; fi
+test "${AIQL_FAKE_RELEASE:-0}" = 0 && echo '{"status":"deployed","target":"dashboard"}'
+exit "${AIQL_FAKE_RELEASE:-0}"
+'''
 
 
 class AgentDeployTests(unittest.TestCase):
@@ -74,7 +81,7 @@ class AgentDeployTests(unittest.TestCase):
         self.addCleanup(subprocess.run, ["rm", "-rf", str(self.tmp)])
         self.stubs = self.tmp / "stubs"
         self.stubs.mkdir()
-        for name, body in (("git", GIT), ("curl", CURL), ("docker", DOCKER), ("nice", PASS), ("ionice", PASS)):
+        for name, body in (("git", GIT), ("curl", CURL), ("docker", DOCKER), ("nice", PASS), ("ionice", PASS), ("aiql-agent-paper", PAPER)):
             (self.stubs / name).write_text(body)
             (self.stubs / name).chmod(0o755)
         for name in ("opt", "state", "lock", "etc", "fixtures"):
@@ -96,8 +103,9 @@ class AgentDeployTests(unittest.TestCase):
 
     def run_deploy(self, action: str, argument: str, *, ancestors: str = "", extra: list[str] | None = None,
                    tag: str = "aiql-paper-runtime:" + COMMIT[:12], layers: list[str] = LAYERS, local_id: str = LOCAL_ID,
-                   platform: str = "linux/arm64", memory_limit: int | None = None) -> subprocess.CompletedProcess[str]:
-        env = dict(os.environ, AIQL_FAKE_ANCESTORS=ancestors, AIQL_CALLS=str(self.calls),
+                   platform: str = "linux/arm64", memory_limit: int | None = None,
+                   release_exit: int = 0) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ, AIQL_FAKE_ANCESTORS=ancestors, AIQL_CALLS=str(self.calls), AIQL_FAKE_RELEASE=str(release_exit),
                    AIQL_FIXTURES=str(self.tmp / "fixtures"), AIQL_FAKE_TAG=tag, AIQL_FAKE_ID=local_id,
                    AIQL_FAKE_LAYERS=json.dumps(layers, separators=(",", ":")),
                    AIQL_FAKE_PLATFORM=platform)
@@ -132,7 +140,7 @@ class AgentDeployTests(unittest.TestCase):
 
     def fixtures(self, target: str = "linux/arm64", image_platform: str = "linux/arm64",
                  repo_tag: str = "aiql-paper-runtime:" + COMMIT[:12], index_tag: str | None = None,
-                 extra_manifest: bool = False) -> tuple[str, str]:
+                 extra_manifest: bool = False, image_name: str = "runtime-image.tar.gz") -> tuple[str, str]:
         """Writes the research host's two archives (laid out as docker save does) and returns their digests."""
         system, architecture = image_platform.split("/")
         config = CONFIG.replace(b'"linux", "architecture": "arm64"', f'"{system}", "architecture": "{architecture}"'.encode())
@@ -145,7 +153,7 @@ class AgentDeployTests(unittest.TestCase):
                               "index.json": json.dumps({"schemaVersion": 2, "manifests": [descriptor] * (2 if extra_manifest else 1)}).encode(),
                               "manifest.json": json.dumps([{"Config": "blobs/sha256/" + config_id[7:], "RepoTags": [repo_tag], "Layers": []}]).encode()})
         bundle = self.archive({"host-control-build.json": json.dumps({"target": target}).encode(), "install-control": b"#!/bin/bash\n"})
-        (self.tmp / "fixtures" / "runtime-image.tar.gz").write_bytes(image)
+        (self.tmp / "fixtures" / image_name).write_bytes(image)
         (self.tmp / "fixtures" / "host-control.tar.gz").write_bytes(bundle)
         return hashlib.sha256(image).hexdigest(), hashlib.sha256(bundle).hexdigest()
 
@@ -156,6 +164,16 @@ class AgentDeployTests(unittest.TestCase):
                  "image_sha256": image_sha, "bundle_sha256": bundle_sha, **change}
         encoded = base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
         return f"{commit}:{encoded}"
+
+    def dashboard_request(self, image_sha: str = "d" * 64, commit: str = COMMIT, **change: object) -> str:
+        value = {"schema_version": 1, "image_url": f"https://{HOST}/transfers/paper/builds/{commit[:12]}/dashboard-image.tar.gz?X-Amz-Signature=s",
+                 "image_id": CONFIG_ID, "image_sha256": image_sha, **change}
+        encoded = base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
+        return f"{commit}:{encoded}"
+
+    def dashboard_fixture(self, **change: object) -> str:
+        image_sha, _ = self.fixtures(repo_tag="aiql-dashboard:" + COMMIT[:12], image_name="dashboard-image.tar.gz", **change)
+        return image_sha
 
     def test_arguments_are_checked_before_anything_runs(self) -> None:
         other = f"https://{HOST}/transfers/paper/builds/{OLDER[:12]}/runtime-image.tar.gz?X-Amz-Signature=s"
@@ -174,6 +192,15 @@ class AgentDeployTests(unittest.TestCase):
             ("import-release", self.request(image_id="sha256:x"), "request_invalid"),
             ("import-release", self.request(image_sha="D" * 64), "request_invalid"),
             ("import-release", self.request(extra=1), "request_invalid"),
+            ("import-dashboard", COMMIT, "argument_invalid"),
+            ("import-dashboard", COMMIT[:39] + ":e30", "commit_invalid"),
+            ("import-dashboard", COMMIT + ":e30", "request_invalid"),
+            ("import-dashboard", self.request(), "request_invalid"),
+            ("import-dashboard", self.dashboard_request(image_url=other), "request_invalid"),
+            ("import-dashboard", self.dashboard_request(image_url=f"https://{HOST}/transfers/paper/builds/{COMMIT[:12]}/runtime-image.tar.gz?X-Amz-Signature=s"), "request_invalid"),
+            ("import-dashboard", self.dashboard_request(image_url=f"https://{HOST}/transfers/paper/builds/{COMMIT[:12]}/dashboard-image.tar.gz"), "request_invalid"),
+            ("import-dashboard", self.dashboard_request(image_id="sha256:x"), "request_invalid"),
+            ("import-dashboard", self.dashboard_request(extra=1), "request_invalid"),
             ("install-control", "c" * 63, "bundle_sha256_invalid"),
             ("upgrade-paired", "/".join(["r", "c", "p", "sha256:i", "t", "sha256:j"]), "argument_invalid"),
             ("upgrade-paired", "/".join(["r", "c", "p", "sha256:i", "t", "sha256:j", "d" * 64, "x"]), "argument_invalid"),
@@ -228,7 +255,8 @@ class AgentDeployTests(unittest.TestCase):
                 loaded = "docker load" in self.calls.read_text()
                 self.assertEqual(loaded, expected in ("image_tag_mismatch", "image_layers_mismatch", "image_platform_mismatch", "image_id_mismatch"))
                 self.assertEqual("docker image rm" in self.calls.read_text(), loaded)
-        _, amd64_bundle = self.fixtures("linux/amd64")
+        # The archives carry a gzip time stamp, so each fixtures() call has its own digests.
+        image_sha, amd64_bundle = self.fixtures("linux/amd64")
         self.assertEqual(self.error(self.run_deploy("import-release", self.request(image_sha, amd64_bundle), ancestors=on_main)),
                          "bundle_platform_mismatch")
         self.assertEqual(list((self.tmp / "opt").glob("aiql-host-control-*")), [])
@@ -254,6 +282,58 @@ class AgentDeployTests(unittest.TestCase):
         self.assertNotIn("curl", self.calls.read_text())
         # The imported bundle installs like a built one did.
         self.assertEqual(self.run_deploy("install-control", bundle_sha).returncode, 0)
+
+    def test_a_dashboard_build_is_released_only_from_main_when_digest_tag_config_and_platform_match(self) -> None:
+        on_main = f"{COMMIT}..origin/main"
+        self.assertEqual(self.error(self.run_deploy("import-dashboard", self.dashboard_request())), "commit_not_on_main")
+        (self.tmp / "state" / "agent-last-dashboard").write_text(OLDER + "\n")
+        self.assertEqual(self.error(self.run_deploy("import-dashboard", self.dashboard_request(), ancestors=on_main)),
+                         "commit_older_than_last_dashboard")
+        self.assertNotIn("curl", self.calls.read_text())
+        ancestors = f"{on_main} {OLDER}..{COMMIT}"
+        tag = "aiql-dashboard:" + COMMIT[:12]
+        for fixture, change, options, expected in (
+                ({}, {"image_sha": "f" * 64}, {}, "image_sha256_mismatch"),
+                ({}, {"image_id": "sha256:" + "9" * 64}, {}, "image_archive_mismatch"),
+                # A Paper runtime archive is not a Dashboard image.
+                ({"repo_tag": "aiql-paper-runtime:" + COMMIT[:12]}, {}, {}, "image_archive_mismatch"),
+                ({"image_platform": "linux/amd64"}, {}, {}, "image_archive_mismatch"),
+                ({}, {}, {"tag": "aiql-paper-runtime:" + COMMIT[:12]}, "image_tag_mismatch"),
+                ({}, {}, {"tag": tag, "layers": LAYERS[:1]}, "image_layers_mismatch"),
+                ({}, {}, {"tag": tag, "local_id": "sha256:" + "9" * 64}, "image_id_mismatch")):
+            with self.subTest(expected=expected, fixture=fixture, change=change):
+                if "repo_tag" in fixture or "image_platform" in fixture:
+                    image_sha, _ = self.fixtures(image_name="dashboard-image.tar.gz", **{"repo_tag": tag, **fixture})
+                else:
+                    image_sha = self.dashboard_fixture()
+                request = self.dashboard_request(change.get("image_sha", image_sha), **{k: v for k, v in change.items() if k == "image_id"})
+                self.calls.write_text("")
+                self.assertEqual(self.error(self.run_deploy("import-dashboard", request, ancestors=ancestors, **options)), expected)
+                self.assertEqual(list((self.tmp / "opt").glob("aiql-import.*")), [])
+                self.assertNotIn("aiql-agent-paper", self.calls.read_text())
+                self.assertEqual((self.tmp / "state" / "agent-last-dashboard").read_text(), OLDER + "\n")
+        image_sha = self.dashboard_fixture()
+        # A failed release keeps the previous commit as the floor and passes the failure on.
+        self.calls.write_text("")
+        failed = self.run_deploy("import-dashboard", self.dashboard_request(image_sha), ancestors=ancestors, tag=tag, release_exit=1)
+        self.assertEqual(failed.returncode, 1)
+        self.assertEqual((self.tmp / "state" / "agent-last-dashboard").read_text(), OLDER + "\n")
+        self.calls.write_text("")
+        result = self.run_deploy("import-dashboard", self.dashboard_request(image_sha), ancestors=ancestors, tag=tag)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout.strip().splitlines()[-1])["status"], "deployed")
+        calls = self.calls.read_text()
+        self.assertIn(f"aiql-agent-paper release-dashboard {LOCAL_ID}\n", calls)
+        self.assertNotIn("leaked", calls)
+        self.assertEqual([line for line in calls.splitlines() if line.startswith("aiql-agent-paper")], [f"aiql-agent-paper release-dashboard {LOCAL_ID}"])
+        self.assertEqual((self.tmp / "state" / "agent-last-dashboard").read_text(), COMMIT + "\n")
+        self.assertEqual(list((self.tmp / "opt").glob("aiql-import.*")), [])
+        # Only older Dashboard tags are removed, never the one just released.
+        self.assertIn("docker image rm aiql-dashboard:older\n", calls)
+        self.assertNotIn(f"docker image rm {tag}", calls)
+        # A Dashboard import neither changes the Paper build floor nor writes a host control bundle.
+        self.assertFalse((self.tmp / "state" / "agent-last-build").exists())
+        self.assertEqual(list((self.tmp / "opt").glob("aiql-host-control-*")), [])
 
     def test_only_a_verified_bundle_is_installed_and_the_lock_does_not_leak(self) -> None:
         self.assertEqual(self.error(self.run_deploy("install-control", "e" * 64)), "bundle_not_built")
@@ -299,6 +379,9 @@ class DocumentCommandTests(unittest.TestCase):
 
     def test_deploy_actions_go_to_the_deploy_script_and_others_are_refused(self) -> None:
         self.assertEqual(self.run_document("import-release", COMMIT).stdout, f"aiql-agent-deploy import-release {COMMIT}\n")
+        self.assertEqual(self.run_document("import-dashboard", COMMIT).stdout, f"aiql-agent-deploy import-dashboard {COMMIT}\n")
+        # release-dashboard itself stays off the list: only an imported, verified image reaches it.
+        self.assertEqual(self.run_document("release-dashboard", "sha256:" + "1" * 64).returncode, 2)
         self.assertEqual(self.run_document("build-release", COMMIT).returncode, 2)
         self.assertEqual(self.run_document("migrate-daily", "rel-1").stdout, "aiql-agent-paper migrate-daily rel-1\n")
         # The retired 07:45 review commands are no longer on the allowlist.

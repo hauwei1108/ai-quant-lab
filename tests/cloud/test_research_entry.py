@@ -37,14 +37,15 @@ class ResearchEntryTests(unittest.TestCase):
         self.running = self.work / "running"
         self.running.write_text("")
         self.fixture = self.work / "fixture.tar.gz"
-        # docker ps prints the running list; docker run records its args and writes a Run file.
+        # docker ps prints the running list; docker image inspect prints AIQL_FAKE_INSPECT; buildx writes a
+        # bundle only for a local output; docker run records its args and writes a Run file.
         self.fake("docker", f"""#!/bin/bash
 echo "docker $*" >> {self.calls}
 case "$1" in
   ps) if [ "${{@: -1}}" = "label=research-job=ai-quant-lab" ]; then grep job {self.running} || true; else cat {self.running}; fi ;;
-  image) exit 0 ;;
-  buildx) for a in "$@"; do case "$a" in type=local,dest=*) d=${{a#type=local,dest=}};; esac; done
-          mkdir -p "$d"; echo bundle > "$d/host-control.tar.gz" ;;
+  image) [ "$2" = inspect ] && echo "${{AIQL_FAKE_INSPECT:-}}"; exit 0 ;;
+  buildx) d=; for a in "$@"; do case "$a" in type=local,dest=*) d=${{a#type=local,dest=}};; esac; done
+          [ -z "$d" ] || {{ mkdir -p "$d"; echo bundle > "$d/host-control.tar.gz"; }} ;;
   save) echo image-bytes ;;
   run) for a in "$@"; do case "$a" in type=bind,source=*,target=/opt/aiql/workspace/backtests/runs) d=${{a#type=bind,source=}}; d=${{d%%,target=*}};; esac; done
        echo '{{"run_id":"bt-0123456789abcdef0123"}}' > "$d/bt-0123456789abcdef0123.json"; echo tool-output; exit 3 ;;
@@ -218,11 +219,72 @@ esac
         self.assertFalse((out / "runtime-image.tar.gz").exists())
         self.assertFalse((out / "result.json").exists())
 
+    def dashboard_build(self, commit: str, **change: str) -> str:
+        value = {"schema_version": 1, "image_url": f"https://{HOST}/transfers/paper/builds/{commit[:12]}/dashboard-image.tar.gz?X-Amz-Signature=s", **change}
+        return f"{commit}:{encode(value)}"
+
+    def test_build_dashboard_builds_the_arm64_dashboard_on_main_and_uploads_it(self) -> None:
+        commit = "a" * 40
+        prefix = f"https://{HOST}/transfers/paper/builds/"
+        for argument in (self.dashboard_build("a" * 39), "a" * 39, self.dashboard_build(commit, extra="x"),
+                         self.dashboard_build(commit, image_url=prefix + "b" * 12 + "/dashboard-image.tar.gz?X-Amz-Signature=s"),
+                         self.dashboard_build(commit, image_url=prefix + commit[:12] + "/runtime-image.tar.gz?X-Amz-Signature=s"),
+                         self.dashboard_build(commit, image_url=prefix + commit[:12] + "/dashboard-image.tar.gz")):
+            code, result, _ = self.run_entry("build-dashboard", argument)
+            self.assertEqual((code, result.get("error_code")), (1, "argument_invalid"), argument)
+        self.assertEqual(self.calls_text(), "")
+        (self.work / "qemu-aarch64").write_text("enabled\n")
+        self.fake("runuser", '#!/bin/bash\nwhile [ "$1" != -- ]; do shift; done; shift; exec "$@"\n')
+        self.fake("git", f"""#!/bin/bash
+echo "git $*" >> {self.calls}
+case "$3" in
+  merge-base) [ "$AIQL_ON_MAIN" = yes ]; exit ;;
+  worktree) [ "$4" = add ] && mkdir -p "$7" ;;
+esac
+exit 0
+""")
+        self.addCleanup(os.environ.pop, "AIQL_ON_MAIN", None)
+        self.addCleanup(os.environ.pop, "AIQL_FAKE_INSPECT", None)
+        os.environ["AIQL_ON_MAIN"] = "no"
+        code, result, _ = self.run_entry("build-dashboard", commit)
+        self.assertEqual(result.get("error_code"), "commit_not_on_main")
+        os.environ["AIQL_ON_MAIN"] = "yes"
+        # Anything but an arm64 image labelled as the Dashboard is not kept.
+        for inspected in (f"sha256:{'c' * 64} runtime linux/arm64", f"sha256:{'c' * 64} dashboard linux/amd64", "sha256:x dashboard linux/arm64"):
+            os.environ["AIQL_FAKE_INSPECT"] = inspected
+            code, result, _ = self.run_entry("build-dashboard", commit)
+            self.assertEqual(result.get("error_code"), "image_build_failed", inspected)
+        os.environ["AIQL_FAKE_INSPECT"] = f"sha256:{'c' * 64} dashboard linux/arm64"
+        self.calls.unlink()
+        code, result, stderr = self.run_entry("build-dashboard", commit)
+        self.assertEqual((code, result.get("status")), (0, "built"), stderr)
+        self.assertEqual((result["source_sha"], result["image_id"], result["image_tag"], result["platform"]),
+                         (commit, "sha256:" + "c" * 64, f"aiql-dashboard:{commit[:12]}", "linux/arm64"))
+        out = self.base / f"dashboard-builds/{commit[:12]}.out"
+        self.assertEqual(result["image_sha256"], hashlib.sha256((out / "dashboard-image.tar.gz").read_bytes()).hexdigest())
+        calls = self.calls_text()
+        self.assertIn(f"worktree add --quiet --detach {self.base}/dashboard-builds/{commit[:12]} {commit}", calls)
+        self.assertIn(f"docker buildx build --load --platform linux/arm64 --target dashboard --tag aiql-dashboard:{commit[:12]}", calls)
+        self.assertIn(f"docker image rm aiql-dashboard:{commit[:12]}", calls)
+        self.assertNotIn("curl", calls)
+        self.assertLess(calls.index("shutdown -c"), calls.index("docker buildx"))
+        # The Paper build of the same commit is untouched.
+        self.assertFalse((self.base / "paper-builds").exists())
+        self.calls.unlink()
+        code, uploaded, stderr = self.run_entry("build-dashboard", self.dashboard_build(commit))
+        self.assertEqual((code, uploaded.get("status")), (0, "uploaded"), stderr)
+        self.assertEqual({k: v for k, v in uploaded.items() if k != "status"}, {k: v for k, v in result.items() if k != "status"})
+        self.assertNotIn("docker buildx", self.calls_text())
+        self.assertEqual(hashlib.sha256((self.work / "put-dashboard-image.tar.gz").read_bytes()).hexdigest(), result["image_sha256"])
+        self.assertFalse((out / "dashboard-image.tar.gz").exists())
+        self.assertFalse((out / "result.json").exists())
+
     def test_document_runs_only_the_entry_with_an_allowlisted_action(self) -> None:
         template = (ROOT / "deploy/aws-research/template.yaml").read_text(encoding="utf-8")
         self.assertIn("Name: !Sub ${ProjectName}-research", template)
         self.assertIn('allowedPattern: "^[A-Za-z0-9_.:/=-]*$"', template)
         self.assertIn('exec /opt/ai-quant-lab-research/bin/aiql-research-entry "$action"', template)
+        self.assertIn("'  prepare|build-paper|build-dashboard|sync-data|run-tool|upload-runs|cleanup) test -n", template)
         # SendCommand cannot tie this document to the research host: it refuses a host with the Paper control.
         self.assertLess(template.index("test ! -e /usr/local/bin/aiql-agent-paper"), template.index("case \"$action\" in"))
         for never in ("/opt/crypto-quant-lab", "cql-live", "secrets", "AWS::IAM::"):
