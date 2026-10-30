@@ -103,7 +103,7 @@ case "$action" in
     data_batch=${argument%%:*}; encoded=${argument#*:}
     batch_ok "$data_batch" && [ "$encoded" != "$argument" ] || fail argument_invalid
     request=$(decode "$encoded") || fail argument_invalid
-    checked=$(transfer "$request" url,sha256 "/research/data/$data_batch/data.tar.gz") || fail argument_invalid
+    checked=$(transfer "$request" url,sha256 "/transfers/research/data/$data_batch/data.tar.gz") || fail argument_invalid
     { read -r url; read -r digest; } <<< "$checked"
     target=$BASE/data/$data_batch
     [ ! -e "$target" ] || fail data_batch_exists
@@ -168,7 +168,7 @@ print(json.dumps({"status": "completed" if sys.argv[1] == "0" else "failed", "ex
     batch=${argument%%:*}; encoded=${argument#*:}
     batch_ok "$batch" && [ "$encoded" != "$argument" ] || fail argument_invalid
     request=$(decode "$encoded") || fail argument_invalid
-    checked=$(transfer "$request" url "/research/runs/$batch/runs.tar.gz") || fail argument_invalid
+    checked=$(transfer "$request" url "/transfers/research/runs/$batch/runs.tar.gz") || fail argument_invalid
     url=${checked%%$'\n'*}
     dir=$BASE/batches/$batch
     [ -d "$dir/runs" ] || fail batch_missing

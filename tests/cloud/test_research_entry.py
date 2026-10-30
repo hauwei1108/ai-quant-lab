@@ -21,7 +21,7 @@ def encode(value: dict) -> str:
 
 
 def url(kind: str, batch: str) -> str:
-    return f"https://{HOST}/research/{kind}/{batch}/{kind}.tar.gz?X-Amz-Signature=abc&X-Amz-Expires=600"
+    return f"https://{HOST}/transfers/research/{kind}/{batch}/{kind}.tar.gz?X-Amz-Signature=abc&X-Amz-Expires=600"
 
 
 class ResearchEntryTests(unittest.TestCase):
@@ -94,8 +94,8 @@ while [ $# -gt 0 ]; do case "$1" in -o) cp {self.fixture} "$2"; shift 2;; -T) cp
 
     def test_transfer_urls_must_be_the_batch_key_of_the_project_bucket(self) -> None:
         digest = self.market_archive({"market/a.json": b"{}"})
-        for bad in (url("data", "other"), url("runs", "d1"), "https://example.com/research/data/d1/data.tar.gz?X-Amz-Signature=a",
-                    f"https://{HOST}/research/data/d1/data.tar.gz"):
+        for bad in (url("data", "other"), url("runs", "d1"), "https://example.com/transfers/research/data/d1/data.tar.gz?X-Amz-Signature=a",
+                    f"https://{HOST}/transfers/research/data/d1/data.tar.gz"):
             code, result, _ = self.run_entry("sync-data", "d1:" + encode({"schema_version": 1, "url": bad, "sha256": digest}))
             self.assertEqual((code, result.get("error_code")), (1, "argument_invalid"), bad)
         self.assertNotIn("curl", self.calls_text())
