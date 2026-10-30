@@ -40,7 +40,7 @@ Agent 的呼叫方式（連接器 `run_script`）：`ssm` `SendCommand`，`Docum
 
 `aiql-agent-deploy`（`deploy/host/aiql-agent-deploy`）取代上面「發布」與「更新 Host 控制包」中 Owner 手動的 clone、建置、解包與寫設定檔。建置不在 Paper 主機上做，而在共用研究機（下方「替 Paper 主機建置」，`workspace/decisions/2026-10-30-build-on-research-host.md`），所以任何時間都可以進行：
 
-- `import-release <40 字元 commit>:<請求>`：請求是 base64url JSON `{"schema_version":1,"image_url":<GET>,"bundle_url":<GET>,"image_id":…,"image_sha256":…,"bundle_sha256":…}`，網址只接受專案 bucket 的 `transfers/paper/builds/<commit12>/runtime-image.tar.gz` 與 `host-control.tar.gz`。`/opt/ai-quant-lab` 先 `git fetch`，commit 不在 `origin/main` 上、或不包含上一次匯入的 commit 就拒絕。在 `/opt/aiql-paper-build-<sha12>` 建 worktree（只 checkout，給 `upgrade-paired` 用），下載兩個檔案並核對 sha256，根磁碟剩不到 10 GiB 就拒絕，下載限速 20 MB/s，以 `nice`／`ionice` 執行 `docker load -q`（只降低 client，dockerd 解壓仍是一般優先權；輸出寫進暫存檔，不收進 shell 記憶體），開始前先刪掉被砍的舊匯入留下的 `/opt/aiql-import.*`；匯入程式的 `oom_score_adj` 設成與 Paper 容器內程式相同的 1000，記憶體不足時由用量較大的一方（通常是匯入）先被砍，載入的 `aiql-paper-runtime:<sha12>` 的 ID 必須等於 `image_id`、平台必須是 `linux/arm64`，不符就刪掉剛載入的 tag。控制包解到 `/opt/aiql-host-control-<sha8>`，`host-control.conf` 由主機現有的 `/etc/aiql/host-control.conf` 只換 `CONTROL_BUNDLE_SHA256`。結果存在 build 目錄的 `agent-build.json`，同一 commit 再送只回傳既有結果。不改變 Paper。
+- `import-release <40 字元 commit>:<請求>`：請求是 base64url JSON `{"schema_version":1,"image_url":<GET>,"bundle_url":<GET>,"image_id":…,"image_sha256":…,"bundle_sha256":…}`，網址只接受專案 bucket 的 `transfers/paper/builds/<commit12>/runtime-image.tar.gz` 與 `host-control.tar.gz`。`/opt/ai-quant-lab` 先 `git fetch`，commit 不在 `origin/main` 上、或不包含上一次匯入的 commit 就拒絕。在 `/opt/aiql-paper-build-<sha12>` 建 worktree（只 checkout，給 `upgrade-paired` 用），下載兩個檔案並核對 sha256，根磁碟剩不到 10 GiB 就拒絕，下載限速 20 MB/s，以 `nice`／`ionice` 執行 `docker load -q`（只降低 client，dockerd 解壓仍是一般優先權；輸出寫進暫存檔，不收進 shell 記憶體），開始前先刪掉被砍的舊匯入留下的 `/opt/aiql-import.*`；匯入程式的 `oom_score_adj` 設成與 Paper 容器內程式相同的 1000，記憶體不足時由用量較大的一方（通常是匯入）先被砍，載入前先讀映像檔裡的 `manifest.json`：只能有這個 tag 一個映像，它的設定檔 digest 必須等於請求的 `image_id`（研究機的 classic 映像儲存以設定檔 digest 當 image ID），平台必須是 `linux/arm64`。載入後 `RootFS.Layers` 必須等於設定檔的 `diff_ids`、平台必須是 `linux/arm64`，不符就刪掉剛載入的 tag。本機 containerd 映像儲存的 image ID 是 manifest digest，和研究機不同；`agent-build.json` 的 `image_id` 記本機 ID（之後換版用它），`config_digest` 記研究機的 ID。控制包解到 `/opt/aiql-host-control-<sha8>`，`host-control.conf` 由主機現有的 `/etc/aiql/host-control.conf` 只換 `CONTROL_BUNDLE_SHA256`。結果存在 build 目錄的 `agent-build.json`，同一 commit 再送只回傳既有結果。不改變 Paper。
 - `install-control <bundle sha256>`：核對壓縮檔與設定檔的 sha256 後執行 `install-control host-control.conf`。
 - `upgrade-paired <before release>/<before context sha256>/<before program sha256>/<before image>/<target release>/<target image>/<bundle sha256>`：以該控制包 build 目錄的 `paper-upgrade-request.py` 在 `/var/lib/aiql-host/agent-requests/` 寫請求檔（stderr 印出 `request_file=`），再執行成對升級。目標可以是任何已 `prepare-daily` 的候選，和 `migrate-daily` 一樣，日計畫、Program 與策略都可以和現行版本不同。日盤開始前切換時不重播過去的決策（`workspace/decisions/2026-10-30-drop-offsession-replay.md`）。
 - `upgrade-paired-recover <bundle sha256>/<request_file>`：終態不明時以同一份請求 `recover`，不產生新請求。
@@ -151,7 +151,7 @@ Paper 主機是 arm64，研究機是 amd64：Go 與前端在原生速度編譯�
 3. Paper 主機 `import-release <commit>:<請求>`（見上）。
 4. 刪掉 bucket 上 `transfers/paper/builds/<commit12>/`。安裝控制包或換版仍要 Owner 對該次動作的核准，且 Paper 要空手。
 
-已知 `UNKNOWN`：QEMU 下建置時間；兩台主機的 Docker 映像儲存（classic 或 containerd）若不同，`image_id` 可能不同，`import-release` 會以 `image_id_mismatch` 拒絕而不是改用新 ID。
+研究機（classic 映像儲存）與 Paper 主機（Docker 29、containerd 映像儲存）的 image ID 算法不同（2026-10-30 實機確認），所以 `import-release` 以設定檔 digest 與各層 `diff_ids` 核對，並記錄本機 ID。
 
 ### 一次性安裝（Owner）
 

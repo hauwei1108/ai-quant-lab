@@ -2,8 +2,8 @@
 # Fixed import and install steps the agent may run through the SSM allowlist
 # document (workspace/decisions/2026-10-29-agent-host-deploy.md,
 # 2026-10-30-build-on-research-host.md). The research host builds; this script
-# imports only builds of commits already on origin/main whose digests and image
-# ID match, installs only bundles it imported itself, and never reads or prints
+# imports only builds of commits already on origin/main whose digests, config and
+# layers match, installs only bundles it imported itself, and never reads or prints
 # secrets. Paper changes stay with install-control and Go,
 # which re-verify everything; this script grants no Paper, Risk or Live authority.
 set -euo pipefail
@@ -115,6 +115,24 @@ case "$action" in
     trap 'rm -rf -- "$staging"' EXIT
     curl -fsS --max-time 1800 --limit-rate 20M --max-filesize 3221225472 -o "$staging/runtime-image.tar.gz" "$image_url" 9>&- || fail download_failed
     test "$(sha256sum "$staging/runtime-image.tar.gz" | cut -d' ' -f1)" = "$image_sha" || fail image_sha256_mismatch
+    # The research host reports the config digest as the image ID; this host's containerd
+    # image store reports the manifest digest instead. So the archive must name the
+    # requested config for this tag, and the loaded image must carry that config's layers.
+    layers=$(python3 -I -c '
+import hashlib, json, sys, tarfile
+small = {}
+with tarfile.open(sys.argv[1], "r|gz") as archive:
+    for member in archive:
+        if member.isfile() and member.size <= 1048576:
+            small[member.name] = archive.extractfile(member).read()
+manifest = json.loads(small["manifest.json"])
+assert len(manifest) == 1 and manifest[0]["RepoTags"] == [sys.argv[3]]
+config = small[manifest[0]["Config"]]
+assert "sha256:" + hashlib.sha256(config).hexdigest() == sys.argv[2]
+config = json.loads(config)
+assert config["os"] + "/" + config["architecture"] == "linux/arm64"
+print(json.dumps(config["rootfs"]["diff_ids"], separators=(",", ":")))
+' "$staging/runtime-image.tar.gz" "$image_id" "aiql-paper-runtime:${commit:0:12}" 2>/dev/null) || fail image_archive_mismatch
     curl -fsS --max-time 600 --limit-rate 20M --max-filesize 67108864 -o "$staging/host-control.tar.gz" "$bundle_url" 9>&- || fail download_failed
     test "$(sha256sum "$staging/host-control.tar.gz" | cut -d' ' -f1)" = "$bundle" || fail bundle_sha256_mismatch
     # Loading is the only heavy step left on this host. nice/ionice lower only the
@@ -125,8 +143,11 @@ case "$action" in
     # An image that fails a check does not stay on the host under the expected tag.
     reject_image() { docker image rm "$tag" >/dev/null 2>&1 || true; fail "$1"; }
     grep -qx "Loaded image: $tag" "$staging/load.out" || reject_image image_tag_mismatch
-    test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$image_id" || reject_image image_id_mismatch
+    test "$(docker image inspect --format '{{json .RootFS.Layers}}' "$tag")" = "$layers" || reject_image image_layers_mismatch
     test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")" = "linux/arm64" || reject_image image_platform_mismatch
+    # Releases name images by this host's ID.
+    local_id=$(docker image inspect --format '{{.Id}}' "$tag")
+    [[ "$local_id" =~ ^sha256:[a-f0-9]{64}$ ]] || reject_image image_id_invalid
     target="/opt/aiql-host-control-${bundle:0:8}"
     if ! test -f "$target/host-control.tar.gz"; then
       unpacked=$(mktemp -d "$target.XXXXXX")
@@ -142,8 +163,8 @@ case "$action" in
       mv "$unpacked" "$target"
     fi
     bundle_dir "$bundle" >/dev/null
-    python3 -B -c 'import json,sys; print(json.dumps({"status":"imported","source_sha":sys.argv[1],"image_id":sys.argv[2],"image_tag":sys.argv[3],"platform":"linux/arm64","built_on":"research-host","bundle_sha256":sys.argv[4],"bundle_dir":sys.argv[5],"build_dir":sys.argv[6],"paper_changed":False,"live_effect":"none"},separators=(",",":")))' \
-      "$commit" "$image_id" "$tag" "$bundle" "$target" "$build" > "$build/agent-build.json.tmp"
+    python3 -B -c 'import json,sys; print(json.dumps({"status":"imported","source_sha":sys.argv[1],"image_id":sys.argv[2],"config_digest":sys.argv[7],"image_tag":sys.argv[3],"platform":"linux/arm64","built_on":"research-host","bundle_sha256":sys.argv[4],"bundle_dir":sys.argv[5],"build_dir":sys.argv[6],"paper_changed":False,"live_effect":"none"},separators=(",",":")))' \
+      "$commit" "$local_id" "$tag" "$bundle" "$target" "$build" "$image_id" > "$build/agent-build.json.tmp"
     mv "$build/agent-build.json.tmp" "$build/agent-build.json"
     printf '%s\n' "$commit" > "$last_build.tmp"
     mv "$last_build.tmp" "$last_build"
