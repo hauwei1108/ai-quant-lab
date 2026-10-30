@@ -42,7 +42,7 @@ FROM go-deps AS host-control-build
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
 COPY . .
-RUN python3 -B scripts/build-host-control.py --arch "$TARGETARCH" --output /out/host-control.tar.gz
+RUN install -d /out && python3 -B scripts/build-host-control.py --arch "$TARGETARCH" --output /out/host-control.tar.gz
 
 FROM scratch AS host-control
 COPY --from=host-control-build /out/host-control.tar.gz /host-control.tar.gz
