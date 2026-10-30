@@ -12415,6 +12415,310 @@ class MinuteStructureResearchCliTests(unittest.TestCase):
         self.assertEqual(gap_trade["exit_reason"], "stop_loss_gap")
         self.assertEqual(gap_trade["exit_price"], 100.0)
 
+    # --- opening_range_breakout family (Engine 3.6.0) -------------------------------------
+    @staticmethod
+    def _breakout_parameters(**overrides):
+        parameters = {
+            "signal_family": "opening_range_breakout",
+            "signal_direction": "continuation",
+            "observation_minutes": 15,
+            "latest_trigger_time": "11:30",
+            "stop_rule": "nearer_of_opening_range_opposite_side_and_protective_points",
+            "protective_stop_points": 380,
+            "exit": {"type": "fixed_time_close", "time": "13:43"},
+        }
+        parameters.update(overrides)
+        return parameters
+
+    @staticmethod
+    def _breakout_day(trigger_index=None, trigger_close=None, entry_open=None, post_entry=None, exit_close=120.0):
+        """08:46–09:00 range 100..110; closes 105 inside until ``trigger_index``; flat after."""
+        bars = []
+        for index in range(300):
+            if index < 15:
+                high, low, close = 110.0, 100.0, 105.0
+                bar = {"open": 105.0, "high": high, "low": low, "close": close, "volume": 1.0}
+            elif trigger_index is not None and index == trigger_index:
+                bar = {"open": 105.0, "high": max(105.0, trigger_close), "low": min(105.0, trigger_close), "close": trigger_close, "volume": 1.0}
+            elif trigger_index is not None and index == trigger_index + 1:
+                price = entry_open if entry_open is not None else trigger_close
+                bar = {"open": price, "high": price, "low": price, "close": price, "volume": 1.0}
+            elif trigger_index is not None and post_entry is not None and index == trigger_index + 2:
+                bar = dict(post_entry)
+            elif index == 297:
+                bar = {"open": exit_close, "high": exit_close, "low": exit_close, "close": exit_close, "volume": 1.0}
+            elif index > 297:
+                bar = {"open": 130.0, "high": 130.0, "low": 130.0, "close": 130.0, "volume": 1.0}
+            else:
+                price = 105.0 if trigger_index is None or index < trigger_index else (
+                    entry_open if entry_open is not None else trigger_close
+                )
+                bar = {"open": price, "high": price, "low": price, "close": price, "volume": 1.0}
+            bars.append(bar)
+        return bars
+
+    def test_opening_range_breakout_enters_bar_after_first_close_outside_range_and_exits_at_1343(self):
+        day_prices = [
+            (date(2026, 8, 3), 100, 105, 105),
+            (date(2026, 8, 4), 100, 105, 105),
+            (date(2026, 8, 5), 100, 105, 120),
+        ]
+        payload, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-opening-range-breakout-test",
+            self._breakout_parameters(),
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                "2026-08-03": self._breakout_day(),
+                "2026-08-04": self._breakout_day(trigger_index=15, trigger_close=110.0),  # equals the high: not outside
+                "2026-08-05": self._breakout_day(trigger_index=20, trigger_close=111.0, entry_open=112.0),
+            },
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["status"], "ok")
+        trades = artifact["result"]["round_trip_log"]
+        self.assertEqual(len(trades), 1)
+        trade = trades[0]
+        self.assertEqual(trade["direction"], "long")
+        self.assertEqual(trade["signal_date"], "2026-08-05")
+        self.assertEqual(trade["information_cutoff"], "2026-08-05T09:06:00+08:00")
+        self.assertEqual(trade["entry_timestamp"], "2026-08-05T09:07:00+08:00")
+        self.assertEqual(trade["entry_price"], 112.0)
+        self.assertEqual(trade["stop_price"], 100.0)
+        self.assertEqual(trade["exit_timestamp"], "2026-08-05T13:43:00+08:00")
+        self.assertEqual(trade["exit_price"], 120.0)
+        self.assertEqual(trade["exit_reason"], "fixed_time_close")
+        self.assertEqual(trade["net_pnl_points"], 8.0 - 12.0)
+        self.assertEqual(trade["end_of_day_position"], 0)
+        features = {item["date"]: item for item in artifact["result"]["feature_log"]}
+        self.assertFalse(features["2026-08-03"]["triggered"])
+        self.assertFalse(features["2026-08-04"]["triggered"])
+        self.assertIsNone(features["2026-08-04"]["breakout_trigger_timestamp"])
+        self.assertEqual(features["2026-08-05"]["breakout_trigger_clock"], "09:06")
+        self.assertIsNone(features["2026-08-05"]["feature_boundary"])
+        evidence = artifact["result"]["minute_integrity_evidence"]
+        self.assertEqual(evidence["signal_contract"], "TXFR1")
+        self.assertTrue(evidence["entry_uses_next_bar_open"])
+        self.assertEqual(evidence["breakout_latest_trigger_time"], "11:30")
+        self.assertEqual(evidence["fixed_exit_time"], "13:43")
+        self.assertEqual(artifact["result"]["metrics"]["end_of_day_open_position_observations"], 0)
+        self.assertEqual(artifact["input_fingerprint"]["engine_version"], BACKTEST.ENGINE_VERSION)
+
+    def test_opening_range_breakout_ignores_a_breakout_after_the_latest_trigger_clock(self):
+        day_prices = [
+            (date(2026, 8, 3), 100, 105, 105),
+            (date(2026, 8, 4), 100, 105, 105),
+            (date(2026, 8, 5), 100, 105, 105),
+        ]
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-opening-range-breakout-late-test",
+            self._breakout_parameters(),
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                "2026-08-03": self._breakout_day(),
+                "2026-08-04": self._breakout_day(trigger_index=164, trigger_close=99.0),  # 11:30 close below the low
+                "2026-08-05": self._breakout_day(trigger_index=165, trigger_close=99.0),  # 11:31: too late
+            },
+        )
+
+        self.assertEqual(exit_code, 0)
+        trades = artifact["result"]["round_trip_log"]
+        self.assertEqual([item["signal_date"] for item in trades], ["2026-08-04"])
+        self.assertEqual(trades[0]["direction"], "short")
+        self.assertEqual(trades[0]["information_cutoff"], "2026-08-04T11:30:00+08:00")
+        self.assertEqual(trades[0]["entry_timestamp"], "2026-08-04T11:31:00+08:00")
+        self.assertEqual(trades[0]["stop_price"], 110.0)
+        features = {item["date"]: item for item in artifact["result"]["feature_log"]}
+        self.assertFalse(features["2026-08-05"]["triggered"])
+        self.assertIsNone(features["2026-08-05"]["breakout_trigger_timestamp"])
+
+    def test_opening_range_breakout_stop_uses_the_nearer_of_range_side_and_protective_points(self):
+        day_prices = [
+            (date(2026, 8, 3), 100, 105, 105),
+            (date(2026, 8, 4), 100, 105, 105),
+        ]
+        # entry 112; range low 100 is 12 points away, protective 5 points is nearer -> stop 107
+        _, _, points_artifact = run_minute_research_cli_fixture(
+            "tx-opening-range-breakout-points-stop",
+            self._breakout_parameters(protective_stop_points=5),
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                "2026-08-03": self._breakout_day(),
+                "2026-08-04": self._breakout_day(
+                    trigger_index=20,
+                    trigger_close=111.0,
+                    entry_open=112.0,
+                    post_entry={"open": 112.0, "high": 113.0, "low": 106.0, "close": 108.0, "volume": 1.0},
+                ),
+            },
+        )
+        trade = points_artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["stop_price"], 107.0)
+        self.assertEqual(trade["exit_reason"], "stop_loss")
+        self.assertEqual(trade["exit_price"], 107.0)
+        self.assertEqual(trade["exit_timestamp"], "2026-08-04T09:08:00+08:00")
+
+        # same bars with 380 protective points -> range low 100 is nearer; low 106 does not touch it
+        _, _, range_artifact = run_minute_research_cli_fixture(
+            "tx-opening-range-breakout-range-stop",
+            self._breakout_parameters(),
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                "2026-08-03": self._breakout_day(),
+                "2026-08-04": self._breakout_day(
+                    trigger_index=20,
+                    trigger_close=111.0,
+                    entry_open=112.0,
+                    post_entry={"open": 112.0, "high": 113.0, "low": 106.0, "close": 108.0, "volume": 1.0},
+                ),
+            },
+        )
+        trade = range_artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["stop_price"], 100.0)
+        self.assertEqual(trade["exit_reason"], "fixed_time_close")
+
+        # gap through the stop fills at the bar open, never at the stop price
+        _, _, gap_artifact = run_minute_research_cli_fixture(
+            "tx-opening-range-breakout-gap-stop",
+            self._breakout_parameters(),
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                "2026-08-03": self._breakout_day(),
+                "2026-08-04": self._breakout_day(
+                    trigger_index=20,
+                    trigger_close=111.0,
+                    entry_open=112.0,
+                    post_entry={"open": 95.0, "high": 96.0, "low": 94.0, "close": 95.0, "volume": 1.0},
+                ),
+            },
+        )
+        trade = gap_artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["exit_reason"], "stop_loss_gap")
+        self.assertEqual(trade["exit_price"], 95.0)
+
+    def test_opening_range_breakout_bear_specialist_shorts_breakdowns_and_keeps_breakouts_cash(self):
+        trading_days = [date(2026, 8, day) for day in range(3, 9)]
+        daily_closes = [100, 98, 96, 94, 92, 90]
+        day_prices = [
+            (trading_day, 100, 105, daily_close)
+            for trading_day, daily_close in zip(trading_days, daily_closes)
+        ]
+        regime_spec = {
+            "regime_spec_id": "test-daily-two-dimensional",
+            "version": "1.0.0",
+            "dimensions": {
+                "direction": {
+                    "close_sma_window": 2,
+                    "return_lookback": 1,
+                    "bull": {"minimum_return": 0.01},
+                    "bear": {"maximum_return": -0.01},
+                },
+                "volatility": {
+                    "realized_window": 2,
+                    "annualization_periods": 252,
+                    "trailing_reference_window": 2,
+                    "reference_includes_current": False,
+                    "low_percentile": 0.30,
+                    "high_percentile": 0.70,
+                },
+            },
+        }
+        minute_bars_by_date = {day.isoformat(): self._breakout_day() for day in trading_days}
+        minute_bars_by_date["2026-08-07"] = self._breakout_day(trigger_index=30, trigger_close=111.0, entry_open=112.0)
+        minute_bars_by_date["2026-08-08"] = self._breakout_day(trigger_index=30, trigger_close=99.0, entry_open=98.0, exit_close=90.0)
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-opening-range-breakout-bear-specialist",
+            self._breakout_parameters(),
+            day_prices,
+            evaluation_start="2026-08-07",
+            evaluation_end="2026-08-08",
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date=minute_bars_by_date,
+            hypothesis_fields={
+                "regime_spec": {
+                    "id": "test-daily-two-dimensional",
+                    "version": "1.0.0",
+                    "path": "rules/market-regime/test-daily.yaml",
+                },
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bear",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_position": "short",
+                        }
+                    ]
+                },
+            },
+            regime_spec=regime_spec,
+        )
+
+        self.assertEqual(exit_code, 0)
+        trades = artifact["result"]["round_trip_log"]
+        self.assertEqual([item["signal_date"] for item in trades], ["2026-08-08"])
+        trade = trades[0]
+        self.assertEqual(trade["direction"], "short")
+        self.assertEqual(trade["regime_information_date"], "2026-08-07")
+        self.assertEqual(trade["regime_direction"], "Bear")
+        self.assertEqual(trade["entry_price"], 98.0)
+        self.assertEqual(trade["stop_price"], 110.0)
+        self.assertEqual(trade["exit_price"], 90.0)
+        features = {item["date"]: item for item in artifact["result"]["feature_log"]}
+        self.assertEqual(features["2026-08-07"]["raw_position"], 1)
+        self.assertEqual(features["2026-08-07"]["position_after_regime_gate"], 0)
+        self.assertEqual(
+            artifact["result"]["regime_integrity_evidence"],
+            {
+                "gate_uses_prior_complete_day": True,
+                "same_day_regime_use": False,
+                "future_regime_use": False,
+                "forbidden_or_uncertain_exposure_observations": 0,
+            },
+        )
+
+    def test_opening_range_breakout_rejects_percentile_thresholds_and_other_exits(self):
+        day_prices = [
+            (date(2026, 8, 3), 100, 105, 105),
+            (date(2026, 8, 4), 100, 105, 105),
+        ]
+        for label, parameters in (
+            ("percentile", self._breakout_parameters(feature_percentile=0.8, minimum_prior_observations=2)),
+            ("day_close_exit", self._breakout_parameters(exit={"type": "day_close"})),
+            ("exit_before_trigger", self._breakout_parameters(exit={"type": "fixed_time_close", "time": "11:00"})),
+            ("missing_stop_rule", self._breakout_parameters(stop_rule=None)),
+            ("range_multiple", self._breakout_parameters(stop_loss_opening_range_multiple=0.5)),
+            ("reversal", self._breakout_parameters(signal_direction="reversal")),
+            ("impulse_with_fixed_time", {
+                "signal_family": "opening_impulse",
+                "signal_direction": "continuation",
+                "observation_minutes": 15,
+                "minimum_prior_observations": 2,
+                "feature_percentile": 0.8,
+                "exit": {"type": "fixed_time_close", "time": "13:43"},
+            }),
+        ):
+            with self.subTest(label), self.assertRaises(BACKTEST.CliError) as raised:
+                run_minute_research_cli_fixture(
+                    f"tx-opening-range-breakout-invalid-{label}",
+                    parameters,
+                    day_prices,
+                    use_hypothesis_file=True,
+                    engine_id="tx-same-day-opening-intraday",
+                    minute_bars_by_date={day.isoformat(): self._breakout_day() for day, *_ in day_prices},
+                )
+            self.assertEqual(raised.exception.error_code, "opening_hypothesis_invalid")
+
     def test_run_parser_accepts_research_hypothesis_without_strategy_version(self):
         args = BACKTEST.build_parser().parse_args(
             [

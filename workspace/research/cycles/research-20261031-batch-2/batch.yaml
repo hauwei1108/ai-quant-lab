@@ -59,14 +59,18 @@ ideas:
   - idea_id: C2-BULL
     family_id: tx-opening-range-breakout-regime-specialist
     direction: long
-    hypothesis: pending_engine_implementation（hypotheses/tx-opening-range-breakout-regime-specialist-0.1.0.yaml，Engine 完成並 commit 後凍結）
+    hypothesis: workspace/research/cycles/research-20261031-batch-2/hypotheses/tx-opening-range-breakout-bull-regime-specialist-0.1.0.yaml
+    transfer_hypothesis: workspace/research/cycles/research-20261031-batch-2/hypotheses/tmf-opening-range-breakout-bull-regime-specialist-0.1.0.yaml
+    engine: tx-same-day-opening-intraday@3.6.0 opening_range_breakout family
     mechanism: 前一完成日 Bull；08:46–09:00 區間；09:01 起第一根 close 嚴格高於區間高點，下一根 open 做多；停損 min(區間低點, 380)；11:30 前未觸發放棄；13:43 歸零
     prior_result: 同家族開盤衝擊 Bull 在 0813 TX 發現否定（13 筆 −663）；本規則未測
     expectation_declared_before_result: 存活機率低；TX 發現門檻（成本後正、≥40 趟、拿掉最大贏家仍正）事前固定
   - idea_id: C2-BEAR
     family_id: tx-opening-range-breakout-regime-specialist
     direction: short
-    hypothesis: 同 C2-BULL 的假說檔，方向分開判定
+    hypothesis: workspace/research/cycles/research-20261031-batch-2/hypotheses/tx-opening-range-breakout-bear-regime-specialist-0.1.0.yaml
+    transfer_hypothesis: workspace/research/cycles/research-20261031-batch-2/hypotheses/tmf-opening-range-breakout-bear-regime-specialist-0.1.0.yaml
+    engine: tx-same-day-opening-intraday@3.6.0 opening_range_breakout family
     mechanism: 前一完成日 Bear；第一根 close 嚴格低於區間低點，下一根 open 做空；停損 min(區間高點, 380)；其餘同 C2-BULL
     prior_result: 開盤衝擊 Bear 在 0813 為 18 筆 +157（拿掉最大贏家 +36），未存活
     expectation_declared_before_result: 同 C2-BULL
@@ -92,7 +96,10 @@ configs:
   C1-MCAP_coverage: workspace/research/cycles/research-20261031-batch-2/configs/c1-market-cap-relative-breadth-coverage.yaml
   C1-MCAP_baseline: workspace/research/cycles/research-20261031-batch-2/configs/c1-market-cap-relative-breadth-baseline.yaml
   C1-MCAP_stress: workspace/research/cycles/research-20261031-batch-2/configs/c1-market-cap-relative-breadth-stress.yaml
-  C2: pending_engine_implementation
+  C2_tx_discovery_baseline: workspace/research/cycles/research-20261031-batch-2/configs/c2-tx-discovery-baseline.yaml
+  C2_tx_discovery_stress: workspace/research/cycles/research-20261031-batch-2/configs/c2-tx-discovery-stress.yaml
+  C2_tmf_transfer_baseline: workspace/research/cycles/research-20261031-batch-2/configs/c2-tmf-transfer-baseline.yaml
+  C2_tmf_transfer_stress: workspace/research/cycles/research-20261031-batch-2/configs/c2-tmf-transfer-stress.yaml
 paper_effect: none
 live_effect: none
 outputs:
@@ -100,4 +107,4 @@ outputs:
   coverage_artifacts: []
   backtest_runs: []
   conclusion: {}
-status: frozen_waiting_for_data_refill
+status: frozen_waiting_for_data_refill_and_tx_minute_backfill
