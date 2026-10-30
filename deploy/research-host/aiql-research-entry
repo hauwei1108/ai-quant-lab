@@ -5,7 +5,7 @@
 #
 #   status
 #   prepare <commit>                       fetch, build aiql-research-runtime:<commit> (main commits only)
-#   build-paper <commit>:<request>         build the Paper host's arm64 image and control bundle, upload both
+#   build-paper <commit>[:<request>]       build the Paper host's arm64 image and control bundle; with a request, upload both
 #   sync-data <data-batch>:<request>       download and unpack one Paper host market-data export
 #   run-tool <batch>:<data-batch>:<request> run one Development Tool request in a fresh container
 #   upload-runs <batch>:<request>          upload the batch's Run files and exports
@@ -110,11 +110,14 @@ case "$action" in
     # The Paper host's arm64 Runtime image and Host control bundle for one main
     # commit (workspace/decisions/2026-10-30-build-on-research-host.md). The
     # Paper host's import-release checks the digests, the image ID and the commit.
+    # A build outlasts a presigned URL, so `<commit>` builds and keeps the
+    # archives; `<commit>:<request>` uploads them (building first if needed).
     commit=${argument%%:*}; encoded=${argument#*:}
-    [[ "$commit" =~ ^[0-9a-f]{40}$ ]] && [ "$encoded" != "$argument" ] || fail argument_invalid
-    request=$(decode "$encoded") || fail argument_invalid
+    [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail argument_invalid
     short=${commit:0:12}
-    urls=$(python3 -I -c '
+    if [ "$encoded" != "$argument" ]; then
+      request=$(decode "$encoded") || fail argument_invalid
+      urls=$(python3 -I -c '
 import json, sys, urllib.parse
 request = json.loads(sys.argv[1])
 if set(request) != {"schema_version", "image_url", "bundle_url"} or request["schema_version"] != 1: sys.exit(2)
@@ -124,46 +127,57 @@ for key, name in (("image_url", "runtime-image.tar.gz"), ("bundle_url", "host-co
             or not urllib.parse.parse_qs(url.query).get("X-Amz-Signature"): sys.exit(2)
     print(request[key])
 ' "$request" "$BUCKET_HOST" "/transfers/paper/builds/$short/" 2>/dev/null) || fail argument_invalid
-    { read -r image_url; read -r bundle_url; } <<< "$urls"
+      { read -r image_url; read -r bundle_url; } <<< "$urls"
+    fi
     idle_begin
     trap idle_end EXIT
-    if [ ! -e "$BINFMT" ]; then
-      "$DOCKER" run --rm --privileged "$BINFMT_IMAGE" --install arm64 >/dev/null 2>&1 || true
-    fi
-    [ -e "$BINFMT" ] || fail arm64_emulation_missing
-    repo=$BASE/repo
     work=$BASE/paper-builds/$short
-    # The build reads the aiql-research checkouts as root; trust them for this call only.
-    export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$repo" \
-      GIT_CONFIG_KEY_1=safe.directory GIT_CONFIG_VALUE_1="$work"
-    as_research() { runuser -u aiql-research -- env HOME="$BASE" "$@"; }
-    as_research git -C "$repo" fetch --quiet origin main || fail fetch_failed
-    as_research git -C "$repo" merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main
-    # A fresh worktree per build keeps prepare's checkout and other builds untouched.
-    install -d -m 0750 -o aiql-research -g aiql-research "$BASE/paper-builds"
-    as_research git -C "$repo" worktree remove --force "$work" >/dev/null 2>&1 || rm -rf -- "$work"
-    as_research git -C "$repo" worktree prune
-    as_research git -C "$repo" worktree add --quiet --detach "$work" "$commit" >/dev/null 2>&1 || fail checkout_failed
     out=$work.out
-    rm -rf -- "$out"
-    install -d -m 0750 "$out"
-    log=$out/build.log
-    tag=aiql-paper-runtime:$short
-    built=$(cd "$work" && bash scripts/build-runtime-image.sh --platform linux/arm64 --tag "$tag" 2>>"$log" | tail -n 1) || fail image_build_failed
-    image=$(python3 -I -c 'import json,sys; i=json.loads(sys.argv[1]); assert i["source_sha"]==sys.argv[2] and i["source_dirty"] is False and i["platform"]=="linux/arm64"; print(i["image_id"])' "$built" "$commit") || fail image_build_failed
-    # The bundle is compiled in the Dockerfile's Go stage, so this host needs no Go.
-    "$DOCKER" buildx build --platform linux/arm64 --target host-control --output "type=local,dest=$out/bundle" \
-      --file "$work/deploy/container/Dockerfile" "$work" >>"$log" 2>&1 || fail bundle_build_failed
-    "$DOCKER" save "$tag" 2>>"$log" | gzip -1 > "$out/runtime-image.tar.gz" || fail image_save_failed
-    image_sha=$(sha256sum "$out/runtime-image.tar.gz" | cut -d' ' -f1)
-    bundle_sha=$(sha256sum "$out/bundle/host-control.tar.gz" | cut -d' ' -f1) || fail bundle_build_failed
-    curl -fsS --max-time 1800 -T "$out/runtime-image.tar.gz" "$image_url" > /dev/null || fail upload_failed
-    curl -fsS --max-time 600 -T "$out/bundle/host-control.tar.gz" "$bundle_url" > /dev/null || fail upload_failed
-    # The shared host keeps neither the archive nor the tag; the build cache stays.
-    rm -f -- "$out/runtime-image.tar.gz"
-    "$DOCKER" image rm "$tag" >/dev/null 2>&1 || true
-    printf '{"status":"built","source_sha":"%s","image_id":"%s","image_tag":"%s","platform":"linux/arm64","image_sha256":"%s","bundle_sha256":"%s","log":"%s","live_effect":"none"}\n' \
-      "$commit" "$image" "$tag" "$image_sha" "$bundle_sha" "$log"
+    if [ ! -f "$out/result.json" ]; then
+      if [ ! -e "$BINFMT" ]; then
+        "$DOCKER" run --rm --privileged "$BINFMT_IMAGE" --install arm64 >/dev/null 2>&1 || true
+      fi
+      [ -e "$BINFMT" ] || fail arm64_emulation_missing
+      repo=$BASE/repo
+      # The build reads the aiql-research checkouts as root; trust them for this call only.
+      export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$repo" \
+        GIT_CONFIG_KEY_1=safe.directory GIT_CONFIG_VALUE_1="$work"
+      as_research() { runuser -u aiql-research -- env HOME="$BASE" "$@"; }
+      as_research git -C "$repo" fetch --quiet origin main || fail fetch_failed
+      as_research git -C "$repo" merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main
+      # A fresh worktree per build keeps prepare's checkout and other builds untouched.
+      install -d -m 0750 -o aiql-research -g aiql-research "$BASE/paper-builds"
+      as_research git -C "$repo" worktree remove --force "$work" >/dev/null 2>&1 || rm -rf -- "$work"
+      as_research git -C "$repo" worktree prune
+      as_research git -C "$repo" worktree add --quiet --detach "$work" "$commit" >/dev/null 2>&1 || fail checkout_failed
+      rm -rf -- "$out"
+      install -d -m 0750 "$out"
+      log=$out/build.log
+      tag=aiql-paper-runtime:$short
+      built=$(cd "$work" && bash scripts/build-runtime-image.sh --platform linux/arm64 --tag "$tag" 2>>"$log" | tail -n 1) || fail image_build_failed
+      image=$(python3 -I -c 'import json,sys; i=json.loads(sys.argv[1]); assert i["source_sha"]==sys.argv[2] and i["source_dirty"] is False and i["platform"]=="linux/arm64"; print(i["image_id"])' "$built" "$commit") || fail image_build_failed
+      # The bundle is compiled in the Dockerfile's Go stage, so this host needs no Go.
+      "$DOCKER" buildx build --platform linux/arm64 --target host-control --output "type=local,dest=$out/bundle" \
+        --file "$work/deploy/container/Dockerfile" "$work" >>"$log" 2>&1 || fail bundle_build_failed
+      "$DOCKER" save "$tag" 2>>"$log" | gzip -1 > "$out/runtime-image.tar.gz" || fail image_save_failed
+      # The shared host keeps the archive until it is uploaded, never the tag; the build cache stays.
+      "$DOCKER" image rm "$tag" >/dev/null 2>&1 || true
+      image_sha=$(sha256sum "$out/runtime-image.tar.gz" | cut -d' ' -f1)
+      bundle_sha=$(sha256sum "$out/bundle/host-control.tar.gz" | cut -d' ' -f1) || fail bundle_build_failed
+      printf '{"status":"built","source_sha":"%s","image_id":"%s","image_tag":"%s","platform":"linux/arm64","image_sha256":"%s","bundle_sha256":"%s","log":"%s","live_effect":"none"}\n' \
+        "$commit" "$image" "$tag" "$image_sha" "$bundle_sha" "$log" > "$out/result.json"
+    fi
+    if [ -n "${image_url:-}" ]; then
+      # Upload exactly what result.json describes.
+      python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["image_sha256"]==sys.argv[2] and r["bundle_sha256"]==sys.argv[3]' "$out/result.json" \
+        "$(sha256sum "$out/runtime-image.tar.gz" | cut -d' ' -f1)" "$(sha256sum "$out/bundle/host-control.tar.gz" | cut -d' ' -f1)" 2>/dev/null || fail build_changed
+      curl -fsS --max-time 1800 -T "$out/runtime-image.tar.gz" "$image_url" > /dev/null || fail upload_failed
+      curl -fsS --max-time 600 -T "$out/bundle/host-control.tar.gz" "$bundle_url" > /dev/null || fail upload_failed
+      sed 's/"status":"built"/"status":"uploaded"/' "$out/result.json"
+      rm -f -- "$out/runtime-image.tar.gz" "$out/result.json"
+    else
+      cat "$out/result.json"
+    fi
     ;;
   sync-data)
     data_batch=${argument%%:*}; encoded=${argument#*:}
