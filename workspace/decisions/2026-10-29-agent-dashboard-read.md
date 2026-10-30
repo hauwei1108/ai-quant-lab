@@ -40,4 +40,5 @@ live_effect: none
 
 ## 狀態
 
-- 2026-10-29：方案核准，實作 PR 開立中。主機生效與第一次實際讀取尚未觀察（`not_observed`）。
+- 2026-10-29：方案核准。
+- 2026-10-30 01:31（台北）：主機生效。Agent 經 Document 實際執行 `dashboard-read`，`/status` 回 `Success`；`/history/strategies`、`/history/performance`、`/history/trades`、`/portfolio/positions` 與分段（`part`、sha256）都取回，本機重播截圖與主機資料一致（完成條件 1–3 observed）。

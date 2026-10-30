@@ -52,4 +52,5 @@ live_effect: none
 
 ## 狀態
 
-- 2026-10-30：決定。實作 PR 開立中，主機生效為 `not_observed`。
+- 2026-10-30：決定。
+- 2026-10-30 11:10（台北）：主機生效。實作 PR #197 與映像修正 PR #198 合併；Owner 放置設定檔、在 Paper 主機建置映像並 `release-dashboard`（`status` 的 `dashboard.health` 為 healthy）；tunnel 副本改在 Paper 主機（cloudflared 2026.10.6），crypto 實盤機上的 Dashboard 副本 `cloudflared.service` 已停用（FreqUI 的 `cloudflared-freqtrade.service` 不變）。Owner 經 Access 登入 paper.aiquantstack.com，看到 Paper 主機當日資料。`node scripts/dashboard.mjs probe` 未在本沙箱執行（對外連線被 proxy 擋），`not_observed`。
