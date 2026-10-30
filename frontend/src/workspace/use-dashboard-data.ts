@@ -66,10 +66,15 @@ export interface HomeData {
   positions: PortfolioPositionsResponse | null | "not_read";
 }
 
+// The server writes the mode upper-case into <body data-mode> (the badge text).
+function paperMode(): boolean {
+  return document.body.dataset.mode?.toLowerCase() === "paper";
+}
+
 // The day response is required; the other reads degrade to null (shown as unknown).
 // The positions route answers for the current cycle day, so only today reads it.
 async function loadHome(tradingDate: string, current: boolean, signal: AbortSignal): Promise<HomeData> {
-  const paper = document.body.dataset.mode === "paper";
+  const paper = paperMode();
   const [day, performance, daySession, nightSession, positions] = await Promise.allSettled([
     loadDay(tradingDate, signal),
     loadPerformance("all", undefined, undefined, signal),
@@ -160,7 +165,7 @@ export interface BotsData extends StrategiesData {
 // The Dashboard page: the strategies page's reads plus the book now, which degrades to
 // "持倉 UNKNOWN" on its own, and the current trading date's sessions (no date: the server's).
 async function loadBotsPage(range: HistoryRange, signal: AbortSignal): Promise<BotsData> {
-  const paper = document.body.dataset.mode === "paper";
+  const paper = paperMode();
   const [page, positions, daySession, nightSession] = await Promise.allSettled([
     loadStrategiesPage(range, signal),
     paper ? loadPortfolioPositions(signal) : Promise.resolve("not_read" as const),

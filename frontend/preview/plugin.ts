@@ -147,7 +147,7 @@ export function fixturePreview(): Plugin {
     transformIndexHtml(html) {
       const links = scenarios.map(name => '<a href="/?scenario=' + name + '">' + scenarioLabels[name] + "</a>").join(" · ");
       const banner = replay ? "本機預覽 · 重播 Paper 主機讀取的資料 · 不連線交易環境" : "本機預覽 · 合成資料 · 不連線交易環境　" + links;
-      return html.replaceAll("{{.Mode}}", "paper")
+      return html.replaceAll("{{.Mode}}", "PAPER")
         .replace('<div id="root">', '<aside id="fixture-preview" style="padding:12px 24px;background:#ffe8ad;color:#292319;font:14px system-ui">' + banner + '</aside><div id="root">');
     },
     configureServer(server) {
