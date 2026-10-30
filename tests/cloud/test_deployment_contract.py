@@ -250,7 +250,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertEqual(allowed, ["status", "recovery-status", "timeline", "verify-runtime", "run-tool",
                                    "dashboard-read", "research-export", "research-import", "deactivate", "safe-close", "heal", "acknowledge-alerts", "prepare-daily",
                                    "migrate-daily", "release",
-                                   "import-release", "install-control", "upgrade-paired", "upgrade-paired-recover"])
+                                   "import-release", "install-control", "upgrade-paired", "upgrade-paired-recover",
+                                   "release-development", "logs", "stop", "install", "recover-stale-context",
+                                   "recovery-order", "select-strategy", "prepare-input", "rehearse",
+                                   "portfolio-rehearse", "replay-entry"])
         # SSM compiles allowedPattern as a Go regexp, which rejects repeat counts over 1000.
         self.assertIn('allowedPattern: "^[A-Za-z0-9_.:/=-]*$"', template)
         self.assertIsNone(re.search(r"allowedPattern: [^\n]*\{\d*,?\d{4,}\}", template))
@@ -266,6 +269,11 @@ class CloudDeploymentContractTest(unittest.TestCase):
         # and never touches secrets.
         self.assertIn('import-release|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument"', template)
         self.assertIn("exec /usr/local/bin/aiql-agent-deploy", template)
+        # 2026-10-30 widening: every remaining Owner host action except the never-list below. Each one
+        # keeps its own Go checks (see the decision for the ones without a pause or lock); `logs` takes `<environment>:<lines>`.
+        self.assertIn("  install|recover-stale-context) test -z \"$argument\"", template)
+        self.assertIn("  release-development|stop|recovery-order|select-strategy|prepare-input|rehearse|portfolio-rehearse|replay-entry) test -n \"$argument\"", template)
+        self.assertIn('exec /usr/local/bin/aiql-agent-paper logs "${argument%%:*}" "${argument#*:}"', template)
         deploy = (ROOT / "deploy/host/aiql-agent-deploy").read_text(encoding="utf-8")
         self.assertIn('merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main', deploy)
         self.assertIn("fail image_archive_mismatch", deploy)
