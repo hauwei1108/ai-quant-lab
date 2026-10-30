@@ -52,6 +52,8 @@ ARG TARGETOS
 ARG TARGETARCH
 COPY cmd/aiql-dashboard ./cmd/aiql-dashboard
 COPY frontend/contract ./frontend/contract
+# The Go tests compare the client aggregation with this golden fixture.
+COPY frontend/tests/fixtures ./frontend/tests/fixtures
 COPY internal ./internal
 COPY strategies ./strategies
 COPY workspace ./workspace
