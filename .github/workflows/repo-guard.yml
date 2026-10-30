@@ -37,24 +37,62 @@ jobs:
         run: python -B -m unittest tools.strategy.tests.test_strategy_cli
       - name: Report tool tests
         run: python -B -m unittest tools.report.tests.test_report_cli
+  # A record or documentation change cannot change a Go result, so it does not
+  # pay for the full Go build and test. The job still runs and reports, so its
+  # check name is always satisfied; repo-guard above runs on every change.
   go-check:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Decide whether a Go test input changed
+        id: inputs
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # No Go test, nor the Python Tool it runs, reads these paths (traced
+          # with strace over go test ./...). A Decision still counts as an input
+          # while another tracked file names it as data (a quoted string or a
+          # YAML value, as Contexts and Policies bind it), not in a comment.
+          inert=(docs workspace/plans workspace/releases workspace/logs workspace/tool-gaps workspace/decisions workspace/README.md .claude README.md CONTEXT.md CLAUDE.md)
+          excludes=("${inert[@]/#/:(exclude)}")
+          go=false
+          if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]] || [[ "$BASE" =~ ^0{40}$ ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            go=true
+          elif ! git diff --quiet "$BASE" "$GITHUB_SHA" -- . "${excludes[@]}"; then
+            go=true
+          else
+            while IFS= read -r path; do
+              pattern=$(printf '%s' "$path" | sed 's/[.[\*^$()+?{|]/\\&/g')
+              if git grep -qE -e "([\"']|: ?)$pattern" "$GITHUB_SHA" -- . "${excludes[@]}"; then
+                echo "$path is named by a Go test input"
+                go=true
+              fi
+            done < <(git diff --no-renames --name-only "$BASE" "$GITHUB_SHA" -- workspace/decisions)
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+          if [[ "$go" == false ]]; then echo "Only records or documentation changed; Go build, vet and tests are not needed."; fi
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        if: steps.inputs.outputs.go == 'true'
         with:
           go-version: '1.26.5'
           cache: true
       # The Paper lifecycle tests cross the real Python Tool adapter.
-      - run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
+      - if: steps.inputs.outputs.go == 'true'
+        run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
       - name: Build every binary
+        if: steps.inputs.outputs.go == 'true'
         run: go build ./...
       - name: Vet every package
+        if: steps.inputs.outputs.go == 'true'
         run: go vet ./...
       - name: Test every package
+        if: steps.inputs.outputs.go == 'true'
         run: go test ./... -count=1
       - name: Formatting
+        if: steps.inputs.outputs.go == 'true'
         run: test -z "$(gofmt -l ./cmd ./internal ./tests)"
   # The Paper host builds its Runtime image locally and names it by image ID
   # (docs/operations/paper-host.md). This job proves the image still
