@@ -1,0 +1,83 @@
+research_batch_schema_version: 1
+cycle_id: research-20261030-bull-bear-day-candidates
+created_at: 2026-10-30T15:20:00+08:00
+owner: Research Agent
+plan: workspace/plans/2026-10-30-bull-bear-day-strategy-research.md
+context:
+  path: workspace/context/bull-bear-day-strategy-research-20261030.yaml
+  sha256: 598a8fa55f386be9e1e8d5321c67174c4f4708e7221935f2729134824b31e3c6
+execution_host: research-host i-00a653885562dc4aa (exploratory evidence only; no Development frozen rerun in this batch)
+objective_product: TMF
+discovery_product: TX
+exposure_scope:
+  signal: 前一完整日盤已完成 OHLCV（B1）；執行日 08:46–09:15 TXFR1 分鐘棒（S1）
+  execution: 次一完整日盤（B1：開盤至收盤；S1：09:16 進場、13:43 歸零、380 點保護停損）
+  holding: 日盤內最多一口
+  exit: 日盤收盤前強制歸零
+  overnight: forbidden
+maximum_ideas: 15
+ideas_considered: 7
+maximum_formal_candidates: 2
+formal_candidates_selected: 2
+selection_completed_before_new_backtests: true
+ideas:
+  - idea_id: B1
+    family_id: tmf-prior-day-volume-confirmed-return-long-only
+    strategy: tmf-prior-day-volume-confirmed-return-long-only@0.1.0
+    hypothesis_fingerprint: 9171cdabd1b43267290fb0205d10db660648ee921cf05fa29faa2ab9c6ccdf8a
+    mechanism: 前一日放量上漲後隔日做多；規則與參數沿用 0811 週期，只把評估延到 2026-10-29
+    selected_for_formal_candidate: true
+    expectation_declared_before_result: 2024-07-29～2026-08-10 已只有 2 筆，再多 2.5 個月預期仍為 weak_or_sparse；此 Run 是便宜檢查，不是候選
+  - idea_id: S1
+    family_id: tmf-bear-opening-vwap-acceptance-short
+    hypothesis: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/bear-vwap/hypothesis-0.1.0.yaml
+    mechanism: 前一完成日 Bear 且 09:15 close 嚴格低於 08:46–09:15 HLC3 成交量 VWAP 時做空；TX 研究 97 筆、8 點成本後 +681
+    selected_for_formal_candidate: true
+    blocked_on: Development 沒有 TXFR1／TMF 分鐘棒；由工作串「用 FinMind 逐筆資料建分鐘 K 棒資料集」補齊後再跑 0916 的 baseline／stress config
+  - idea_id: S2
+    family_id: bear-continuation-coverage-insufficient-engines
+    mechanism: 四碼弱勢收盤廣度、ATM 隱含波動、下檔偏斜、融資去槓桿等 Bear continuation 在 2025-08-19 前 coverage_insufficient
+    selected_for_formal_candidate: false
+    reason_not_selected: 需先補 FinMind 廣度與 TXO 資料；留第二批次重算 Coverage
+  - idea_id: B2
+    family_id: index-bull-slow-dual-moving-average-regime-specialist
+    selected_for_formal_candidate: false
+    reason_not_selected: 多日路線，Runtime／Release 另案，不是研究題
+  - idea_id: X1
+    family_id: market-cap-leadership-bull-continuation, total-turnover-bull-continuation, bull-opening-vwap, bull-opening-countermove-failure
+    selected_for_formal_candidate: false
+    reason_not_selected: rejected_at_baseline／rejected／weak_or_sparse，不重跑相同規則
+  - idea_id: X2
+    family_id: bear-friday-de-risking, txo-oi-center-migration
+    selected_for_formal_candidate: false
+    reason_not_selected: exploratory_negative
+  - idea_id: X3
+    family_id: prior-day return/close-location/regime-aligned continuation and pullback
+    selected_for_formal_candidate: false
+    reason_not_selected: retired on TX
+formal_selection:
+  - idea_id: S1
+    rank: 1
+    selection_basis: 唯一有正向成本後證據與兩段 OOS 皆正的 Bear 線索；Engine 與 TMF config 已凍結
+    result_seen_before_selection: false
+  - idea_id: B1
+    rank: 2
+    selection_basis: 只差 TMF 日線即可跑；用新資料確認規則稀疏程度
+    result_seen_before_selection: false
+data_reuse:
+  prior_tx_results_seen: true
+  prior_tmf_results_for_these_rules_seen: true
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+  final_unseen_history: B1 評估直接延到 2026-10-29（方案 D3）；S1 沿用 0916 評估窗口 2024-07-30～2025-07-23
+baseline_stop_rule: 成本後整體 Edge 不為正、交易集中於少數極端值、樣本不足以判讀，或日盤歸零完整性失敗即停止該版本；不降低門檻、不跑鄰近參數、不改方向或 Regime
+configs:
+  B1_baseline: workspace/research/cycles/research-20261030-bull-bear-day-candidates/configs/b1-volume-confirmed-long-only-baseline.yaml
+  B1_stress: workspace/research/cycles/research-20261030-bull-bear-day-candidates/configs/b1-volume-confirmed-long-only-stress.yaml
+  S1_baseline: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/bear-vwap/baseline-0.1.0.yaml
+  S1_stress: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/bear-vwap/stress-0.1.0.yaml
+paper_effect: none
+live_effect: none
+outputs:
+  backtest_runs: []
+  conclusion: pending
