@@ -1,0 +1,75 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AI Quant Lab commands on the shared research host (workspace/decisions/2026-10-30-research-host.md).
+  One SSM document that runs the ai-quant-lab research entry with an allowlisted action. The host,
+  its role, disk and idle stop belong to crypto-quant-lab's stack cql-research-box and are not
+  changed here. Created by the Owner in the console as stack ai-quant-lab-research.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: ai-quant-lab
+    AllowedPattern: "^[a-z][a-z0-9-]{1,30}$"
+
+Rules:
+  TaipeiOnly:
+    Assertions:
+      - Assert: !Equals [!Ref "AWS::Region", ap-east-2]
+
+Resources:
+  # The agent's only way onto the research host: one action of
+  # deploy/research-host/aiql-research-entry, argument restricted to characters
+  # that cannot leave the quoted word. The agent's IAM boundary
+  # (deploy/aws-access/codex-development-access.yaml) denies ssm:SendCommand for
+  # every other document and instance; it cannot tie a document to one instance,
+  # so the step refuses a host with the Paper control installed. A research job
+  # may run for hours, so the step allows two days; the entry keeps the idle
+  # stop off while it runs.
+  ResearchDocument:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: !Sub ${ProjectName}-research
+      DocumentType: Command
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Run one allowlisted ai-quant-lab research action as root on the shared research host.
+        parameters:
+          action:
+            type: String
+            allowedValues:
+              - status
+              - prepare
+              - sync-data
+              - run-tool
+              - upload-runs
+              - cleanup
+          argument:
+            type: String
+            default: ""
+            allowedPattern: "^[A-Za-z0-9_.:/=-]*$"
+        mainSteps:
+          - action: aws:runShellScript
+            name: aiqlResearch
+            precondition:
+              StringEquals: [platformType, Linux]
+            inputs:
+              timeoutSeconds: "172800"
+              runCommand:
+                - set -eu
+                - action='{{ action }}'
+                - argument='{{ argument }}'
+                - test ! -e /usr/local/bin/aiql-agent-paper || { echo not_the_research_host >&2; exit 2; }
+                - test -x /opt/ai-quant-lab-research/bin/aiql-research-entry || { echo research_entry_not_installed >&2; exit 2; }
+                - case "$action" in
+                - '  status) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /opt/ai-quant-lab-research/bin/aiql-research-entry "$action" ;;'
+                - '  prepare|sync-data|run-tool|upload-runs|cleanup) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /opt/ai-quant-lab-research/bin/aiql-research-entry "$action" "$argument" ;;'
+                - '  *) echo action_not_allowed >&2; exit 2 ;;'
+                - esac
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+Outputs:
+  DocumentName:
+    Value: !Ref ResearchDocument

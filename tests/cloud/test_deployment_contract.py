@@ -248,7 +248,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         end = template.index("          argument:", start)
         allowed = [line.strip()[2:] for line in template[start:end].splitlines()[1:]]
         self.assertEqual(allowed, ["status", "recovery-status", "timeline", "verify-runtime", "run-tool",
-                                   "dashboard-read", "deactivate", "safe-close", "heal", "acknowledge-alerts", "prepare-daily",
+                                   "dashboard-read", "research-export", "research-import", "deactivate", "safe-close", "heal", "acknowledge-alerts", "prepare-daily",
                                    "migrate-daily", "release",
                                    "build-release", "install-control", "upgrade-paired", "upgrade-paired-recover"])
         # SSM compiles allowedPattern as a Go regexp, which rejects repeat counts over 1000.
@@ -257,6 +257,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("exec /usr/local/bin/aiql-agent-paper", template)
         # dashboard-read is a GET on the Dashboard read API and always names its route.
         self.assertIn("|run-tool|dashboard-read|", template)
+        # research-export/-import move research material through one presigned URL of the project bucket.
+        self.assertIn("|dashboard-read|research-export|research-import|", template)
         # Acknowledging every pending alert at once would hide anomalies from the Owner: one named file only.
         self.assertIn("|acknowledge-alerts) test -n \"$argument\" || { echo argument_required", template)
         # Builds and control installs go through one fixed script, which builds only commits on
@@ -284,7 +286,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("Action: ssm:SendCommand\n            NotResource:", allowlist)
         self.assertIn("document/${ProjectName}-agent-paper-ops\n", allowlist)
         self.assertIn("instance/${PaperHostInstanceId}\n", allowlist)
-        self.assertEqual(allowlist.count("\n              - "), 3)
+        self.assertIn("document/${ProjectName}-research\n", allowlist)
+        self.assertIn("instance/${ResearchHostInstanceId}\n", allowlist)
+        self.assertEqual(allowlist.count("\n              - "), 6)
         # Nobody but the Paper host stack may create the allowlist document, and that stack stays read-only.
         self.assertIn("Sid: Floor1DenyAllowlistDocumentCreation\n            Effect: Deny\n            Action: ssm:CreateDocument", allowlist)
         self.assertIn("stack/${ProjectName}-paper-host/*", access[access.index("Sid: Floor2DenyAccessStackChanges"):])

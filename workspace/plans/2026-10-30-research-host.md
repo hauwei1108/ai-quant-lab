@@ -1,6 +1,6 @@
 # 方案：在共用研究機上跑 ai-quant-lab 的策略研究
 
-狀態：**草案，等 Owner 核准（合併本 PR 即核准方案；§6 的待決項目另需 Owner 回覆）**。本檔是 plan-change 方案，不授予任何 Paper／Live、Risk、Broker 或部署權限，也不改研究證據的資格規則。
+狀態：**已核准**（2026-10-30 合併 PR #193；D1 選「兩邊一起改」；決定記錄 `workspace/decisions/2026-10-30-research-host.md`）。本檔是 plan-change 方案，不授予任何 Paper／Live、Risk、Broker 或部署權限，也不改研究證據的資格規則。
 
 來源：2026-10-30 Owner 在工作串「在研究機上研究策略」說「我們有一台研究機」、「你規劃一下」。前置方案 `workspace/plans/2026-10-27-aws-paper-host.md` §5 把這段（資料搬入、紀錄寫回、自動關機）留給下一份方案；`docs/operations/paper-host.md`「共用研究機」也寫明要先提方案。
 
@@ -51,6 +51,8 @@
 - 研究機上不放 Shioaji、FinMind、OpenAI、Dashboard 任何秘密，也不跑 Paper（不變）。
 
 ### 4.2 資料進、紀錄回：經我們自己的 S3 bucket
+
+> 實作時改用預簽網址取代 bucket policy，見 `workspace/decisions/2026-10-30-research-host.md`「方案的一處改變」。
 
 只用 bucket policy 授權，**不改 crypto 的 stack，也不改 Paper 主機 stack 的角色**（同帳號內，資源政策單獨放行即可）。新 stack `ai-quant-lab-research-link`（Owner 在主控台建立）只放這份 bucket policy：
 

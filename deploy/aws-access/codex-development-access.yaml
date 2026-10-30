@@ -25,6 +25,11 @@ Parameters:
     Default: i-07dbc937878f3c26a
     AllowedPattern: "i-[0-9a-f]{8,17}"
     Description: The Paper host of stack ai-quant-lab-paper-host (its InstanceId output).
+  ResearchHostInstanceId:
+    Type: String
+    Default: i-00a653885562dc4aa
+    AllowedPattern: "i-[0-9a-f]{8,17}"
+    Description: The shared research host of crypto-quant-lab's stack cql-research-box (its ResearchInstanceId output).
 
 Resources:
   CodexDevelopmentBoundary:
@@ -89,20 +94,26 @@ Resources:
               - ssm:UpdateDocument*
               - ssm:UpdateMaintenanceWindowTask
             Resource: "*"
-          # The only host command: the allowlist document of deploy/aws-host/template.yaml on the Paper
-          # host. Both the document and the instance must match; any other document or instance is denied.
+          # The only host commands: the allowlist document of deploy/aws-host/template.yaml on the Paper
+          # host, and (2026-10-30, workspace/decisions/2026-10-30-research-host.md) the research document
+          # of deploy/aws-research/template.yaml on the shared research host. A document and an instance
+          # must both be listed; any other document or instance is denied. A document sent to the other
+          # host finds no entry there and exits without running anything.
           - Sid: Floor1DenyHostCommandsOutsideAllowlist
             Effect: Deny
             Action: ssm:SendCommand
             NotResource:
               - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-agent-paper-ops
               - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${PaperHostInstanceId}
-          # The allowlist document is owned by the Paper host stack; this user may not create it first.
+              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-research
+              - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${ResearchHostInstanceId}
+          # The allowlist documents are owned by the Owner's stacks; this user may not create them first.
           - Sid: Floor1DenyAllowlistDocumentCreation
             Effect: Deny
             Action: ssm:CreateDocument
             Resource:
               - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-agent-paper-ops
+              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-research
           # Floor 2: permanent identities, privilege escalation, account and audit.
           - Sid: Floor2DenyIdentityAndEscalation
             Effect: Deny

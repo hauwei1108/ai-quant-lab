@@ -34,7 +34,7 @@ Owner 親自放置 root 專用目錄 `/etc/aiql/secrets`（0700），每個檔 0
 
 ### Agent 指令單
 
-範本另有一份 SSM Command Document `ai-quant-lab-agent-paper-ops`。AWS 連接器以 IAM 使用者 `ai-quant-lab-codex-development` 登入（不用 root）；它的 permissions boundary（`deploy/aws-access/codex-development-access.yaml`，stack `ai-quant-lab-codex-development-access`，由 Owner 在主控台更新）只放行這份 Document＋這台主機的 `ssm:SendCommand`。換主機時，更新該 stack 的參數 `PaperHostInstanceId`。`action` 限 `status`、`recovery-status`、`timeline`、`verify-runtime`、`run-tool`、`dashboard-read`（對 Dashboard read API 發一個 GET，見 `workspace/decisions/2026-10-29-agent-dashboard-read.md`）、`deactivate`、`safe-close`、`heal`、`acknowledge-alerts`（只能帶單一告警檔名）、`prepare-daily`、`migrate-daily`、`release`，以 root 執行 `/usr/local/bin/aiql-agent-paper`；另有 `build-release`、`install-control`、`upgrade-paired`、`upgrade-paired-recover` 交給隨控制包安裝的 `/usr/local/bin/aiql-agent-deploy`（見下）。`argument` 只接受 `[A-Za-z0-9_.:/=-]`。同一邊界拒絕 Session Manager、EC2 Instance Connect、修改 Document 與 IAM 寫入。執行紀錄在 Systems Manager → Run Command。方案見 `workspace/plans/2026-10-28-agent-host-commands.md`。
+範本另有一份 SSM Command Document `ai-quant-lab-agent-paper-ops`。AWS 連接器以 IAM 使用者 `ai-quant-lab-codex-development` 登入（不用 root）；它的 permissions boundary（`deploy/aws-access/codex-development-access.yaml`，stack `ai-quant-lab-codex-development-access`，由 Owner 在主控台更新）只放行這份 Document＋這台主機，以及研究機 Document `ai-quant-lab-research`＋研究機的 `ssm:SendCommand`。換主機時，更新該 stack 的參數 `PaperHostInstanceId`。`action` 限 `status`、`recovery-status`、`timeline`、`verify-runtime`、`run-tool`、`dashboard-read`（對 Dashboard read API 發一個 GET，見 `workspace/decisions/2026-10-29-agent-dashboard-read.md`）、`research-export`、`research-import`（與研究機交換資料，見下方「共用研究機」）、`deactivate`、`safe-close`、`heal`、`acknowledge-alerts`（只能帶單一告警檔名）、`prepare-daily`、`migrate-daily`、`release`，以 root 執行 `/usr/local/bin/aiql-agent-paper`；另有 `build-release`、`install-control`、`upgrade-paired`、`upgrade-paired-recover` 交給隨控制包安裝的 `/usr/local/bin/aiql-agent-deploy`（見下）。`argument` 只接受 `[A-Za-z0-9_.:/=-]`。同一邊界拒絕 Session Manager、EC2 Instance Connect、修改 Document 與 IAM 寫入。執行紀錄在 Systems Manager → Run Command。方案見 `workspace/plans/2026-10-28-agent-host-commands.md`。
 
 Agent 的呼叫方式（連接器 `run_script`）：`ssm` `SendCommand`，`DocumentName=ai-quant-lab-agent-paper-ops`、`InstanceIds=[<InstanceId>]`、`Parameters={"action":[…],"argument":[…]}`；再以 `GetCommandInvocation` 讀 `Status` 與 `StandardOutputContent`（上限約 24,000 字元，結果 JSON 在最後一行）。同一時間只送一個指令，另一個工作串正在主機操作時先協調。`prepare-daily`、`migrate-daily`、`release` 仍要先有 Owner 對該次換版的核准；Agent 只是代替 Owner 在主機執行。`deactivate` 留下的 Recovery Gate 只由 Owner 以 `complete-recovery` 清除。
 
@@ -121,17 +121,48 @@ Paper 先 `safe-close` 並確認零部位與對帳，主控台關掉 instance �
 - 不讀、不改、不停對方的目錄、容器、映像、cron、IAM、Security Group 與自動關機設定。
 - 兩邊共用同一個 Docker daemon，`docker` 群組等同 root：帳號與目錄分開只防誤操作，不是安全隔離，所以研究機永遠不放交易秘密。
 - 研究機是 amd64、Paper 主機是 arm64；研究映像以同一 commit 在研究機另建（`bash scripts/build-runtime-image.sh --platform linux/amd64 --tag aiql-research-runtime:<sha>`）。跨架構比對以 SHA 與數值容差核對，不假設逐位元相同。
-- 目前只建立帳號與目錄。ai-quant-lab 實際在研究機跑研究要先另提方案：設計資料搬入與研究試驗紀錄寫回 Paper 主機 Development SQLite（`plan-change` 的 `references/artifact-lifecycle.md`），並確認研究機的自動關機怎麼判斷閒置。在那之前研究照舊在 Paper 主機的 Development container 盤後執行。
+- 研究機的結果只算探索證據；凍結重跑照舊在 Paper 主機 Development（`workspace/decisions/2026-10-30-research-host.md`）。
 
-建立帳號與目錄（Owner 在研究機以 Session Manager 執行）：
+### 一次跑研究的流程（Agent 執行）
 
-```
-sudo useradd --system --create-home --home-dir /opt/ai-quant-lab-research --shell /usr/sbin/nologin aiql-research
-sudo chmod 0750 /opt/ai-quant-lab-research
-id aiql-research && stat -c '%U %a' /opt/ai-quant-lab-research
-```
+資料與結果經專案 bucket `ai-quant-lab-artifactbucket-rmywyeyqr838` 的固定 key 搬運，每次用 Agent 產生的短效預簽網址；兩台主機都沒有 AWS 權限，也不需要。請求都是 base64url JSON。
 
-預期最後一行是 `aiql-research 750`。
+1. 開機研究機（`ec2:StartInstances`），`status` 看映像、執行中的工作與閒置計時器。
+2. `prepare <commit>`：只接受 `origin/main` 上的 commit；建 `aiql-research-runtime:<commit>`，並把入口換成該 commit 的版本。研究用的 Candidate 草稿與 Config 先 commit 再跑，所以每次 Run 都綁一個 commit。
+3. Paper 主機 `research-export {"schema_version":1,"batch_id":<資料批次>,"url":<PUT research/data/<資料批次>/data.tar.gz>}`：打包 Development 的 `workspace/data/market`，回傳 `sha256`。
+4. 研究機 `sync-data <資料批次>:{"schema_version":1,"url":<GET 同一 key>,"sha256":…}`：核對 sha256、只接受 `market/` 下的一般檔案，解到 `/opt/ai-quant-lab-research/data/<資料批次>`。
+5. 研究機 `run-tool <批次>:<資料批次>:<Tool 請求>`：與 Paper 主機 `run-tool` 同一種請求，在新的容器（`--network none`、`--memory 8g --cpus 2`、label `research-job=ai-quant-lab`）裡跑；Run 寫進 `batches/<批次>/runs`，輸出檔寫進 `batches/<批次>/exports`。工作開始時取消閒置計時器，結束時機器上沒有任何容器在跑才重設 60 分鐘。
+6. 研究機 `upload-runs <批次>:{"schema_version":1,"url":<PUT research/runs/<批次>/runs.tar.gz>}`：只打包 `bt-<20 hex>.json`，回傳 `sha256`。
+7. Paper 主機 `research-import {"schema_version":1,"batch_id":<批次>,"url":<GET 同一 key>,"sha256":…}`：核對 sha256，新 Run 複製進 Development container，內容不同的同名 Run 回報 `conflicting_runs`、不覆寫，最後 `backtest trial-history --import-existing` 寫入試驗紀錄。
+8. 用完 `cleanup <批次>`、`cleanup <資料批次>`，並刪掉 bucket 上這兩個物件。
+
+### 一次性安裝（Owner）
+
+1. 主控台建立 stack `ai-quant-lab-research`（`deploy/aws-research/template.yaml`），更新 `ai-quant-lab-paper-host`（新子指令）與 `ai-quant-lab-codex-development-access`（參數 `ResearchHostInstanceId` 預設就是研究機）。
+2. 研究機以 Session Manager 執行（帳號與目錄已建立的話第一段會說已存在，照常往下）：
+
+   ```
+   sudo useradd --system --create-home --home-dir /opt/ai-quant-lab-research --shell /usr/sbin/nologin aiql-research
+   sudo chmod 0750 /opt/ai-quant-lab-research
+   sudo install -d -m 0700 -o aiql-research -g aiql-research /opt/ai-quant-lab-research/.ssh
+   sudo -u aiql-research ssh-keygen -t ed25519 -N '' -C aiql-research-box -f /opt/ai-quant-lab-research/.ssh/aiql_deploy
+   echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" | sudo -u aiql-research tee /opt/ai-quant-lab-research/.ssh/known_hosts
+   sudo cat /opt/ai-quant-lab-research/.ssh/aiql_deploy.pub
+   ```
+
+   最後一行印出的公鑰，在 GitHub 的 `hauwei1108/ai-quant-lab` → Settings → Deploy keys 加入（只勾讀取）。
+3. 接著執行：
+
+   ```
+   cd /opt/ai-quant-lab-research
+   sudo -u aiql-research env HOME=/opt/ai-quant-lab-research git -c core.sshCommand='ssh -i /opt/ai-quant-lab-research/.ssh/aiql_deploy -o UserKnownHostsFile=/opt/ai-quant-lab-research/.ssh/known_hosts' clone --quiet git@github.com:hauwei1108/ai-quant-lab.git repo
+   sudo -u aiql-research git -C repo config core.sshCommand 'ssh -i /opt/ai-quant-lab-research/.ssh/aiql_deploy -o UserKnownHostsFile=/opt/ai-quant-lab-research/.ssh/known_hosts'
+   sudo install -d -m 0755 bin etc
+   sudo install -m 0755 repo/deploy/research-host/aiql-research-entry bin/aiql-research-entry
+   docker buildx version
+   ```
+
+   最後一行要印出版本；印不出來就停下來回報（`prepare` 要用 buildx）。
 
 ## 從零安裝
 
@@ -226,6 +257,7 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 
 ### 工具與資料
 
+- `research-export <base64url 請求>`、`research-import <base64url 請求>`：與研究機交換資料，見「共用研究機」。
 - `run-tool <base64url 請求>`：在 Development container 執行一次 Tool（`{"schema_version":1,"tool":…,"arguments":[…]}`），回傳狀態、exit code 與有界的 stdout／stderr；凍結重跑與研究資料在 `/srv/aiql/development/exports`，由 Owner 取回並核對 SHA-256。
 - `run-host-tool <base64url 請求>`：Shioaji `market data sync --dataset futures-kbars` 的 TX／TMF 歷史讀取走獨立短期 worker，不占 Paper 控制鎖、不連 Broker socket、不重啟 Broker。其他請求在 Paper 映像內經 Host Broker 執行；Gate 存在時只在 Broker 已服務目前映像時放行，Paper 在跑時不重啟 Broker。
 - `install-host-broker <image>`：Host Broker 換成該映像的版本；Paper 指標存在時只接受同一映像，等待 tick 鎖。
