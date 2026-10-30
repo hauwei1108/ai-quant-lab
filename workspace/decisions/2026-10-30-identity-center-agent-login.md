@@ -3,7 +3,7 @@ decision_schema_version: 1
 decision_id: identity-center-agent-login-20261030
 date: 2026-10-30
 owner: Repository Owner
-status: approved_pending_owner_console_steps
+status: in_effect
 decision_source: On 2026-10-30 the Owner accepted in the project chat the proposal to sign the AWS MCP connector in through IAM Identity Center so the session lasts up to 90 days, and wrote in the thread "好的 然後我是要所有機器都能操作喔" (16:04 Taipei).
 supersedes_in_part: aws-access-and-infrastructure-automation-20261018
 authority_effect: no_change_to_paper_or_live_authority
@@ -31,7 +31,7 @@ live_effect: none
 
 ## 驗證
 
-切換後 `sts:GetCallerIdentity` 應回 `assumed-role/AWSReservedSSO_AIQuantLabAgent_*`，且 `ssm:SendCommand` 的 `status` 類動作在三台主機各能成功回傳；`sso:ListInstances`、`ssm:StartSession`、`iam:CreateUser` 應仍被 boundary 拒絕。記錄於本檔完成時更新 `status`。
+切換後 `sts:GetCallerIdentity` 應回 `assumed-role/AWSReservedSSO_AIQuantLabAgent_*`，且 `ssm:SendCommand` 的 `status` 類動作在三台主機各能成功回傳；`sso:ListInstances`、`ssm:StartSession`、`iam:CreateUser` 應仍被 boundary 拒絕。2026-10-30 17:11 台北驗證完成：GetCallerIdentity 回 `assumed-role/AWSReservedSSO_AIQuantLabAgent_d7cb97af9f128ffe/hauwei-admin`；stack `ai-quant-lab-codex-development-access` 為 UPDATE_COMPLETE（boundary 政策版本 v7，Sid 已縮短，PR #215）；三台主機的 `status` 都回 Success（Paper 主機 `ai-quant-lab-agent-paper-ops`、研究機 `ai-quant-lab-research`、crypto 實盤機 `CQL-Research`）；`ssm:StartSession`、`sso:ListInstances`、`iam:CreateUser` 都被 boundary 明確拒絕。連接器登入方式：在瀏覽器先由 access portal 開啟 AIQuantLabAgent 的 Console 工作階段，再在 claude.ai 連線，AWS Sign-In 頁選「Authorize using an active session」中的該角色。
 
 ## 已知風險
 
