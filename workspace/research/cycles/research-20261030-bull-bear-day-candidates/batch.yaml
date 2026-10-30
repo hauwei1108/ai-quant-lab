@@ -69,13 +69,13 @@ data_reuse:
   prior_tmf_results_for_these_rules_seen: true
   evaluation_use: exploratory_only
   independent_oos_claim: forbidden
-  final_unseen_history: B1 評估直接延到 2026-10-29（方案 D3）；S1 沿用 0916 評估窗口 2024-07-30～2025-07-23
+  final_unseen_history: B1 評估直接延到 2026-10-29（方案 D3）；S1 原定沿用 0916 窗口 2024-07-30～2025-07-23，但 Development 的日線 Snapshot 請求到 2026-10-29、bounded loader 拒絕，改為 2024-07-30～2026-10-28（D3），規則與成本不變
 baseline_stop_rule: 成本後整體 Edge 不為正、交易集中於少數極端值、樣本不足以判讀，或日盤歸零完整性失敗即停止該版本；不降低門檻、不跑鄰近參數、不改方向或 Regime
 configs:
   B1_baseline: workspace/research/cycles/research-20261030-bull-bear-day-candidates/configs/b1-volume-confirmed-long-only-baseline.yaml
   B1_stress: workspace/research/cycles/research-20261030-bull-bear-day-candidates/configs/b1-volume-confirmed-long-only-stress.yaml
-  S1_baseline: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/bear-vwap/baseline-0.1.0.yaml
-  S1_stress: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/bear-vwap/stress-0.1.0.yaml
+  S1_baseline: workspace/research/cycles/research-20261030-bull-bear-day-candidates/configs/s1-bear-vwap-baseline-0.1.1.yaml  # 0916 baseline-0.1.0 with end 2026-10-29 / evaluation end 2026-10-28; see file header
+  S1_stress: workspace/research/cycles/research-20261030-bull-bear-day-candidates/configs/s1-bear-vwap-stress-0.1.1.yaml
 paper_effect: none
 live_effect: none
 outputs:
