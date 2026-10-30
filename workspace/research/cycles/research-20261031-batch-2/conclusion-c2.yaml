@@ -1,0 +1,160 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261031-batch-2
+idea_ids: [C2-BULL, C2-BEAR]
+completed_at: 2026-10-30T23:05:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/research-batch-2-20261030.yaml
+  sha256: 107108d82ae897f16cd16e97eec9e57582cc96c4de79033958aa1765eb292247
+execution_host: research-host i-00a653885562dc4aa（映像 aiql-research-runtime:412ea455011d99eca568127855c5189b73320dca；Engine 原始碼 sha256 059e8ab95d4e2793efdd57bf14271392343809e357c7a964ac3e41bb0135adc0 = tx-same-day-opening-intraday 3.6.0）
+data_batch: rd-20261030-02（Development workspace/data/market 全量快照，sha256 fd4a69611fdb5fd08c170dec1a861d265d255dd61741c8d892e95a4a3bf8e52f；TX FinMind FuturesKbars1mFromTick 2021-01-04～2026-10-28）
+data_sha256: 6716bbd1c2dcee57d3d121780ee4bafc7421eda4e813d3ac32ebaccf3a9d1159
+regime_sha256: 784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b
+product_spec_sha256: 2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563
+minute_market_source: finmind-tick
+minute_market_evidence_ceiling: exploratory_only
+evaluation_use: exploratory_only
+evaluation_window: 2021-01-04～2024-12-31（TX 日盤 971 個觀察日；2020-01-02 起為 Regime 暖機）
+survival_gate_declared_before_result:
+  net_pnl_points_after_cost: "> 0"
+  round_trips: ">= 40"
+  net_pnl_points_without_largest_winner: "> 0"
+  directions_judged_separately: true
+decision: tx_discovery_failed_both_directions_no_tmf_transfer
+classification: exploratory_negative
+tmf_transfer_runs_executed: false
+tmf_transfer_reason_not_run: 兩個方向都未通過事前固定的 TX 存活門檻；依 batch.yaml selection_rule 與假說 transfer 條款，TMF 轉移假說不跑、不列正式候選
+candidate_results:
+  - idea_id: C2-BEAR
+    hypothesis: hypotheses/tx-opening-range-breakout-bear-regime-specialist-0.1.0.yaml
+    hypothesis_sha256: d57970b71339551ec72e3e44f4b84265a73a2d9be0339e18cedaa66fb6046adc
+    direction: short
+    decision: exploratory_negative
+    gate_result: {net_after_cost: pass_baseline_only, round_trips: pass, net_without_largest_winner: fail}
+    runs:
+      - name: baseline
+        run_id: bt-011617a1409fed51c7d4
+        config: configs/c2-tx-discovery-baseline.yaml
+        config_sha256: 168f3b6ad3ec425fdb3a54df918f1d33309d919fceea4cfde2215612c3543779
+        cost_points_per_side: 6
+        artifact_sha256: 225437180abccc74f300d4d0b38b67cbf8873345c516370ba497bb49840aba24
+        metrics:
+          round_trips: 73
+          short_round_trips: 73
+          gross_pnl_points: 927
+          total_cost_points: 876
+          net_pnl_points_after_cost: 51
+          net_pnl_twd_per_contract: 10200
+          largest_winner_points: 428
+          net_without_largest_winner_points: -377
+          largest_loser_points: -300
+          winning_trades: 26
+          win_rate: 0.356
+          exit_reasons: {fixed_time_close: 29, stop_loss: 44}
+          net_by_exit_reason: {fixed_time_close: 3323, stop_loss: -3272}
+          net_by_year: {2022: 541, 2023: -63, 2024: -427}
+          regime_volatility_at_entry: {High: 55, Normal: 17, Low: 1}
+          first_trade: 2022-03-16
+          last_trade: 2024-09-19
+          max_drawdown_price_normalized: -0.0771
+          end_of_day_open_positions: 0
+      - name: stress
+        run_id: bt-172f3baf0c338467ce0b
+        config: configs/c2-tx-discovery-stress.yaml
+        config_sha256: 5f92637c5556c7f53f51df0b640508e41015fb5c9323da4e2267412d3e94a97b
+        cost_points_per_side: 8
+        artifact_sha256: fed2d43abb69e884aa4dff4f9d74ef11f4ac7267b72efc94ffe29a0137f86b89
+        metrics:
+          round_trips: 73
+          net_pnl_points_after_cost: -241
+          net_pnl_twd_per_contract: -48200
+          largest_winner_points: 424
+          net_without_largest_winner_points: -665
+          winning_trades: 26
+          net_by_year: {2022: 273, 2023: -67, 2024: -447}
+          max_drawdown_price_normalized: -0.0872
+  - idea_id: C2-BULL
+    hypothesis: hypotheses/tx-opening-range-breakout-bull-regime-specialist-0.1.0.yaml
+    hypothesis_sha256: a11472c3756729f20a8b0581108acc90fe1e42394d197b80f0aaa8ffe7ce2f12
+    direction: long
+    decision: exploratory_negative
+    gate_result: {net_after_cost: fail, round_trips: pass, net_without_largest_winner: fail}
+    runs:
+      - name: baseline
+        run_id: bt-c5ee97452acff00a9b1c
+        config: configs/c2-tx-discovery-baseline.yaml
+        config_sha256: 168f3b6ad3ec425fdb3a54df918f1d33309d919fceea4cfde2215612c3543779
+        cost_points_per_side: 6
+        artifact_sha256: e4a023321afc1668b709a8a1a738b488e46e3f5223bee76f2d57e5ee4976bb1c
+        metrics:
+          round_trips: 166
+          long_round_trips: 166
+          gross_pnl_points: 1651
+          total_cost_points: 1992
+          net_pnl_points_after_cost: -341
+          net_pnl_twd_per_contract: -68200
+          largest_winner_points: 305
+          net_without_largest_winner_points: -646
+          largest_loser_points: -215
+          winning_trades: 64
+          win_rate: 0.386
+          exit_reasons: {fixed_time_close: 74, stop_loss: 92}
+          net_by_exit_reason: {fixed_time_close: 6066, stop_loss: -6407}
+          net_by_year: {2022: -81, 2023: -204, 2024: -56}
+          regime_volatility_at_entry: {Normal: 61, High: 55, Low: 50}
+          first_trade: 2022-01-17
+          last_trade: 2024-12-17
+          max_drawdown_price_normalized: -0.0509
+          end_of_day_open_positions: 0
+      - name: stress
+        run_id: bt-e9ed50afdf0aa05347bc
+        config: configs/c2-tx-discovery-stress.yaml
+        config_sha256: 5f92637c5556c7f53f51df0b640508e41015fb5c9323da4e2267412d3e94a97b
+        cost_points_per_side: 8
+        artifact_sha256: 46744d1396300fe4de0f8c396f34de97aeea59c3f0b27b6b65dfe743be4d5a14
+        metrics:
+          round_trips: 166
+          net_pnl_points_after_cost: -1005
+          net_pnl_twd_per_contract: -201000
+          largest_winner_points: 301
+          net_without_largest_winner_points: -1306
+          winning_trades: 63
+          net_by_year: {2022: -97, 2023: -464, 2024: -444}
+          max_drawdown_price_normalized: -0.067
+integrity:
+  entry_uses_next_bar_open: true
+  reference_uses_future_observations: false
+  future_regime_use: false
+  gate_uses_prior_complete_day: true
+  position_after_day_close: 0
+  forbidden_or_uncertain_exposure_observations: 0
+reading:
+  - Bear 做空 6 點成本後 +51 點是 2022 年一年撐起來的（+541），2023、2024 皆為負；拿掉最大贏家 428 點後 −377，8 點成本直接 −241。73 趟裡 44 趟停損，停損總額（−3,272）幾乎吃光收盤歸零的獲利（+3,323）。
+  - Bull 做多 166 趟，毛利 1,651 點不夠付 1,992 點成本；三年每年都是負，與 0813 開盤衝擊 Bull 否定結果方向一致。
+  - 兩個方向都未通過事前固定的存活門檻，TMF 轉移假說（tmf-opening-range-breakout-*-0.1.0）依規則不跑，也不計入正式候選；Idea 預算 15 個用掉 6 個。
+  - 分鐘棒為 FinMind 逐筆衍生，證據上限 exploratory_only。此結論不授予 Paper、Risk、Broker 或 Live 任何權限。
+stop_rule_applied: 成本後 Edge 不為正（Bull）、交易集中於少數極端值（Bear）→ 停止本版本；不降低門檻、不跑鄰近參數、不改方向、Regime、區間長度、截止時間或停損
+next_step_if_pursued: 無。開盤區間突破連續方向家族在 TX 上兩次（0813 開盤衝擊、本次區間突破）都未存活；之後若再提此家族需新機制而非調參
+development_trial_ledger:
+  runs_copied_into_development: true（research-import rb-20261030-05，added_runs 4，conflicting_runs 0）
+  ledger_status: unavailable_subjects（Development 映像 412ea455 的 repo 沒有 batch-2 假說檔；下次 release-development 含 main ≥ 692045d 後重跑 `backtest trial-history --import-existing` 即可登錄）
+cleanup:
+  research_batches_removed: [rb-20261030-04, rb-20261030-05]
+  research_data_batch_kept_for_c1: rd-20261030-02
+  s3_runs_object_deleted: transfers/research/runs/rb-20261030-05/runs.tar.gz
+paper_effect: none
+live_effect: none
+owner_evaluation_standard_20261030:
+  source: Owner 2026-10-30 於「整理期貨策略評估標準」串拍板；規則檔與工具由該串寫入，此處只套用分級並揭露數字
+  sample_grade: {C2-BEAR: pass（73 筆）, C2-BULL: pass（166 筆）}
+  blocking_gates:
+    C2-BEAR_baseline_6pt: {net_after_cost: 51, net_with_cost_doubled_12pt_per_side: -825, net_without_largest_winner: -377, result: fail}
+    C2-BEAR_stress_8pt: {net_after_cost: -241, net_with_cost_doubled_16pt_per_side: -1409, net_without_largest_winner: -665, result: fail}
+    C2-BULL_baseline_6pt: {net_after_cost: -341, net_with_cost_doubled_12pt_per_side: -2333, net_without_largest_winner: -646, result: fail}
+    C2-BULL_stress_8pt: {net_after_cost: -1005, net_with_cost_doubled_16pt_per_side: -3661, net_without_largest_winner: -1306, result: fail}
+  disclosure_only:
+    profit_factor: {C2-BEAR_baseline: 1.015, C2-BEAR_stress: 0.933, C2-BULL_baseline: 0.949, C2-BULL_stress: 0.859}
+    max_drawdown_points_trade_sequence: {C2-BEAR_baseline: -1252, C2-BEAR_stress: -1403, C2-BULL_baseline: -898, C2-BULL_stress: -1198}
+    bootstrap_total_net_lower_bound_points: {method: 5000 次逐筆重抽、5% 分位, C2-BEAR_baseline: -1541, C2-BEAR_stress: -1835, C2-BULL_baseline: -2320, C2-BULL_stress: -3000}
+    oos_is_sharpe_ratio: not_observed（TX 發現窗為單一評估窗）
+  note: 新標準與批次事前門檻結論一致：兩個方向皆 fail

@@ -87,3 +87,15 @@ cleanup:
   s3_runs_object_deleted: transfers/research/runs/rb-20261030-04/runs.tar.gz
 paper_effect: none
 live_effect: none
+owner_evaluation_standard_20261030:
+  source: Owner 2026-10-30 於「整理期貨策略評估標準」串拍板；規則檔與工具由該串寫入，此處只套用分級並揭露數字
+  sample_grade: pass（18 筆 ≥ 12）
+  blocking_gates:
+    baseline_6pt: {net_after_cost: 584, net_with_cost_doubled_12pt_per_side: 368, net_without_largest_winner: 344, result: pass}
+    stress_8pt: {net_after_cost: 512, net_with_cost_doubled_16pt_per_side: 224, net_without_largest_winner: 276, result: pass}
+  disclosure_only:
+    profit_factor: {baseline: 1.878, stress: 1.752}
+    max_drawdown_points_trade_sequence: {baseline: -392, stress: -396}
+    bootstrap_total_net_lower_bound_points: {method: 5000 次逐筆重抽、5% 分位, baseline: -445, stress: -457}
+    oos_is_sharpe_ratio: not_observed（本假說無獨立樣本外切分；評估窗全段只看一次）
+  note: 門檻全過但樣本 18 筆、bootstrap 5% 下限為負，且分鐘棒證據上限 exploratory_only；分級維持 promising_unqualified

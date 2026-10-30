@@ -103,8 +103,11 @@ configs:
 paper_effect: none
 live_effect: none
 outputs:
-  data_refill: pending（TXO-OPTION-DAILY、TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH、TAIWAN-MARKET-CAP-NARROW-LEADERSHIP 到 2026-10-28，日盤外）
+  data_refill: in_progress（TXO-OPTION-DAILY 2019-01-02～2026-10-28 完成；TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH 已到 2020-12-31，2021 起同步中；TAIWAN-MARKET-CAP-NARROW-LEADERSHIP 未開始）
   coverage_artifacts: []
-  backtest_runs: []
-  conclusion: {}
-status: frozen_waiting_for_data_refill_and_tx_minute_backfill
+  backtest_runs:
+    C2_tx_discovery: [bt-c5ee97452acff00a9b1c, bt-e9ed50afdf0aa05347bc, bt-011617a1409fed51c7d4, bt-172f3baf0c338467ce0b]
+    C2_tmf_transfer: not_run_gate_failed
+  conclusion:
+    C2: workspace/research/cycles/research-20261031-batch-2/conclusion-c2.yaml
+status: c2_closed_exploratory_negative_c1_waiting_for_data_refill
