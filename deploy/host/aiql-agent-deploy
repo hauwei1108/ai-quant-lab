@@ -102,6 +102,11 @@ case "$action" in
     # Checkout only: upgrade-paired runs this commit's paper-upgrade-request.py.
     git -C "$repo" worktree add --quiet --detach "$build" "$commit" >/dev/null 2>&1 || fail checkout_failed
     # /opt and Docker's images share the root volume, which Paper's container also writes to.
+    # If memory still runs out, the kernel kills this import (and its children)
+    # before anything in Paper's container, which runs at the same score but smaller.
+    echo 1000 > /proc/self/oom_score_adj || fail oom_score_failed
+    # A killed import skips its EXIT trap; drop its download before checking disk.
+    rm -rf -- /opt/aiql-import.*
     free_kib=$(df -Pk /opt | awk 'NR==2 {print $4}')
     test "$free_kib" -ge 10485760 || fail disk_space_low
     staging=$(mktemp -d /opt/aiql-import.XXXXXX)
@@ -111,12 +116,14 @@ case "$action" in
     curl -fsS --max-time 600 --limit-rate 20M --max-filesize 67108864 -o "$staging/host-control.tar.gz" "$bundle_url" 9>&- || fail download_failed
     test "$(sha256sum "$staging/host-control.tar.gz" | cut -d' ' -f1)" = "$bundle" || fail bundle_sha256_mismatch
     # Loading is the only heavy step left on this host. nice/ionice lower only the
-    # client; dockerd still unpacks the layers at normal priority.
-    loaded=$(nice -n 19 ionice -c 3 docker load -i "$staging/runtime-image.tar.gz" 9>&-) || fail image_load_failed
+    # client; dockerd still unpacks the layers at normal priority. The output goes
+    # to a file, never into this shell's memory: on 2026-10-30 capturing it grew this
+    # process to 1.5 GB and the kernel killed a Paper process first.
+    nice -n 19 ionice -c 3 docker load -q -i "$staging/runtime-image.tar.gz" > "$staging/load.out" 9>&- || fail image_load_failed
     tag="aiql-paper-runtime:${commit:0:12}"
     # An image that fails a check does not stay on the host under the expected tag.
     reject_image() { docker image rm "$tag" >/dev/null 2>&1 || true; fail "$1"; }
-    grep -qx "Loaded image: $tag" <<< "$loaded" || reject_image image_tag_mismatch
+    grep -qx "Loaded image: $tag" "$staging/load.out" || reject_image image_tag_mismatch
     test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$image_id" || reject_image image_id_mismatch
     test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")" = "linux/arm64" || reject_image image_platform_mismatch
     target="/opt/aiql-host-control-${bundle:0:8}"
