@@ -4108,6 +4108,225 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertFalse(artifact["performance_metrics_calculated"])
         self.assertFalse(artifact["signal_generated"])
 
+    def test_txo_downside_skew_coverage_reads_past_sealed_end_only_with_batch2_decision(self):
+        dates = []
+        cursor = date(2024, 1, 2)
+        while len(dates) < 140:
+            if cursor.weekday() < 5:
+                dates.append(cursor)
+            cursor += timedelta(days=1)
+        windows = [
+            {"name": "recent_oos_1", "start": dates[0].isoformat(), "end": dates[69].isoformat(), "minimum_events": 40},
+            {"name": "recent_oos_2", "start": dates[70].isoformat(), "end": "2026-10-28", "minimum_events": 40},
+        ]
+        parameters = {
+            "option_session": "position",
+            "monthly_contract_only": True,
+            "expiry_calendar_days": {"minimum": 15, "maximum": 45},
+            "put_target_moneyness": 0.95,
+            "call_target_moneyness": 1.05,
+            "maximum_absolute_target_moneyness_error": 0.005,
+            "option_price_field": "settlement_price",
+            "minimum_open_interest": 1,
+            "skew_formula": "natural_log_put_over_call",
+            "skew_change_lookback": 5,
+            "minimum_trading_days_to_expiry": 3,
+        }
+        event_filter = {
+            "minimum_total_events": 100,
+            "minimum_short_events": 100,
+            "minimum_long_events": 0,
+            "minimum_recent_window_events": {"recent_oos_1": 40, "recent_oos_2": 40},
+            "recent_windows": windows,
+        }
+        self.candidate.update(
+            {
+                "engine_id": "txo-downside-skew-bear-continuation-intraday",
+                "market": {"product": "TX", "signal_product": "TXO", "execution_product": "TX"},
+                "parameters": parameters,
+                "regime_attribution_lag": "prior_complete_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {"direction": "Bear", "volatility": ["Low", "Normal", "High"], "allowed_positions": ["short"]}
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 100,
+                    "event_filter": event_filter,
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": "2026-10-28",
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": "2026-10-28",
+                "minimum_calendar_days_to_option_expiry": 15,
+                "maximum_calendar_days_to_option_expiry": 45,
+                "put_target_moneyness": 0.95,
+                "call_target_moneyness": 1.05,
+                "maximum_absolute_target_moneyness_error": 0.005,
+                "minimum_option_open_interest": 1,
+                "skew_change_lookback": 5,
+                "minimum_trading_days_to_expiry": 3,
+                "recent_oos_windows": windows,
+                "minimum_total_events": 100,
+                "minimum_short_events": 100,
+                "minimum_long_events": 0,
+                "final_unseen_history": {
+                    "start": date(2025, 8, 20),
+                    "end": date(2026, 10, 28),
+                    "access": "opened_by_decision",
+                    "decision": "workspace/plans/2026-10-30-research-batch-2.md",
+                },
+                "performance_metrics": "forbidden_in_coverage_scope",
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202412",
+                "near_contract": "202412",
+                "open": 100.0,
+                "close": 99.0,
+                "trading_days_to_last_trading_day": 10,
+            }
+            for trading_day in dates
+        ]
+        curve_series = []
+        option_rows = []
+        for index, trading_day in enumerate(dates):
+            expiry_year = trading_day.year
+            expiry_month = trading_day.month
+            first = date(expiry_year, expiry_month, 1)
+            expiry = first + timedelta(days=(2 - first.weekday()) % 7 + 14)
+            if (expiry - trading_day).days < 15:
+                expiry_month += 1
+                if expiry_month == 13:
+                    expiry_month = 1
+                    expiry_year += 1
+            contract = f"{expiry_year:04d}{expiry_month:02d}"
+            curve_series.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "settlement_by_contract": {contract: 18000.0},
+                    "close_by_contract": {contract: 18000.0},
+                }
+            )
+            option_rows.extend(
+                [
+                    {
+                        "date": trading_day.isoformat(),
+                        "option_id": "TXO",
+                        "contract_date": contract,
+                        "strike_price": 17100.0,
+                        "call_put": "put",
+                        "settlement_price": 10.0 + index,
+                        "open_interest": 100.0,
+                        "trading_session": "position",
+                    },
+                    {
+                        "date": trading_day.isoformat(),
+                        "option_id": "TXO",
+                        "contract_date": contract,
+                        "strike_price": 18900.0,
+                        "call_put": "call",
+                        "settlement_price": 10.0,
+                        "open_interest": 100.0,
+                        "trading_session": "position",
+                    },
+                ]
+            )
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.load_bounded_market_snapshot = lambda *_args: (
+            [],
+            [{"type": "market_manifest", "sha256": "market-hash"}],
+        )
+        BACKTEST.term_structure_series = lambda *_args: curve_series
+        BACKTEST.tag_regimes = lambda *_args: [
+            {"direction": "Bear", "volatility": "Normal"} for _ in dates
+        ]
+        BACKTEST.apply_contract_expiry_calendar = lambda *_args: None
+        database = self.root / "workspace" / "data" / "market" / "research-history.duckdb"
+        store = historical_store.HistoricalStore(database)
+        safety_contract = {
+            "provider_product": "TXO",
+            "sessions": ["position"],
+            "immutable": True,
+            "read_only": True,
+            "qualification_eligible": False,
+            "account_queries": False,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        }
+        store.ingest_option_daily(
+            batch_id="bounded-batch",
+            source="finmind",
+            dataset="TaiwanOptionDaily",
+            product="TXO-OPTION-DAILY",
+            requested_start=dates[0],
+            requested_end=date(2025, 8, 19),
+            fetched_at="2026-08-25T12:00:00+08:00",
+            rows=option_rows,
+            safety_contract=safety_contract,
+        )
+        sealed_row = dict(option_rows[-1])
+        sealed_row["date"] = "2025-08-20"
+        store.ingest_option_daily(
+            batch_id="sealed-batch",
+            source="finmind",
+            dataset="TaiwanOptionDaily",
+            product="TXO-OPTION-DAILY",
+            requested_start=date(2025, 8, 20),
+            requested_end=date(2026, 10, 28),
+            fetched_at="2026-08-25T12:01:00+08:00",
+            rows=[sealed_row],
+            safety_contract=safety_contract,
+        )
+        BACKTEST.TXO_OPTION_DAILY_DATABASE = database
+
+        args = self.args("txo-downside-skew.json")
+        args.data = "TX"
+        payload, code = BACKTEST.command_coverage(args)
+
+        self.assertEqual(code, 0)
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertGreaterEqual(coverage["eligible_short_events"], 120)
+        self.assertEqual(coverage["failed_gates"], [])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+        self.assertEqual(
+            artifact["final_unseen_history"]["access"] if "final_unseen_history" in artifact else "opened_by_decision",
+            "opened_by_decision",
+        )
+
+        # The same window without the named decision stays sealed at 2025-08-19.
+        self.config["final_unseen_history"] = {
+            "start": date(2025, 8, 20),
+            "end": date(2026, 8, 19),
+            "access": "sealed",
+        }
+        with self.assertRaises(BACKTEST.CliError) as raised:
+            BACKTEST.command_coverage(self.args("txo-downside-skew-sealed.json"))
+        self.assertEqual(raised.exception.error_code, "research_coverage_holdout_forbidden")
+
+        # A different decision path does not open the history either.
+        self.config["final_unseen_history"] = {
+            "start": date(2025, 8, 20),
+            "end": date(2026, 10, 28),
+            "access": "opened_by_decision",
+            "decision": "workspace/plans/some-other-plan.md",
+        }
+        with self.assertRaises(BACKTEST.CliError) as raised:
+            BACKTEST.command_coverage(self.args("txo-downside-skew-other-decision.json"))
+        self.assertEqual(raised.exception.error_code, "research_coverage_holdout_forbidden")
+
+
     def test_txo_atm_implied_move_coverage_counts_prior_only_bear_short_events_without_performance(self):
         dates = []
         cursor = date(2024, 1, 2)
@@ -5545,6 +5764,115 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         BACKTEST.load_taiwan_weak_close_breadth = load_weak_close
 
         payload, code = BACKTEST.command_coverage(self.args("weak-close.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertEqual(coverage["eligible_short_events"], 62)
+        self.assertEqual(
+            coverage["recent_window_event_counts"],
+            {"recent_oos_1": 31, "recent_oos_2": 31},
+        )
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertEqual(
+            required_dates_seen,
+            {date.fromisoformat(row["date"]) for row in self.series},
+        )
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+
+    def test_weak_close_coverage_accepts_the_batch2_extended_second_window(self):
+        warmup_dates = [date(2017, 8, 1) + timedelta(days=offset) for offset in range(126)]
+        first_window_dates = [date(2018, 1, 2) + timedelta(days=offset) for offset in range(32)]
+        second_window_dates = [date(2026, 9, 1) + timedelta(days=offset) for offset in range(32)]
+        dates = [*warmup_dates, *first_window_dates, *second_window_dates]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bear",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["short"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 60,
+                    "event_filter": {
+                        "source_product": "TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH",
+                        "close_location_threshold": 0.20,
+                        "minimum_eligible_security_count": 500,
+                        "reference_observations": 252,
+                        "minimum_prior_observations": 126,
+                        "upper_percentile": 0.80,
+                        "require_signal_day_tx_open_to_close_negative": True,
+                        "direction": "short",
+                        "regime_direction": "Bear",
+                        "minimum_direction_events": 60,
+                        "minimum_events_each_recent_window": 20,
+                        "recent_windows": [
+                            {"name": "recent_oos_1", "start": "2018-01-02", "end": "2021-12-30"},
+                            {"name": "recent_oos_2", "start": "2022-01-03", "end": "2026-10-28"},
+                        ],
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": "2026-10-28",
+                "evaluation_start_date": "2018-01-02",
+                "evaluation_end_date": "2026-10-28",
+                "close_location_threshold": 0.20,
+                "minimum_eligible_security_count": 500,
+                "reference_observations": 252,
+                "minimum_prior_observations": 126,
+                "upper_percentile": 0.80,
+                "require_signal_day_tx_open_to_close_negative": True,
+                "minimum_trading_days_to_expiry": 3,
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202612",
+                "open": 100.0,
+                "close": 99.0,
+            }
+            for trading_day in dates
+        ]
+        self.tags = [{"direction": "Bear", "volatility": "Normal"} for _ in dates]
+        weak_close_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "eligible_security_count": 500,
+                "weak_close_share": 0.5 if index < 126 else 0.9,
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+        required_dates_seen = None
+
+        def load_weak_close(_start, _end, *, required_dates):
+            nonlocal required_dates_seen
+            required_dates_seen = required_dates
+            return (
+                weak_close_rows,
+                [{"type": "market_manifest", "sha256": "weak-close-hash"}],
+            )
+
+        BACKTEST.load_taiwan_weak_close_breadth = load_weak_close
+
+        payload, code = BACKTEST.command_coverage(self.args("weak-close-batch2.json"))
 
         self.assertEqual(code, 0)
         self.assertEqual(payload["data"]["decision"], "coverage_sufficient")

@@ -285,6 +285,9 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   只有前一完成 Regime 為 Bear Low／Normal／High、指標嚴格高於 prior-only 門檻且 TX 訊號日收跌，
   才計下一完整同契約、到期安全 TX 日盤空方事件。Coverage 只核對總數與空方各100、2019–2022與
   2023–2025各40，不計 PnL、勝率、Sharpe、Stop成交或 Signal，並禁止讀取2025-08-20之後資料。
+  例外只有一種：Coverage Config 的 `final_unseen_history` 精確等於
+  `{start: 2025-08-20, end: 2026-10-28, access: opened_by_decision, decision: workspace/plans/2026-10-30-research-batch-2.md}`
+  時，才把封印邊界改到 2026-10-28（研究批次 2 的重算）；其他任何描述子都維持 2025-08-19。
   通過前不支援 `run`、Paper、Risk、Broker 或 Live。
 - `txo-downside-skew-bear-continuation-intraday` 是 coverage-only Research Engine。它只使用 FinMind
   `TaiwanOptionDaily` 的 TXO 日盤結算價：每個完整觀察日選第三個星期三到期尚有 15–45 日的最近月契約，
@@ -293,7 +296,8 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   訊號日收跌，且前一完成 Regime 為 Bear Low／Normal／High，才計入下一完整 TX 日盤空方事件。
   下一日必須維持同一明確 TX 契約、open／close 完整、間隔不超過四日且到期安全；否則持有現金。
   Coverage 只核對總數與空方各 100、2019–2022 與 2023–2025 各 40，不計 PnL、勝率、Sharpe 或 Signal，
-  並禁止讀取 2025-08-20 之後的封存資料。資料由 Market CLI 寫入本機研究 DuckDB，Backtest 只透過
+  並禁止讀取 2025-08-20 之後的封存資料（同上，只有批次 2 的 `opened_by_decision` 描述子能把邊界
+  改到 2026-10-28）。資料由 Market CLI 寫入本機研究 DuckDB，Backtest 只透過
   `load_txo_option_daily` 的唯讀邊界讀取指定日期；缺少批次、雜湊不一致或封存範圍外資料一律 fail-closed。
   通過以前不支援 `run`、Paper、Risk、Broker 或 Live。
 - `tx-taiwan-market-cap-leadership-bull-continuation-intraday` 先以 `coverage` 檢查 Bull 權值領導事件。
@@ -333,7 +337,8 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
 - `tx-taiwan-weak-close-breadth-bear-continuation-intraday` 是 coverage-only Engine。它使用四碼證券
   收盤位於各自日內高低區間底部 20% 的家數比例，以排除當日的前 252 筆、最少 126 筆參考資料
   計算第 80 百分位；只計入前一完成 Regime 為 Bear、訊號日 TX 收跌、下一完整日仍是同一明確
-  契約且到期安全的空方事件。Artifact 同時計算 2018–2021 與 2022–2025 兩個事前窗口；目前不支援
+  契約且到期安全的空方事件。Artifact 同時計算 2018–2021 與 2022–2025 兩個事前窗口；第二個窗口
+  只接受原本的 2025-08-19 或研究批次 2 的 2026-10-28 結束日，其他日期一律拒絕。目前不支援
   `run`、`signal`、績效或交易效果。
 - `tx-taiwan-cross-sectional-coherence-continuation-intraday` 是 coverage-only Engine。它使用四碼證券
   開盤到收盤報酬的中位數絕對偏差，以排除當日的前 252 筆、最少 126 筆參考資料計算第 30 百分位；

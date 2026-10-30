@@ -1,0 +1,95 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-market-cap-relative-breadth-bear-continuation
+version: 0.1.1
+stage: idea
+created_at: 2026-08-25T12:05:51+08:00
+owner: Research Agent
+engine_id: tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday
+strategy_role: regime_specialist
+hypothesis: Bear 中，大型權值股相對一般股票抗跌但 TX 同日仍下跌時，下一完整 TX 日盤做空。
+falsifiable_claim: 封存前樣本至少 60 次可執行空方事件，2019–2022 與 2023–2025 各至少 20 次；通過才可交給 Backtest Agent，失敗不改比較方式、Regime、日期或門檻救援。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day market-cap-weighted four-digit return is strictly above median four-digit return, TX open-to-close return is negative, and prior-completed Regime is Bear
+  direction: short only; equality, conflict or any other state means cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-MARKET-CAP-NARROW-LEADERSHIP
+  source_dataset: TaiwanStockMarketCapLeadership
+  market_cap_weighted_field: market_cap_weighted_intraday_return
+  cross_sectional_median_field: cross_sectional_median_intraday_return
+  require_market_cap_weighted_above_median: true
+  require_negative_tx_signal_day_open_to_close: true
+  absolute_sign_requirement: none
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+parameter_space:
+  require_market_cap_weighted_above_median: [true]
+  require_negative_tx_signal_day_open_to_close: [true]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - only the existing immutable same-day four-digit price and market-value aggregate is allowed
+  - market-cap-weighted return must be strictly above cross-sectional median return; equality means cash
+  - no absolute sign, percentile, rolling threshold or tail filter is allowed
+  - TX signal-day open-to-close return must be strictly negative
+  - only prior-completed Bear Low, Normal or High permits a short exposure
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only and end-of-day flat
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 60 exact executable short events across both pre-holdout windows
+  - fewer than 20 exact executable events in recent_oos_1
+  - fewer than 20 exact executable events in recent_oos_2
+  - combined recent net points are nonpositive at either 6 or 8 points per side
+  - recent_oos_2 net points are nonpositive at 6 points per side
+  - net points after removing the largest winner are nonpositive
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-market-cap-relative-breadth-bear-continuation
+  cycle_id: research-20261031-batch-2
+  parent_candidate: workspace/research/cycles/research-20260825-finmind-market-cap-relative-breadth-bear-continuation/candidates/tx-taiwan-market-cap-relative-breadth-bear-continuation-0.1.0.yaml
+  change: only recent_oos_2 end extended to 2026-10-28 per workspace/plans/2026-10-30-research-batch-2.md D3; rules, parameters and gates unchanged
+  hypothesis_fingerprint: 9f9a4ac8a9e08bd50c933e751b85f1eb8b4792af851752f3f4a172d68849f5bd
+  prior_result_access: The rejected Sideway narrow-leadership rule and existing Bear breadth, index-relative, institutional and financing results were recalled; none used this exact market-cap-versus-median comparison.
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 找自然頻率較高的 Bear 市場內部弱勢，不要求兩個現貨報酬跨越零，也不使用事後分位門檻。
+  data_reuse_disclosure: TX、Regime 與同一市值快照曾用於前一精確 Sideway 規則；本 Bear 相對比較規則的事件數與績效尚未看過，本輪只作探索，正式升級仍需 AWS Development 重跑。
+research_coverage:
+  minimum_eligible_regime_observations: 60
+  event_filter:
+    source_product: TAIWAN-MARKET-CAP-NARROW-LEADERSHIP
+    market_cap_weighted_field: market_cap_weighted_intraday_return
+    cross_sectional_median_field: cross_sectional_median_intraday_return
+    require_market_cap_weighted_above_median: true
+    require_negative_tx_signal_day_open_to_close: true
+    absolute_sign_requirement: none
+    maximum_calendar_gap_days: 4
+    direction_alignment: Bear_negative_TX_short
+    minimum_total_events: 60
+    minimum_long_events: 0
+    minimum_short_events: 60
+    minimum_recent_window_events: {recent_oos_1: 20, recent_oos_2: 20}
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-03', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2026-10-28'}

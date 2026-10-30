@@ -3138,6 +3138,11 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             {"name": "recent_oos_1", "start": "2018-01-02", "end": "2021-12-30"},
             {"name": "recent_oos_2", "start": "2022-01-03", "end": "2025-08-19"},
         ]
+        # Research batch 2 (research_holdout_boundary) may extend only the second window's end.
+        extended_windows = [
+            expected_windows[0],
+            {**expected_windows[1], "end": RESEARCH_BATCH_2_END.isoformat()},
+        ]
         windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
         normalized_windows = [
             {
@@ -3152,7 +3157,7 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         if (
             not isinstance(event_filter, dict)
             or any(event_filter.get(key) != value for key, value in expected_fixed.items())
-            or normalized_windows != expected_windows
+            or normalized_windows not in (expected_windows, extended_windows)
             or not isinstance(minimum_direction_events, int)
             or isinstance(minimum_direction_events, bool)
             or minimum_direction_events < 1
@@ -3169,7 +3174,7 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             **expected_fixed,
             "minimum_direction_events": minimum_direction_events,
             "minimum_events_each_recent_window": minimum_each_window,
-            "recent_windows": expected_windows,
+            "recent_windows": normalized_windows,
             "minimum_long_events": 0,
             "minimum_short_events": minimum_direction_events,
         }
@@ -19945,6 +19950,36 @@ def foreign_positioning_multiday_daily_decisions(
     return decisions
 
 
+RESEARCH_SEALED_END = date(2025, 8, 19)
+RESEARCH_SEALED_FINAL_UNSEEN = {"start": "2025-08-20", "end": "2026-08-19", "access": "sealed"}
+# Research batch 2 (workspace/plans/2026-10-30-research-batch-2.md, D3, merged 2026-10-30) opened the
+# former final-unseen history for exploratory_only reruns of coverage-stopped Bear candidates. A Config
+# gets the extended boundary only when it names that decision verbatim; everything else stays sealed.
+RESEARCH_BATCH_2_END = date(2026, 10, 28)
+RESEARCH_BATCH_2_OPENED_FINAL_UNSEEN = {
+    "start": "2025-08-20",
+    "end": "2026-10-28",
+    "access": "opened_by_decision",
+    "decision": "workspace/plans/2026-10-30-research-batch-2.md",
+}
+
+
+def research_holdout_boundary(config: dict[str, Any]) -> tuple[date, dict[str, Any]]:
+    """Return (last readable date, expected final_unseen_history) for a research Coverage Config."""
+
+    raw = config.get("final_unseen_history")
+    if isinstance(raw, dict):
+        normalized = {
+            "start": str(raw.get("start")),
+            "end": str(raw.get("end")),
+            "access": raw.get("access"),
+            "decision": raw.get("decision"),
+        }
+        if normalized == RESEARCH_BATCH_2_OPENED_FINAL_UNSEEN:
+            return RESEARCH_BATCH_2_END, dict(RESEARCH_BATCH_2_OPENED_FINAL_UNSEEN)
+    return RESEARCH_SEALED_END, dict(RESEARCH_SEALED_FINAL_UNSEEN)
+
+
 def command_coverage(args: argparse.Namespace):
     """在正式登錄前檢查 Regime 專長策略的歷史樣本覆蓋；不計算績效。"""
     candidate, candidate_path, candidate_hash = load_yaml(
@@ -20215,12 +20250,7 @@ def command_coverage(args: argparse.Namespace):
                 "VWAP excessive-gap veto Coverage Config must match the frozen base, gap, sample, and sealed-window rules",
             )
     if txo_downside_skew_engine:
-        sealed_end = date(2025, 8, 19)
-        expected_final_unseen = {
-            "start": "2025-08-20",
-            "end": "2026-08-19",
-            "access": "sealed",
-        }
+        sealed_end, expected_final_unseen = research_holdout_boundary(config)
         event_filter = profile["event_filter"]
         parameters = profile["parameters"]
         normalized_config_windows = (
@@ -20241,6 +20271,11 @@ def command_coverage(args: argparse.Namespace):
                 "start": str(raw_final_unseen.get("start")),
                 "end": str(raw_final_unseen.get("end")),
                 "access": raw_final_unseen.get("access"),
+                **(
+                    {"decision": raw_final_unseen.get("decision")}
+                    if "decision" in expected_final_unseen
+                    else {}
+                ),
             }
             if isinstance(raw_final_unseen, dict)
             else None
@@ -20267,12 +20302,7 @@ def command_coverage(args: argparse.Namespace):
                 "TXO downside-skew Coverage may not read data after 2025-08-19",
             )
     if txo_atm_implied_move_engine:
-        sealed_end = date(2025, 8, 19)
-        expected_final_unseen = {
-            "start": "2025-08-20",
-            "end": "2026-08-19",
-            "access": "sealed",
-        }
+        sealed_end, expected_final_unseen = research_holdout_boundary(config)
         event_filter = profile["event_filter"]
         parameters = profile["parameters"]
         normalized_config_windows = (
@@ -20293,6 +20323,11 @@ def command_coverage(args: argparse.Namespace):
                 "start": str(raw_final_unseen.get("start")),
                 "end": str(raw_final_unseen.get("end")),
                 "access": raw_final_unseen.get("access"),
+                **(
+                    {"decision": raw_final_unseen.get("decision")}
+                    if "decision" in expected_final_unseen
+                    else {}
+                ),
             }
             if isinstance(raw_final_unseen, dict)
             else None
