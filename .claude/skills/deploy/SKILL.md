@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Owner 的 /deploy：在Paper 主機建置、安裝與失敗回復 Runtime（Development、Dashboard、Paper）、Host 控制包及 Paper 排程變更；Agent 準備精確指令，Owner 在主機執行；不解鎖 Paper／Live。
+description: Owner 的 /deploy：建置（研究機或 Paper 主機）、安裝與失敗回復 Runtime（Development、Dashboard、Paper）、Host 控制包及 Paper 排程變更；Agent 準備精確指令，Owner 在主機執行；不解鎖 Paper／Live。
 disable-model-invocation: true
 ---
 
@@ -18,7 +18,7 @@ Owner 輸入 `/deploy` 就是這次正式部署的決定，範圍以 Owner 指�
 
 ## 不可突破的邊界
 
-- 只安裝本機建置的 exact image ID（`sha256:<64hex>`）；不使用 tag、不 pull。
+- 只安裝本機建置，或由 `import-release` 匯入研究機建置（核對 image ID、archive sha256 與 `linux/arm64`）的 exact image ID（`sha256:<64hex>`）；不使用 tag、不 pull。
 - 只發布 `main` 上 CI 全綠的精確 commit，從乾淨的 checkout 建置（`build-runtime-image.sh` 拒絕與 HEAD 不同的工作樹）。
 - 保持 `transaction_authority=false`、`live_effect=none`。映像安裝不是 Paper／Live、Risk、Broker 或 Execution 的批准。
 - Development 不得取得 Shioaji 秘密或 Broker socket。

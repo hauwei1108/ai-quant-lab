@@ -250,7 +250,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertEqual(allowed, ["status", "recovery-status", "timeline", "verify-runtime", "run-tool",
                                    "dashboard-read", "research-export", "research-import", "deactivate", "safe-close", "heal", "acknowledge-alerts", "prepare-daily",
                                    "migrate-daily", "release",
-                                   "build-release", "install-control", "upgrade-paired", "upgrade-paired-recover"])
+                                   "import-release", "install-control", "upgrade-paired", "upgrade-paired-recover"])
         # SSM compiles allowedPattern as a Go regexp, which rejects repeat counts over 1000.
         self.assertIn('allowedPattern: "^[A-Za-z0-9_.:/=-]*$"', template)
         self.assertIsNone(re.search(r"allowedPattern: [^\n]*\{\d*,?\d{4,}\}", template))
@@ -261,13 +261,17 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("|dashboard-read|research-export|research-import|", template)
         # Acknowledging every pending alert at once would hide anomalies from the Owner: one named file only.
         self.assertIn("|acknowledge-alerts) test -n \"$argument\" || { echo argument_required", template)
-        # Builds and control installs go through one fixed script, which builds only commits on
-        # origin/main, installs only the bundles it built and never touches secrets.
-        self.assertIn('build-release|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument"', template)
+        # Build imports and control installs go through one fixed script, which imports only
+        # research-host builds of commits on origin/main, installs only the bundles it imported
+        # and never touches secrets.
+        self.assertIn('import-release|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument"', template)
         self.assertIn("exec /usr/local/bin/aiql-agent-deploy", template)
         deploy = (ROOT / "deploy/host/aiql-agent-deploy").read_text(encoding="utf-8")
-        self.assertIn('merge-base --is-ancestor "$argument" origin/main || fail commit_not_on_main', deploy)
-        self.assertIn("build_window_closed", deploy)
+        self.assertIn('merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main', deploy)
+        self.assertIn("reject_image image_id_mismatch", deploy)
+        # Builds never run on the Paper host, so it has no build window any more.
+        for retired in ("build-release", "build_window_closed", "build-runtime-image.sh", "build-host-control.py"):
+            self.assertNotIn(retired, deploy, retired)
         self.assertIn('test "$(sha256sum "$dir/host-control.tar.gz" | cut -d\' \' -f1)" = "$1" || fail bundle_sha256_mismatch', deploy)
         for never in ("/etc/aiql/secrets", "/run/aiql-secrets", "refresh-secrets", "stage-live", "aiql-agent-paper"):
             self.assertNotIn(never, deploy, never)

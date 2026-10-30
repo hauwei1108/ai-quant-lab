@@ -35,6 +35,18 @@ RUN for package in agentpaper agentpaperexecution paperday paperrisk; do \
     done
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go test -c -o /out/qa-portfolio.test ./cmd/quant-cloud-runtime
 
+# The Host control bundle for TARGETARCH, compiled natively and cross-built like
+# scripts/build-host-control.py does on the Paper host. Only `--target
+# host-control --output type=local` uses it; the runtime image does not.
+FROM go-deps AS host-control-build
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
+COPY . .
+RUN python3 -B scripts/build-host-control.py --arch "$TARGETARCH" --output /out/host-control.tar.gz
+
+FROM scratch AS host-control
+COPY --from=host-control-build /out/host-control.tar.gz /host-control.tar.gz
+
 FROM go-deps AS dashboard-go-build
 ARG TARGETOS
 ARG TARGETARCH

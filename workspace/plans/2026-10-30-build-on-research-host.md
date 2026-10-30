@@ -1,6 +1,6 @@
 # 方案：Paper 主機的映像與控制包改在研究機建置
 
-狀態：**待 Owner 核准**。本檔是 plan-change 方案，不授予任何 Paper／Live、Risk、Broker 權限，也不執行任何換版。
+狀態：**已核准**（2026-10-30 09:54 台北，決定卡「核准，照方案做」；決定記錄 `workspace/decisions/2026-10-30-build-on-research-host.md`）。本檔是 plan-change 方案，不授予任何 Paper／Live、Risk、Broker 權限，也不執行任何換版。
 
 來源：2026-10-30 09:43（台北）Owner 說平日 06:00–14:30 不能建置「拖慢我們的開發進度」，要拿掉這個限制，並在決定卡選了「建置移到研究機」。
 
@@ -90,7 +90,7 @@
 
 1. 合併 PR。
 2. 更新 stack `ai-quant-lab-paper-host`（Document 白名單）與研究機的 stack（`allowedValues`）。
-3. 研究機若沒有 binfmt／QEMU，在研究機裝一次（我會給一步一步的指令）。
+3. 研究機的 arm64 模擬由 `build-paper` 自己以釘住 digest 的 `tonistiigi/binfmt` 重新註冊（研究機是 Amazon Linux 2023，註冊關機就消失），不需要 Owner 安裝。
 4. Paper 主機要先裝一次含 `import-release` 的控制包。這一次只能用舊路徑：今天 14:30 後由 Agent 跑最後一次 `build-release`，Paper 空手時 `install-control`。
 
 ## 9. 估工

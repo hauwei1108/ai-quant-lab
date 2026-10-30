@@ -40,6 +40,7 @@ Resources:
             allowedValues:
               - status
               - prepare
+              - build-paper
               - sync-data
               - run-tool
               - upload-runs
@@ -63,7 +64,7 @@ Resources:
                 - test -x /opt/ai-quant-lab-research/bin/aiql-research-entry || { echo research_entry_not_installed >&2; exit 2; }
                 - case "$action" in
                 - '  status) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /opt/ai-quant-lab-research/bin/aiql-research-entry "$action" ;;'
-                - '  prepare|sync-data|run-tool|upload-runs|cleanup) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /opt/ai-quant-lab-research/bin/aiql-research-entry "$action" "$argument" ;;'
+                - '  prepare|build-paper|sync-data|run-tool|upload-runs|cleanup) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /opt/ai-quant-lab-research/bin/aiql-research-entry "$action" "$argument" ;;'
                 - '  *) echo action_not_allowed >&2; exit 2 ;;'
                 - esac
       Tags:

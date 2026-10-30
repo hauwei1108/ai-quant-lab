@@ -34,18 +34,18 @@ Owner 親自放置 root 專用目錄 `/etc/aiql/secrets`（0700），每個檔 0
 
 ### Agent 指令單
 
-範本另有一份 SSM Command Document `ai-quant-lab-agent-paper-ops`。AWS 連接器以 IAM 使用者 `ai-quant-lab-codex-development` 登入（不用 root）；它的 permissions boundary（`deploy/aws-access/codex-development-access.yaml`，stack `ai-quant-lab-codex-development-access`，由 Owner 在主控台更新）只放行這份 Document＋這台主機，以及研究機 Document `ai-quant-lab-research`＋研究機的 `ssm:SendCommand`。換主機時，更新該 stack 的參數 `PaperHostInstanceId`。`action` 限 `status`、`recovery-status`、`timeline`、`verify-runtime`、`run-tool`、`dashboard-read`（對 Dashboard read API 發一個 GET，見 `workspace/decisions/2026-10-29-agent-dashboard-read.md`）、`research-export`、`research-import`（與研究機交換資料，見下方「共用研究機」）、`deactivate`、`safe-close`、`heal`、`acknowledge-alerts`（只能帶單一告警檔名）、`prepare-daily`、`migrate-daily`、`release`，以 root 執行 `/usr/local/bin/aiql-agent-paper`；另有 `build-release`、`install-control`、`upgrade-paired`、`upgrade-paired-recover` 交給隨控制包安裝的 `/usr/local/bin/aiql-agent-deploy`（見下）。`argument` 只接受 `[A-Za-z0-9_.:/=-]`。同一邊界拒絕 Session Manager、EC2 Instance Connect、修改 Document 與 IAM 寫入。執行紀錄在 Systems Manager → Run Command。方案見 `workspace/plans/2026-10-28-agent-host-commands.md`。
+範本另有一份 SSM Command Document `ai-quant-lab-agent-paper-ops`。AWS 連接器以 IAM 使用者 `ai-quant-lab-codex-development` 登入（不用 root）；它的 permissions boundary（`deploy/aws-access/codex-development-access.yaml`，stack `ai-quant-lab-codex-development-access`，由 Owner 在主控台更新）只放行這份 Document＋這台主機，以及研究機 Document `ai-quant-lab-research`＋研究機的 `ssm:SendCommand`。換主機時，更新該 stack 的參數 `PaperHostInstanceId`。`action` 限 `status`、`recovery-status`、`timeline`、`verify-runtime`、`run-tool`、`dashboard-read`（對 Dashboard read API 發一個 GET，見 `workspace/decisions/2026-10-29-agent-dashboard-read.md`）、`research-export`、`research-import`（與研究機交換資料，見下方「共用研究機」）、`deactivate`、`safe-close`、`heal`、`acknowledge-alerts`（只能帶單一告警檔名）、`prepare-daily`、`migrate-daily`、`release`，以 root 執行 `/usr/local/bin/aiql-agent-paper`；另有 `import-release`、`install-control`、`upgrade-paired`、`upgrade-paired-recover` 交給隨控制包安裝的 `/usr/local/bin/aiql-agent-deploy`（見下）。`argument` 只接受 `[A-Za-z0-9_.:/=-]`。同一邊界拒絕 Session Manager、EC2 Instance Connect、修改 Document 與 IAM 寫入。執行紀錄在 Systems Manager → Run Command。方案見 `workspace/plans/2026-10-28-agent-host-commands.md`。
 
 Agent 的呼叫方式（連接器 `run_script`）：`ssm` `SendCommand`，`DocumentName=ai-quant-lab-agent-paper-ops`、`InstanceIds=[<InstanceId>]`、`Parameters={"action":[…],"argument":[…]}`；再以 `GetCommandInvocation` 讀 `Status` 與 `StandardOutputContent`（上限約 24,000 字元，結果 JSON 在最後一行）。同一時間只送一個指令，另一個工作串正在主機操作時先協調。`prepare-daily`、`migrate-daily`、`release` 仍要先有 Owner 對該次換版的核准；Agent 只是代替 Owner 在主機執行。`deactivate` 留下的 Recovery Gate 只由 Owner 以 `complete-recovery` 清除。
 
-`aiql-agent-deploy`（`deploy/host/aiql-agent-deploy`）取代上面「發布」與「更新 Host 控制包」中 Owner 手動的 clone、建置、解包與寫設定檔：
+`aiql-agent-deploy`（`deploy/host/aiql-agent-deploy`）取代上面「發布」與「更新 Host 控制包」中 Owner 手動的 clone、建置、解包與寫設定檔。建置不在 Paper 主機上做，而在共用研究機（下方「替 Paper 主機建置」，`workspace/decisions/2026-10-30-build-on-research-host.md`），所以任何時間都可以進行：
 
-- `build-release <40 字元 commit>`：`/opt/ai-quant-lab` 先 `git fetch`，commit 不在 `origin/main` 上就拒絕；平日 08:00–13:59（台北）拒絕。在 `/opt/aiql-paper-build-<sha12>` 建 worktree，跑 `build-runtime-image.sh` 與 `build-host-control.py`，控制包解到 `/opt/aiql-host-control-<sha8>`，`host-control.conf` 由主機現有的 `/etc/aiql/host-control.conf` 只換 `CONTROL_BUNDLE_SHA256`。結果（`image_id`、`source_sha`、`bundle_sha256`）存在 build 目錄的 `agent-build.json`，同一 commit 再送只回傳既有結果。不改變 Paper。
+- `import-release <40 字元 commit>:<請求>`：請求是 base64url JSON `{"schema_version":1,"image_url":<GET>,"bundle_url":<GET>,"image_id":…,"image_sha256":…,"bundle_sha256":…}`，網址只接受專案 bucket 的 `transfers/paper/builds/<commit12>/runtime-image.tar.gz` 與 `host-control.tar.gz`。`/opt/ai-quant-lab` 先 `git fetch`，commit 不在 `origin/main` 上、或不包含上一次匯入的 commit 就拒絕。在 `/opt/aiql-paper-build-<sha12>` 建 worktree（只 checkout，給 `upgrade-paired` 用），下載兩個檔案並核對 sha256，根磁碟剩不到 10 GiB 就拒絕，下載限速 20 MB/s，以 `nice`／`ionice` 執行 `docker load`（只降低 client，dockerd 解壓仍是一般優先權），載入的 `aiql-paper-runtime:<sha12>` 的 ID 必須等於 `image_id`、平台必須是 `linux/arm64`，不符就刪掉剛載入的 tag。控制包解到 `/opt/aiql-host-control-<sha8>`，`host-control.conf` 由主機現有的 `/etc/aiql/host-control.conf` 只換 `CONTROL_BUNDLE_SHA256`。結果存在 build 目錄的 `agent-build.json`，同一 commit 再送只回傳既有結果。不改變 Paper。
 - `install-control <bundle sha256>`：核對壓縮檔與設定檔的 sha256 後執行 `install-control host-control.conf`。
 - `upgrade-paired <before release>/<before context sha256>/<before program sha256>/<before image>/<target release>/<target image>/<bundle sha256>`：以該控制包 build 目錄的 `paper-upgrade-request.py` 在 `/var/lib/aiql-host/agent-requests/` 寫請求檔（stderr 印出 `request_file=`），再執行成對升級。目標可以是任何已 `prepare-daily` 的候選，和 `migrate-daily` 一樣，日計畫、Program 與策略都可以和現行版本不同。日盤開始前切換時不重播過去的決策（`workspace/decisions/2026-10-30-drop-offsession-replay.md`）。
 - `upgrade-paired-recover <bundle sha256>/<request_file>`：終態不明時以同一份請求 `recover`，不產生新請求。
 
-第一次要由 Owner 照「更新 Host 控制包」親自安裝含 `aiql-agent-deploy` 的控制包；之後都由 Agent 經指令單完成。`install-control` 與 `upgrade-paired` 都要先有 Owner 在對話中對該次動作的核准。
+第一次要由 Owner 照「更新 Host 控制包」親自安裝含 `aiql-agent-deploy` 的控制包；之後都由 Agent 經指令單完成。研究機無法使用時，Owner 仍可照「安裝 Paper」在 Paper 主機手動建置。`install-control` 與 `upgrade-paired` 都要先有 Owner 在對話中對該次動作的核准。
 
 ### 建立
 
@@ -135,6 +135,17 @@ Paper 先 `safe-close` 並確認零部位與對帳，主控台關掉 instance �
 6. 研究機 `upload-runs <批次>:{"schema_version":1,"url":<PUT transfers/research/runs/<批次>/runs.tar.gz>}`：只打包 `bt-<20 hex>.json`，回傳 `sha256`。
 7. Paper 主機 `research-import {"schema_version":1,"batch_id":<批次>,"url":<GET 同一 key>,"sha256":…}`：核對 sha256，新 Run 複製進 Development container，內容不同的同名 Run 回報 `conflicting_runs`、不覆寫，最後 `backtest trial-history --import-existing` 寫入試驗紀錄。
 8. 用完 `cleanup <批次>`、`cleanup <資料批次>`，並刪掉 bucket 上這兩個物件（`transfers/` 前綴，Agent 的邊界允許刪除）。
+
+### 替 Paper 主機建置（Agent 執行）
+
+Paper 主機是 arm64，研究機是 amd64：Go 與前端在原生速度編譯，其餘 arm64 stage 以 QEMU 模擬。研究機（Amazon Linux 2023）的 arm64 binfmt 註冊在關機後就消失，所以 `build-paper` 發現 `/proc/sys/fs/binfmt_misc/qemu-aarch64` 不在時，先以釘住 digest 的 `tonistiigi/binfmt` 映像（`--privileged`）重新註冊；仍然沒有就回 `arm64_emulation_missing`。註冊是整台機器共用的，只多了執行 arm64 程式的能力，不影響 crypto 的 amd64 工作。
+
+1. 產生兩組預簽網址（30 分鐘內有效）：PUT 給研究機、GET 給 Paper 主機，key 為 `transfers/paper/builds/<commit12>/runtime-image.tar.gz` 與 `host-control.tar.gz`。
+2. 開機研究機，`build-paper <commit>:{"schema_version":1,"image_url":<PUT>,"bundle_url":<PUT>}`：只接受 `origin/main` 上的 commit；在 `/opt/ai-quant-lab-research/paper-builds/<commit12>` 建 worktree，以 `build-runtime-image.sh --platform linux/arm64 --tag aiql-paper-runtime:<commit12>` 建映像，以 Dockerfile 的 `host-control` target 建控制包（研究機不需要 Go），上傳兩個檔案，回傳 `image_id`、`image_sha256`、`bundle_sha256`。建置 log 留在 `<commit12>.out/build.log`；上傳後刪掉映像壓縮檔與 tag。閒置計時器的規則同研究工作。
+3. Paper 主機 `import-release <commit>:<請求>`（見上）。
+4. 刪掉 bucket 上 `transfers/paper/builds/<commit12>/`。安裝控制包或換版仍要 Owner 對該次動作的核准，且 Paper 要空手。
+
+已知 `UNKNOWN`：QEMU 下建置時間；兩台主機的 Docker 映像儲存（classic 或 containerd）若不同，`image_id` 可能不同，`import-release` 會以 `image_id_mismatch` 拒絕而不是改用新 ID。
 
 ### 一次性安裝（Owner）
 

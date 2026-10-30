@@ -2,18 +2,22 @@
 against stubs.
 
 The deploy script's host paths are rewritten into a temporary directory and
-its PATH gets a stub directory first (date, git, flock stay real unless
-stubbed). Each case checks that bad arguments, the build window, downgrades,
-a busy lock and a changed bundle are refused before anything runs, and that a
-verified bundle reaches install-control with fd 9 closed.
+its PATH gets a stub directory first (flock, tar, sha256sum stay real). Each
+case checks that bad arguments and requests, downgrades, wrong digests or image
+IDs, a busy lock and a changed bundle are refused, that a research-host build
+is imported at any time of day, and that a verified bundle reaches
+install-control with fd 9 closed.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
+import tarfile
 import tempfile
 import unittest
 
@@ -24,23 +28,36 @@ SCRIPT = ROOT / "deploy/host/aiql-agent-deploy"
 TEMPLATE = ROOT / "deploy/aws-host/template.yaml"
 COMMIT = "a" * 40
 OLDER = "b" * 40
+HOST = "ai-quant-lab-artifactbucket-rmywyeyqr838.s3.ap-east-2.amazonaws.com"
+IMAGE_ID = "sha256:" + "c" * 64
 
-# date: AIQL_FAKE_DATE is "<weekday> <HH> <MM>"; +%u, +%H and +%M answer from it.
-DATE = r'''#!/bin/bash
-read -r u h m <<< "$AIQL_FAKE_DATE"
-case "$*" in *%u*) echo "$u" ;; *%H*) echo "$h" ;; *%M*) echo "$m" ;; *) /bin/date "$@" ;; esac
-'''
-# git: records calls; merge-base answers from AIQL_FAKE_ANCESTORS ("x..y" pairs).
+# git: records calls; merge-base answers from AIQL_FAKE_ANCESTORS ("x..y" pairs);
+# worktree add creates the directory.
 GIT = r'''#!/bin/bash
 echo "git $*" >> "$AIQL_CALLS"
 args=("$@"); test "${args[0]}" = -C && args=("${args[@]:2}")
 case "${args[0]}" in
   fetch|cat-file) exit 0 ;;
   merge-base) case " $AIQL_FAKE_ANCESTORS " in *" ${args[2]}..${args[3]} "*) exit 0 ;; *) exit 1 ;; esac ;;
-  worktree) exit 9 ;;
+  worktree) test "${args[1]}" = add && mkdir -p "${args[4]}"; exit 0 ;;
 esac
 exit 0
 '''
+# curl: -o copies the fixture named by the URL's file name from AIQL_FIXTURES.
+CURL = r'''#!/bin/bash
+echo "curl $*" >> "$AIQL_CALLS"
+while test $# -gt 0; do case "$1" in -o) out=$2; shift 2 ;; https://*) url=${1%%\?*}; shift ;; *) shift ;; esac; done
+cp "$AIQL_FIXTURES/${url##*/}" "$out"
+'''
+# docker: load reports AIQL_FAKE_TAG; inspect answers the ID or the platform.
+DOCKER = r'''#!/bin/bash
+echo "docker $*" >> "$AIQL_CALLS"
+case "$1" in
+  load) echo "Loaded image: $AIQL_FAKE_TAG" ;;
+  image) case "$*" in *Architecture*) echo "$AIQL_FAKE_PLATFORM" ;; *) echo "$AIQL_FAKE_ID" ;; esac ;;
+esac
+'''
+PASS = '#!/bin/bash\nwhile test "${1#-}" != "$1"; do shift 2; done\nexec "$@"\n'
 
 
 class AgentDeployTests(unittest.TestCase):
@@ -49,17 +66,19 @@ class AgentDeployTests(unittest.TestCase):
         self.addCleanup(subprocess.run, ["rm", "-rf", str(self.tmp)])
         self.stubs = self.tmp / "stubs"
         self.stubs.mkdir()
-        for name, body in (("date", DATE), ("git", GIT)):
+        for name, body in (("git", GIT), ("curl", CURL), ("docker", DOCKER), ("nice", PASS), ("ionice", PASS)):
             (self.stubs / name).write_text(body)
             (self.stubs / name).chmod(0o755)
-        for name in ("opt", "state", "lock", "log"):
+        for name in ("opt", "state", "lock", "etc", "fixtures"):
             (self.tmp / name).mkdir()
+        (self.tmp / "etc" / "host-control.conf").write_text(
+            "PROJECT_NAME='ai-quant-lab'\nCONTROL_BUNDLE_SHA256='" + "0" * 64 + "'\n")
         text = SCRIPT.read_text(encoding="utf-8")
         for old, new in (("export PATH=", f"export PATH={self.stubs}:"),
                          ("/opt/", f"{self.tmp}/opt/"),
                          ("/var/lib/aiql-host/", f"{self.tmp}/state/"),
                          ("/run/lock", f"{self.tmp}/lock"),
-                         ("/var/log/", f"{self.tmp}/log/")):
+                         ("/etc/aiql/", f"{self.tmp}/etc/")):
             self.assertIn(old, text)
             text = text.replace(old, new)
         self.script = self.tmp / "aiql-agent-deploy"
@@ -67,9 +86,12 @@ class AgentDeployTests(unittest.TestCase):
         self.calls = self.tmp / "calls"
         self.calls.touch()
 
-    def run_deploy(self, action: str, argument: str, *, date: str = "6 10 00", ancestors: str = "",
-                   extra: list[str] | None = None) -> subprocess.CompletedProcess[str]:
-        env = dict(os.environ, AIQL_FAKE_DATE=date, AIQL_FAKE_ANCESTORS=ancestors, AIQL_CALLS=str(self.calls))
+    def run_deploy(self, action: str, argument: str, *, ancestors: str = "", extra: list[str] | None = None,
+                   tag: str = "aiql-paper-runtime:" + COMMIT[:12], image_id: str = IMAGE_ID,
+                   platform: str = "linux/arm64") -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ, AIQL_FAKE_ANCESTORS=ancestors, AIQL_CALLS=str(self.calls),
+                   AIQL_FIXTURES=str(self.tmp / "fixtures"), AIQL_FAKE_TAG=tag, AIQL_FAKE_ID=image_id,
+                   AIQL_FAKE_PLATFORM=platform)
         return subprocess.run(["bash", str(self.script), action, argument, *(extra or [])],
                               capture_output=True, text=True, env=env, timeout=30)
 
@@ -88,13 +110,44 @@ class AgentDeployTests(unittest.TestCase):
             f'#!/bin/bash\necho "$*" > {self.tmp}/installed\nif test -e /proc/self/fd/9; then echo leaked >> {self.tmp}/installed; fi\n')
         return sha
 
+    def fixtures(self, target: str = "linux/arm64") -> tuple[str, str]:
+        """Writes the research host's two archives and returns their digests."""
+        image = b"image-archive"
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+            for name, content in (("host-control-build.json", json.dumps({"target": target}).encode()),
+                                  ("install-control", b"#!/bin/bash\n")):
+                info = tarfile.TarInfo(name)
+                info.size = len(content)
+                archive.addfile(info, io.BytesIO(content))
+        (self.tmp / "fixtures" / "runtime-image.tar.gz").write_bytes(image)
+        (self.tmp / "fixtures" / "host-control.tar.gz").write_bytes(buffer.getvalue())
+        return hashlib.sha256(image).hexdigest(), hashlib.sha256(buffer.getvalue()).hexdigest()
+
+    def request(self, image_sha: str = "d" * 64, bundle_sha: str = "e" * 64, commit: str = COMMIT, **change: object) -> str:
+        prefix = f"https://{HOST}/transfers/paper/builds/{commit[:12]}/"
+        value = {"schema_version": 1, "image_url": prefix + "runtime-image.tar.gz?X-Amz-Signature=s",
+                 "bundle_url": prefix + "host-control.tar.gz?X-Amz-Signature=s", "image_id": IMAGE_ID,
+                 "image_sha256": image_sha, "bundle_sha256": bundle_sha, **change}
+        encoded = base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
+        return f"{commit}:{encoded}"
+
     def test_arguments_are_checked_before_anything_runs(self) -> None:
+        other = f"https://{HOST}/transfers/paper/builds/{OLDER[:12]}/runtime-image.tar.gz?X-Amz-Signature=s"
         cases = [
             ("status", "", "argument_invalid"),
             ("status", "x", "action_not_allowed"),
-            ("build-release", COMMIT[:39], "commit_invalid"),
-            ("build-release", COMMIT.upper(), "commit_invalid"),
-            ("build-release", COMMIT + ";id", "argument_invalid"),
+            ("build-release", COMMIT, "action_not_allowed"),
+            ("import-release", COMMIT[:39] + ":e30", "commit_invalid"),
+            ("import-release", COMMIT.upper() + ":e30", "commit_invalid"),
+            ("import-release", COMMIT, "argument_invalid"),
+            ("import-release", COMMIT + ";id", "argument_invalid"),
+            ("import-release", COMMIT + ":e30", "request_invalid"),
+            ("import-release", self.request(image_url=other), "request_invalid"),
+            ("import-release", self.request(bundle_url="https://example.com/transfers/paper/builds/aaaaaaaaaaaa/host-control.tar.gz?X-Amz-Signature=s"), "request_invalid"),
+            ("import-release", self.request(image_id="sha256:x"), "request_invalid"),
+            ("import-release", self.request(image_sha="D" * 64), "request_invalid"),
+            ("import-release", self.request(extra=1), "request_invalid"),
             ("install-control", "c" * 63, "bundle_sha256_invalid"),
             ("upgrade-paired", "/".join(["r", "c", "p", "sha256:i", "t", "sha256:j"]), "argument_invalid"),
             ("upgrade-paired", "/".join(["r", "c", "p", "sha256:i", "t", "sha256:j", "d" * 64, "x"]), "argument_invalid"),
@@ -106,25 +159,55 @@ class AgentDeployTests(unittest.TestCase):
         for action, argument, expected in cases:
             with self.subTest(action=action, argument=argument):
                 self.assertEqual(self.error(self.run_deploy(action, argument)), expected)
-        self.assertEqual(self.error(self.run_deploy("build-release", COMMIT, extra=["more"])), "usage_invalid")
+        self.assertEqual(self.error(self.run_deploy("import-release", self.request(), extra=["more"])), "usage_invalid")
         self.assertEqual(self.calls.read_text(), "")
 
-    def test_builds_only_outside_the_day_session_and_never_downgrade(self) -> None:
-        for date in ("1 06 00", "3 10 00", "5 14 29"):
-            with self.subTest(date=date):
-                self.assertEqual(self.error(self.run_deploy("build-release", COMMIT, date=date)), "build_window_closed")
-        self.assertEqual(self.calls.read_text(), "")
-        self.assertEqual(self.error(self.run_deploy("build-release", COMMIT, date="2 14 30")), "commit_not_on_main")
-        self.assertEqual(self.error(self.run_deploy("build-release", COMMIT, date="6 10 00")), "commit_not_on_main")
+    def test_imports_only_main_commits_never_downgrade(self) -> None:
+        self.assertEqual(self.error(self.run_deploy("import-release", self.request())), "commit_not_on_main")
         (self.tmp / "state" / "agent-last-build").write_text(OLDER + "\n")
         on_main = f"{COMMIT}..origin/main"
-        self.assertEqual(self.error(self.run_deploy("build-release", COMMIT, ancestors=on_main)),
+        self.assertEqual(self.error(self.run_deploy("import-release", self.request(), ancestors=on_main)),
                          "commit_older_than_last_build")
-        # A commit that contains the last build reaches the build (the stub worktree then fails).
-        result = self.run_deploy("build-release", COMMIT, ancestors=f"{on_main} {OLDER}..{COMMIT}")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(f"worktree add --quiet --detach {self.tmp}/opt/aiql-paper-build-{COMMIT[:12]} {COMMIT}",
-                      self.calls.read_text())
+        self.assertNotIn("curl", self.calls.read_text())
+
+    def test_a_research_build_is_imported_only_when_digests_tag_id_and_platform_match(self) -> None:
+        image_sha, bundle_sha = self.fixtures()
+        on_main = f"{COMMIT}..origin/main"
+        for request, options, expected in (
+                (self.request("f" * 64, bundle_sha), {}, "image_sha256_mismatch"),
+                (self.request(image_sha, "f" * 64), {}, "bundle_sha256_mismatch"),
+                (self.request(image_sha, bundle_sha), {"tag": "aiql-paper-runtime:other"}, "image_tag_mismatch"),
+                (self.request(image_sha, bundle_sha), {"image_id": "sha256:" + "9" * 64}, "image_id_mismatch"),
+                (self.request(image_sha, bundle_sha), {"platform": "linux/amd64"}, "image_platform_mismatch")):
+            with self.subTest(expected=expected):
+                self.assertEqual(self.error(self.run_deploy("import-release", request, ancestors=on_main, **options)), expected)
+                self.assertEqual(list((self.tmp / "opt").glob("aiql-import.*")), [])
+                self.assertFalse((self.tmp / "state" / "agent-last-build").exists())
+                if expected.startswith("image_") and expected != "image_sha256_mismatch":
+                    self.assertIn("docker image rm", self.calls.read_text())
+        _, amd64_bundle = self.fixtures("linux/amd64")
+        self.assertEqual(self.error(self.run_deploy("import-release", self.request(image_sha, amd64_bundle), ancestors=on_main)),
+                         "bundle_platform_mismatch")
+        self.assertEqual(list((self.tmp / "opt").glob("aiql-host-control-*")), [])
+        image_sha, bundle_sha = self.fixtures()
+        result = self.run_deploy("import-release", self.request(image_sha, bundle_sha), ancestors=on_main)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        body = json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertEqual((body["status"], body["source_sha"], body["image_id"], body["bundle_sha256"], body["paper_changed"]),
+                         ("imported", COMMIT, IMAGE_ID, bundle_sha, False))
+        bundle = self.tmp / "opt" / f"aiql-host-control-{bundle_sha[:8]}"
+        self.assertIn(f"CONTROL_BUNDLE_SHA256='{bundle_sha}'", (bundle / "host-control.conf").read_text())
+        self.assertIn("PROJECT_NAME='ai-quant-lab'", (bundle / "host-control.conf").read_text())
+        self.assertEqual((self.tmp / "state" / "agent-last-build").read_text(), COMMIT + "\n")
+        self.assertIn("docker load -i", self.calls.read_text())
+        self.assertNotIn("build", "".join(line for line in self.calls.read_text().splitlines() if line.startswith("docker")))
+        # The same commit again returns the recorded result without downloading.
+        self.calls.write_text("")
+        again = self.run_deploy("import-release", self.request(image_sha, bundle_sha), ancestors=f"{on_main} {COMMIT}..{COMMIT}")
+        self.assertEqual(json.loads(again.stdout.strip().splitlines()[-1]), body)
+        self.assertNotIn("curl", self.calls.read_text())
+        # The imported bundle installs like a built one did.
+        self.assertEqual(self.run_deploy("install-control", bundle_sha).returncode, 0)
 
     def test_only_a_verified_bundle_is_installed_and_the_lock_does_not_leak(self) -> None:
         self.assertEqual(self.error(self.run_deploy("install-control", "e" * 64)), "bundle_not_built")
@@ -169,7 +252,8 @@ class DocumentCommandTests(unittest.TestCase):
             return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10)
 
     def test_deploy_actions_go_to_the_deploy_script_and_others_are_refused(self) -> None:
-        self.assertEqual(self.run_document("build-release", COMMIT).stdout, f"aiql-agent-deploy build-release {COMMIT}\n")
+        self.assertEqual(self.run_document("import-release", COMMIT).stdout, f"aiql-agent-deploy import-release {COMMIT}\n")
+        self.assertEqual(self.run_document("build-release", COMMIT).returncode, 2)
         self.assertEqual(self.run_document("migrate-daily", "rel-1").stdout, "aiql-agent-paper migrate-daily rel-1\n")
         # The retired 07:45 review commands are no longer on the allowlist.
         for retired in ("review-enable", "resume-strategy"):
