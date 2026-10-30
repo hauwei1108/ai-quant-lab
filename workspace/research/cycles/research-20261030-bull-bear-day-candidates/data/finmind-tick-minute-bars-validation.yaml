@@ -36,7 +36,7 @@ expiry_day:
   conclusion: Shioaji R1/R2 roll intraday at the 13:31 bar on the third Wednesday; FinMind derivation now splices the same way (expiry_day_rule)
 fix_applied:
   commit_1: b6f3f6f  # volume/amount divided by 2; expiry rule first attempt (next month all day)
-  commit_2: pending_on_main  # expiry day splice 13:30/13:31, derivation.expiry_day_rule
+  commit_2: 2982975  # expiry day splice 13:30/13:31, derivation.expiry_day_rule
   volume_basis: finmind_tick_volume_sum_divided_by_2_double_sided_equals_shioaji_volume
   amount_basis: sum_price_times_volume_divided_by_2
   contract_rule: near_month_smallest_six_digit_month_with_third_wednesday_not_before_trading_date
@@ -45,6 +45,19 @@ after_fix_recheck_1:  # re-sync 2026-10-01..10-28 with commit_1 image, 17 common
   volume_ratio_shioaji_over_finmind_tick_non_expiry_days: {TX: {exact_1: 4796, other_1_to_8_lots: 4}, TMF: {exact_1: 4776, other_1_to_8_lots: 24}}
   ohlc_non_expiry_days: {TX: 0 mismatches, TMF: same two 13:45 closes as before}
   expiry_day_2026_10_21: 285 R1 mismatches as described above
-after_fix_recheck_2: pending  # re-sync 2026-10-15..10-28 with commit_2 image; expect 2026-10-21 R1 to match Shioaji on all 300 bars
+after_fix_recheck_2:  # 2026-10-30 19:40 Taipei, commit_2 image, dataset dir deleted and all four October batches re-synced, 17 common days
+  TX:
+    R1: {bars: 5100, ohlc_mismatch: 0, volume_equal: 5096, volume_differs_1_to_8_lots: 4}
+    R2: {bars: 3004, ohlc_mismatch: 0, volume_equal: 3004}
+    expiry_day_2026_10_21: {r1_bars: 300, ohlc_mismatch: 0, contract_date_counts: {"202610": 285, "202611": 15}}
+  TMF:
+    R1: {bars: 5100, ohlc_mismatch: 2, mismatches: [2026-10-08T13:45 close, 2026-10-16T13:45 close], volume_equal: 5075, volume_differs_1_to_8_lots: 25}
+    R2: {bars: 5080, ohlc_mismatch: 0, volume_equal: 5080}
+    expiry_day_2026_10_21: {r1_bars: 300, ohlc_mismatch: 0, contract_date_counts: {"202610": 285, "202611": 15}}
+  verdict: passed. OHLC identical to Shioaji on every TX bar and every TMF bar except the two 13:45 closing-match closes; volume constant is 1 after halving; expiry-day splice reproduces Shioaji R1 and R2 exactly.
+backfill:
+  started: 2026-10-30T19:45:00+08:00
+  order: TMF 2024-07-29..2026-09-30 first, then TX 2021-01-04..2026-09-30; October 2026 already present
+  batch_rule: at most 14 calendar days per run-tool, outside the day session
 qualification_eligible: false
 research_only: true
