@@ -2853,10 +2853,12 @@ MINUTE_SNAPSHOT_SAFETY_FIELDS = {
     "live_effect": "none",
 }
 FINMIND_TICK_VOLUME_DIVISOR = 2  # FinMind tick volume counts both sides; Shioaji FuturesKbars1m counts one (verified 2026-10-01..10-28)
+EXPIRY_DAY_LAST_EXPIRING_BAR = time(13, 30)  # expiring month trades to 13:30 on its third Wednesday; Shioaji R1/R2 switch at the 13:31 bar
 FINMIND_TICK_DERIVATION = {
     "provider_dataset": "TaiwanFuturesTick",
     "request_scope": "one_futures_id_one_trading_date_all_contracts",
-    "contract_rule": "near_month_is_smallest_six_digit_contract_date_whose_third_wednesday_is_after_trading_date_expiring_month_rolls_on_its_third_wednesday_next_month_follows",
+    "contract_rule": "near_month_is_smallest_six_digit_contract_date_whose_third_wednesday_is_not_before_trading_date_next_month_follows",
+    "expiry_day_rule": "on_the_nominal_third_wednesday_r1_uses_the_expiring_month_for_bars_labelled_through_13:30_and_the_next_month_from_13:31_r2_shifts_the_same_way_matching_shioaji_r1_r2",
     "spread_contracts": "excluded",
     "session": "08:45:00_to_13:45:00_day_session_ticks_only",
     "bar_label": "minute_end",
@@ -2988,18 +2990,21 @@ def write_minute_kbars_snapshot(
     return {"data_path": data_path, "sha256": digest, "manifest_path": manifest_path, "manifest_sha256": manifest_hash, "index_path": index_path, "index_sha256": index_hash}
 
 
-def select_tick_continuous_contracts(contracts: set[str], trading_date: date) -> tuple[str | None, str | None]:
-    """Near month = smallest listed month whose third Wednesday is after the trading date.
+def select_tick_continuous_contracts(contracts: set[str], trading_date: date) -> tuple[str | None, str | None, str | None, bool]:
+    """Return (near, next, third, expiry_day): the three live months and whether the near month expires today.
 
-    On its third Wednesday the expiring month trades only until 13:30 and Shioaji's R1
-    already means the following month (verified against FuturesKbars1m on 2026-10-21),
-    so the roll happens on the nominal expiry day itself.
+    Near month = smallest listed month whose third Wednesday is not before the trading date.
+    On that third Wednesday the expiring month trades only until 13:30; Shioaji R1 keeps it for
+    the bars labelled through 13:30 and switches to the next month from the 13:31 bar (R2 shifts
+    the same way; verified against FuturesKbars1m on 2026-10-21), so the caller splices the day.
     """
     listed = sorted(contract for contract in contracts if re.fullmatch(r"\d{6}", contract) and 1 <= int(contract[4:]) <= 12)
-    live = [contract for contract in listed if third_wednesday(int(contract[:4]), int(contract[4:])) > trading_date]
+    live = [contract for contract in listed if third_wednesday(int(contract[:4]), int(contract[4:])) >= trading_date]
     if not live:
-        return None, None
-    return live[0], (live[1] if len(live) > 1 else None)
+        return None, None, None, False
+    live += [None, None]
+    expiry_day = third_wednesday(int(live[0][:4]), int(live[0][4:])) == trading_date
+    return live[0], live[1], live[2], expiry_day
 
 
 def aggregate_tick_day_session_bars(raw_rows: list[dict[str, Any]], *, futures_id: str, trading_date: date) -> dict[str, Any]:
@@ -3043,20 +3048,30 @@ def aggregate_tick_day_session_bars(raw_rows: list[dict[str, Any]], *, futures_i
             halved = bar["volume"] / FINMIND_TICK_VOLUME_DIVISOR
             bar["volume"] = int(halved) if halved.is_integer() else halved
             bar["amount"] = bar["amount"] / FINMIND_TICK_VOLUME_DIVISOR
-    near, following = select_tick_continuous_contracts(set(buckets), trading_date)
+    near, following, third, expiry_day = select_tick_continuous_contracts(set(buckets), trading_date)
     expected_times = [(datetime.combine(trading_date, time(8, 46), tzinfo=TAIPEI) + timedelta(minutes=index)) for index in range(DAY_SESSION_BAR_COUNT)]
-    def ordered(contract: str | None) -> list[dict[str, Any]]:
-        return [buckets[contract][label] for label in sorted(buckets[contract])] if contract else []
-    near_bars = ordered(near)
+    roll_boundary = datetime.combine(trading_date, EXPIRY_DAY_LAST_EXPIRING_BAR, tzinfo=TAIPEI)
+    def ordered(contract: str | None, *, through: datetime | None = None, after: datetime | None = None) -> list[dict[str, Any]]:
+        if not contract:
+            return []
+        labels = sorted(label for label in buckets[contract] if (through is None or label <= through) and (after is None or label > after))
+        return [buckets[contract][label] for label in labels]
+    def continuous_bars(first: str | None, second: str | None) -> list[dict[str, Any]]:
+        if not expiry_day or second is None:
+            return ordered(first)
+        return ordered(first, through=roll_boundary) + ordered(second, after=roll_boundary)
+    near_bars = continuous_bars(near, following)
+    next_bars = continuous_bars(following, third)
     complete = near is not None and [datetime.fromisoformat(bar["timestamp"]) for bar in near_bars] == expected_times
     return {
         "trading_date": trading_date.isoformat(),
         "near_contract": near,
         "next_contract": following,
+        "expiry_day_roll": {"last_expiring_bar": EXPIRY_DAY_LAST_EXPIRING_BAR.strftime("%H:%M"), "near_after_roll": following, "next_after_roll": third} if expiry_day and following else None,
         "near_bars": near_bars,
-        "next_bars": ordered(following),
-        "near_tick_count": tick_counts.get(near, 0) if near else 0,
-        "next_tick_count": tick_counts.get(following, 0) if following else 0,
+        "next_bars": next_bars,
+        "near_tick_count": sum(bar["tick_count"] for bar in near_bars),
+        "next_tick_count": sum(bar["tick_count"] for bar in next_bars),
         "complete": complete,
         "exclusion_reason": None if complete else ("no_outright_ticks" if near is None else "incomplete_day"),
     }
@@ -3119,12 +3134,12 @@ def sync_finmind_tick_minute_bars(args: argparse.Namespace, evidence: list[dict[
         if not aggregate["complete"]:
             excluded_signal_dates[day_text] = {"reason": aggregate["exclusion_reason"], "contract": aggregate["near_contract"], "observed_bar_count": len(aggregate["near_bars"]), "expected_bar_count": DAY_SESSION_BAR_COUNT}
             continue
-        contract_dates[day_text] = {"near": aggregate["near_contract"], "next": aggregate["next_contract"]}
+        contract_dates[day_text] = {"near": aggregate["near_contract"], "next": aggregate["next_contract"], **({"expiry_day_roll": aggregate["expiry_day_roll"]} if aggregate["expiry_day_roll"] else {})}
         for contract_code, bars, tick_count, role in ((signal_contract, aggregate["near_bars"], aggregate["near_tick_count"], "signal_source"), (roll_contract, aggregate["next_bars"], aggregate["next_tick_count"], "roll_observation_only")):
             if contract_code == roll_contract and not bars:
                 coverage_dates[roll_contract][day_text] = {"status": "no_trades", "expected_bar_count": DAY_SESSION_BAR_COUNT, "observed_bar_count": 0, "missing_bar_count": DAY_SESSION_BAR_COUNT, "contract_date": aggregate["next_contract"], "tick_count": 0}
                 continue
-            coverage_dates[contract_code][day_text] = {"status": "complete" if len(bars) == DAY_SESSION_BAR_COUNT else "partial", "expected_bar_count": DAY_SESSION_BAR_COUNT, "observed_bar_count": len(bars), "missing_bar_count": DAY_SESSION_BAR_COUNT - len(bars), "contract_date": bars[0]["contract_date"], "tick_count": tick_count}
+            coverage_dates[contract_code][day_text] = {"status": "complete" if len(bars) == DAY_SESSION_BAR_COUNT else "partial", "expected_bar_count": DAY_SESSION_BAR_COUNT, "observed_bar_count": len(bars), "missing_bar_count": DAY_SESSION_BAR_COUNT - len(bars), "contract_date": bars[0]["contract_date"], "tick_count": tick_count, **({"contract_date_after_roll": bars[-1]["contract_date"], "last_bar_before_roll": aggregate["expiry_day_roll"]["last_expiring_bar"]} if aggregate["expiry_day_roll"] else {})}
             rows.extend({"source": "finmind", "dataset": FINMIND_TICK_KBARS_DATASET, "product": product, "contract": contract_code, "continuous_contract": True, "research_role": role, "signal_eligible": contract_code == signal_contract, "trading_date": day_text, "session": "day", **bar} for bar in bars)
     trading_dates = sorted(contract_dates)
     if not rows:

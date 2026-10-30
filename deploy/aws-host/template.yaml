@@ -337,6 +337,17 @@ Resources:
               - install-control
               - upgrade-paired
               - upgrade-paired-recover
+              - release-development
+              - logs
+              - stop
+              - install
+              - recover-stale-context
+              - recovery-order
+              - select-strategy
+              - prepare-input
+              - rehearse
+              - portfolio-rehearse
+              - replay-entry
           argument:
             type: String
             default: ""
@@ -356,6 +367,9 @@ Resources:
                 - '  status|recovery-status|deactivate|safe-close|heal) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" ;;'
                 - '  timeline|verify-runtime|run-tool|dashboard-read|research-export|research-import|prepare-daily|migrate-daily|release|acknowledge-alerts) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;'
                 - '  import-release|import-dashboard|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-deploy "$action" "$argument" ;;'
+                - '  install|recover-stale-context) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" ;;'
+                - '  release-development|stop|recovery-order|select-strategy|prepare-input|rehearse|portfolio-rehearse|replay-entry) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;'
+                - '  logs) case "$argument" in *?:?*) ;; *) echo argument_required >&2; exit 2 ;; esac; exec /usr/local/bin/aiql-agent-paper logs "${argument%%:*}" "${argument#*:}" ;;'
                 - '  *) echo action_not_allowed >&2; exit 2 ;;'
                 - esac
       Tags:

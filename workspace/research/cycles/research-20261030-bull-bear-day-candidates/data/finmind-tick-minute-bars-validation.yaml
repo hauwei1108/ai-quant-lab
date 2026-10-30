@@ -30,12 +30,21 @@ expiry_day:
   trading_date: 2026-10-21
   nominal_last_trading_day_of_202610: 2026-10-21
   finmind_tick_rule_before_fix: near month 202610, 285 bars (trading stops 13:30), day excluded
-  shioaji_r1: 300 complete bars
-  conclusion: Shioaji R1 already means the next month on the third Wednesday; rule changed to third_wednesday > trading_date
+  shioaji_r1: 300 bars; 08:46..13:30 equal FinMind 202610 ticks? (not stored in first run) and 13:31..13:45 equal FinMind 202611 bars exactly
+  shioaji_r2: 08:46..13:30 equal FinMind 202611 bars (285/285), 13:31..13:45 equal FinMind 202612 bars
+  first_attempt_rule_next_month_all_day: 285 of 300 R1 bars mismatched Shioaji (08:46..13:30 differ by ~150 points), so rejected
+  conclusion: Shioaji R1/R2 roll intraday at the 13:31 bar on the third Wednesday; FinMind derivation now splices the same way (expiry_day_rule)
 fix_applied:
+  commit_1: b6f3f6f  # volume/amount divided by 2; expiry rule first attempt (next month all day)
+  commit_2: pending_on_main  # expiry day splice 13:30/13:31, derivation.expiry_day_rule
   volume_basis: finmind_tick_volume_sum_divided_by_2_double_sided_equals_shioaji_volume
   amount_basis: sum_price_times_volume_divided_by_2
-  contract_rule: near_month_smallest_six_digit_month_with_third_wednesday_after_trading_date_rolls_on_expiry_day
-after_fix_recheck: pending  # re-sync 2026-10-01..10-28 after the fixed image reaches Development, then compare again including 2026-10-21
+  contract_rule: near_month_smallest_six_digit_month_with_third_wednesday_not_before_trading_date
+  expiry_day_rule: expiring_month_through_13_30_bar_then_next_month_from_13_31_bar_matches_shioaji_r1_r2
+after_fix_recheck_1:  # re-sync 2026-10-01..10-28 with commit_1 image, 17 common days, 5,100 bars per product
+  volume_ratio_shioaji_over_finmind_tick_non_expiry_days: {TX: {exact_1: 4796, other_1_to_8_lots: 4}, TMF: {exact_1: 4776, other_1_to_8_lots: 24}}
+  ohlc_non_expiry_days: {TX: 0 mismatches, TMF: same two 13:45 closes as before}
+  expiry_day_2026_10_21: 285 R1 mismatches as described above
+after_fix_recheck_2: pending  # re-sync 2026-10-15..10-28 with commit_2 image; expect 2026-10-21 R1 to match Shioaji on all 300 bars
 qualification_eligible: false
 research_only: true
