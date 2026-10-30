@@ -34,12 +34,14 @@
 
 | # | 方向 | 候選 | 既有證據 | 需要的資料 | 判定 |
 | --- | --- | --- | --- | --- | --- |
-| B1 | Bull | `tmf-prior-day-volume-confirmed-return-long-only@0.1.0`（前一日放量上漲、Bull 時隔日做多；Engine `tx-prior-day-session-feature-intraday`，可 `run`） | TX 多方線索成本後為正；TMF 轉移只有 2 筆（皆獲利，最大一筆占 75%），`needs_evidence` | TX 日線（有）、TMF 日線 2024-07-29～（**缺**） | **第一批次候選 1**。最便宜：只差 TMF 日線。用 2024-07-30～2026-10-28 的完整 TMF 歷史重跑同一凍結規則，看樣本是否從 2 筆長到可判讀 |
+| B1 | Bull | `tmf-prior-day-volume-confirmed-return-long-only@0.1.0`（前一日放量上漲、Bull 時隔日做多；Engine `tx-prior-day-session-feature-intraday`，可 `run`） | TX 多方線索成本後為正；TMF 轉移在 2024-07-29～2026-08-10 只有 2 筆（皆獲利，最大一筆占 75%），`needs_evidence` | TX 日線（有）、TMF 日線 2024-07-29～（**缺**） | **第一批次便宜檢查**：只多 2026-08-11～2026-10-28 約 2.5 個月，預期仍是 `weak_or_sparse`；跑它是為了用新資料確認規則太稀疏，不是期待變成候選 |
 | S1 | Bear | Bear 早盤 VWAP acceptance 做空（TX 研究 97 筆、6 點成本後 +1069、8 點後 +681、兩段 OOS 皆正；TMF 版 `tmf-bear-opening-vwap-paper` Engine 已存在） | 0831 重審 `exploratory_promising_unqualified`；0923 決定寫「已淘汰」但找不到結論檔 | TXFR1 分鐘棒 2021～、TMF 分鐘棒 2024-07～（**缺**，Shioaji 每次 30 天） | **第一批次候選 2**（Bear 唯一有正向證據的線索）。先用 0916 已凍結的 TMF baseline／stress config 重跑，釐清「淘汰」是資料缺漏還是績效；分鐘棒拿不到就記 Tool Gap 停止 |
 | S2 | Bear | 四碼弱勢收盤廣度、ATM 隱含波動、下檔偏斜、融資去槓桿等 Bear continuation（coverage-only Engine） | 全部 `coverage_insufficient`／`rejected_before_performance`，不是績效否定 | FinMind 四碼廣度、TXO 日線（**缺**） | 第二批次：多了 2025-08～2026-10 的資料後重算 Coverage；需先補資料，本批次不跑 |
-| B2 | Bull | `tmf-bull-slow-dual-moving-average-regime-specialist@0.1.0`（多日趨勢） | `watch`；Engine `tx-trend-following` 的 Signal／Paper Runtime 標 unsupported | TX／TMF 日線 | 不在本批次：是多日路線，進 Paper 要 Go Runtime 新功能，另案 |
+| B2 | Bull | `tmf-bull-slow-dual-moving-average-regime-specialist@0.1.0`（多日慢趨勢） | TX 五個事前版本全部為正且拿掉最大贏家仍正（2019 年後貢獻大、2012–2018 為負）；TMF 只有 1 趟完整交易，`watch`／prospective_required | TX／TMF 日線 | **真正的 Bull 路徑，但不是研究題**：規則已凍結、證據已到頭，剩下的是 Development 重跑＋多日路線的 Runtime／Release（`rules/tmf-multi-day-paper-1.1.0.yaml` 標 operational release pending）。另案走 `paper-ops`／plan-change，本批次不跑 |
 | — | Bull | 市值領導 Bull continuation、全市場成交額 Bull continuation、Bull 早盤 VWAP／逆勢失敗 | `rejected_at_baseline`／`rejected`／`weak_or_sparse` | — | 淘汰，不重跑相同規則 |
 | — | Bear | Bear 星期五去風險、TXO OI 重心遷移 | `exploratory_negative` | — | 淘汰 |
+
+結論先講：**用現有凍結規則與日線資料，Bull 日盤沒有真正的候選**；Bull 的出路是 B2 的多日路線（另案）或新的 Bull 日盤假說（需要新 Engine，先記 Tool Gap 再決定要不要寫程式）。本批次能真正回答的是 Bear 的 S1。
 
 事前聲明：B1、S1 都是對既有家族的 TMF 轉移，`evaluation_use` 固定 `exploratory_only`（同家族歷史結果已看過，不得稱為獨立 OOS）；評估結束日固定 2026-10-28；最後未看樣本改為前瞻 Paper 觀察，不另留歷史封存。看結果後不得改門檻、方向、Regime 或窗口。
 
@@ -63,6 +65,7 @@
 
 - **D1 補 TMF 日線**：Agent 的指令單碰不到主機檔案，要 Owner 在 Paper 主機把 Paper workspace 的 TMF 日線目錄複製到 Development（三行指令由 Agent 給，約 1 分鐘）。不補就只能跑 TX，無法得到 TMF 結論。建議：補。
 - **D2 分鐘棒來源**（S1 需要）：(a) Owner 本機若還有完整研究資料，複製 `workspace/data/market/shioaji` 到 Paper 主機 Development（最快）；(b) 用 Shioaji 以 30 天一段回補（2021～2026 約 70 次，由 Owner 或排程執行，Shioaji 可回補多久 `UNKNOWN`）；(c) 本批次放棄 S1，Bear 等第二批次。建議 (a)，不行就 (c)。
+- **D4 Bull 怎麼辦**：(a) 接受本批次 Bull 可能零候選，Bull 走 B2 多日路線另開工作串；(b) 要我提 1～2 個新的 Bull 日盤假說與所需 Engine 的估工（寫程式，另一個 plan-change）。建議 (a) 先做，(b) 看 S1 結果再決定。
 - **D3 舊資料封存**：B1 把評估直接延到 2026-10-28，等於把 2025-08-20 之後的資料一次看完。這是 `exploratory_only` 的轉移研究，不是開 final holdout 取資格；之後的獨立證據全靠前瞻 Paper。不同意就把評估結束日固定在 2025-08-19。
 
 ## 7. 驗證
