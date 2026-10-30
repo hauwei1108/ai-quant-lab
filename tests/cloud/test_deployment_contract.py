@@ -270,6 +270,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn('merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main', deploy)
         self.assertIn("fail image_archive_mismatch", deploy)
         self.assertIn("reject_image image_layers_mismatch", deploy)
+        self.assertIn("reject_image image_id_mismatch", deploy)
         # Builds never run on the Paper host, so it has no build window any more.
         for retired in ("build-release", "build_window_closed", "build-runtime-image.sh", "build-host-control.py"):
             self.assertNotIn(retired, deploy, retired)

@@ -19,7 +19,7 @@ live_effect: none
 
 1. `workspace/decisions/2026-10-29-agent-host-deploy.md` 第 1 項的 `build-release` 換成 `import-release`；第 2 項的建置規則改為：建置在共用研究機以 `build-paper` 進行，只建 `origin/main` 上的 commit；Paper 主機只匯入包含上一次匯入 commit 的 commit。**平日 06:00–14:29 不能建置的時間窗取消**，匯入也沒有時間窗。
 2. 研究機 Document `ai-quant-lab-research` 加 `build-paper`（`workspace/decisions/2026-10-30-research-host.md` 第 3 項的動作清單擴大）。
-3. 映像與控制包經專案 bucket `transfers/paper/builds/<commit12>/` 的固定 key 與 Agent 產生的短效預簽網址傳送；Paper 主機核對兩個 sha256、映像檔內的 tag 與設定檔 digest（= 研究機的 image ID）、載入後的 tag、各層 `diff_ids` 與 `linux/arm64`，不符就拒絕；之後換版用 Paper 主機自己的 image ID。
+3. 映像與控制包經專案 bucket `transfers/paper/builds/<commit12>/` 的固定 key 與 Agent 產生的短效預簽網址傳送；Paper 主機核對兩個 sha256、映像檔 OCI index 指向的唯一 manifest（tag、設定檔 digest = 研究機的 image ID）、載入後的 tag、本機 image ID = 該 manifest digest、各層 `diff_ids` 與 `linux/arm64`，不符就拒絕；之後換版用 Paper 主機自己的 image ID。
 4. 不變：安裝控制包與換版時 Paper 必須空手；`install-control`、`upgrade-paired` 與換版類指令只執行 Owner 在對話中核准的那一次；IAM 邊界、bucket policy、主機角色不變；研究機不放秘密、不碰 Paper 主機。
 
 ## 已知風險（Owner 已知悉並接受）

@@ -18,7 +18,7 @@ Owner 輸入 `/deploy` 就是這次正式部署的決定，範圍以 Owner 指�
 
 ## 不可突破的邊界
 
-- 只安裝本機建置，或由 `import-release` 匯入研究機建置（核對 archive sha256、設定檔 digest、各層 `diff_ids` 與 `linux/arm64`；記錄 Paper 主機自己的 image ID）的 exact image ID（`sha256:<64hex>`）；不使用 tag、不 pull。
+- 只安裝本機建置，或由 `import-release` 匯入研究機建置（核對 archive sha256、OCI index 的 manifest 與設定檔 digest、本機 ID = manifest digest、各層 `diff_ids` 與 `linux/arm64`；記錄 Paper 主機自己的 image ID）的 exact image ID（`sha256:<64hex>`）；不使用 tag、不 pull。
 - 只發布 `main` 上 CI 全綠的精確 commit，從乾淨的 checkout 建置（`build-runtime-image.sh` 拒絕與 HEAD 不同的工作樹）。
 - 保持 `transaction_authority=false`、`live_effect=none`。映像安裝不是 Paper／Live、Risk、Broker 或 Execution 的批准。
 - Development 不得取得 Shioaji 秘密或 Broker socket。

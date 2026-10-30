@@ -31,11 +31,13 @@ COMMIT = "a" * 40
 OLDER = "b" * 40
 HOST = "ai-quant-lab-artifactbucket-rmywyeyqr838.s3.ap-east-2.amazonaws.com"
 LAYERS = ["sha256:" + "1" * 64, "sha256:" + "2" * 64]
+CONFIG = json.dumps({"os": "linux", "architecture": "arm64", "rootfs": {"type": "layers", "diff_ids": LAYERS}}).encode()
 # Docker on the research host names an image by its config digest; this host's
-# containerd store names it by the manifest digest.
-LOCAL_ID = "sha256:" + "c" * 64
-CONFIG_ID = "sha256:" + hashlib.sha256(json.dumps(
-    {"os": "linux", "architecture": "arm64", "rootfs": {"type": "layers", "diff_ids": LAYERS}}).encode()).hexdigest()
+# containerd store names it by the manifest its OCI index points to.
+CONFIG_ID = "sha256:" + hashlib.sha256(CONFIG).hexdigest()
+MANIFEST = json.dumps({"schemaVersion": 2, "config": {"digest": CONFIG_ID},
+                       "layers": [{"digest": "sha256:" + "3" * 64}] * len(LAYERS)}).encode()
+LOCAL_ID = "sha256:" + hashlib.sha256(MANIFEST).hexdigest()
 
 # git: records calls; merge-base answers from AIQL_FAKE_ANCESTORS ("x..y" pairs);
 # worktree add creates the directory.
@@ -55,12 +57,12 @@ echo "curl $*" >> "$AIQL_CALLS"
 while test $# -gt 0; do case "$1" in -o) out=$2; shift 2 ;; https://*) url=${1%%\?*}; shift ;; *) shift ;; esac; done
 cp "$AIQL_FIXTURES/${url##*/}" "$out"
 '''
-# docker: load reports AIQL_FAKE_TAG; inspect answers the layers, the platform or the ID.
+# docker: load reports AIQL_FAKE_TAG; inspect answers the ID, the layers and the platform.
 DOCKER = r'''#!/bin/bash
 echo "docker $*" >> "$AIQL_CALLS"
 case "$1" in
   load) echo "Loaded image: $AIQL_FAKE_TAG" ;;
-  image) case "$*" in *RootFS*) echo "$AIQL_FAKE_LAYERS" ;; *Architecture*) echo "$AIQL_FAKE_PLATFORM" ;; *) echo "$AIQL_FAKE_ID" ;; esac ;;
+  image) case "$2" in inspect) echo "$AIQL_FAKE_ID $AIQL_FAKE_LAYERS $AIQL_FAKE_PLATFORM" ;; esac ;;
 esac
 '''
 PASS = '#!/bin/bash\nwhile test "${1#-}" != "$1"; do shift 2; done\nexec "$@"\n'
@@ -93,10 +95,10 @@ class AgentDeployTests(unittest.TestCase):
         self.calls.touch()
 
     def run_deploy(self, action: str, argument: str, *, ancestors: str = "", extra: list[str] | None = None,
-                   tag: str = "aiql-paper-runtime:" + COMMIT[:12], layers: list[str] = LAYERS,
+                   tag: str = "aiql-paper-runtime:" + COMMIT[:12], layers: list[str] = LAYERS, local_id: str = LOCAL_ID,
                    platform: str = "linux/arm64", memory_limit: int | None = None) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ, AIQL_FAKE_ANCESTORS=ancestors, AIQL_CALLS=str(self.calls),
-                   AIQL_FIXTURES=str(self.tmp / "fixtures"), AIQL_FAKE_TAG=tag, AIQL_FAKE_ID=LOCAL_ID,
+                   AIQL_FIXTURES=str(self.tmp / "fixtures"), AIQL_FAKE_TAG=tag, AIQL_FAKE_ID=local_id,
                    AIQL_FAKE_LAYERS=json.dumps(layers, separators=(",", ":")),
                    AIQL_FAKE_PLATFORM=platform)
         limit = (lambda: resource.setrlimit(resource.RLIMIT_AS, (memory_limit, memory_limit))) if memory_limit else None
@@ -129,13 +131,19 @@ class AgentDeployTests(unittest.TestCase):
         return buffer.getvalue()
 
     def fixtures(self, target: str = "linux/arm64", image_platform: str = "linux/arm64",
-                 repo_tag: str = "aiql-paper-runtime:" + COMMIT[:12]) -> tuple[str, str]:
-        """Writes the research host's two archives (as docker save lays out the image) and returns their digests."""
+                 repo_tag: str = "aiql-paper-runtime:" + COMMIT[:12], index_tag: str | None = None,
+                 extra_manifest: bool = False) -> tuple[str, str]:
+        """Writes the research host's two archives (laid out as docker save does) and returns their digests."""
         system, architecture = image_platform.split("/")
-        config = json.dumps({"os": system, "architecture": architecture, "rootfs": {"type": "layers", "diff_ids": LAYERS}}).encode()
-        name = "blobs/sha256/" + hashlib.sha256(config).hexdigest()
-        image = self.archive({name: config, "blobs/sha256/" + "3" * 64: b"layer" * 1000,
-                              "manifest.json": json.dumps([{"Config": name, "RepoTags": [repo_tag], "Layers": []}]).encode()})
+        config = CONFIG.replace(b'"linux", "architecture": "arm64"', f'"{system}", "architecture": "{architecture}"'.encode())
+        config_id = "sha256:" + hashlib.sha256(config).hexdigest()
+        manifest = MANIFEST.replace(CONFIG_ID.encode(), config_id.encode())
+        descriptor = {"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": "sha256:" + hashlib.sha256(manifest).hexdigest(),
+                      "annotations": {"io.containerd.image.name": "docker.io/library/" + (index_tag or repo_tag)}}
+        image = self.archive({"blobs/sha256/" + config_id[7:]: config, "blobs/sha256/" + descriptor["digest"][7:]: manifest,
+                              "blobs/sha256/" + "3" * 64: b"layer" * 1000, "oci-layout": b'{"imageLayoutVersion":"1.0.0"}',
+                              "index.json": json.dumps({"schemaVersion": 2, "manifests": [descriptor] * (2 if extra_manifest else 1)}).encode(),
+                              "manifest.json": json.dumps([{"Config": "blobs/sha256/" + config_id[7:], "RepoTags": [repo_tag], "Layers": []}]).encode()})
         bundle = self.archive({"host-control-build.json": json.dumps({"target": target}).encode(), "install-control": b"#!/bin/bash\n"})
         (self.tmp / "fixtures" / "runtime-image.tar.gz").write_bytes(image)
         (self.tmp / "fixtures" / "host-control.tar.gz").write_bytes(bundle)
@@ -203,9 +211,12 @@ class AgentDeployTests(unittest.TestCase):
                 ({}, {"image_id": "sha256:" + "9" * 64}, {}, "image_archive_mismatch"),
                 ({"repo_tag": "aiql-paper-runtime:other"}, {}, {}, "image_archive_mismatch"),
                 ({"image_platform": "linux/amd64"}, {}, {}, "image_archive_mismatch"),
+                ({"index_tag": "aiql-paper-runtime:other"}, {}, {}, "image_archive_mismatch"),
+                ({"extra_manifest": True}, {}, {}, "image_archive_mismatch"),
                 ({}, {}, {"tag": "aiql-paper-runtime:other"}, "image_tag_mismatch"),
                 ({}, {}, {"layers": LAYERS[:1]}, "image_layers_mismatch"),
-                ({}, {}, {"platform": "linux/amd64"}, "image_platform_mismatch")):
+                ({}, {}, {"platform": "linux/amd64"}, "image_platform_mismatch"),
+                ({}, {}, {"local_id": "sha256:" + "9" * 64}, "image_id_mismatch")):
             with self.subTest(expected=expected, fixture=fixture, change=change):
                 image_sha, bundle_sha = self.fixtures(**fixture)
                 request = self.request(change.get("image_sha", image_sha), change.get("bundle_sha", bundle_sha),
@@ -215,7 +226,7 @@ class AgentDeployTests(unittest.TestCase):
                 self.assertEqual(list((self.tmp / "opt").glob("aiql-import.*")), [])
                 self.assertFalse((self.tmp / "state" / "agent-last-build").exists())
                 loaded = "docker load" in self.calls.read_text()
-                self.assertEqual(loaded, expected in ("image_tag_mismatch", "image_layers_mismatch", "image_platform_mismatch"))
+                self.assertEqual(loaded, expected in ("image_tag_mismatch", "image_layers_mismatch", "image_platform_mismatch", "image_id_mismatch"))
                 self.assertEqual("docker image rm" in self.calls.read_text(), loaded)
         _, amd64_bundle = self.fixtures("linux/amd64")
         self.assertEqual(self.error(self.run_deploy("import-release", self.request(image_sha, amd64_bundle), ancestors=on_main)),

@@ -58,7 +58,7 @@
 
 - 保留現有檢查：commit 在 `origin/main`、不早於上一次匯入、同時只跑一個建置或安裝。
 - `request` 含兩個預簽 GET 網址（同上固定 key）、`image_id`、兩個 sha256。下載到 `/opt` 底下的暫存目錄，sha256 不符就刪除並拒絕。
-- `nice`／`ionice` 下 `docker load`；映像檔的設定檔 digest 必須等於 `image_id`，載入後的各層必須等於設定檔的 `diff_ids`（2026-10-30 修訂：Paper 主機的 containerd 映像儲存 ID 是 manifest digest，見決定記錄）。控制包照現在的方式解到 `/opt/aiql-host-control-<sha8>`、換 `CONTROL_BUNDLE_SHA256`；`/opt/aiql-paper-build-<commit12>` 仍建 git worktree（只 checkout，不建置），讓 `upgrade-paired` 繼續從那裡拿 `paper-upgrade-request.py`。
+- `nice`／`ionice` 下 `docker load`；映像檔 OCI index 指向的 manifest 的設定檔 digest 必須等於 `image_id`，載入後的本機 ID 必須等於該 manifest digest、各層等於設定檔的 `diff_ids`（2026-10-30 修訂：Paper 主機的 containerd 映像儲存 ID 是 manifest digest，見決定記錄）。控制包照現在的方式解到 `/opt/aiql-host-control-<sha8>`、換 `CONTROL_BUNDLE_SHA256`；`/opt/aiql-paper-build-<commit12>` 仍建 git worktree（只 checkout，不建置），讓 `upgrade-paired` 繼續從那裡拿 `paper-upgrade-request.py`。
 - 寫出同格式的 `agent-build.json`（加 `built_on: research-host`）。不改 Paper，`paper_changed: false`。
 - Paper 主機 Document：`build-release` 換成 `import-release`。
 
