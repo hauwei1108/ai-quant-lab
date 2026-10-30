@@ -1,0 +1,41 @@
+schema_version: 1
+purpose: finmind_tick_minute_bars_vs_shioaji_futures_kbars_overlap_comparison
+plan: workspace/plans/2026-10-30-finmind-tick-minute-bars.md
+decision: workspace/decisions/2026-10-30-finmind-tick-minute-bars.md
+compared_at: 2026-10-30T17:30:00+08:00
+where: paper_host_development_container_data_exported_via_research_export
+shioaji_snapshots:
+  TX: workspace/data/market/shioaji/FuturesKbars1m/TX/2026-10-01_2026-10-28.53a5ebb378684b76846a84e8c54f625d.jsonl
+  TMF: workspace/data/market/shioaji/FuturesKbars1m/TMF/2026-10-01_2026-10-28.46e30854e1754cf3ad7c722f502c7112.jsonl
+finmind_snapshots_before_fix:
+  rule_version: pr_212_unscaled_volume_near_month_not_before_trading_date
+  TX: [2026-10-01_2026-10-14.50c494cc2b8944c1a1e6b68aa1693e0f.jsonl, 2026-10-15_2026-10-28.ebca1c4256d14b01867b27cf6508ad4c.jsonl]
+  TMF: [2026-10-01_2026-10-14.28061f95329f49e88b1b727242212089.jsonl, 2026-10-15_2026-10-28.04c07fa96faa4b558c2c85149492ffda.jsonl]
+compared_contract: R1 day session, minute-end labels 08:46..13:45
+common_complete_days: 16  # 2026-10-01..10-28 trading days except 2026-10-21 (see expiry_day)
+bars_compared_per_product: 4800
+ohlc:
+  TX: {mismatch_count: 0}
+  TMF:
+    mismatch_count: 2
+    mismatches:
+      - {timestamp: "2026-10-08T13:45", field: close, shioaji: 49343.0, finmind_tick: 49344.0}
+      - {timestamp: "2026-10-16T13:45", field: close, shioaji: 47243.0, finmind_tick: 47257.0}
+    note: both on the 13:45 bar that absorbs the 13:45:00 closing match; tick order inside that second is not stable in the provider feed. Known deviation, exploratory evidence only.
+volume_ratio_shioaji_over_finmind_tick_before_fix:
+  TX: {exact_1_over_2: 4796, other: 4, other_range: [0.474, 0.494], other_lot_difference: 1_to_8_lots}
+  TMF: {exact_1_over_2: 4776, other: 24, other_lot_difference: 1_to_8_lots, concentrated_on: [2026-10-02, 2026-10-05, 2026-10-06, 13:45_bars]}
+  conclusion: FinMind tick volume counts both sides; constant = 1/2
+expiry_day:
+  trading_date: 2026-10-21
+  nominal_last_trading_day_of_202610: 2026-10-21
+  finmind_tick_rule_before_fix: near month 202610, 285 bars (trading stops 13:30), day excluded
+  shioaji_r1: 300 complete bars
+  conclusion: Shioaji R1 already means the next month on the third Wednesday; rule changed to third_wednesday > trading_date
+fix_applied:
+  volume_basis: finmind_tick_volume_sum_divided_by_2_double_sided_equals_shioaji_volume
+  amount_basis: sum_price_times_volume_divided_by_2
+  contract_rule: near_month_smallest_six_digit_month_with_third_wednesday_after_trading_date_rolls_on_expiry_day
+after_fix_recheck: pending  # re-sync 2026-10-01..10-28 after the fixed image reaches Development, then compare again including 2026-10-21
+qualification_eligible: false
+research_only: true

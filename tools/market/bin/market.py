@@ -2852,17 +2852,18 @@ MINUTE_SNAPSHOT_SAFETY_FIELDS = {
     "paper_effect": "none",
     "live_effect": "none",
 }
+FINMIND_TICK_VOLUME_DIVISOR = 2  # FinMind tick volume counts both sides; Shioaji FuturesKbars1m counts one (verified 2026-10-01..10-28)
 FINMIND_TICK_DERIVATION = {
     "provider_dataset": "TaiwanFuturesTick",
     "request_scope": "one_futures_id_one_trading_date_all_contracts",
-    "contract_rule": "near_month_is_smallest_six_digit_contract_date_whose_third_wednesday_is_not_before_trading_date_next_month_follows",
+    "contract_rule": "near_month_is_smallest_six_digit_contract_date_whose_third_wednesday_is_after_trading_date_expiring_month_rolls_on_its_third_wednesday_next_month_follows",
     "spread_contracts": "excluded",
     "session": "08:45:00_to_13:45:00_day_session_ticks_only",
     "bar_label": "minute_end",
     "closing_match_rule": "ticks_timestamped_13:45:00_join_the_13:45_bar",
     "ohlc_basis": "first_max_min_last_tick_price_per_minute",
-    "volume_basis": "finmind_tick_volume_sum_unscaled",
-    "amount_basis": "sum_price_times_volume",
+    "volume_basis": "finmind_tick_volume_sum_divided_by_2_double_sided_equals_shioaji_volume",
+    "amount_basis": "sum_price_times_volume_divided_by_2",
     "missing_minutes": "day_excluded_not_filled",
     "raw_ticks_retained": False,
 }
@@ -2988,9 +2989,14 @@ def write_minute_kbars_snapshot(
 
 
 def select_tick_continuous_contracts(contracts: set[str], trading_date: date) -> tuple[str | None, str | None]:
-    """Near month = smallest listed month whose third Wednesday is not before the trading date."""
+    """Near month = smallest listed month whose third Wednesday is after the trading date.
+
+    On its third Wednesday the expiring month trades only until 13:30 and Shioaji's R1
+    already means the following month (verified against FuturesKbars1m on 2026-10-21),
+    so the roll happens on the nominal expiry day itself.
+    """
     listed = sorted(contract for contract in contracts if re.fullmatch(r"\d{6}", contract) and 1 <= int(contract[4:]) <= 12)
-    live = [contract for contract in listed if third_wednesday(int(contract[:4]), int(contract[4:])) >= trading_date]
+    live = [contract for contract in listed if third_wednesday(int(contract[:4]), int(contract[4:])) > trading_date]
     if not live:
         return None, None
     return live[0], (live[1] if len(live) > 1 else None)
@@ -3032,6 +3038,11 @@ def aggregate_tick_day_session_bars(raw_rows: list[dict[str, Any]], *, futures_i
         bar["volume"] += int(volume)
         bar["amount"] += price * volume
         bar["tick_count"] += 1
+    for contract_bars in buckets.values():
+        for bar in contract_bars.values():
+            halved = bar["volume"] / FINMIND_TICK_VOLUME_DIVISOR
+            bar["volume"] = int(halved) if halved.is_integer() else halved
+            bar["amount"] = bar["amount"] / FINMIND_TICK_VOLUME_DIVISOR
     near, following = select_tick_continuous_contracts(set(buckets), trading_date)
     expected_times = [(datetime.combine(trading_date, time(8, 46), tzinfo=TAIPEI) + timedelta(minutes=index)) for index in range(DAY_SESSION_BAR_COUNT)]
     def ordered(contract: str | None) -> list[dict[str, Any]]:

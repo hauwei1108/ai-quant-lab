@@ -57,11 +57,12 @@ class AggregationTest(unittest.TestCase):
         self.assertEqual(bars[0]["timestamp"], datetime.combine(day, time(8, 46), tzinfo=market_cli.TAIPEI).isoformat())
         self.assertEqual(bars[-1]["timestamp"], datetime.combine(day, time(13, 45), tzinfo=market_cli.TAIPEI).isoformat())
         first = bars[0]
-        self.assertEqual((first["open"], first["high"], first["low"], first["close"], first["volume"]), (20000.0, 20001.0, 19999.0, 19999.0, 4))
-        self.assertEqual(first["amount"], 20000.0 * 2 + 20001.0 + 19999.0)
+        # FinMind tick volume is double sided; stored volume/amount are halved to match Shioaji.
+        self.assertEqual((first["open"], first["high"], first["low"], first["close"], first["volume"]), (20000.0, 20001.0, 19999.0, 19999.0, 2))
+        self.assertEqual(first["amount"], (20000.0 * 2 + 20001.0 + 19999.0) / 2)
         self.assertEqual(first["tick_count"], 3)
         last = bars[-1]
-        self.assertEqual((last["close"], last["volume"], last["tick_count"]), (20500.0, 11, 4))
+        self.assertEqual((last["close"], last["volume"], last["tick_count"]), (20500.0, 5.5, 4))
         self.assertEqual(len(aggregate["next_bars"]), 1)
         self.assertEqual(aggregate["near_tick_count"], 901)
 
@@ -72,9 +73,10 @@ class AggregationTest(unittest.TestCase):
         self.assertEqual(aggregate["exclusion_reason"], "incomplete_day")
         self.assertEqual(len(aggregate["near_bars"]), 299)
 
-    def test_near_month_follows_third_wednesday_expiry(self) -> None:
+    def test_near_month_rolls_on_third_wednesday_expiry_day(self) -> None:
         expiry = market_cli.third_wednesday(2026, 1)
-        self.assertEqual(market_cli.select_tick_continuous_contracts({"202601", "202602", "202603"}, expiry), ("202601", "202602"))
+        self.assertEqual(market_cli.select_tick_continuous_contracts({"202601", "202602", "202603"}, expiry - timedelta(days=1)), ("202601", "202602"))
+        self.assertEqual(market_cli.select_tick_continuous_contracts({"202601", "202602", "202603"}, expiry), ("202602", "202603"))
         self.assertEqual(market_cli.select_tick_continuous_contracts({"202601", "202602", "202603"}, expiry + timedelta(days=1)), ("202602", "202603"))
         self.assertEqual(market_cli.select_tick_continuous_contracts({"202601/202602", "2026W1"}, expiry), (None, None))
 

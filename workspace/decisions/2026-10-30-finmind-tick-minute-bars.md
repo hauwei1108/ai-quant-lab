@@ -28,4 +28,6 @@ live_effect: none
 
 ## 狀態
 
-- 2026-10-30：決定記錄；實作 PR 開立中。比對結果與回補進度另記於本檔「狀態」。
+- 2026-10-30：決定記錄；實作 PR #212 已合併（main c030d94），映像 17:00 Taipei 以 `release-development` 進 Development。
+- 2026-10-30 17:30 Taipei 重疊比對（TX、TMF 各 16 個共同完整日、各 4,800 根；結果 `workspace/research/cycles/research-20261030-bull-bear-day-candidates/data/finmind-tick-minute-bars-validation.yaml`）：TX OHLC 4,800 根全同；TMF 只有 2 根 13:45 收盤價差 1 與 14 點；Volume 比例 Shioaji／FinMind = 1/2（TX 4,796 根、TMF 4,776 根恰為 1/2，其餘差 1–8 口）。據此把 `volume`、`amount` 改為除以 2，並把到期日當天的近月改為次月（2026-10-21 到期月只有 285 根、Shioaji R1 有 300 根）。驗證門檻第 4 條的「OHLC 完全相同」在 TX 成立；TMF 的 13:45 收盤撮合那根不保證相同，列為已知偏差，不影響 D1 的探索證據地位。
+- 修正前以舊規則寫入 Development 的 4 個 2026-10 分批（volume 未除 2、缺 10-21）由 Owner 刪除整個 `FuturesKbars1mFromTick` 目錄後重抓；回補進度另記。
