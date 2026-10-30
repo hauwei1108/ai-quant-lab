@@ -35,7 +35,7 @@ live_effect: none
 ## 已知風險
 
 - 同一個 Docker daemon 與 root：帳號與目錄分開只防誤操作。研究機永遠不放交易秘密，所以接受。
-- SSM 參數的實際長度上限 `UNKNOWN`；預簽網址加 base64 約 2–4 KB，第一次實機傳輸時核對。送不出去時改用較短效期或由 Owner 在主機執行。
+- SSM 參數的實際長度上限 `UNKNOWN`；2026-10-30 實測約 2.4 KB 的請求可以送出。送不出去時改用較短效期或由 Owner 在主機執行。
 - 預簽網址會留在 Systems Manager → Run Command 紀錄，效期內可讀寫該批次的那一個物件；Agent 用短效期（30 分鐘內）。
 - `prepare` 以 root 建置 `origin/main` 上的 commit：能合併到 main 的人等於能在研究機取得 root。main 只由 Owner 合併（`CLAUDE.md`），研究機上沒有交易秘密。
 - 入口開始工作時的 `shutdown -c` 會取消機器上任何已排定的關機，包括 Owner 手動排的。crypto-quant-lab 的同一條規則（hauwei1108/crypto-quant-lab#102）合併並安裝前，crypto 的工作結束時仍會照舊重設計時器。
@@ -43,4 +43,5 @@ live_effect: none
 
 ## 狀態
 
-- 2026-10-30：決定記錄、實作 PR 開立中。主機生效與第一次實際傳輸 `not_observed`。
+- 2026-10-30：決定記錄、實作 PR 開立中。
+- 2026-10-30 11:42–11:51 台北：Paper 主機以成對升級裝上含 `research-export`／`research-import` 的控制包（`ac30a5bb`）。第一次實際傳輸成功：`research-export` 22 個檔、204 MB，研究機 `sync-data` sha256 相符，`run-tool` 跑 `tx-prior-day-return-continuation@0.1.0` 產生 `bt-07fcfa3eef9f588b8b9b`，`upload-runs` 後 `research-import` 加入 Development 並寫入試驗紀錄（同時補進 6 個先前未匯入的既有 Run），沒有 conflicting_runs。用完已刪 S3 物件與研究機批次。SSM 參數實測約 2.4 KB 可送出。
