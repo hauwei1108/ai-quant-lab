@@ -276,6 +276,7 @@ export function createWorld(records: DayRecord[], options: WorldOptions): World 
       const meta = historyMeta(span.range, span.from, span.to, classesOf(span.dates), partialRows ? ["history.partial_records"] : [], windowRows.length > 0 || groups.size > 0,
         ["strategies.account_equity_twd", "strategies.formal_drawdown_twd", ...(unknownStrategy ? ["strategies.unknown_strategy"] : [])]);
       return { ...meta, strategies, unknown_strategy_records: meta.data_status === "empty" ? null : unknownStrategy, undated_records: undated, library: options.library,
+        paper_program: options.library.map(profile => ({ id: profile.id, version: profile.version })),
         research: { status: "available", total_records: options.trials.length, trials: options.trials } };
     },
 

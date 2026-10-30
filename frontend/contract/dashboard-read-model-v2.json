@@ -967,6 +967,12 @@
         "evidence_note": "fixture only"
       }
     ],
+    "paper_program": [
+      {
+        "id": "fixture-strategy-swing",
+        "version": "1.0.0"
+      }
+    ],
     "research": {
       "status": "available",
       "total_records": 1,

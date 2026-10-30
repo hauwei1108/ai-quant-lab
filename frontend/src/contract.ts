@@ -511,6 +511,14 @@ function strategies(value: unknown): void {
     for (const key of ["id", "version", "stage", "hypothesis", "product", "session", "signal", "entry", "exit", "evidence_note"]) stringValue(required(profile, key, "profile"), "profile." + key);
     nullableNumber(required(profile, "round_trip_cost_points", "profile"), "profile.round_trip_cost_points");
   });
+  const program = required(result, "paper_program", "historical_strategies");
+  if (program !== null) {
+    if (!Array.isArray(program)) fail("paper_program", "an array or null");
+    program.forEach((value) => {
+      const key = record(value, "paper_program item");
+      for (const name of ["id", "version"]) stringValue(required(key, name, "paper_program"), "paper_program." + name);
+    });
+  }
   const research = record(required(result, "research", "strategies"), "research");
   stringValue(required(research, "status", "research"), "research.status");
   nullableNumber(required(research, "total_records", "research"), "research.total_records");
@@ -849,6 +857,13 @@ export function assertPaperSessionObservation(value: unknown): void {
     if (typeof count !== "number" || !Number.isInteger(count) || count < 0) fail(key, "a nonnegative count");
   }
   if (typeof evidence.session_closed !== "boolean") fail("session_closed", "a boolean");
+  for (const key of ["strategy_id", "strategy_version"]) if (evidence[key] !== undefined) stringValue(evidence[key], key);
+  if (evidence.night_signal !== undefined) {
+    const signal = record(evidence.night_signal, "evidence.night_signal");
+    for (const key of ["status", "decision_reason"]) stringValue(required(signal, key, "evidence.night_signal"), "night_signal." + key);
+    for (const key of ["regime_direction", "raw_signal"]) if (signal[key] !== undefined) stringValue(signal[key], "night_signal." + key);
+    for (const key of ["shock_triggered", "regime_applicable", "true_range_filter_passed"]) if (signal[key] !== undefined && typeof signal[key] !== "boolean") fail("night_signal." + key, "a boolean");
+  }
   if (evidence.risk !== undefined) {
     const risk = record(evidence.risk, "evidence.risk");
     if (risk.status !== "rejected" || risk.allowed !== false) fail("evidence.risk", "a recorded Risk refusal");

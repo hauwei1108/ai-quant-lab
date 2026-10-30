@@ -252,7 +252,16 @@ type HistoricalStrategiesResponse struct {
 	UnknownStrategyRecords *int                  `json:"unknown_strategy_records"`
 	UndatedRecords         *int                  `json:"undated_records"`
 	Library                []StrategyProfile     `json:"library"`
-	Research               ResearchView          `json:"research"`
+	// PaperProgram is the strategies the active Paper program runs; null when
+	// no program is bound (Live, or the binding cannot be read).
+	PaperProgram []StrategyKey `json:"paper_program"`
+	Research     ResearchView  `json:"research"`
+}
+
+// StrategyKey names one strategy version.
+type StrategyKey struct {
+	ID      string `json:"id"`
+	Version string `json:"version"`
 }
 
 type ResearchView struct {

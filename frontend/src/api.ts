@@ -187,8 +187,10 @@ export function loadStrategies(
   );
 }
 
+// Without a date the server answers for its current trading date.
 export function loadPaperSession(date: string, session: "day" | "night", signal?: AbortSignal): Promise<PaperSessionObservation> {
-  return fetchJSON<PaperSessionObservation>(`/paper/session?trading_date=${encodeURIComponent(date)}&session=${session}`, signal, assertPaperSessionObservation);
+  const params = new URLSearchParams(date ? { trading_date: date, session } : { session });
+  return fetchJSON<PaperSessionObservation>(`/paper/session?${params.toString()}`, signal, assertPaperSessionObservation);
 }
 
 // The Dashboard's own status; the shell reads its clock every minute.

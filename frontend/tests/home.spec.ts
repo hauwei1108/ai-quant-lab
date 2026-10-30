@@ -34,7 +34,7 @@ test("home: 總覽 on the left opens with status, position, P&L and system, then
   // stage timeline top to bottom and four performance rows.
   await expect(left.getByRole("tab")).toHaveText(["今日", "交易日", "風險", "覆盤", "一般"]);
   await expect(left.getByRole("tab", { name: "今日" })).toHaveAttribute("aria-selected", "true");
-  expect(await sectionsIn(left)).toEqual(["status", "position", "pnl", "system", "decision", "timeline", "performance"]);
+  expect(await sectionsIn(left)).toEqual(["status", "position", "pnl", "system", "sessions", "decision", "timeline", "performance"]);
   await expect(left.locator('[data-section="decision"]')).toContainText("信心 75%（不是獲利機率）");
   await expect(left.locator('[data-section="performance"] .fact')).toHaveCount(4);
   const steps = left.locator(".timeline-step");

@@ -9,6 +9,7 @@ import type { StatusTone } from "../page-status";
 import { alertSeverityLabel, commandOutcomeLabel, corroborationText, ledgerText, pickRuntimeCommand, runtimeSummary, useRuntimeStatus } from "../runtime-status";
 import type { AsyncState } from "../types";
 import type { HomeData } from "../use-dashboard-data";
+import { SessionJudgments } from "../session-judgments";
 import { RiskLimits } from "./trading-details";
 
 export type OverviewTab = "today" | "days" | "risk" | "review" | "general";
@@ -135,8 +136,13 @@ export function TodayTab({ data }: { data: HomeData }) {
   const decision = today.decision;
   const selection = today.selection;
   const failed = today.status === "failed";
+  const runtime = useRuntimeStatus();
   return (
     <>
+      {day.mode === "paper" && <section className="overview-section" data-section="sessions">
+        <h4 className="overview-heading">日盤／夜盤判斷 <InfoTip label="說明：日盤／夜盤判斷" text="每一盤由該盤的策略自己判斷進場或空手。夜盤屬於下一個交易日，例如星期五晚上的夜盤算在下週一。" /></h4>
+        <SessionJudgments sessions={data.sessions} current={runtime.data?.clock.session} />
+      </section>}
       <section className="overview-section" data-section="decision">
         <h4 className="overview-heading">決策</h4>
         <Facts className="overview-facts" rows={[

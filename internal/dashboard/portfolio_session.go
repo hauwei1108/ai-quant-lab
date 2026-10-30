@@ -4,7 +4,10 @@ import (
 	"context"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
@@ -54,19 +57,53 @@ func (r *Reader) PaperSession(ctx context.Context, day, session string) (paperda
 	defer store.Close()
 	// Sessions are observed against the active Program; a day run by an
 	// earlier Release does not match it and reads as unknown.
-	current := r.contextCache.read(r.runtimeDBPath)
-	if !current.bound {
-		return unknown("active_program_binding")
-	}
-	programPath := filepath.Join(r.repositoryRoot, "workspace/automation/runtime-control/contexts", current.releaseID+"-portfolio-program.json")
-	program, err := agentpaperexecution.LoadActivePortfolioProgramContext(programPath, r.repositoryRoot, current.image, now)
-	if err != nil || program.OperationalReleaseID != current.releaseID {
+	program, ok := r.activePortfolioProgram(now)
+	if !ok {
 		return unknown("active_program_binding")
 	}
 	binding := opsruntime.PortfolioReviewBinding{ReleaseID: program.OperationalReleaseID, ProgramSHA256: program.SHA256(), Strategies: program.StrategyKeys()}
 	// The binding lookup and the session observation share this one read-only
 	// Store, so the request opens the Runtime database once.
 	return r.portfolioSession(ctx, store, opsruntime.PortfolioSessionQuery{TradingDate: day, Session: session, Calendar: calendar, Binding: binding}, nil)
+}
+
+// activePortfolioProgram is the Program of the Release the runtime context
+// binds; false when none is bound or its file does not match the binding.
+func (r *Reader) activePortfolioProgram(now time.Time) (agentpaperexecution.PortfolioProgramContext, bool) {
+	if r.mode != ModePaper || r.repositoryRoot == "" {
+		return agentpaperexecution.PortfolioProgramContext{}, false
+	}
+	current := r.contextCache.read(r.runtimeDBPath)
+	if !current.bound {
+		return agentpaperexecution.PortfolioProgramContext{}, false
+	}
+	programPath := filepath.Join(r.repositoryRoot, "workspace/automation/runtime-control/contexts", current.releaseID+"-portfolio-program.json")
+	program, err := agentpaperexecution.LoadActivePortfolioProgramContext(programPath, r.repositoryRoot, current.image, now)
+	if err != nil || program.OperationalReleaseID != current.releaseID {
+		return agentpaperexecution.PortfolioProgramContext{}, false
+	}
+	return program, true
+}
+
+// paperProgramKeys lists the active Program's strategies in a stable order;
+// nil when no Program is bound.
+func (r *Reader) paperProgramKeys() []StrategyKey {
+	program, ok := r.activePortfolioProgram(r.now().In(taipei))
+	if !ok {
+		return nil
+	}
+	keys := []StrategyKey{}
+	for key := range program.StrategyKeys() {
+		id, version, _ := strings.Cut(key, "@")
+		keys = append(keys, StrategyKey{ID: id, Version: version})
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].ID != keys[j].ID {
+			return keys[i].ID < keys[j].ID
+		}
+		return keys[i].Version < keys[j].Version
+	})
+	return keys
 }
 
 // PortfolioSession consumes the same read-only Store/pure observation seam as

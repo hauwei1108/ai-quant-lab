@@ -419,7 +419,7 @@ func (r *Reader) historicalStrategies(ctx context.Context, snapshot evidenceSnap
 	if err := ctx.Err(); err != nil {
 		return HistoricalStrategiesResponse{}, err
 	}
-	result := HistoricalStrategiesResponse{HistoryMeta: meta, Strategies: strategies, UnknownStrategyRecords: unknownPtr, UndatedRecords: intPtr(undated), Library: r.strategyLibrary(), Research: r.researchTrials(ctx)}
+	result := HistoricalStrategiesResponse{HistoryMeta: meta, Strategies: strategies, UnknownStrategyRecords: unknownPtr, UndatedRecords: intPtr(undated), Library: r.strategyLibrary(), PaperProgram: r.paperProgramKeys(), Research: r.researchTrials(ctx)}
 	return result, ctx.Err()
 }
 

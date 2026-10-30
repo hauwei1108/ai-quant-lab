@@ -153,18 +153,23 @@ export function useStrategiesData(range: HistoryRange, refreshNonce: number): As
 export interface BotsData extends StrategiesData {
   /** The model ledger's book now (Paper only; "not_read" in Live); null when the read failed. */
   positions: PortfolioPositionsResponse | null | "not_read";
+  /** The current trading date's day and night decisions (Paper only; null in Live). A failed read is null. */
+  sessions: HomeData["sessions"] | null;
 }
 
 // The Dashboard page: the strategies page's reads plus the book now, which degrades to
-// "持倉 UNKNOWN" on its own.
+// "持倉 UNKNOWN" on its own, and the current trading date's sessions (no date: the server's).
 async function loadBotsPage(range: HistoryRange, signal: AbortSignal): Promise<BotsData> {
   const paper = document.body.dataset.mode === "paper";
-  const [page, positions] = await Promise.allSettled([
+  const [page, positions, daySession, nightSession] = await Promise.allSettled([
     loadStrategiesPage(range, signal),
     paper ? loadPortfolioPositions(signal) : Promise.resolve("not_read" as const),
+    paper ? loadPaperSession("", "day", signal) : Promise.resolve(null),
+    paper ? loadPaperSession("", "night", signal) : Promise.resolve(null),
   ]);
   if (page.status === "rejected") throw page.reason;
-  return { ...page.value, positions: positions.status === "fulfilled" ? positions.value : null };
+  const settled = <T,>(result: PromiseSettledResult<T | null>) => (result.status === "fulfilled" ? result.value : null);
+  return { ...page.value, positions: positions.status === "fulfilled" ? positions.value : null, sessions: paper ? { day: settled(daySession), night: settled(nightSession) } : null };
 }
 
 export function useBotsData(range: HistoryRange, refreshNonce: number): AsyncState<BotsData> {

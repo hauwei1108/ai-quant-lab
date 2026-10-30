@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { strategyDailySeries } from "../../charts/aggregate";
+import { strategyDailySeries, strategyKey } from "../../charts/aggregate";
 import type { StrategyLine } from "../../charts/options/strategy-pnl";
 import { seriesColorCount, useSeriesColors } from "../../charts/palette";
 import { StrategyCumulativeChart, StrategyDailyChart } from "../../charts/strategy-pnl-chart";
@@ -9,6 +9,8 @@ import { routeHash } from "../../router";
 import type { HistoryRange, PortfolioLot } from "../../types";
 import { historyStatus, PageFrame, PageReadError, SelectRange } from "../page-primitives";
 import { useBotsData, type BotsData } from "../use-dashboard-data";
+import { useRuntimeStatus } from "../runtime-status";
+import { SessionJudgments } from "../session-judgments";
 import { paperView, strategyEntries, strategyFigures, type PaperView } from "./strategies-page";
 
 // FreqUI's Dashboard for several bots: each Paper strategy is one bot. Top: the bot
@@ -21,15 +23,22 @@ interface Bot {
   id: string;
   version: string | null;
   stage: string | null;
+  /** In the active Paper program; null when the program is not known. */
+  running: boolean | null;
   colorIndex: number;
 }
 
-// The Paper strategies: the deployed library and every strategy with a Paper record,
-// in the strategies page's order; research-only versions are not bots.
+// The Paper strategies. With the active program known: the strategies it runs, then any
+// other strategy with a counted trade in the range (its P&L is in the account total).
+// Without it: the deployed library and every strategy with a Paper record, in the
+// strategies page's order. Research-only versions are never bots.
 function botsOf(data: BotsData, view: PaperView | null): Bot[] {
-  return strategyEntries(data.strategies, view)
-    .filter(entry => entry.profile || entry.performance || view?.stats.has(entry.key))
-    .map((entry, index) => ({ key: entry.key, id: entry.id, version: entry.version, stage: entry.profile?.stage ?? null, colorIndex: index % seriesColorCount }));
+  const program = data.strategies.paper_program;
+  const running = new Set(program?.map(item => strategyKey(item.id, item.version)) ?? []);
+  const entries = strategyEntries(data.strategies, view)
+    .filter(entry => program ? running.has(entry.key) || view?.stats.has(entry.key) : entry.profile || entry.performance || view?.stats.has(entry.key));
+  if (program) entries.sort((a, b) => Number(running.has(b.key)) - Number(running.has(a.key)));
+  return entries.map((entry, index) => ({ key: entry.key, id: entry.id, version: entry.version, stage: entry.profile?.stage ?? null, running: program ? running.has(entry.key) : null, colorIndex: index % seriesColorCount }));
 }
 
 type Holding = { kind: "unknown" } | { kind: "not_read" } | { kind: "flat" } | { kind: "open"; lots: PortfolioLot[] };
@@ -75,6 +84,7 @@ const wonLost = (wins: number | null, losses: number | null) => (wins === null |
 export function DashboardPage({ refreshNonce }: { refreshNonce: number }) {
   const [range, setRange] = useState<HistoryRange>("all");
   const state = useBotsData(range, refreshNonce);
+  const runtime = useRuntimeStatus();
   const data = state.data;
   const view = useMemo(() => (data ? paperView(data) : null), [data]);
   const bots = useMemo(() => (data ? botsOf(data, view) : []), [data, view]);
@@ -106,6 +116,10 @@ export function DashboardPage({ refreshNonce }: { refreshNonce: number }) {
     toolbar={<label className="inline-filter" htmlFor="dashboard-range">Paper 期間 <SelectRange id="dashboard-range" value={range} setValue={setRange} /></label>}>
     {state.loading && !data ? <LoadingBlock /> : state.error ? <PageReadError message={state.error} /> : data && strategies ? <div className="grid">
       <DataStatusNotice status={strategies.data_status} message={"Paper 紀錄：" + strategies.data_message} missingDates={strategies.missing_dates} />
+      {data.sessions && <Panel title="日盤／夜盤判斷" section="bot-sessions"
+        info="目前交易日每一盤的策略判斷：進場或空手，以及原因。夜盤屬於下一個交易日，例如星期五晚上的夜盤算在下週一。">
+        <div className="panel-pad"><SessionJudgments sessions={data.sessions} current={runtime.data?.clock.session} /></div>
+      </Panel>}
       <Panel title="策略比較" flush section="bot-comparison"
         info="一個策略就像 FreqUI 的一個 bot：各自 1 口、各自停損與記帳。帳戶只持有各策略部位的淨值，例如一個做多、一個做空時帳戶是 0 口。損益依 Owner 的績效日規則，只計已平倉、紀錄完整、出場日已確認的交易，與策略頁、績效頁一致。勾選決定下方圖表畫哪些策略。">
         {bots.length === 0 ? <EmptyBlock message="目前部署版本沒有策略，也沒有 Paper 紀錄" /> : <div className="table-scroll">
@@ -118,7 +132,7 @@ export function DashboardPage({ refreshNonce }: { refreshNonce: number }) {
                 return <tr key={bot.key}>
                   <td data-label="圖表"><input type="checkbox" checked={!hidden.has(bot.key)} onChange={() => toggle(bot.key)} aria-label={"在圖表顯示 " + strategyName(bot.id)} /></td>
                   <td data-label="策略" className="bot-name"><span className={"series-swatch series-" + (bot.colorIndex + 1)} aria-hidden="true" /><a className="bot-link" href={routeHash({ name: "trades", strategy: bot.id })} title="這個策略的交易紀錄">{strategyName(bot.id)}</a><span className="bot-version"> · {bot.version ?? "版本未知"}</span></td>
-                  <td data-label="階段">{bot.stage ? <StatusBadge>{humanize(bot.stage)}</StatusBadge> : <StatusBadge>不在目前部署版本</StatusBadge>}</td>
+                  <td data-label="階段">{bot.running === false ? <StatusBadge>已不在 Paper</StatusBadge> : bot.running ? <StatusBadge tone="positive">Paper 執行中</StatusBadge> : bot.stage ? <StatusBadge>{humanize(bot.stage)}</StatusBadge> : <StatusBadge>不在目前部署版本</StatusBadge>}</td>
                   <td data-label="目前持倉"><HoldingCell holding={holding} /></td>
                   <td data-label="未實現">{holding.kind === "not_read" ? "—" : <PnlTag value={unrealizedOf(holding)} />}</td>
                   <td data-label="已實現淨損益"><PnlTag value={figures?.netPnlTwd ?? null} />{figures?.partial ? <span className="bot-note">部分</span> : null}</td>

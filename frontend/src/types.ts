@@ -306,6 +306,8 @@ export interface HistoricalStrategiesResponse extends HistoryMeta {
   unknown_strategy_records: Nullable<number>;
   undated_records: Nullable<number>;
   library: StrategyProfile[];
+  /** The strategies the active Paper program runs; null when no program is bound. */
+  paper_program: Nullable<{ id: string; version: string }[]>;
   research: { status: string; total_records: Nullable<number>; trials: ResearchTrial[] };
 }
 
@@ -411,8 +413,23 @@ export interface PaperSessionObservation {
     open_at: string;
     close_at: string;
     selection_action: string;
+    /** long or short when the session entered. */
+    selection_side?: string;
+    /** The strategy the session's decision names (the day's representative leg). */
+    strategy_id?: string;
+    strategy_version?: string;
     cash_category: string;
     decision_reason: string;
+    /** The night strategy's signal checks. */
+    night_signal?: {
+      status: string;
+      decision_reason: string;
+      raw_signal?: string;
+      shock_triggered?: boolean;
+      true_range_filter_passed?: boolean;
+      regime_applicable?: boolean;
+      regime_direction?: string;
+    };
     risk?: {
       status: "rejected";
       allowed: false;

@@ -36,7 +36,9 @@ export function replayApi(directory: string): Connect.NextHandleFunction {
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("Content-Type", "application/json; charset=utf-8");
     const contract = contracts[url.pathname];
-    const file = path.join(directory, replayFile(url.pathname));
+    // The day and night sessions share one route; a file per session wins when it is saved.
+    const session = url.pathname === "/api/paper/session" ? path.join(directory, `paper_session_${url.searchParams.get("session") === "night" ? "night" : "day"}.json`) : null;
+    const file = session && existsSync(session) ? session : path.join(directory, replayFile(url.pathname));
     if (request.method !== "GET" || !contract || !existsSync(file)) { response.statusCode = 404; response.end('{"error":"not_replayed"}'); return; }
     const saved = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
     const body = "body" in saved && "path" in saved ? saved.body : saved;
