@@ -73,8 +73,9 @@ case "$action" in
     jobs=$("$DOCKER" ps -q --filter "label=$LABEL" | wc -l)
     others=$(( $("$DOCKER" ps -q | wc -l) - jobs ))
     scheduled=$(test -f /run/systemd/shutdown/scheduled && echo true || echo false)
-    batches=$(ls -1 "$BASE/batches" 2>/dev/null | tr '\n' ' ')
-    data=$(ls -1 "$BASE/data" 2>/dev/null | tr '\n' ' ')
+    # A fresh host has neither directory yet.
+    batches=$( (ls -1 "$BASE/batches" 2>/dev/null || true) | tr '\n' ' ')
+    data=$( (ls -1 "$BASE/data" 2>/dev/null || true) | tr '\n' ' ')
     disk=$(df -P "$BASE" | awk 'NR==2 {print $4}')
     printf '{"status":"ok","image":"%s","running_jobs":%d,"other_containers":%d,"idle_stop_scheduled":%s,"batches":"%s","data_batches":"%s","free_kib":%s}\n' \
       "$image" "$jobs" "$others" "$scheduled" "$batches" "$data" "$disk"
@@ -103,7 +104,7 @@ case "$action" in
     data_batch=${argument%%:*}; encoded=${argument#*:}
     batch_ok "$data_batch" && [ "$encoded" != "$argument" ] || fail argument_invalid
     request=$(decode "$encoded") || fail argument_invalid
-    checked=$(transfer "$request" url,sha256 "/research/data/$data_batch/data.tar.gz") || fail argument_invalid
+    checked=$(transfer "$request" url,sha256 "/transfers/research/data/$data_batch/data.tar.gz") || fail argument_invalid
     { read -r url; read -r digest; } <<< "$checked"
     target=$BASE/data/$data_batch
     [ ! -e "$target" ] || fail data_batch_exists
@@ -168,7 +169,7 @@ print(json.dumps({"status": "completed" if sys.argv[1] == "0" else "failed", "ex
     batch=${argument%%:*}; encoded=${argument#*:}
     batch_ok "$batch" && [ "$encoded" != "$argument" ] || fail argument_invalid
     request=$(decode "$encoded") || fail argument_invalid
-    checked=$(transfer "$request" url "/research/runs/$batch/runs.tar.gz") || fail argument_invalid
+    checked=$(transfer "$request" url "/transfers/research/runs/$batch/runs.tar.gz") || fail argument_invalid
     url=${checked%%$'\n'*}
     dir=$BASE/batches/$batch
     [ -d "$dir/runs" ] || fail batch_missing

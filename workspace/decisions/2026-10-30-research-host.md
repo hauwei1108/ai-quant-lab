@@ -25,7 +25,7 @@ live_effect: none
 
 ## 方案的一處改變
 
-方案 §4.2 原本用 bucket policy 讓兩台主機的角色讀寫 S3。實作改用 Agent 產生的**預簽網址**（presigned URL），每個網址只對應專案 bucket `ai-quant-lab-artifactbucket-rmywyeyqr838` 裡該批次的固定 key（`research/data/<批次>/data.tar.gz`、`research/runs/<批次>/runs.tar.gz`），兩邊程式都只接受這個 bucket、這個前綴、這個批次。效果相同，但不必新建 stack、不改 bucket policy，Paper 主機與研究機的角色都不變。
+方案 §4.2 原本用 bucket policy 讓兩台主機的角色讀寫 S3。實作改用 Agent 產生的**預簽網址**（presigned URL），每個網址只對應專案 bucket `ai-quant-lab-artifactbucket-rmywyeyqr838` 裡該批次的固定 key（`transfers/research/data/<批次>/data.tar.gz`、`transfers/research/runs/<批次>/runs.tar.gz`；`transfers/` 是 IAM 邊界允許 Agent 刪除的前綴，用完可以清掉），兩邊程式都只接受這個 bucket、這個前綴、這個批次。效果相同，但不必新建 stack、不改 bucket policy，Paper 主機與研究機的角色都不變。
 
 ## 效果
 

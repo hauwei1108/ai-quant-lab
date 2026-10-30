@@ -34,8 +34,8 @@ func TestParseResearchTransferAcceptsOnlyTheBatchKeyOfTheProjectBucket(t *testin
 	if host := researchBucketHost(Config{}); host != researchTestHost {
 		t.Fatalf("host = %s", host)
 	}
-	data := "https://" + researchTestHost + "/research/data/b1/data.tar.gz?X-Amz-Signature=abc&X-Amz-Expires=600"
-	runs := "https://" + researchTestHost + "/research/runs/b1/runs.tar.gz?X-Amz-Signature=abc"
+	data := "https://" + researchTestHost + "/transfers/research/data/b1/data.tar.gz?X-Amz-Signature=abc&X-Amz-Expires=600"
+	runs := "https://" + researchTestHost + "/transfers/research/runs/b1/runs.tar.gz?X-Amz-Signature=abc"
 	sum := hex.EncodeToString(make([]byte, 32))
 	if request, err := parseResearchTransfer(researchRequest(t, map[string]any{"schema_version": 1, "batch_id": "b1", "url": data}), "data", researchTestHost); err != nil || request.URL != data {
 		t.Fatalf("export = %+v, %v", request, err)
@@ -44,15 +44,15 @@ func TestParseResearchTransferAcceptsOnlyTheBatchKeyOfTheProjectBucket(t *testin
 		t.Fatalf("import = %+v, %v", request, err)
 	}
 	for name, value := range map[string]map[string]any{
-		"other host":       {"schema_version": 1, "batch_id": "b1", "url": "https://example.com/research/data/b1/data.tar.gz?X-Amz-Signature=a"},
-		"other bucket":     {"schema_version": 1, "batch_id": "b1", "url": "https://cql-research-artifacts-681311246911-ap-east-2.s3.ap-east-2.amazonaws.com/research/data/b1/data.tar.gz?X-Amz-Signature=a"},
-		"http":             {"schema_version": 1, "batch_id": "b1", "url": "http://" + researchTestHost + "/research/data/b1/data.tar.gz?X-Amz-Signature=a"},
-		"port":             {"schema_version": 1, "batch_id": "b1", "url": "https://" + researchTestHost + ":8443/research/data/b1/data.tar.gz?X-Amz-Signature=a"},
-		"user":             {"schema_version": 1, "batch_id": "b1", "url": "https://x@" + researchTestHost + "/research/data/b1/data.tar.gz?X-Amz-Signature=a"},
-		"other batch":      {"schema_version": 1, "batch_id": "b1", "url": "https://" + researchTestHost + "/research/data/b2/data.tar.gz?X-Amz-Signature=a"},
-		"other prefix":     {"schema_version": 1, "batch_id": "b1", "url": "https://" + researchTestHost + "/research/runs/b1/runs.tar.gz?X-Amz-Signature=a"},
-		"escaped path":     {"schema_version": 1, "batch_id": "b1", "url": "https://" + researchTestHost + "/research/data/b1/..%2Fdata.tar.gz?X-Amz-Signature=a"},
-		"unsigned":         {"schema_version": 1, "batch_id": "b1", "url": "https://" + researchTestHost + "/research/data/b1/data.tar.gz"},
+		"other host":       {"schema_version": 1, "batch_id": "b1", "url": "https://example.com/transfers/research/data/b1/data.tar.gz?X-Amz-Signature=a"},
+		"other bucket":     {"schema_version": 1, "batch_id": "b1", "url": "https://cql-research-artifacts-681311246911-ap-east-2.s3.ap-east-2.amazonaws.com/transfers/research/data/b1/data.tar.gz?X-Amz-Signature=a"},
+		"http":             {"schema_version": 1, "batch_id": "b1", "url": "http://" + researchTestHost + "/transfers/research/data/b1/data.tar.gz?X-Amz-Signature=a"},
+		"port":             {"schema_version": 1, "batch_id": "b1", "url": "https://" + researchTestHost + ":8443/transfers/research/data/b1/data.tar.gz?X-Amz-Signature=a"},
+		"user":             {"schema_version": 1, "batch_id": "b1", "url": "https://x@" + researchTestHost + "/transfers/research/data/b1/data.tar.gz?X-Amz-Signature=a"},
+		"other batch":      {"schema_version": 1, "batch_id": "b1", "url": "https://" + researchTestHost + "/transfers/research/data/b2/data.tar.gz?X-Amz-Signature=a"},
+		"other prefix":     {"schema_version": 1, "batch_id": "b1", "url": "https://" + researchTestHost + "/transfers/research/runs/b1/runs.tar.gz?X-Amz-Signature=a"},
+		"escaped path":     {"schema_version": 1, "batch_id": "b1", "url": "https://" + researchTestHost + "/transfers/research/data/b1/..%2Fdata.tar.gz?X-Amz-Signature=a"},
+		"unsigned":         {"schema_version": 1, "batch_id": "b1", "url": "https://" + researchTestHost + "/transfers/research/data/b1/data.tar.gz"},
 		"bad batch":        {"schema_version": 1, "batch_id": "B1/..", "url": data},
 		"export with hash": {"schema_version": 1, "batch_id": "b1", "url": data, "sha256": sum},
 		"schema":           {"schema_version": 2, "batch_id": "b1", "url": data},
@@ -306,7 +306,7 @@ func TestResearchImportAddsNewRunsReportsConflictsAndRecordsTheLedger(t *testing
 		t.Fatal(err)
 	}
 	useResearchServer(t, func(writer http.ResponseWriter, request *http.Request) {
-		if request.Method != http.MethodGet || request.URL.Path != "/research/runs/b1/runs.tar.gz" {
+		if request.Method != http.MethodGet || request.URL.Path != "/transfers/research/runs/b1/runs.tar.gz" {
 			writer.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -317,7 +317,7 @@ func TestResearchImportAddsNewRunsReportsConflictsAndRecordsTheLedger(t *testing
 	h.present["bt-00000000000000000002.json"] = digest(sameRun)
 	h.present["bt-00000000000000000003.json"] = digest(`{"run_id":"bt-00000000000000000003","changed":true}`)
 	sum := sha256.Sum256(body)
-	request := researchRequest(t, map[string]any{"schema_version": 1, "batch_id": "b1", "url": "https://" + researchTestHost + "/research/runs/b1/runs.tar.gz?X-Amz-Signature=a", "sha256": hex.EncodeToString(sum[:])})
+	request := researchRequest(t, map[string]any{"schema_version": 1, "batch_id": "b1", "url": "https://" + researchTestHost + "/transfers/research/runs/b1/runs.tar.gz?X-Amz-Signature=a", "sha256": hex.EncodeToString(sum[:])})
 	result, err := h.c.Execute(context.Background(), []string{"research-import", request})
 	if err != nil {
 		t.Fatal(err)
@@ -337,7 +337,7 @@ func TestResearchImportAddsNewRunsReportsConflictsAndRecordsTheLedger(t *testing
 	}
 	// A wrong archive digest stops before any container command.
 	h.commands = nil
-	bad := researchRequest(t, map[string]any{"schema_version": 1, "batch_id": "b1", "url": "https://" + researchTestHost + "/research/runs/b1/runs.tar.gz?X-Amz-Signature=a", "sha256": strings.Repeat("0", 64)})
+	bad := researchRequest(t, map[string]any{"schema_version": 1, "batch_id": "b1", "url": "https://" + researchTestHost + "/transfers/research/runs/b1/runs.tar.gz?X-Amz-Signature=a", "sha256": strings.Repeat("0", 64)})
 	if _, err := h.c.Execute(context.Background(), []string{"research-import", bad}); !isFailure(err, "research_archive_sha256_mismatch") || len(h.commands) != 0 {
 		t.Fatalf("mismatch = %v, commands %v", err, h.commands)
 	}
@@ -346,7 +346,7 @@ func TestResearchImportAddsNewRunsReportsConflictsAndRecordsTheLedger(t *testing
 func TestResearchExportUploadsTheDevelopmentMarketDataOnly(t *testing.T) {
 	var uploaded []byte
 	useResearchServer(t, func(writer http.ResponseWriter, request *http.Request) {
-		if request.Method != http.MethodPut || request.URL.Path != "/research/data/d1/data.tar.gz" {
+		if request.Method != http.MethodPut || request.URL.Path != "/transfers/research/data/d1/data.tar.gz" {
 			writer.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -363,7 +363,7 @@ func TestResearchExportUploadsTheDevelopmentMarketDataOnly(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(h.c.cfg.Root, "paper", "workspace", "data", "market"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	request := researchRequest(t, map[string]any{"schema_version": 1, "batch_id": "d1", "url": "https://" + researchTestHost + "/research/data/d1/data.tar.gz?X-Amz-Signature=a"})
+	request := researchRequest(t, map[string]any{"schema_version": 1, "batch_id": "d1", "url": "https://" + researchTestHost + "/transfers/research/data/d1/data.tar.gz?X-Amz-Signature=a"})
 	result, err := h.c.Execute(context.Background(), []string{"research-export", request})
 	if err != nil {
 		t.Fatal(err)

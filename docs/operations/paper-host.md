@@ -129,12 +129,12 @@ Paper 先 `safe-close` 並確認零部位與對帳，主控台關掉 instance �
 
 1. 開機研究機（`ec2:StartInstances`），`status` 看映像、執行中的工作與閒置計時器。
 2. `prepare <commit>`：只接受 `origin/main` 上的 commit；建 `aiql-research-runtime:<commit>`，並把入口換成該 commit 的版本。研究用的 Candidate 草稿與 Config 先 commit 再跑，所以每次 Run 都綁一個 commit。
-3. Paper 主機 `research-export {"schema_version":1,"batch_id":<資料批次>,"url":<PUT research/data/<資料批次>/data.tar.gz>}`：打包 Development 的 `workspace/data/market`，回傳 `sha256`。
+3. Paper 主機 `research-export {"schema_version":1,"batch_id":<資料批次>,"url":<PUT transfers/research/data/<資料批次>/data.tar.gz>}`：打包 Development 的 `workspace/data/market`，回傳 `sha256`。
 4. 研究機 `sync-data <資料批次>:{"schema_version":1,"url":<GET 同一 key>,"sha256":…}`：核對 sha256、只接受 `market/` 下的一般檔案，解到 `/opt/ai-quant-lab-research/data/<資料批次>`。
 5. 研究機 `run-tool <批次>:<資料批次>:<Tool 請求>`：與 Paper 主機 `run-tool` 同一種請求，在新的容器（`--network none`、`--memory 8g --cpus 2`、label `research-job=ai-quant-lab`）裡跑；Run 寫進 `batches/<批次>/runs`，輸出檔寫進 `batches/<批次>/exports`。工作開始時取消閒置計時器，結束時機器上沒有任何容器在跑才重設 60 分鐘。
-6. 研究機 `upload-runs <批次>:{"schema_version":1,"url":<PUT research/runs/<批次>/runs.tar.gz>}`：只打包 `bt-<20 hex>.json`，回傳 `sha256`。
+6. 研究機 `upload-runs <批次>:{"schema_version":1,"url":<PUT transfers/research/runs/<批次>/runs.tar.gz>}`：只打包 `bt-<20 hex>.json`，回傳 `sha256`。
 7. Paper 主機 `research-import {"schema_version":1,"batch_id":<批次>,"url":<GET 同一 key>,"sha256":…}`：核對 sha256，新 Run 複製進 Development container，內容不同的同名 Run 回報 `conflicting_runs`、不覆寫，最後 `backtest trial-history --import-existing` 寫入試驗紀錄。
-8. 用完 `cleanup <批次>`、`cleanup <資料批次>`，並刪掉 bucket 上這兩個物件。
+8. 用完 `cleanup <批次>`、`cleanup <資料批次>`，並刪掉 bucket 上這兩個物件（`transfers/` 前綴，Agent 的邊界允許刪除）。
 
 ### 一次性安裝（Owner）
 
@@ -154,12 +154,11 @@ Paper 先 `safe-close` 並確認零部位與對帳，主控台關掉 instance �
 3. 接著執行：
 
    ```
-   cd /opt/ai-quant-lab-research
-   sudo -u aiql-research env HOME=/opt/ai-quant-lab-research git -c core.sshCommand='ssh -i /opt/ai-quant-lab-research/.ssh/aiql_deploy -o UserKnownHostsFile=/opt/ai-quant-lab-research/.ssh/known_hosts' clone --quiet git@github.com:hauwei1108/ai-quant-lab.git repo
-   sudo -u aiql-research git -C repo config core.sshCommand 'ssh -i /opt/ai-quant-lab-research/.ssh/aiql_deploy -o UserKnownHostsFile=/opt/ai-quant-lab-research/.ssh/known_hosts'
-   sudo install -d -m 0755 bin etc
-   sudo install -m 0755 repo/deploy/research-host/aiql-research-entry bin/aiql-research-entry
-   docker buildx version
+   sudo -u aiql-research env HOME=/opt/ai-quant-lab-research git -c core.sshCommand='ssh -i /opt/ai-quant-lab-research/.ssh/aiql_deploy -o UserKnownHostsFile=/opt/ai-quant-lab-research/.ssh/known_hosts' clone --quiet git@github.com:hauwei1108/ai-quant-lab.git /opt/ai-quant-lab-research/repo
+   sudo -u aiql-research git -C /opt/ai-quant-lab-research/repo config core.sshCommand 'ssh -i /opt/ai-quant-lab-research/.ssh/aiql_deploy -o UserKnownHostsFile=/opt/ai-quant-lab-research/.ssh/known_hosts'
+   sudo install -d -m 0755 /opt/ai-quant-lab-research/bin /opt/ai-quant-lab-research/etc
+   sudo install -m 0755 /opt/ai-quant-lab-research/repo/deploy/research-host/aiql-research-entry /opt/ai-quant-lab-research/bin/aiql-research-entry
+   sudo docker buildx version
    ```
 
    最後一行要印出版本；印不出來就停下來回報（`prepare` 要用 buildx）。

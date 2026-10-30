@@ -59,7 +59,7 @@ type researchTransferRequest struct {
 
 // researchObjectKey is the only object a batch may use in each direction.
 func researchObjectKey(kind, batch string) string {
-	return "/research/" + kind + "/" + batch + "/" + kind + ".tar.gz"
+	return "/transfers/research/" + kind + "/" + batch + "/" + kind + ".tar.gz"
 }
 
 func researchBucketHost(cfg Config) string {
