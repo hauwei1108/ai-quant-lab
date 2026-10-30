@@ -190,8 +190,11 @@ class AgentDeployTests(unittest.TestCase):
                          "bundle_platform_mismatch")
         self.assertEqual(list((self.tmp / "opt").glob("aiql-host-control-*")), [])
         image_sha, bundle_sha = self.fixtures()
+        # A download left by an import the kernel killed is removed by the next one.
+        (self.tmp / "opt" / "aiql-import.killed").mkdir(parents=True)
         result = self.run_deploy("import-release", self.request(image_sha, bundle_sha), ancestors=on_main)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(list((self.tmp / "opt").glob("aiql-import.*")), [])
         body = json.loads(result.stdout.strip().splitlines()[-1])
         self.assertEqual((body["status"], body["source_sha"], body["image_id"], body["bundle_sha256"], body["paper_changed"]),
                          ("imported", COMMIT, IMAGE_ID, bundle_sha, False))
@@ -199,7 +202,7 @@ class AgentDeployTests(unittest.TestCase):
         self.assertIn(f"CONTROL_BUNDLE_SHA256='{bundle_sha}'", (bundle / "host-control.conf").read_text())
         self.assertIn("PROJECT_NAME='ai-quant-lab'", (bundle / "host-control.conf").read_text())
         self.assertEqual((self.tmp / "state" / "agent-last-build").read_text(), COMMIT + "\n")
-        self.assertIn("docker load -i", self.calls.read_text())
+        self.assertIn("docker load -q -i", self.calls.read_text())
         self.assertNotIn("build", "".join(line for line in self.calls.read_text().splitlines() if line.startswith("docker")))
         # The same commit again returns the recorded result without downloading.
         self.calls.write_text("")
