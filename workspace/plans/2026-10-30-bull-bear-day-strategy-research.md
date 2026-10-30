@@ -45,7 +45,7 @@
 
 ## 4. 設計（最小必要）
 
-1. **資料補齊（Owner 在 Paper 主機執行，Agent 給精確指令）**：`run-host-tool` 以 FinMind 補 TMF 日線 2024-07-29～2026-10-28 到 Development（§6 D1）。分鐘棒依 D2 的選擇補。
+1. **資料補齊（Owner 在 Paper 主機執行，Agent 給精確指令）**：Paper 的 workspace 每天已由 Runtime 同步 TMF 日線（`/srv/aiql/paper/workspace/data/market/finmind/TaiwanFuturesDaily/TMF`，2024-07-29 起）；把這個目錄原樣複製到 Development 同一路徑（Development container 停止時，檔案擁有者改為 Runtime 的 uid 10001）。只讀 Paper 的檔案，不改 Paper（§6 D1）。`run-host-tool` 的 `market data sync` 只接受 Shioaji `futures-kbars`，不能用來補 FinMind 資料。分鐘棒依 D2 的選擇補。
 2. **資料搬到研究機**：Agent 用現有 `research-export → sync-data` 流程，新批次 `rb-20261030-01`。
 3. **凍結假說與 Config**：B1 沿用 `strategies/library` 的 0.1.0 規則，只寫新的 frozen config（評估 2024-07-30～2026-10-28，6／8 點兩筆）；S1 直接沿用 0916 的 `bear-vwap/baseline-0.1.0.yaml`、`stress-0.1.0.yaml`（評估 2024-07-30～2025-07-23，不改）。Config 先 commit 再跑，每個 Run 綁一個 commit。
 4. **回測**：研究機 `run-tool`，每個候選只跑 baseline（6 點）與 stress（8 點）各一次，不搜參數。
@@ -61,7 +61,7 @@
 
 ## 6. 需要 Owner 決定
 
-- **D1 補 TMF 日線**：Agent 的指令單沒有 `run-host-tool`，要 Owner 在 Paper 主機跑一次（指令由 Agent 給）。不補就只能跑 TX，無法得到 TMF 結論。建議：補。
+- **D1 補 TMF 日線**：Agent 的指令單碰不到主機檔案，要 Owner 在 Paper 主機把 Paper workspace 的 TMF 日線目錄複製到 Development（三行指令由 Agent 給，約 1 分鐘）。不補就只能跑 TX，無法得到 TMF 結論。建議：補。
 - **D2 分鐘棒來源**（S1 需要）：(a) Owner 本機若還有完整研究資料，複製 `workspace/data/market/shioaji` 到 Paper 主機 Development（最快）；(b) 用 Shioaji 以 30 天一段回補（2021～2026 約 70 次，由 Owner 或排程執行，Shioaji 可回補多久 `UNKNOWN`）；(c) 本批次放棄 S1，Bear 等第二批次。建議 (a)，不行就 (c)。
 - **D3 舊資料封存**：B1 把評估直接延到 2026-10-28，等於把 2025-08-20 之後的資料一次看完。這是 `exploratory_only` 的轉移研究，不是開 final holdout 取資格；之後的獨立證據全靠前瞻 Paper。不同意就把評估結束日固定在 2025-08-19。
 
