@@ -21,7 +21,9 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-REGISTRY = re.compile(r"dkr\.ecr\.|amazonaws\.com|docker push|buildx build[^\n]*--push")
+# The research transfer (workspace/decisions/2026-10-30-research-host.md) talks to
+# the project bucket's regional S3 endpoint only; every other AWS endpoint stays out.
+REGISTRY = re.compile(r"dkr\.ecr\.|(?<!\.s3\.ap-east-2\.)amazonaws\.com|docker push|buildx build[^\n]*--push")
 MACHINES = {"amd64": 62, "arm64": 183}
 
 

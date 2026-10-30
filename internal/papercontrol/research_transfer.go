@@ -33,7 +33,7 @@ import (
 
 const (
 	researchBucketDefault  = "ai-quant-lab-artifactbucket-rmywyeyqr838"
-	researchBucketRegion   = "ap-east-2"
+	researchBucketEndpoint = ".s3.ap-east-2.amazonaws.com"
 	researchTransferLimit  = 4 << 30
 	researchRunFileLimit   = 64 << 20
 	researchRunCountLimit  = 10_000
@@ -67,7 +67,7 @@ func researchBucketHost(cfg Config) string {
 	if bucket == "" {
 		bucket = researchBucketDefault
 	}
-	return bucket + ".s3." + researchBucketRegion + ".amazonaws.com"
+	return bucket + researchBucketEndpoint
 }
 
 // parseResearchTransfer decodes a base64url JSON request and accepts only a
