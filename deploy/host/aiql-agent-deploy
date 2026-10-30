@@ -2,8 +2,8 @@
 # Fixed import and install steps the agent may run through the SSM allowlist
 # document (workspace/decisions/2026-10-29-agent-host-deploy.md,
 # 2026-10-30-build-on-research-host.md). The research host builds; this script
-# imports only builds of commits already on origin/main whose digests and image
-# ID match, installs only bundles it imported itself, and never reads or prints
+# imports only builds of commits already on origin/main whose digests, config and
+# layers match, installs only bundles it imported itself, and never reads or prints
 # secrets. Paper changes stay with install-control and Go,
 # which re-verify everything; this script grants no Paper, Risk or Live authority.
 set -euo pipefail
@@ -115,18 +115,51 @@ case "$action" in
     trap 'rm -rf -- "$staging"' EXIT
     curl -fsS --max-time 1800 --limit-rate 20M --max-filesize 3221225472 -o "$staging/runtime-image.tar.gz" "$image_url" 9>&- || fail download_failed
     test "$(sha256sum "$staging/runtime-image.tar.gz" | cut -d' ' -f1)" = "$image_sha" || fail image_sha256_mismatch
+    # The research host reports the config digest as the image ID; this host's containerd
+    # image store names an image by the manifest its OCI index points to. So the archive
+    # must hold exactly one manifest for this tag whose config is the requested one, and
+    # the loaded image must have that manifest's digest. Reading it unzips the archive.
+    checked_image=$(nice -n 19 ionice -c 3 python3 -I -c '
+import hashlib, json, sys, tarfile
+small = {}
+with tarfile.open(sys.argv[1], "r|gz") as archive:
+    for member in archive:
+        if member.isfile() and member.size <= 1048576:
+            small[member.name] = archive.extractfile(member).read()
+image_id, tag = sys.argv[2], sys.argv[3]
+def blob(digest):
+    assert digest.startswith("sha256:") and len(digest) == 71
+    content = small["blobs/sha256/" + digest[7:]]
+    assert "sha256:" + hashlib.sha256(content).hexdigest() == digest
+    return content
+assert json.loads(small["oci-layout"])["imageLayoutVersion"] == "1.0.0"
+index = json.loads(small["index.json"])["manifests"]
+assert len(index) == 1 and index[0]["annotations"]["io.containerd.image.name"] == "docker.io/library/" + tag
+assert index[0]["mediaType"] in ("application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json")
+manifest = json.loads(blob(index[0]["digest"]))
+assert manifest["config"]["digest"] == image_id
+legacy = json.loads(small["manifest.json"])
+assert len(legacy) == 1 and legacy[0]["RepoTags"] == [tag] and legacy[0]["Config"] == "blobs/sha256/" + image_id[7:]
+config = json.loads(blob(image_id))
+assert config["os"] + "/" + config["architecture"] == "linux/arm64"
+assert len(config["rootfs"]["diff_ids"]) == len(manifest["layers"])
+print(index[0]["digest"], json.dumps(config["rootfs"]["diff_ids"], separators=(",", ":")), "linux/arm64")
+' "$staging/runtime-image.tar.gz" "$image_id" "aiql-paper-runtime:${commit:0:12}" 2>/dev/null 9>&-) || fail image_archive_mismatch
     curl -fsS --max-time 600 --limit-rate 20M --max-filesize 67108864 -o "$staging/host-control.tar.gz" "$bundle_url" 9>&- || fail download_failed
     test "$(sha256sum "$staging/host-control.tar.gz" | cut -d' ' -f1)" = "$bundle" || fail bundle_sha256_mismatch
-    # Loading is the only heavy step left on this host. nice/ionice lower only the
-    # client; dockerd still unpacks the layers at normal priority. The output goes
-    # to a file, never into this shell's memory.
+    # nice/ionice lower only the client; dockerd still unpacks the layers at normal
+    # priority. The output goes to a file, never into this shell's memory.
     nice -n 19 ionice -c 3 docker load -q -i "$staging/runtime-image.tar.gz" > "$staging/load.out" 9>&- || fail image_load_failed
     tag="aiql-paper-runtime:${commit:0:12}"
     # An image that fails a check does not stay on the host under the expected tag.
     reject_image() { docker image rm "$tag" >/dev/null 2>&1 || true; fail "$1"; }
     grep -qx "Loaded image: $tag" "$staging/load.out" || reject_image image_tag_mismatch
-    test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$image_id" || reject_image image_id_mismatch
-    test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")" = "linux/arm64" || reject_image image_platform_mismatch
+    read -r expected_id expected_layers expected_platform <<< "$checked_image"
+    read -r local_id local_layers local_platform <<< "$(docker image inspect --format '{{.Id}} {{json .RootFS.Layers}} {{.Os}}/{{.Architecture}}' "$tag")"
+    test "$local_layers" = "$expected_layers" || reject_image image_layers_mismatch
+    test "$local_platform" = "$expected_platform" || reject_image image_platform_mismatch
+    # Releases name images by this ID.
+    test "$local_id" = "$expected_id" || reject_image image_id_mismatch
     target="/opt/aiql-host-control-${bundle:0:8}"
     if ! test -f "$target/host-control.tar.gz"; then
       unpacked=$(mktemp -d "$target.XXXXXX")
@@ -142,8 +175,8 @@ case "$action" in
       mv "$unpacked" "$target"
     fi
     bundle_dir "$bundle" >/dev/null
-    python3 -B -c 'import json,sys; print(json.dumps({"status":"imported","source_sha":sys.argv[1],"image_id":sys.argv[2],"image_tag":sys.argv[3],"platform":"linux/arm64","built_on":"research-host","bundle_sha256":sys.argv[4],"bundle_dir":sys.argv[5],"build_dir":sys.argv[6],"paper_changed":False,"live_effect":"none"},separators=(",",":")))' \
-      "$commit" "$image_id" "$tag" "$bundle" "$target" "$build" > "$build/agent-build.json.tmp"
+    python3 -B -c 'import json,sys; print(json.dumps({"status":"imported","source_sha":sys.argv[1],"image_id":sys.argv[2],"config_digest":sys.argv[7],"image_tag":sys.argv[3],"platform":"linux/arm64","built_on":"research-host","bundle_sha256":sys.argv[4],"bundle_dir":sys.argv[5],"build_dir":sys.argv[6],"paper_changed":False,"live_effect":"none"},separators=(",",":")))' \
+      "$commit" "$local_id" "$tag" "$bundle" "$target" "$build" "$image_id" > "$build/agent-build.json.tmp"
     mv "$build/agent-build.json.tmp" "$build/agent-build.json"
     printf '%s\n' "$commit" > "$last_build.tmp"
     mv "$last_build.tmp" "$last_build"

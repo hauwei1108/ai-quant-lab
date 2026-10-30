@@ -268,6 +268,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("exec /usr/local/bin/aiql-agent-deploy", template)
         deploy = (ROOT / "deploy/host/aiql-agent-deploy").read_text(encoding="utf-8")
         self.assertIn('merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main', deploy)
+        self.assertIn("fail image_archive_mismatch", deploy)
+        self.assertIn("reject_image image_layers_mismatch", deploy)
         self.assertIn("reject_image image_id_mismatch", deploy)
         # Builds never run on the Paper host, so it has no build window any more.
         for retired in ("build-release", "build_window_closed", "build-runtime-image.sh", "build-host-control.py"):
