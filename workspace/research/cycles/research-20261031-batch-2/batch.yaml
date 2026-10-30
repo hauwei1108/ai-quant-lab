@@ -7,7 +7,7 @@ plan_approval: PR #221 merged by Owner 2026-10-30 (main 4cd179c); D1(a) confirme
 context:
   path: workspace/context/research-batch-2-20261030.yaml
   sha256: 107108d82ae897f16cd16e97eec9e57582cc96c4de79033958aa1765eb292247
-execution_host: Coverage in Paper host Development container (run-tool); baseline/stress and C2 on research-host i-00a653885562dc4aa (exploratory evidence only)
+execution_host: 計畫為 Coverage 在 Paper host Development 容器執行；實際 C1 Coverage 與 C2 都在 research-host i-00a653885562dc4aa 執行（Development 映像 412ea455 無 batch-2 檔案；見 conclusion-c1.yaml execution_host_deviation）；exploratory evidence only
 objective_product: TMF
 discovery_product: TX
 evaluation_end_date: 2026-10-28
@@ -103,11 +103,17 @@ configs:
 paper_effect: none
 live_effect: none
 outputs:
-  data_refill: in_progress（TXO-OPTION-DAILY 2019-01-02～2026-10-28 完成；TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH 已到 2020-12-31，2021 起同步中；TAIWAN-MARKET-CAP-NARROW-LEADERSHIP 未開始）
-  coverage_artifacts: []
+  data_refill: completed_2026-10-31（TXO-OPTION-DAILY 2019-01-02～2026-10-28；TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH 2017-01-03～2026-10-28；TAIWAN-MARKET-CAP-NARROW-LEADERSHIP 2019-01-02～2026-10-28；另加 TX 日線快照 2017-01-03～2026-10-28，因 Coverage 以 config start_date 選快照）
+  coverage_artifacts:
+    - {idea_id: C1-SKEW, decision: coverage_insufficient, events: {total: 51, recent_oos_1: 36, recent_oos_2: 15}, artifact_sha256: 52555d6b52a9e5a6134d35734acd00c81fd98454316651bfa156cbc836230f02, persisted: false}
+    - {idea_id: C1-ATM, decision: coverage_insufficient, events: {total: 39, recent_oos_1: 29, recent_oos_2: 10}, artifact_sha256: c9b90881cf97ab5f4e086fe4f1bc804826f1d9f0ea9de24998366693bd01f5c2, persisted: false}
+    - {idea_id: C1-WEAK, decision: coverage_insufficient, events: {total: 47, recent_oos_1: 19, recent_oos_2: 28}, artifact_sha256: 4892d4b1e33945e4f02248ca890d756c588a256ace7e5a38eaac167aa7c7dd03, persisted: false}
+    - {idea_id: C1-MCAP, decision: coverage_insufficient, events: {total: 32, recent_oos_1: 20, recent_oos_2: 12}, artifact_sha256: a5dbb7703461c71abc098374ab7249b0cfcce351aee98a62872c025b596ddd50, persisted: false}
+  coverage_note: 四個事件數與 2025-08-19 截止的上一輪完全相同（2025-08-20 起無新 Bear 事件）；C1 baseline／stress 皆未跑
   backtest_runs:
     C2_tx_discovery: [bt-c5ee97452acff00a9b1c, bt-e9ed50afdf0aa05347bc, bt-011617a1409fed51c7d4, bt-172f3baf0c338467ce0b]
     C2_tmf_transfer: not_run_gate_failed
   conclusion:
+    C1: workspace/research/cycles/research-20261031-batch-2/conclusion-c1.yaml
     C2: workspace/research/cycles/research-20261031-batch-2/conclusion-c2.yaml
-status: c2_closed_exploratory_negative_c1_waiting_for_data_refill
+status: closed_2026-10-31（C1 四個 coverage_insufficient、C2 兩方向 exploratory_negative；正式候選 0；paper_effect none）

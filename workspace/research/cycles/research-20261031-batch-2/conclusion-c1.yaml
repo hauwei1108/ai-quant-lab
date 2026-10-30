@@ -1,0 +1,109 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261031-batch-2
+idea_ids: [C1-SKEW, C1-ATM, C1-WEAK, C1-MCAP]
+completed_at: 2026-10-31T06:40:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/research-batch-2-20261030.yaml
+  sha256: 107108d82ae897f16cd16e97eec9e57582cc96c4de79033958aa1765eb292247
+execution_host: research-host i-00a653885562dc4aa（映像 aiql-research-runtime:6da7c45e622456569a4e78a88c983d7c36dabb0f，image_id sha256:bee2568152ddcf1665b600e771c21c89b9387dd10b5dd9ef380a3fa2736aeb2c）
+execution_host_deviation: batch.yaml 原寫 Coverage 在 Paper 主機 Development 容器執行；實際改在研究機執行，因為 Development 映像 412ea455 的 repo 沒有 batch-2 的候選與 Config 檔。Coverage 只數事件、不算損益，Engine 與資料契約相同；資料為 Development 當日全量快照（rd-20261030-05）
+data_batch: rd-20261030-05（Development workspace/data/market 全量快照，含本批次回補的 TXO 2019-01-02～2026-10-28、四碼弱勢收盤廣度 2017-01-03～2026-10-28、市值相對廣度 2019-01-02～2026-10-28，以及新加的 TX 日線快照 2017-01-03～2026-10-28）
+data_refill_completed: true
+run_batch: rb-20261030-06
+coverage_artifacts_persisted: false
+coverage_artifacts_note: 四個 coverage JSON 寫在研究機容器內 /opt/aiql/workspace/research/cycles/research-20261031-batch-2/coverage/，upload-runs 只打包 runs/bt-*.json，容器清理後檔案不存在；artifact_sha256 與完整計數由 run-tool stdout 抄錄於此
+regime_sha256: 784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b
+product_spec_sha256: 2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563
+tx_daily_manifest: {path: workspace/data/market/finmind/TaiwanFuturesDaily/TX/2017-01-03_2026-10-28.42dae340a0a94606af8ccb4e9f872727.manifest.json, data_sha256: c7d6b4d000c0315c504447821358071f19bed58a814e567b1ffe3e255d404746, manifest_sha256: 0318181315823dba16c5f20d0fe9b59f1804453b27fe8d4ef218c84541ee651a}
+evaluation_use: exploratory_only
+final_unseen_history: {period: 2025-08-20 through 2026-10-28, access: opened_by_decision, decision: workspace/plans/2026-10-30-research-batch-2.md}
+decision: all_four_coverage_insufficient_no_baseline_no_stress_no_formal_candidate
+classification: rejected_coverage_insufficient
+selection_integrity:
+  selection_rule_applied: 只看 Coverage 觀察數、不看損益；四個皆未過門檻 → 正式候選 0 個
+  thresholds_changed_after_result: false
+  rules_changed_from_0_1_0: false（0.1.1 只把 recent_oos_2 與評估結束日延到 2026-10-28）
+  baseline_or_stress_run_executed: false
+  performance_metrics_calculated: false
+candidate_results:
+  - idea_id: C1-SKEW
+    candidate: candidates/txo-downside-skew-bear-continuation-0.1.1.yaml
+    candidate_sha256: 5fa77a6d061e4d1c96fd6fc1d70aa4a076f6fa72c4f716e3d4164b5d84980d46
+    config: configs/c1-txo-downside-skew-coverage.yaml
+    config_sha256: 0b22aac6371113ecd8129f1ae5a8c72a0f1d5aa28bea850e8b0666fb38f023a1
+    run_id: 80183b04ecac4a0da3fd269851363132
+    precheck_id: coverage-c996a22ea0c41074eef7
+    artifact_sha256: 52555d6b52a9e5a6134d35734acd00c81fd98454316651bfa156cbc836230f02
+    decision: coverage_insufficient
+    required: {total: 100, short: 100, recent_oos_1: 40, recent_oos_2: 40}
+    observed: {total: 51, long: 0, short: 51, recent_oos_1: 36, recent_oos_2: 15}
+    prior_cycle_observed_to_2025_08_19: {total: 51, recent_oos_1: 36, recent_oos_2: 15}
+    new_events_2025_08_20_to_2026_10_28: 0
+    failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_1_events, minimum_recent_oos_2_events]
+    diagnostics: {market_day_observations: 1897, classification_ready_observations: 1624, applicable_regime_observations: {Bear|High: 28, Bear|Low: 6, Bear|Normal: 17}, paired_option_observations: 1805, positive_skew_change_observations: 1017, negative_tx_signal_day_observations: 492}
+  - idea_id: C1-ATM
+    candidate: candidates/txo-atm-implied-move-bear-continuation-0.1.1.yaml
+    candidate_sha256: d4938fdaaa546e57593fbb502d110bce95a07fd6fd993bdd81a20d7464e83383
+    config: configs/c1-txo-atm-implied-move-coverage.yaml
+    config_sha256: 8a7ba96e402e2ca2e77607ff090a5a97965965b24c3485c32d00af388e15207a
+    run_id: c46ac06bffb448ddb2f7548232033914
+    precheck_id: coverage-616eba45b36975206339
+    artifact_sha256: c9b90881cf97ab5f4e086fe4f1bc804826f1d9f0ea9de24998366693bd01f5c2
+    decision: coverage_insufficient
+    required: {total: 100, short: 100, recent_oos_1: 40, recent_oos_2: 40}
+    observed: {total: 39, long: 0, short: 39, recent_oos_1: 29, recent_oos_2: 10}
+    prior_cycle_observed_to_2025_08_19: {total: 39, recent_oos_1: 29, recent_oos_2: 10}
+    new_events_2025_08_20_to_2026_10_28: 0
+    failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_1_events, minimum_recent_oos_2_events]
+    diagnostics: {market_day_observations: 1897, classification_ready_observations: 1624, applicable_regime_observations: {Bear|High: 34, Bear|Normal: 5}, paired_option_observations: 1810, high_premium_observations: 484, negative_tx_signal_day_observations: 241}
+  - idea_id: C1-WEAK
+    candidate: candidates/tx-taiwan-weak-close-breadth-bear-continuation-0.1.1.yaml
+    candidate_sha256: 4dceef40ebe07edb5a574eff6898d95444b4daccdd8ed21a4a7714e2f469dfb3
+    config: configs/c1-weak-close-breadth-coverage.yaml
+    config_sha256: 5c62d847c98c78ce8a3162d14e8aa61bd198095873177104da6a1fdb9752c22d
+    run_id: 41b08edb0fed4b009c96fe24ab0e9ee0
+    precheck_id: coverage-1e47018fac921901be00
+    artifact_sha256: 4892d4b1e33945e4f02248ca890d756c588a256ace7e5a38eaac167aa7c7dd03
+    decision: coverage_insufficient
+    required: {total: 60, short: 60, recent_oos_1: 20, recent_oos_2: 20}
+    observed: {total: 47, long: 0, short: 47, recent_oos_1: 19, recent_oos_2: 28}
+    prior_cycle_observed_to_2025_08_19: {total: 47, recent_oos_1: 19, recent_oos_2: 28}
+    new_events_2025_08_20_to_2026_10_28: 0
+    failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_1_events]
+    diagnostics: {market_day_observations: 2390, evaluation_observations: 2144, classification_ready_observations: 2117, applicable_regime_observations: {Bear|High: 32, Bear|Low: 3, Bear|Normal: 12}}
+  - idea_id: C1-MCAP
+    candidate: candidates/tx-taiwan-market-cap-relative-breadth-bear-continuation-0.1.1.yaml
+    candidate_sha256: 64cb1ee557274f8ad88831218a930680fdf40762bd4c163684b92561dc1f8d4b
+    config: configs/c1-market-cap-relative-breadth-coverage.yaml
+    config_sha256: cb233a08944a90a593c07234a96b78ab9a95b9cea96889bf3d86dd4985f5b69d
+    run_id: a6f092c60af14762b6d2c04b9ffb7bc5
+    precheck_id: coverage-6571755feffc5bd9e32e
+    artifact_sha256: a5dbb7703461c71abc098374ab7249b0cfcce351aee98a62872c025b596ddd50
+    decision: coverage_insufficient
+    required: {total: 60, short: 60, recent_oos_1: 20, recent_oos_2: 20}
+    observed: {total: 32, long: 0, short: 32, recent_oos_1: 20, recent_oos_2: 12}
+    prior_cycle_observed_to_2025_08_19: {total: 32, recent_oos_1: 20, recent_oos_2: 12}
+    new_events_2025_08_20_to_2026_10_28: 0
+    failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_2_events]
+    diagnostics: {market_day_observations: 1897, evaluation_observations: 1896, classification_ready_observations: 1624, applicable_regime_observations: {Bear|High: 17, Bear|Low: 4, Bear|Normal: 11}, market_cap_weighted_above_median_observations: 1143, negative_tx_signal_day_observations: 336}
+reading:
+  - 四個候選的事件數與 2025-08-19 截止的上一輪完全相同：2025-08-20～2026-10-28 這 14.5 個月沒有新增任何一個可執行的 Bear continuation 事件。
+  - 原因不是資料缺漏（TXO、廣度、市值資料都回補到 2026-10-28，各 Engine 的 ready observations 覆蓋整段），而是 TX 日線 Regime 自 2025-05-29 後沒有再出現 Bear（與 S1 Bear VWAP 的零出手一致）。
+  - 批次 2 事前聲明的期待（「多 14.5 個月的 Bear 樣本可能讓 recent_oos_2 過門檻」）落空；依 selection_rule 正式候選為 0，不跑 baseline／stress，不計算任何損益。
+  - 這四個家族在現有 Regime 定義下是「Bear 稀缺」問題，再延評估日也不會補到樣本；若之後再提，需要不依賴 Bear regime 門的新假說，而不是調門檻。
+stop_rule_applied: Coverage 未過事前門檻 → 不登錄 Candidate、不啟動 Backtest Run；不降低門檻、不事後擴張 Regime、不拿探索損益救援
+next_step_if_pursued: 無（四個 Bear continuation 家族各第二次 coverage_insufficient 且零新事件；結案）
+owner_evaluation_standard_20261030:
+  source: Owner 2026-10-30 於「整理期貨策略評估標準」串拍板
+  applicability: 不適用。該標準分級對象是回測交易筆數與損益；C1 四個候選在 Coverage 階段即被擋，沒有任何回測交易可分級（0 筆 → 連「線索」等級都不到）
+  blocking_gates: not_observed
+  disclosure_only: not_observed
+development_trial_ledger:
+  runs_copied_into_development: false（Coverage 不產生 runs/bt-*.json，無可匯入的 Run）
+cleanup:
+  research_batches_removed: [rb-20261030-06, rd-20261030-02, rd-20261030-03, rd-20261030-05]
+  s3_objects_deleted: [transfers/research/data/rd-20261030-03/data.tar.gz, transfers/research/data/rd-20261030-05/data.tar.gz]
+  research_host_disk: 2026-10-31 由 Owner 核准從 40 GiB 擴到 60 GiB（vol-07937144ca96fd8c2）；研究機無白名單 prune 動作，見 GitHub issue #223
+paper_effect: none
+live_effect: none
