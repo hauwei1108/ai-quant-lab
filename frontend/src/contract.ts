@@ -511,8 +511,9 @@ function strategies(value: unknown): void {
     for (const key of ["id", "version", "stage", "hypothesis", "product", "session", "signal", "entry", "exit", "evidence_note"]) stringValue(required(profile, key, "profile"), "profile." + key);
     nullableNumber(required(profile, "round_trip_cost_points", "profile"), "profile.round_trip_cost_points");
   });
-  const program = required(result, "paper_program", "historical_strategies");
-  if (program !== null) {
+  // A Paper image older than the Dashboard does not send it yet: read as unknown.
+  const program = result.paper_program;
+  if (program !== undefined && program !== null) {
     if (!Array.isArray(program)) fail("paper_program", "an array or null");
     program.forEach((value) => {
       const key = record(value, "paper_program item");

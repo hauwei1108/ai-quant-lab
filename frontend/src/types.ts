@@ -306,8 +306,8 @@ export interface HistoricalStrategiesResponse extends HistoryMeta {
   unknown_strategy_records: Nullable<number>;
   undated_records: Nullable<number>;
   library: StrategyProfile[];
-  /** The strategies the active Paper program runs; null when no program is bound. */
-  paper_program: Nullable<{ id: string; version: string }[]>;
+  /** The strategies the active Paper program runs; null when no program is bound, absent from an older Paper image. */
+  paper_program?: Nullable<{ id: string; version: string }[]>;
   research: { status: string; total_records: Nullable<number>; trials: ResearchTrial[] };
 }
 
