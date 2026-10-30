@@ -5,15 +5,15 @@
 # 執行：實際狀態以主機上 `aiql-agent-paper status` 的結果為準
 # （verification: owner_status_required）。
 #
-# 映像身分是主機建置的 Docker image ID（docker image inspect --format '{{.Id}}'），
+# 映像身分是 Paper 主機上的 Docker image ID（docker image inspect --format '{{.Id}}'），
 # 不是 registry digest。installed 為 false 時其餘欄位為 null。
 paper_current_schema_version: 2
 installed: true
-release_id: paper-aws-20261030-control-f671977e
-source_sha: f671977e97f865dd7e480118e9a24a7b3d6ead69
+release_id: paper-aws-20261030-control-1b5456d9
+source_sha: 1b5456d95c960a74596a74884f21aced8a360049
 runtime_image:
-  image_id: sha256:3e7ed861b63fc0c6cd8b10e3d84a95401f2d09cabd0efbf73c9e6f8568010e9d
+  image_id: sha256:74b1f6c161469b07fd82071de4712c72e6a245cd5ad9bd79d84d21b0387695d1
   platform: linux/arm64
-host_bundle_sha256: ac30a5bb985707ccb71d9cb23fe81f98ad4feb0acd3b32cbd31db948024ab621
-installed_at: "2026-10-30T11:42:00+08:00"
+host_bundle_sha256: 612712320f31997d940f884e01ddcb5daee7a2da00c42abf86b4efce3e31cc6c
+installed_at: "2026-10-30T14:39:00+08:00"
 verification: owner_status_required
