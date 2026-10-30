@@ -284,11 +284,11 @@ class CloudDeploymentContractTest(unittest.TestCase):
         # The agent's IAM boundary allows ssm:SendCommand only for this document on the Paper host and
         # still denies sessions, document changes and every other host control.
         access = (ROOT / "deploy/aws-access/codex-development-access.yaml").read_text(encoding="utf-8")
-        host_control = access[access.index("Sid: Floor1DenyHostControl"):access.index("Sid: Floor1DenyHostCommandsOutsideAllowlist")]
+        host_control = access[access.index("Sid: F1HostControl"):access.index("Sid: F1HostCommands")]
         for denied in ("ssm:*Session", "ssm:Start*", "ssm:UpdateDocument*", "ssm:DeleteDocument", "ec2-instance-connect:*"):
             self.assertIn("- " + denied + "\n", host_control, denied)
         self.assertNotIn("ssm:SendCommand", host_control)
-        allowlist = access[access.index("Sid: Floor1DenyHostCommandsOutsideAllowlist"):access.index("# Floor 2:")]
+        allowlist = access[access.index("Sid: F1HostCommands"):access.index("# Floor 2:")]
         self.assertIn("Action: ssm:SendCommand\n            NotResource:", allowlist)
         self.assertIn("document/${ProjectName}-agent-paper-ops\n", allowlist)
         self.assertIn("instance/${PaperHostInstanceId}\n", allowlist)
@@ -299,8 +299,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("instance/${CryptoHostInstanceId}\n", allowlist)
         self.assertEqual(allowlist.count("\n              - "), 9)
         # Nobody but the Paper host stack may create the allowlist document, and that stack stays read-only.
-        self.assertIn("Sid: Floor1DenyAllowlistDocumentCreation\n            Effect: Deny\n            Action: ssm:CreateDocument", allowlist)
-        self.assertIn("stack/${ProjectName}-paper-host/*", access[access.index("Sid: Floor2DenyAccessStackChanges"):])
+        self.assertIn("Sid: F1DocCreate\n            Effect: Deny\n            Action: ssm:CreateDocument", allowlist)
+        self.assertIn("stack/${ProjectName}-paper-host/*", access[access.index("Sid: F2AccessStacks"):])
         self.assertIn("Name: !Sub ${ProjectName}-agent-paper-ops", template)
         self.assertNotIn("AWS::IAM::ManagedPolicy", template)
 

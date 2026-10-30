@@ -7,7 +7,7 @@ Description: Broad long-term AWS development identity for AI Quant Lab (default 
 # The same managed policy is both the grant and the permissions boundary. iam:PassRole is denied and,
 # on 2026-10-28, neither the main stack nor ai-quant-lab-paper-host had a CloudFormation service role,
 # so the floors also hold for changes executed through CloudFormation. The Paper host stack is
-# read-only for this user as well (Floor2DenyAccessStackChanges).
+# read-only for this user as well (F2AccessStacks).
 # 2026-10-28 (workspace/decisions/2026-10-28-agent-host-commands.md): ssm:SendCommand is allowed
 # only for the Paper host's allowlist document on the Paper host; every other host command stays denied.
 # 2026-10-30 (workspace/decisions/2026-10-30-identity-center-agent-login.md): the AWS MCP connector signs
@@ -53,15 +53,17 @@ Resources:
       # (disable-rollback, fixed policy name), so both keep their original values.
       Description: Hard boundary and grants for bounded AI Quant Lab Codex development.
       ManagedPolicyName: !Sub ${ProjectName}-codex-development-boundary
+      # Sids are short on purpose: IAM caps a managed policy at 6,144 non-whitespace characters and the
+      # 2026-10-30 allowlist entries pushed the long names over it. F1-F4 = the four floors above.
       PolicyDocument:
         Version: "2012-10-17"
         Statement:
-          - Sid: AllowByDefault
+          - Sid: Allow
             Effect: Allow
             Action: "*"
             Resource: "*"
           # Floor 1: secrets, including host control that could read secrets.
-          - Sid: Floor1DenySecretValues
+          - Sid: F1Secrets
             Effect: Deny
             Action:
               - secretsmanager:*GetSecretValue
@@ -78,7 +80,7 @@ Resources:
               - kms:ScheduleKeyDeletion
             Resource: "*"
           # Encrypted EBS needs these KMS calls through EC2; direct use stays denied.
-          - Sid: Floor1DenyDirectKeyUse
+          - Sid: F1KeyUse
             Effect: Deny
             Action:
               - kms:CreateGrant
@@ -89,7 +91,7 @@ Resources:
             Condition:
               StringNotEquals:
                 kms:ViaService: !Sub ec2.${AWS::Region}.${AWS::URLSuffix}
-          - Sid: Floor1DenyHostControl
+          - Sid: F1HostControl
             Effect: Deny
             Action:
               - ec2-instance-connect:*
@@ -115,7 +117,7 @@ Resources:
           # document on its live/forward-test host. A document and an instance must both be listed; any
           # other document or instance is denied. A document sent to another listed host finds no entry
           # there and exits without running anything.
-          - Sid: Floor1DenyHostCommandsOutsideAllowlist
+          - Sid: F1HostCommands
             Effect: Deny
             Action: ssm:SendCommand
             NotResource:
@@ -126,7 +128,7 @@ Resources:
               - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${CryptoResearchDocumentName}
               - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${CryptoHostInstanceId}
           # The allowlist documents are owned by the Owner's stacks; this identity may not create them first.
-          - Sid: Floor1DenyAllowlistDocumentCreation
+          - Sid: F1DocCreate
             Effect: Deny
             Action: ssm:CreateDocument
             Resource:
@@ -134,7 +136,7 @@ Resources:
               - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-research
               - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${CryptoResearchDocumentName}
           # Floor 2: permanent identities, privilege escalation, account and audit.
-          - Sid: Floor2DenyIdentityAndEscalation
+          - Sid: F2Identity
             Effect: Deny
             Action:
               - account:*
@@ -186,7 +188,7 @@ Resources:
             Resource: "*"
           # Any stack with a CloudFormation service role lends that role to whoever can operate it.
           # Protect the stack that holds this policy; only reads stay allowed.
-          - Sid: Floor2DenyAccessStackChanges
+          - Sid: F2AccessStacks
             Effect: Deny
             NotAction:
               - cloudformation:Describe*
@@ -198,13 +200,13 @@ Resources:
           # Floor 3: Live. Live is staged on the Paper host only through the
           # stage-live SSM document, which needs ssm:SendCommand (denied above)
           # and the GitHub live-release OIDC role (sts:AssumeRole* denied above).
-          - Sid: Floor3DenyLiveStaging
+          - Sid: F3Live
             Effect: Deny
             Action: ssm:*
             Resource:
               - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-stage-live-runtime
           # Floor 4: irreversible deletion, silencing safety signals, external exposure.
-          - Sid: Floor4DenyIrreversibleDeletion
+          - Sid: F4Delete
             Effect: Deny
             Action:
               - backup:Delete*
@@ -228,7 +230,7 @@ Resources:
               - sns:SetSubscriptionAttributes
               - sns:Unsubscribe
             Resource: "*"
-          - Sid: Floor4DenyBucketLifecycleOutsideScratch
+          - Sid: F4Lifecycle
             Effect: Deny
             Action:
               - s3:DeleteBucket
@@ -238,14 +240,14 @@ Resources:
             NotResource:
               - !Sub arn:${AWS::Partition}:s3:::aiql-agent-scratch-*
               - !Sub arn:${AWS::Partition}:s3:::aiql-agent-scratch-*/*
-          - Sid: Floor4DenyObjectDeletionOutsideDevelopment
+          - Sid: F4Objects
             Effect: Deny
             Action: s3:DeleteObject
             NotResource:
               - !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/development/*
               - !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/transfers/*
               - !Sub arn:${AWS::Partition}:s3:::aiql-agent-scratch-*/*
-          - Sid: Floor4DenyExternalExposure
+          - Sid: F4Exposure
             Effect: Deny
             Action:
               - ec2:ModifyImageAttribute
@@ -273,7 +275,7 @@ Resources:
               - sqs:AddPermission
               - sqs:SetQueueAttributes
             Resource: "*"
-          - Sid: Floor4DenyCrossAccountObjectWrites
+          - Sid: F4CrossAccount
             Effect: Deny
             Action:
               - s3:PutObject
@@ -282,7 +284,7 @@ Resources:
             Condition:
               StringNotEquals:
                 aws:ResourceAccount: !Ref AWS::AccountId
-          - Sid: Floor4DenyProductionComputeChanges
+          - Sid: F4Compute
             Effect: Deny
             Action:
               - ec2:AuthorizeSecurityGroupIngress
@@ -300,7 +302,7 @@ Resources:
             Condition:
               StringNotEquals:
                 aws:ResourceTag/aiql-agent-scratch: "true"
-          - Sid: Floor4DenyScratchTagForgery
+          - Sid: F4ScratchTag
             Effect: Deny
             Action:
               - ec2:CreateTags

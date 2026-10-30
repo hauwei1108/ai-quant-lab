@@ -228,7 +228,7 @@ esac
         for never in ("/opt/crypto-quant-lab", "cql-live", "secrets", "AWS::IAM::"):
             self.assertNotIn(never, template, never)
         access = (ROOT / "deploy/aws-access/codex-development-access.yaml").read_text(encoding="utf-8")
-        allowlist = access[access.index("Sid: Floor1DenyHostCommandsOutsideAllowlist"):access.index("# Floor 2:")]
+        allowlist = access[access.index("Sid: F1HostCommands"):access.index("# Floor 2:")]
         self.assertIn("document/${ProjectName}-research\n", allowlist)
         self.assertIn("instance/${ResearchHostInstanceId}\n", allowlist)
 
