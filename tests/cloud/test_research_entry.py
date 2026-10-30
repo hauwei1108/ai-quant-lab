@@ -85,6 +85,11 @@ while [ $# -gt 0 ]; do case "$1" in -o) cp {self.fixture} "$2"; shift 2;; -T) cp
         self.fixture.write_bytes(buffer.getvalue())
         return hashlib.sha256(buffer.getvalue()).hexdigest()
 
+    def test_status_works_on_a_fresh_host(self) -> None:
+        code, result, stderr = self.run_entry("status")
+        self.assertEqual((code, result.get("status")), (0, "ok"), stderr)
+        self.assertEqual((result["batches"], result["data_batches"], result["running_jobs"]), ("", "", 0))
+
     def test_unknown_actions_and_malformed_arguments_are_refused(self) -> None:
         for args in (["shell"], ["status", "x"], ["prepare", "main"], ["sync-data", "B/../x:abc"], ["run-tool", "b1"],
                      ["upload-runs", "b1"], ["cleanup", "../etc"]):
