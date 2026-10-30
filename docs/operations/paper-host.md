@@ -20,10 +20,10 @@ Paper Runtime 在一台 ai-quant-lab 專用的 Linux 主機上運行（Linux 或
 
 ## 秘密
 
-Owner 親自放置 root 專用目錄 `/etc/aiql/secrets`（0700），每個檔 0400：`FINMIND_TOKEN`、`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY`、`DASHBOARD_GOOGLE_OAUTH`。`OPENAI_API_KEY` 已不再使用（單日 Trial 與 Codex 退役），新 Release 上線後可刪檔並在 OpenAI 撤銷。規則以 `rules/security.md` 為準。
+Owner 親自放置 root 專用目錄 `/etc/aiql/secrets`（0700），每個檔 0400：`FINMIND_TOKEN`、`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY`；另有 Dashboard 的 Cloudflare Access 設定 `DASHBOARD_CLOUDFLARE_ACCESS`（team 網域、application AUD、Owner email，不是秘密，但同樣只放這裡）。`OPENAI_API_KEY` 已不再使用（單日 Trial 與 Codex 退役），新 Release 上線後可刪檔並在 OpenAI 撤銷。規則以 `rules/security.md` 為準。
 
 - 開機時 `aiql-boot-secrets.service` 以 `aiql-agent-paper refresh-secrets` 把 Shioaji 金鑰與 FinMind token 複製到 tmpfs `/run/aiql-secrets`；改檔後由 Owner 手動再執行一次。結果只回報每個檔 `present`／`missing`／`invalid`。
-- 缺檔時對應能力 fail closed：沒有 Shioaji 金鑰則 Broker 不可用，沒有 FinMind token 則只能 cash，沒有 OAuth 檔則 Dashboard 不啟動。
+- 缺檔時對應能力 fail closed：沒有 Shioaji 金鑰則 Broker 不可用，沒有 FinMind token 則只能 cash，沒有 `DASHBOARD_CLOUDFLARE_ACCESS` 則 Dashboard 不啟動。
 - Agent 不讀、不印、不複製這些值。秘密進入任何非秘密通道就視為外洩，由 Owner 撤銷重發。
 
 ## AWS EC2 主機
@@ -78,13 +78,19 @@ curl -s https://ipinfo.io/country
 
 ### 看 Dashboard
 
-Dashboard 只聽主機的 `127.0.0.1:8088`。在 Owner 電腦以 port forwarding 開啟：
+Dashboard 只聽主機的 `127.0.0.1:8088`，對外只經 Cloudflare Tunnel `ai-quant-lab-dashboard` 的 `https://paper.aiquantstack.com`，前面由 Cloudflare Access 登入（只允許 Owner email；`workspace/decisions/2026-10-30-dashboard-cloudflare-access.md`）。
+
+1. Cloudflare Zero Trust → Access → Applications：self-hosted application，網域 `paper.aiquantstack.com`，Policy 只允許 Owner email。記下 Application Audience (AUD) Tag 與 team 網域（`<team>.cloudflareaccess.com`）。
+2. 主機：`/etc/aiql/secrets/DASHBOARD_CLOUDFLARE_ACCESS`（root、0400）寫入 `{"team_domain":"<team>.cloudflareaccess.com","audience":"<AUD>","allowed_email":"<Owner email>"}`。
+3. 依下方「Dashboard 另行建置與安裝」做 `release-dashboard`。
+4. 主機安裝 `cloudflared`，以 tunnel 的 token 跑一個副本（Cloudflare 的「新增副本」），Public Hostname 指 `http://localhost:8088`。同一條 tunnel 不得在其他機器留副本，否則請求會被分到別台。
+5. 驗證：`node scripts/dashboard.mjs probe`（每個路徑都要被 Access 擋下），`aiql-agent-paper status` 的 `dashboard.health` 為 healthy。
+
+主機上臨時查看也可以 port forwarding，但沒有 Access 的 JWT 時 Dashboard 只回 403／401：
 
 ```
 aws ssm start-session --region ap-east-2 --target <InstanceId> --document-name AWS-StartPortForwardingSession --parameters portNumber=8088,localPortNumber=8088
 ```
-
-再開 `http://127.0.0.1:8088`。不對外公開。
 
 ### 改機型
 

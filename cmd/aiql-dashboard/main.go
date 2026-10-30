@@ -26,7 +26,6 @@ func run() int {
 	modeValue := flags.String("mode", envOr("AIQL_DASHBOARD_MODE", ""), "fixed dashboard mode: paper or live")
 	listen := flags.String("listen", envOr("AIQL_DASHBOARD_LISTEN", "127.0.0.1:8088"), "listen address")
 	readAPISocket := flags.String("read-api-socket", envOr("AIQL_DASHBOARD_READ_API_SOCKET", ""), "Unix socket of the Paper container's read API")
-	publicURL := flags.String("public-url", envOr("AIQL_DASHBOARD_PUBLIC_URL", ""), "public HTTPS URL used for Google OAuth callback")
 	researchDB := flags.String("research-db", envOr("AIQL_DASHBOARD_RESEARCH_DB", ""), "optional read-only Development research summary database")
 	if err := flags.Parse(os.Args[1:]); err != nil || flags.NArg() != 0 {
 		return 2
@@ -36,7 +35,7 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "dashboard configuration is invalid")
 		return 2
 	}
-	oauth, err := loadGoogleOAuthSecret(os.Stdin)
+	access, err := loadAccessConfiguration(os.Stdin)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dashboard authentication configuration is invalid")
 		return 2
@@ -50,12 +49,10 @@ func run() int {
 		return 2
 	}
 	app, err := dashboard.NewRemoteApp(remote, dashboard.AppConfig{
-		Mode:               mode,
-		PublicURL:          *publicURL,
-		GoogleClientID:     oauth.GoogleClientID,
-		GoogleClientSecret: oauth.GoogleClientSecret,
-		AllowedEmail:       oauth.AllowedEmail,
-		CookieSecure:       true,
+		Mode:             mode,
+		AccessTeamDomain: access.TeamDomain,
+		AccessAudience:   access.Audience,
+		AllowedEmail:     access.AllowedEmail,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dashboard authentication configuration is invalid")
@@ -84,29 +81,26 @@ func run() int {
 	return 0
 }
 
-type googleOAuthSecret struct {
-	GoogleClientID     string `json:"google_client_id"`
-	GoogleClientSecret string `json:"google_client_secret"`
-	AllowedEmail       string `json:"allowed_email"`
+// The Cloudflare Access application the Dashboard sits behind
+// (workspace/decisions/2026-10-30-dashboard-cloudflare-access.md). The Host
+// runner reads the Owner's file and passes it on stdin, like the other
+// root-only settings.
+type accessConfiguration struct {
+	TeamDomain   string `json:"team_domain"`
+	Audience     string `json:"audience"`
+	AllowedEmail string `json:"allowed_email"`
 }
 
-func loadGoogleOAuthSecret(stdin io.Reader) (googleOAuthSecret, error) {
-	if os.Getenv("AIQL_DASHBOARD_GOOGLE_OAUTH_FROM_STDIN") != "true" {
-		return googleOAuthSecret{
-			GoogleClientID:     os.Getenv("AIQL_DASHBOARD_GOOGLE_CLIENT_ID"),
-			GoogleClientSecret: os.Getenv("AIQL_DASHBOARD_GOOGLE_CLIENT_SECRET"),
-			AllowedEmail:       os.Getenv("AIQL_DASHBOARD_ALLOWED_EMAIL"),
-		}, nil
-	}
+func loadAccessConfiguration(stdin io.Reader) (accessConfiguration, error) {
 	raw, err := io.ReadAll(io.LimitReader(stdin, 64*1024+1))
 	if err != nil || len(raw) > 64*1024 {
-		return googleOAuthSecret{}, fmt.Errorf("dashboard OAuth configuration is invalid")
+		return accessConfiguration{}, fmt.Errorf("dashboard access configuration is invalid")
 	}
-	var secret googleOAuthSecret
-	if err = json.Unmarshal(raw, &secret); err != nil || strings.TrimSpace(secret.GoogleClientID) == "" || strings.TrimSpace(secret.GoogleClientSecret) == "" || strings.TrimSpace(secret.AllowedEmail) == "" {
-		return googleOAuthSecret{}, fmt.Errorf("dashboard OAuth configuration is invalid")
+	var access accessConfiguration
+	if err = json.Unmarshal(raw, &access); err != nil || strings.TrimSpace(access.TeamDomain) == "" || strings.TrimSpace(access.Audience) == "" || strings.TrimSpace(access.AllowedEmail) == "" {
+		return accessConfiguration{}, fmt.Errorf("dashboard access configuration is invalid")
 	}
-	return secret, nil
+	return access, nil
 }
 
 func envOr(name, fallback string) string {

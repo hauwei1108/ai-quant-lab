@@ -33,6 +33,20 @@ export class DashboardRequestError extends Error {
   }
 }
 
+// At most one reload a minute, so a Dashboard that keeps refusing the Access
+// token shows the failure instead of reloading forever.
+function reloadOnceForSignIn() {
+  const key = "aiql-dashboard-sign-in-reload";
+  try {
+    const last = Number(window.sessionStorage.getItem(key) ?? "0");
+    if (Date.now() - last < 60_000) return;
+    window.sessionStorage.setItem(key, String(Date.now()));
+  } catch {
+    return;
+  }
+  window.location.reload();
+}
+
 export async function fetchJSON<T>(
   path: string,
   signal?: AbortSignal,
@@ -54,15 +68,20 @@ export async function fetchJSON<T>(
       signal: controller.signal,
       headers: { Accept: "application/json" },
     });
+    // Cloudflare Access signs the Owner in before the Dashboard sees a request;
+    // a 401 means that sign-in lapsed, and a full reload goes through it again.
     if (response.status === 401) {
-      window.location.href = "/auth/google";
+      reloadOnceForSignIn();
       throw new DashboardRequestError("authentication_required", response.status);
     }
-    if (!response.ok)
+    // An unread error body keeps the request open; release it before failing.
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
       throw new DashboardRequestError(
         `request_${response.status}`,
         response.status,
       );
+    }
     const value: unknown = await response.json();
     if (validate) {
       try {

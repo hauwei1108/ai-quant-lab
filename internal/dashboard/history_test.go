@@ -265,14 +265,11 @@ func TestRemovedRoutesAreNotFound(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	app, err := NewApp(reader, testAppConfig(ModePaper, "http://paper.example.test"))
+	app, err := NewApp(reader, testAppConfig(ModePaper))
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := app.(*dashboardApp).authenticator.createSession()
-	if err != nil {
-		t.Fatal(err)
-	}
+	token := testAccessToken(t, nil)
 	handler := Handler(reader)
 	for _, path := range []string{"/today", "/position", "/trades", "/pnl", "/timeline", "/system-status", "/history/bounds", "/history/operations"} {
 		for _, target := range []string{path, path + "?trading_date=2026-08-26", path + "?range=all"} {
@@ -280,7 +277,7 @@ func TestRemovedRoutesAreNotFound(t *testing.T) {
 				t.Fatalf("Handler %s: %d %s", target, code, body)
 			}
 			request := httptest.NewRequest(http.MethodGet, "/api"+target, nil)
-			request.AddCookie(&http.Cookie{Name: dashboardSessionCookie, Value: session})
+			request.Header.Set(accessJWTHeader, token)
 			response := httptest.NewRecorder()
 			app.ServeHTTP(response, request)
 			if body := strings.TrimSpace(response.Body.String()); response.Code != http.StatusNotFound || body != `{"error":"not_found"}` {

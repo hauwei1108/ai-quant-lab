@@ -34,8 +34,12 @@ colours in both themes, since the bar is teal in both).
 Go serves the page only at `/`, so routes are URL hashes and only the active
 route's page is mounted: `#/` (today), `#/day/YYYY-MM-DD`, `#/performance`,
 `#/trades`, `#/strategies`, `#/logs`, `#/settings`. Unknown or malformed hashes
-open home. Google OAuth returns to `/`, so a login always lands on home; open the
-hash route again afterwards.
+open home. Sign-in is Cloudflare Access in front of the tunnel
+(workspace/decisions/2026-10-30-dashboard-cloudflare-access.md): Access signs the
+Owner in at the edge, and Go serves the page and `/api/*` only with an Access JWT
+(`Cf-Access-Jwt-Assertion`) signed for this application and the allowed email. An
+API 401 reloads the page once a minute at most, so a lapsed sign-in goes through
+Access again. Logout is Access's `/cdn-cgi/access/logout`.
 
 "Today" is the server's current cycle trading day, `clock.current_trading_date`
 of `/api/status`, read when the page opens, every minute and on ↻: it turns to the
@@ -288,7 +292,7 @@ runner with a path_missing journal reason until the next dashboard release. A ne
 container keeps the image referenced so a Host image prune during a Paper release
 cannot remove it while the Dashboard is down. There is no start limit
 (StartLimitIntervalSec=0 in [Unit]); RestartSec=30s paces retries, so a hit limit
-can never block the next release's restart. The OAuth secret is read before the
+can never block the next release's restart. The Cloudflare Access file is read before the
 container starts, so a failed read keeps its reason as the last journal line.
 
 When the existing Development research-trials.sqlite3 file is available,
@@ -322,9 +326,7 @@ restores the previous Dashboard on failure. It does not pause Paper or establish
 a completed trading day.
 
 After a release, node scripts/dashboard.mjs probe checks the public site the way
-an anonymous visitor sees it, with GET requests and no cookie or credential. It
-requires `/healthz` to be ok, paper, read-only, `data_source=available` and
-`configuration=available`; the served dashboard.js and dashboard.css to equal
-this checkout's internal/dashboard/web; the contract CSP on every response; `/`
-to redirect to Google sign-in; and `/api/*` to answer 401. It cannot see the
-signed-in pages' data.
+an anonymous visitor sees it, with GET requests and no cookie or credential: every
+path, `/healthz` included, must answer with the Cloudflare Access sign-in, so
+nothing reaches the origin unsigned. Health (`dashboard.health`) is read on the
+host with `aiql-agent-paper status`, and the data with `dashboard-read`.

@@ -12,7 +12,7 @@ node scripts/dashboard.mjs probe
 node scripts/dashboard.mjs screenshot <out-dir> [scenario | --replay <dir>]
 ~~~
 
-Install dependencies/browser once per version. Preview starts at http://127.0.0.1:4173 and serves synthetic data only. It never connects to a database, OAuth or Broker. The banner and fixed date (2026-08-26) identify the preview. Hot reload reflects local UI edits.
+Install dependencies/browser once per version. Preview starts at http://127.0.0.1:4173 and serves synthetic data only. It never connects to a database, Cloudflare Access or Broker. The banner and fixed date (2026-08-26) identify the preview. Hot reload reflects local UI edits.
 
 The fixture (`frontend/preview/`) is seven weeks of Paper history from 2026-07-06, answered per date and range the way `internal/dashboard/history.go` projects it: weekends and the 2026-07-10 typhoon closure are empty, missing dates; day, night and multi-day trades with wins, losses and stop-outs; a partial-evidence day, a day without P&L evidence, a failed run and a Risk refusal; 60-second marks over day and night sessions while a position is held (with missed polls). The scenarios incomplete, cash, completed trade, loss, holding the multi-day position and read failure change only the preview date itself. Four more show missing evidence: unknown-day (the model ledger starts on 2026-07-08, so 07-06 and 07-07 are pre-ledger days; 2026-08-12 never closed, so the performance is partial from that day on; 2026-08-25 kept no 60-second marks), degraded (holding with a pending close: the mark withheld on the day and on the positions route, equity gaps with a stale end since the last account snapshot, a failed open and alerts in the status, and every kind of Operation Log row), stopped (every data route answers 503 `dashboard_unavailable` and the status is the store-unavailable fallback) and stopped-cache (the same, with the command log still in the cache). The production bundle reads the real clock, so under `vite preview` open `#/day/2026-08-26` to see the fixture's date.
 
@@ -26,4 +26,4 @@ Probe verifies the public site without signing in (GET only, no credentials): he
 
 Paper/Live/Risk/Broker paths are not part of the Dashboard check or release.
 
-React pages live under src/workspace/pages/. The Go server still owns OAuth, read-only SQLite access and mode isolation. Preview modules are Vite serve-only plugins; production artifact checks reject leaked fixture content.
+React pages live under src/workspace/pages/. The Go server still owns the Cloudflare Access check, the read API forwarding and mode isolation. Preview modules are Vite serve-only plugins; production artifact checks reject leaked fixture content.

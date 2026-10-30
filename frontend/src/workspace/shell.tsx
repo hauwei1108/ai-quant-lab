@@ -166,7 +166,7 @@ export function Shell({ route, onRefresh, children }: { route: Route; onRefresh:
                   <ThemeToggle className="menu-theme compact-only" withText />
                 </div>
                 <a className="menu-item" href={routeHash({ name: "settings" })} onClick={() => setMenuOpen(false)}>設定</a>
-                <a className="menu-item" href="/auth/logout">登出</a>
+                <a className="menu-item" href="/cdn-cgi/access/logout">登出</a>
               </div>
             )}
           </div>

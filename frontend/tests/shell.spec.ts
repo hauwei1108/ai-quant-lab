@@ -97,7 +97,7 @@ test("the shell keeps the Simulation badge, refresh and the account menu on ever
     // AQ ▾ holds Settings and Logout; it closes with Escape and on navigation.
     await page.locator("#account-menu-button").click();
     await expect(page.locator("#account-menu-button")).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByRole("link", { name: "登出" })).toHaveAttribute("href", "/auth/logout");
+    await expect(page.getByRole("link", { name: "登出" })).toHaveAttribute("href", "/cdn-cgi/access/logout");
     await expect(page.locator("#account-menu").getByRole("link", { name: "設定" })).toHaveAttribute("href", "#/settings");
     await page.keyboard.press("Escape");
     await expect(page.locator("#account-menu")).toHaveCount(0);

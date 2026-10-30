@@ -12,11 +12,11 @@
 
 ## 主機秘密檔
 
-Paper 主機（Owner 的 Linux 機器）上的秘密只來自 root 專用目錄 `SECRETS_DIR`（`/etc/aiql/host-control.conf` 指定，預設 `/etc/aiql/secrets`；目錄 0700、檔 0400），由 Owner 親自放置：`FINMIND_TOKEN`、`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY`、`DASHBOARD_GOOGLE_OAUTH`。`OPENAI_API_KEY` 已隨單日試跑與 Codex 退役（`workspace/decisions/2026-10-29-retire-single-day-trial-and-codex.md`），沒有服務再讀它；新 Release 上線後 Owner 可刪檔並在 OpenAI 撤銷。
+Paper 主機（Owner 的 Linux 機器）上的秘密只來自 root 專用目錄 `SECRETS_DIR`（`/etc/aiql/host-control.conf` 指定，預設 `/etc/aiql/secrets`；目錄 0700、檔 0400），由 Owner 親自放置：`FINMIND_TOKEN`、`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY`；另有 Dashboard 的 Cloudflare Access 設定 `DASHBOARD_CLOUDFLARE_ACCESS`（team 網域、application AUD、Owner email，不是秘密，但同樣只放這裡）。`OPENAI_API_KEY` 已隨單日試跑與 Codex 退役（`workspace/decisions/2026-10-29-retire-single-day-trial-and-codex.md`），沒有服務再讀它；新 Release 上線後 Owner 可刪檔並在 OpenAI 撤銷。
 
 - `aiql-agent-paper refresh-secrets`（開機時由 `aiql-boot-secrets.service` 執行，Owner 改檔後手動再執行）把 Shioaji 金鑰與 FinMind token 複製到 tmpfs `/run/aiql-secrets`，owner 是各自的讀者（Shioaji 金鑰 `aiql-broker`、FinMind token Runtime 使用者）；結果只回報每個檔 `present`／`missing`／`invalid`，不回顯值。Shioaji 金鑰的來源檔被刪除時同時撤掉 tmpfs 的舊副本（與重開機相同），所以撤換金鑰後一次 refresh 就生效；來源檔存在但不合格（symlink、空白、超過 4 KiB、讀取途中被換掉）時保留舊副本繼續服務並回 `invalid`，由 Owner 修檔。FinMind token 的副本不由 refresh 撤掉：執行中的 Paper 容器以 bind mount 掛著它，少了掛載來源容器就起不來；要移除就先停容器再刪 tmpfs 檔，或重開機。Host Broker gateway 從 tmpfs 讀 Shioaji 金鑰；Paper 容器只 bind mount `FINMIND_TOKEN`。
-- `DASHBOARD_GOOGLE_OAUTH` 由 root 的啟動程序在用到時讀檔，只經 stdin 交給對應容器，不落地、不進 argv，也不進 journal。
-- 檔案缺少時對應能力 fail closed：沒有 Shioaji 金鑰則 Broker 不可用（`refresh-secrets` 回 `secrets_unavailable`，Paper 容器不建立）、沒有 FinMind token 則新建的 Paper 容器不掛載它、只能 cash（已掛載它的既有容器重開機後起不來，補檔並 `refresh-secrets` 後再重啟）、沒有 OAuth 檔則 Dashboard 不啟動。沒有任何服務會自行取得或產生秘密。
+- `DASHBOARD_CLOUDFLARE_ACCESS` 由 root 的啟動程序在用到時讀檔，只經 stdin 交給 Dashboard 容器，不進 argv，也不進 journal。Dashboard 不持有任何登入秘密：登入由 Cloudflare Access 完成，Dashboard 只用 Access 公開的憑證驗證每個請求的 JWT（`workspace/decisions/2026-10-30-dashboard-cloudflare-access.md`）。
+- 檔案缺少時對應能力 fail closed：沒有 Shioaji 金鑰則 Broker 不可用（`refresh-secrets` 回 `secrets_unavailable`，Paper 容器不建立）、沒有 FinMind token 則新建的 Paper 容器不掛載它、只能 cash（已掛載它的既有容器重開機後起不來，補檔並 `refresh-secrets` 後再重啟）、沒有 `DASHBOARD_CLOUDFLARE_ACCESS` 則 Dashboard 不啟動。沒有任何服務會自行取得或產生秘密。
 - 互動式開發 Agent 不得讀取、列印或複製這個目錄與 tmpfs 的內容；外洩只能由 Owner 撤銷重發。
 
 ## Agent Paper 決策容器

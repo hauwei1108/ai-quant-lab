@@ -35,7 +35,7 @@ func NewRemoteApp(remote *RemoteReadAPI, config AppConfig) (http.Handler, error)
 }
 
 func newApp(api http.Handler, source DataSourceStatus, config AppConfig) (http.Handler, error) {
-	authenticator, err := newDashboardAuthenticator(config)
+	authenticator, err := newAccessVerifier(config)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ const (
 type dashboardApp struct {
 	api           http.Handler
 	source        DataSourceStatus
-	authenticator *dashboardAuthenticator
+	authenticator *accessVerifier
 	mode          Mode
 	configuration string
 }
@@ -83,30 +83,15 @@ func (a *dashboardApp) ServeHTTP(writer http.ResponseWriter, request *http.Reque
 		}
 		a.writeHealth(writer, request)
 		return
-	case "/auth/google":
-		if request.Method != http.MethodGet {
-			writeAppJSONError(writer, http.StatusMethodNotAllowed, "method_not_allowed")
-			return
-		}
-		a.handleGoogleLogin(writer, request)
-		return
-	case "/auth/google/callback":
-		if request.Method != http.MethodGet {
-			writeAppJSONError(writer, http.StatusMethodNotAllowed, "method_not_allowed")
-			return
-		}
-		a.handleGoogleCallback(writer, request)
-		return
-	case "/auth/logout":
-		if request.Method != http.MethodGet {
-			writeAppJSONError(writer, http.StatusMethodNotAllowed, "method_not_allowed")
-			return
-		}
-		a.handleLogout(writer, request)
-		return
 	case "/":
-		if !a.authenticated(request) {
-			http.Redirect(writer, request, "/auth/google", http.StatusFound)
+		if request.Method != http.MethodGet {
+			writeAppJSONError(writer, http.StatusMethodNotAllowed, "method_not_allowed")
+			return
+		}
+		// Cloudflare Access signs the visitor in before the request gets here;
+		// one that arrives without its token did not come through Access.
+		if !a.authenticator.authenticated(request) {
+			writeAppJSONError(writer, http.StatusForbidden, "authentication_required")
 			return
 		}
 		a.handlePage(writer)
@@ -117,7 +102,7 @@ func (a *dashboardApp) ServeHTTP(writer http.ResponseWriter, request *http.Reque
 			writeAppJSONError(writer, http.StatusMethodNotAllowed, "method_not_allowed")
 			return
 		}
-		if !a.authenticated(request) {
+		if !a.authenticator.authenticated(request) {
 			writeAppJSONError(writer, http.StatusUnauthorized, "authentication_required")
 			return
 		}
@@ -125,53 +110,6 @@ func (a *dashboardApp) ServeHTTP(writer http.ResponseWriter, request *http.Reque
 		return
 	}
 	http.NotFound(writer, request)
-}
-
-func (a *dashboardApp) authenticated(request *http.Request) bool {
-	cookie, err := request.Cookie(dashboardSessionCookie)
-	return err == nil && a.authenticator.validSession(cookie.Value)
-}
-
-func (a *dashboardApp) handleGoogleLogin(writer http.ResponseWriter, request *http.Request) {
-	location, state, err := a.authenticator.loginURL()
-	if err != nil {
-		writeAppJSONError(writer, http.StatusServiceUnavailable, "authentication_unavailable")
-		return
-	}
-	a.authenticator.stateCookie(writer, state)
-	http.Redirect(writer, request, location, http.StatusFound)
-}
-
-func (a *dashboardApp) handleGoogleCallback(writer http.ResponseWriter, request *http.Request) {
-	if err := a.authenticator.callbackState(request); err != nil {
-		writeAppJSONError(writer, http.StatusForbidden, "authentication_failed")
-		return
-	}
-	code := request.URL.Query().Get("code")
-	if code == "" || len(code) > 4096 {
-		writeAppJSONError(writer, http.StatusForbidden, "authentication_failed")
-		return
-	}
-	accessToken, err := a.authenticator.exchangeCode(request.Context(), code)
-	if err != nil || a.authenticator.verifyGoogleUser(request.Context(), accessToken) != nil {
-		writeAppJSONError(writer, http.StatusForbidden, "authentication_failed")
-		return
-	}
-	session, err := a.authenticator.createSession()
-	if err != nil {
-		writeAppJSONError(writer, http.StatusServiceUnavailable, "authentication_unavailable")
-		return
-	}
-	a.authenticator.sessionCookie(writer, session)
-	http.Redirect(writer, request, "/", http.StatusFound)
-}
-
-func (a *dashboardApp) handleLogout(writer http.ResponseWriter, request *http.Request) {
-	if cookie, err := request.Cookie(dashboardSessionCookie); err == nil {
-		a.authenticator.revokeSession(cookie.Value)
-	}
-	a.authenticator.clearSessionCookie(writer)
-	http.Redirect(writer, request, "/", http.StatusFound)
 }
 
 func (a *dashboardApp) handlePage(writer http.ResponseWriter) {

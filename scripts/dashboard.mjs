@@ -5,7 +5,6 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { createHash } from "node:crypto";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const frontend = join(root, "frontend");
@@ -78,55 +77,32 @@ export function checkSteps(temporary) {
   ];
 }
 
-// The runner passes the same origin as AIQL_DASHBOARD_PUBLIC_URL.
+// The Cloudflare tunnel publishes the Dashboard here.
 export const publicDashboardURL = "https://paper.aiquantstack.com";
-const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const servedAssets = ["dashboard.js", "dashboard.css"];
+const probePaths = ["/healthz", "/dashboard.js", "/dashboard.css", "/", "/api/history/day"];
 
-// What an anonymous visitor sees, compared with this checkout: health and data source,
-// the exact served build, the contract CSP on every response, and the sign-in wall.
-function probeProblems(observed, expected) {
+// Cloudflare Access stands in front of the Dashboard
+// (workspace/decisions/2026-10-30-dashboard-cloudflare-access.md): an anonymous
+// visitor must get the Access sign-in for every path and nothing from the origin.
+// Health and the served build are read on the host (`aiql-agent-paper status`).
+const accessSignIn = /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com\//;
+function probeProblems(observed) {
   const problems = [];
   for (const [path, response] of Object.entries(observed)) {
-    if (response.headers["content-security-policy"] !== expected.csp) problems.push(path + " does not carry the contract CSP");
+    if (response.status !== 302 || !accessSignIn.test(response.headers.location ?? "")) problems.push(path + " answers an anonymous request with " + response.status + " instead of the Cloudflare Access sign-in");
   }
-  const health = parseHealth(observed["/healthz"]);
-  if (!health || health.status !== "ok" || health.mode !== "paper" || health.read_only !== true) problems.push("/healthz is not ok, paper and read-only");
-  if (health?.data_source !== "available") problems.push("data_source is " + (health?.data_source ?? "missing"));
-  if (health?.configuration !== "available") problems.push("configuration is " + (health?.configuration ?? "missing"));
-  for (const name of servedAssets) {
-    const response = observed["/" + name];
-    if (response.status !== 200 || sha256(lineFeed(response.body)) !== expected.assets[name]) problems.push("/" + name + " differs from this checkout's internal/dashboard/web/" + name);
-  }
-  const page = observed["/"];
-  if (page.status !== 302 || !/^(https:\/\/[^/]+)?\/auth\/google$/.test(page.headers.location ?? "")) problems.push("/ does not send an anonymous visitor to Google sign-in");
-  if (observed["/api/history/day"].status !== 401) problems.push("/api/history/day answers an anonymous request with " + observed["/api/history/day"].status);
   return problems;
 }
-
-function parseHealth(response) {
-  if (response.status !== 200) return null;
-  try { return JSON.parse(response.body.toString("utf8")); } catch { return null; }
-}
-const lineFeed = (bytes) => Buffer.from(bytes.toString("utf8").replaceAll("\r\n", "\n"), "utf8");
 
 // GET only, without a cookie or any credential; nothing here can sign in or change state.
 export async function probe(request = fetch, origin = publicDashboardURL) {
   const observed = {};
-  for (const path of ["/healthz", ...servedAssets.map(name => "/" + name), "/", "/api/history/day"]) {
+  for (const path of probePaths) {
     const response = await request(origin + path, { method: "GET", redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(15_000) });
-    observed[path] = { status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer()) };
+    observed[path] = { status: response.status, headers: Object.fromEntries(response.headers) };
+    await response.body?.cancel();
   }
-  const expected = {
-    csp: readFileSync(join(frontend, "contract", "content-security-policy.txt"), "utf8").trim(),
-    assets: Object.fromEntries(servedAssets.map(name => [name, sha256(lineFeedBytes(join(committedWeb, name)))])),
-  };
-  return {
-    origin,
-    health: parseHealth(observed["/healthz"]),
-    served_sha256: Object.fromEntries(servedAssets.map(name => [name, sha256(lineFeed(observed["/" + name].body))])),
-    problems: probeProblems(observed, expected),
-  };
+  return { origin, problems: probeProblems(observed) };
 }
 
 // Every navbar page and Settings, on a wide screen and a phone: what the Owner would
@@ -204,7 +180,7 @@ export async function main(args) {
     const report = await probe();
     console.log(JSON.stringify(report));
     if (report.problems.length) throw new Error("Dashboard probe found " + report.problems.length + " problem(s): " + report.problems.join("; "));
-    console.log("Dashboard probe passed: GET only, no credentials");
+    console.log("Dashboard probe passed: every path asks for the Cloudflare Access sign-in (GET only, no credentials)");
     return;
   }
   if (command === "screenshot" && args.length === 4 && args[2] === "--replay") {
