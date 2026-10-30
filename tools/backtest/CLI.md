@@ -57,6 +57,7 @@ backtest compare --runs <run_id,run_id,...>
 backtest portfolio-compare --runs <run_id,run_id,...> --plan <multi_strategy_assessment.yaml>
 backtest result --run <run_id>
 backtest exit-reasons --run <run_id>
+backtest retail-gates --run <run_id> [--stress-run <run_id>] [--in-sample-run <run_id>] [--planned-loss-twd 4000]
 backtest export --run <run_id> --chunk <0-based_chunk_index>
 backtest validate --run <run_id> --plan <validation_plan.yaml>
 backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <paper_readiness_plan.yaml>
@@ -77,6 +78,8 @@ range的中位數差。兩個命令都禁止策略報酬、PnL、成本、勝率
 建立Strategy、Paper、Risk、Broker、Automation、Deployment或Live效果。
 
 `exit-reasons` 是已完成 Run 的唯讀出場原因統計（對應 Freqtrade 的 Exit Reason Stats）。它讀取 `round_trip_log`（沒有時才用 `trade_log`），依每筆往返交易既有的 `exit_reason` 分組，輸出筆數、佔比、勝／平／負、勝率，以及 `net_pnl_points` 的合計、平均、最佳與最差；Run 的 `parameters.point_value_twd` 存在時另列每口新台幣合計。沒有記錄原因的交易歸入 `UNKNOWN` 並標 `exit_reason_complete=false`；任何一筆缺少有限數值 `net_pnl_points` 則整批以 `net_pnl_missing` 拒絕，不補值。輸出也核對筆數是否等於 `metrics.round_trips`。命令不重算價格、不篩選交易、不寫檔，也不改變 Strategy、Paper、Risk、Broker 或 Live 狀態。
+
+`retail-gates` 是已完成 Run 的唯讀散戶七關評估（Owner 2026-10-30，改自 crypto-quant-lab `research/validation_gates.json`；判讀見 `.claude/skills/strategy-research/references/backtest.md`「散戶七關」）。`--run` 是受評的樣本外 Run，`--stress-run` 是同一 Engine、加壓成本的 Run，`--in-sample-run` 是同一 Engine 的樣本內 Run；三者都必須是已完成的正式 Run ID，Engine 不同則以 `engine_mismatch` 拒絕。擋人的四關是往返數（≥12 `passed`、8～11 `thin_evidence`、<8 `failed`）、淨損益 >0、加壓成本淨損益 >0、拿掉最大贏家後淨損益 >0；只揭露的四關是 Profit factor ≥1.1、最大回撤（點數、每口新台幣、以 `--planned-loss-twd` 為單位的次數）、每日淨損益 bootstrap 95% 信賴區間下限 >0（1 萬次、seed 42）、樣本外÷樣本內 Sharpe ≥0.3。沒有提供的 Run 對應關卡為 `not_observed`。`verdict` 是 `passed`、`passed_thin_evidence`、`failed` 或 `incomplete`（擋人關卡有 `not_observed`），只由擋人關卡決定。每日數列依 `exit_date`（或 `exit_timestamp`、`exit_at` 前 10 字元）加總；任一筆缺日期時改以每筆往返計算並警告。任何一筆缺少有限數值 `net_pnl_points` 則以 `net_pnl_missing` 拒絕。命令不重算價格、不篩選交易、不寫檔，也不授予 Strategy、Paper、Risk、Broker 或 Live 資格。
 
 `export` 是 Development Qualification Artifact 的唯讀取回介面。它只接受正式的
 `bt-` 加 20 位十六進位 Run ID，只能讀取 `workspace/backtests/runs/` 內身分相符且

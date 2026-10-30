@@ -192,6 +192,7 @@ from tools.backtest.lib.exit_reason_summary import (
     summarize as summarize_exit_reasons,
 )
 from tools.backtest.lib.policy_comparison import compare as compare_frozen_policies
+from tools.backtest.lib.retail_gates import RetailGatesError, evaluate as evaluate_retail_gates
 from tools.backtest.lib.regime_selection_policy import (
     RegimeSelectionPolicyError,
     build_regime_observations,
@@ -25817,6 +25818,49 @@ def command_exit_reasons(args: argparse.Namespace):
     ), 0
 
 
+def load_completed_run(run_id: str):
+    if not re.fullmatch(r"bt-[a-f0-9]{20}", run_id):
+        raise CliError(2, "artifact_id_invalid", "Backtest Run ID 格式無效")
+    value, path = load_run(run_id)
+    if value.get("execution_status") != "completed" or not isinstance(value.get("result"), dict):
+        raise CliError(2, "run_not_completed", "只能評估已完成的 Backtest Run")
+    return value, path
+
+
+def command_retail_gates(args: argparse.Namespace):
+    if not math.isfinite(args.planned_loss_twd) or args.planned_loss_twd <= 0:
+        raise CliError(2, "planned_loss_invalid", "--planned-loss-twd 必須是正數")
+    value, path = load_completed_run(args.run)
+    evidence = [{"type": "backtest_run", "role": "out_of_sample", "path": str(path), "sha256": file_hash(path)}]
+    related = {}
+    for role, run_id in (("stress", args.stress_run), ("in_sample", args.in_sample_run)):
+        if run_id is None:
+            continue
+        other, other_path = load_completed_run(run_id)
+        if other.get("engine_id") != value.get("engine_id"):
+            raise CliError(2, "engine_mismatch", f"{role} Run 的 Engine 與受評 Run 不同")
+        related[role] = other["result"]
+        evidence.append({"type": "backtest_run", "role": role, "path": str(other_path), "sha256": file_hash(other_path)})
+    try:
+        summary = evaluate_retail_gates(
+            value["result"],
+            stress_result=related.get("stress"),
+            in_sample_result=related.get("in_sample"),
+            planned_loss_twd=args.planned_loss_twd,
+        )
+    except RetailGatesError as exc:
+        raise CliError(4, exc.code, exc.message) from exc
+    warnings = ["只讀取既有往返交易的淨損益，不重算價格、不篩選交易，也不授予 Strategy、Paper 或 Live 資格"]
+    if summary["period_unit"] != "exit_day":
+        warnings.append("部分往返交易沒有出場日期，bootstrap 與 Sharpe 改以每筆往返計算")
+    return output(
+        "retail-gates",
+        data={"run_id": value.get("run_id"), "engine_id": value.get("engine_id"), **summary},
+        evidence=evidence,
+        warnings=warnings,
+    ), 0
+
+
 def command_export(args: argparse.Namespace):
     if not re.fullmatch(r"bt-[a-f0-9]{20}", args.run):
         raise CliError(2, "artifact_id_invalid", "Backtest Run ID 格式無效")
@@ -28474,6 +28518,12 @@ def build_parser():
     exit_reasons = commands.add_parser("exit-reasons")
     exit_reasons.add_argument("--run", required=True)
     exit_reasons.set_defaults(handler=command_exit_reasons, label="exit-reasons")
+    retail_gates = commands.add_parser("retail-gates")
+    retail_gates.add_argument("--run", required=True)
+    retail_gates.add_argument("--stress-run")
+    retail_gates.add_argument("--in-sample-run")
+    retail_gates.add_argument("--planned-loss-twd", type=float, default=4000.0)
+    retail_gates.set_defaults(handler=command_retail_gates, label="retail-gates")
     export = commands.add_parser("export")
     export.add_argument("--run", required=True)
     export.add_argument("--chunk", required=True, type=int)

@@ -951,6 +951,7 @@ tools:
       - signal
       - result
       - exit-reasons
+      - retail-gates
       - export
       - compare
       - portfolio-compare
