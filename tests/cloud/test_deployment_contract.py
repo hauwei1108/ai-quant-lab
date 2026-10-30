@@ -250,7 +250,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertEqual(allowed, ["status", "recovery-status", "timeline", "verify-runtime", "run-tool",
                                    "dashboard-read", "research-export", "research-import", "deactivate", "safe-close", "heal", "acknowledge-alerts", "prepare-daily",
                                    "migrate-daily", "release",
-                                   "import-release", "install-control", "upgrade-paired", "upgrade-paired-recover"])
+                                   "import-release", "import-dashboard", "install-control", "upgrade-paired", "upgrade-paired-recover"])
         # SSM compiles allowedPattern as a Go regexp, which rejects repeat counts over 1000.
         self.assertIn('allowedPattern: "^[A-Za-z0-9_.:/=-]*$"', template)
         self.assertIsNone(re.search(r"allowedPattern: [^\n]*\{\d*,?\d{4,}\}", template))
@@ -264,7 +264,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         # Build imports and control installs go through one fixed script, which imports only
         # research-host builds of commits on origin/main, installs only the bundles it imported
         # and never touches secrets.
-        self.assertIn('import-release|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument"', template)
+        self.assertIn('import-release|import-dashboard|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument"', template)
         self.assertIn("exec /usr/local/bin/aiql-agent-deploy", template)
         deploy = (ROOT / "deploy/host/aiql-agent-deploy").read_text(encoding="utf-8")
         self.assertIn('merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main', deploy)
@@ -275,8 +275,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         for retired in ("build-release", "build_window_closed", "build-runtime-image.sh", "build-host-control.py"):
             self.assertNotIn(retired, deploy, retired)
         self.assertIn('test "$(sha256sum "$dir/host-control.tar.gz" | cut -d\' \' -f1)" = "$1" || fail bundle_sha256_mismatch', deploy)
-        for never in ("/etc/aiql/secrets", "/run/aiql-secrets", "refresh-secrets", "stage-live", "aiql-agent-paper"):
+        for never in ("/etc/aiql/secrets", "/run/aiql-secrets", "refresh-secrets", "stage-live"):
             self.assertNotIn(never, deploy, never)
+        # The only Paper control action it runs is release-dashboard, on the image it just imported.
+        self.assertEqual(re.findall(r"aiql-agent-paper [^\n]*", deploy), ['aiql-agent-paper release-dashboard "$local_id" 9>&- || exit $?'])
         for never in ("stage-live", "refresh-secrets", "install-host-broker", "bootstrap", "complete-recovery",
                       "portfolio-recover", "recover-release", "switch-paper", "run-host-tool", "start paper",
                       "validate-shioaji"):

@@ -302,7 +302,8 @@ Resources:
   # The agent's IAM boundary (deploy/aws-access/codex-development-access.yaml)
   # denies ssm:SendCommand for every other document and instance.
   # Build imports and control installs go through the fixed aiql-agent-deploy
-  # script (research-host builds of main commits only). No shell, no secrets, no secret refresh, no Live staging.
+  # script (research-host builds of main commits only; Dashboard images go on
+  # through release-dashboard). No shell, no secrets, no secret refresh, no Live staging.
   AgentPaperOpsDocument:
     Type: AWS::SSM::Document
     Properties:
@@ -332,6 +333,7 @@ Resources:
               - migrate-daily
               - release
               - import-release
+              - import-dashboard
               - install-control
               - upgrade-paired
               - upgrade-paired-recover
@@ -353,7 +355,7 @@ Resources:
                 - case "$action" in
                 - '  status|recovery-status|deactivate|safe-close|heal) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" ;;'
                 - '  timeline|verify-runtime|run-tool|dashboard-read|research-export|research-import|prepare-daily|migrate-daily|release|acknowledge-alerts) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;'
-                - '  import-release|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-deploy "$action" "$argument" ;;'
+                - '  import-release|import-dashboard|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-deploy "$action" "$argument" ;;'
                 - '  *) echo action_not_allowed >&2; exit 2 ;;'
                 - esac
       Tags:

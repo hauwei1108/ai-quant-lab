@@ -6,6 +6,7 @@
 #   status
 #   prepare <commit>                       fetch, build aiql-research-runtime:<commit> (main commits only)
 #   build-paper <commit>[:<request>]       build the Paper host's arm64 image and control bundle; with a request, upload both
+#   build-dashboard <commit>[:<request>]   build the Paper host's arm64 Dashboard image; with a request, upload it
 #   sync-data <data-batch>:<request>       download and unpack one Paper host market-data export
 #   run-tool <batch>:<data-batch>:<request> run one Development Tool request in a fresh container
 #   upload-runs <batch>:<request>          upload the batch's Run files and exports
@@ -24,8 +25,8 @@ BUCKET_HOST=${AIQL_RESEARCH_BUCKET_HOST:-ai-quant-lab-artifactbucket-rmywyeyqr83
 DOCKER=${AIQL_RESEARCH_DOCKER:-docker}
 SHUTDOWN=${AIQL_RESEARCH_SHUTDOWN:-/usr/sbin/shutdown}
 # arm64 builds on this amd64 host run the target-platform stages under QEMU.
-# The kernel registration does not survive the idle stop, so build-paper
-# registers it again from this pinned image when it is missing.
+# The kernel registration does not survive the idle stop, so the builds
+# register it again from this pinned image when it is missing.
 BINFMT=${AIQL_RESEARCH_BINFMT:-/proc/sys/fs/binfmt_misc/qemu-aarch64}
 BINFMT_IMAGE=tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 RUNTIME_UID=10001
@@ -175,6 +176,71 @@ for key, name in (("image_url", "runtime-image.tar.gz"), ("bundle_url", "host-co
       curl -fsS --max-time 600 -T "$out/bundle/host-control.tar.gz" "$bundle_url" > /dev/null || fail upload_failed
       sed 's/"status":"built"/"status":"uploaded"/' "$out/result.json"
       rm -f -- "$out/runtime-image.tar.gz" "$out/result.json"
+    else
+      cat "$out/result.json"
+    fi
+    ;;
+  build-dashboard)
+    # The Paper host's arm64 Dashboard image for one main commit
+    # (workspace/decisions/2026-10-30-agent-dashboard-deploy.md). The Paper host's
+    # import-dashboard checks the digest, the image ID and the commit, then runs
+    # release-dashboard. `<commit>` builds and keeps the archive;
+    # `<commit>:<request>` uploads it (building first if needed).
+    commit=${argument%%:*}; encoded=${argument#*:}
+    [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail argument_invalid
+    short=${commit:0:12}
+    if [ "$encoded" != "$argument" ]; then
+      request=$(decode "$encoded") || fail argument_invalid
+      image_url=$(python3 -I -c '
+import json, sys, urllib.parse
+request = json.loads(sys.argv[1])
+if set(request) != {"schema_version", "image_url"} or request["schema_version"] != 1: sys.exit(2)
+url = urllib.parse.urlsplit(request["image_url"])
+if url.scheme != "https" or url.netloc != sys.argv[2] or url.fragment or url.path != sys.argv[3] \
+        or not urllib.parse.parse_qs(url.query).get("X-Amz-Signature"): sys.exit(2)
+print(request["image_url"])
+' "$request" "$BUCKET_HOST" "/transfers/paper/builds/$short/dashboard-image.tar.gz" 2>/dev/null) || fail argument_invalid
+    fi
+    idle_begin
+    trap idle_end EXIT
+    work=$BASE/dashboard-builds/$short
+    out=$work.out
+    if [ ! -f "$out/result.json" ]; then
+      if [ ! -e "$BINFMT" ]; then
+        "$DOCKER" run --rm --privileged "$BINFMT_IMAGE" --install arm64 >/dev/null 2>&1 || true
+      fi
+      [ -e "$BINFMT" ] || fail arm64_emulation_missing
+      repo=$BASE/repo
+      export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$repo" \
+        GIT_CONFIG_KEY_1=safe.directory GIT_CONFIG_VALUE_1="$work"
+      as_research() { runuser -u aiql-research -- env HOME="$BASE" "$@"; }
+      as_research git -C "$repo" fetch --quiet origin main || fail fetch_failed
+      as_research git -C "$repo" merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main
+      install -d -m 0750 -o aiql-research -g aiql-research "$BASE/dashboard-builds"
+      as_research git -C "$repo" worktree remove --force "$work" >/dev/null 2>&1 || rm -rf -- "$work"
+      as_research git -C "$repo" worktree prune
+      as_research git -C "$repo" worktree add --quiet --detach "$work" "$commit" >/dev/null 2>&1 || fail checkout_failed
+      rm -rf -- "$out"
+      install -d -m 0750 "$out"
+      log=$out/build.log
+      tag=aiql-dashboard:$short
+      "$DOCKER" buildx build --load --platform linux/arm64 --target dashboard --tag "$tag" \
+        --file "$work/deploy/container/Dockerfile" "$work" >>"$log" 2>&1 || fail image_build_failed
+      image=$("$DOCKER" image inspect --format '{{.Id}} {{index .Config.Labels "org.aiql.component"}} {{.Os}}/{{.Architecture}}' "$tag" 2>>"$log") || fail image_build_failed
+      [[ "$image" =~ ^(sha256:[0-9a-f]{64})\ dashboard\ linux/arm64$ ]] || fail image_build_failed
+      image=${BASH_REMATCH[1]}
+      "$DOCKER" save "$tag" 2>>"$log" | gzip -1 > "$out/dashboard-image.tar.gz" || fail image_save_failed
+      "$DOCKER" image rm "$tag" >/dev/null 2>&1 || true
+      image_sha=$(sha256sum "$out/dashboard-image.tar.gz" | cut -d' ' -f1)
+      printf '{"status":"built","source_sha":"%s","image_id":"%s","image_tag":"%s","platform":"linux/arm64","image_sha256":"%s","log":"%s","live_effect":"none"}\n' \
+        "$commit" "$image" "$tag" "$image_sha" "$log" > "$out/result.json"
+    fi
+    if [ -n "${image_url:-}" ]; then
+      python3 -I -c 'import json,sys; assert json.load(open(sys.argv[1]))["image_sha256"]==sys.argv[2]' "$out/result.json" \
+        "$(sha256sum "$out/dashboard-image.tar.gz" | cut -d' ' -f1)" 2>/dev/null || fail build_changed
+      curl -fsS --max-time 900 -T "$out/dashboard-image.tar.gz" "$image_url" > /dev/null || fail upload_failed
+      sed 's/"status":"built"/"status":"uploaded"/' "$out/result.json"
+      rm -f -- "$out/dashboard-image.tar.gz" "$out/result.json"
     else
       cat "$out/result.json"
     fi
