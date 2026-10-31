@@ -95,8 +95,11 @@ reading:
 stop_rule_applied: 成本後 Edge 為負（兩方向）→ 停止本版本；不降低門檻、不跑鄰近參數、不改區間長度、截止時間、停損或方向
 next_step_if_pursued: 無。開盤區間突破家族在 TX 上三次（0813 開盤衝擊、C2 綁 Regime、N1 無 Regime）都未存活；之後若再提此家族需新機制（例如區間寬度相對波動的過濾）而非調參，且要重新進 Idea 預算
 development_trial_ledger:
-  runs_copied_into_development: pending（research-import rb-20261031-01 第一次因 Paper 主機另有 run-tool 進行中回 recovery_control_busy，待重試）
-  ledger_status: not_observed
+  runs_copied_into_development: true（research-import rb-20261031-01 於 2026-10-31 09:19 Taipei 完成，added_runs 4，conflicting_runs 0；第一次嘗試因 Paper 主機另有 run-tool 進行中回 recovery_control_busy）
+  ledger_status: unavailable_subjects（Development 映像的 repo 尚無 batch-3 假說檔；下次 release-development 含 main ≥ 46ec3c7 後重跑 `backtest trial-history --import-existing` 即可登錄）
+cleanup:
+  research_batches_removed: [rb-20261031-01, rd-20261031-01]
+  s3_objects_deleted: [transfers/research/data/rd-20261031-01/data.tar.gz, transfers/research/runs/rb-20261031-01/runs.tar.gz, transfers/research/data/rd-20261030-02/data.tar.gz（批次 2 遺留）]
 paper_effect: none
 live_effect: none
 owner_evaluation_standard_20261030:
