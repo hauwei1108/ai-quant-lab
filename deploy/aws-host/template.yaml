@@ -319,6 +319,7 @@ Resources:
             allowedValues:
               - status
               - recovery-status
+              - complete-recovery
               - timeline
               - verify-runtime
               - run-tool
@@ -364,7 +365,7 @@ Resources:
                 - action='{{ action }}'
                 - argument='{{ argument }}'
                 - case "$action" in
-                - '  status|recovery-status|deactivate|safe-close|heal) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" ;;'
+                - '  status|recovery-status|complete-recovery|deactivate|safe-close|heal) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" ;;'
                 - '  timeline|verify-runtime|run-tool|dashboard-read|research-export|research-import|prepare-daily|migrate-daily|release|acknowledge-alerts) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;'
                 - '  import-release|import-dashboard|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-deploy "$action" "$argument" ;;'
                 - '  install|recover-stale-context) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" ;;'

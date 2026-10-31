@@ -388,7 +388,9 @@ class DocumentCommandTests(unittest.TestCase):
         for retired in ("review-enable", "resume-strategy"):
             self.assertEqual(self.run_document(retired, "rel-1").returncode, 2)
         self.assertEqual(self.run_document("install-control", "").returncode, 2)
-        refused = self.run_document("complete-recovery", "")
+        self.assertEqual(self.run_document("complete-recovery", "").stdout, "aiql-agent-paper complete-recovery\n")
+        self.assertEqual(self.run_document("complete-recovery", "x").returncode, 2)
+        refused = self.run_document("portfolio-recover", "x")
         self.assertEqual((refused.returncode, refused.stdout), (2, ""))
 
 
