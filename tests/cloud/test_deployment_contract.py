@@ -247,7 +247,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         start = template.index("            allowedValues:\n")
         end = template.index("          argument:", start)
         allowed = [line.strip()[2:] for line in template[start:end].splitlines()[1:]]
-        self.assertEqual(allowed, ["status", "recovery-status", "timeline", "verify-runtime", "run-tool",
+        self.assertEqual(allowed, ["status", "recovery-status", "complete-recovery", "timeline", "verify-runtime", "run-tool",
                                    "dashboard-read", "research-export", "research-import", "deactivate", "safe-close", "heal", "acknowledge-alerts", "prepare-daily",
                                    "migrate-daily", "release",
                                    "import-release", "import-dashboard", "install-control", "upgrade-paired", "upgrade-paired-recover",
@@ -287,10 +287,13 @@ class CloudDeploymentContractTest(unittest.TestCase):
             self.assertNotIn(never, deploy, never)
         # The only Paper control action it runs is release-dashboard, on the image it just imported.
         self.assertEqual(re.findall(r"aiql-agent-paper [^\n]*", deploy), ['aiql-agent-paper release-dashboard "$local_id" 9>&- || exit $?'])
-        for never in ("stage-live", "refresh-secrets", "install-host-broker", "bootstrap", "complete-recovery",
+        for never in ("stage-live", "refresh-secrets", "install-host-broker", "bootstrap",
                       "portfolio-recover", "recover-release", "switch-paper", "run-host-tool", "start paper",
                       "validate-shioaji"):
             self.assertNotIn(never, template, never)
+        # complete-recovery takes no argument; the Go side still requires a flat, reconciled Broker
+        # (Owner decision 2026-10-31, workspace/decisions/2026-10-28-agent-host-commands.md item 6).
+        self.assertIn("status|recovery-status|complete-recovery|deactivate|safe-close|heal)", template)
         # The agent's IAM boundary allows ssm:SendCommand only for this document on the Paper host and
         # still denies sessions, document changes and every other host control.
         access = (ROOT / "deploy/aws-access/codex-development-access.yaml").read_text(encoding="utf-8")
