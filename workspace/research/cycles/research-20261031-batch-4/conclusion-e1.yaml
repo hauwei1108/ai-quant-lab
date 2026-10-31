@@ -147,6 +147,7 @@ next_step_if_pursued: Owner 決定是否列入 issue #145 暫定 Paper 准入備
 development_trial_ledger:
   runs_copied_into_development: true（research-import rb-20261031-02 於 2026-10-31 10:57 Taipei 完成，added_runs 6，conflicting_runs 0；與資料串協調，在夜盤回補兩批之間執行）
   ledger_status: unavailable_subjects（Development 映像 main c17041b 的 repo 尚無 batch-4 假說檔；下次 release-development 含 main ≥ 0c5d3c8 後重跑 `backtest trial-history --import-existing` 即可登錄）
+  development_rerun: 2026-10-31 12:46 Development 換到 main 56d0bd7 映像後，基準 bt-99600baf19bdb21fcb00 與加壓 bt-463585bdef8630940fd9 直接在 Development 重跑並登錄 trial ledger（status recorded）；bias-check bc-a515ab5db1c75df624d8 passed、retail-gates passed；完整紀錄見 development-evidence-e1.yaml。研究機原 6 筆 Run 的 import-existing 登錄仍待下次盤外時段執行
 cleanup:
   research_batches_removed: [rb-20261031-02, rd-20261031-02]
   s3_objects_deleted: [transfers/research/data/rd-20261031-02/data.tar.gz, transfers/research/runs/rb-20261031-02/runs.tar.gz]

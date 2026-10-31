@@ -1,0 +1,197 @@
+development_evidence_schema_version: 1
+evidence_id: tmf-turn-of-month-long-development-20261031
+created_at: '2026-10-31T12:55:00+08:00'
+record_type: manually_curated_research_summary_of_development_tool_output
+environment: development
+host: ai-quant-lab-paper-host (ap-east-2) Development container, operated by the Agent through the aiql-agent-paper run-tool whitelist
+repository_commit: 56d0bd7417aa386efb76757c70ef018b26d0bcde
+runtime_image: sha256:e55a8bc4d35c4a973be2a1686bd919e6d04a9127a449946d00574447fc103f92 (config digest sha256:669047b87cd5edae311922677ff2e52ac5abb02e535b66ded11ea7d6c4526f5c, tag aiql-paper-runtime:56d0bd7417aa, built on the research host, deployed to Development 2026-10-31 12:46 Taipei)
+development_release:
+  command: aiql-agent-paper release-development (SSM document ai-quant-lab-agent-paper-ops)
+  status: deployed
+  protected_paper_state_unchanged: true
+engine_sources:
+  backtest.py_sha256: 487191df46f7c437db42d0cd9c5182a53b23714daba2df9f4c0de1d5421210e2
+  daily_event_multiday.py_sha256: 2eeed2f5937ea765eaf7027e3c170e582343e76e669a31df7972f56c3e09e923
+  product_spec: rules/product-specs/tmf-1.0.0.json
+  product_spec_sha256: 54d346393cbb9fcc6a1f0820346f3ffaf815acdcef41202c117608b842e14e03
+frozen_subject:
+  hypothesis: workspace/research/cycles/research-20261031-batch-4/hypotheses/tmf-turn-of-month-long-0.1.0.yaml
+  hypothesis_sha256: 2f379c6e4b314228f99f22de86aee1b30b44b4870171afb97ecdcbcf62820dc9
+  hypothesis_id: tmf-turn-of-month-long
+  version: 0.1.0
+  product: TMF
+  engine_id: tx-daily-event-multiday
+  engine_version: 1.1.0
+  evaluation_period:
+    start: '2024-07-30'
+    end: '2026-10-28'
+data_preparation:
+  rule: FinMind TaiwanFuturesDaily TMF rows between start_date and end_date; load_market merges every snapshot present in Development by (date, contract, session)
+  snapshots: 
+  - source: finmind
+    dataset: TaiwanFuturesDaily
+    product: TMF
+    requested: 2024-07-29..2026-10-28
+    record_count: 15158
+    manifest_sha256: d3715e427978d0eeb03724ac4315854e59b05f7c3ab94e7ebe86e119ad215aa3
+    data_sha256: ee35180749052b6f53ff5e660b12054647ac5e4c15e1f8bc3d5c9cb6ca49f539
+  - source: finmind
+    dataset: TaiwanFuturesDaily
+    product: TMF
+    requested: 2024-07-29..2026-10-29
+    record_count: 15189
+    manifest_sha256: b5d4d7d3efd49f7923e9dfff87d3eb433516172f9ff6b402f9a0038eda1fa5b7
+    data_sha256: 3b15d476699084a60a32615f936c740227428ea6fded33348076a9523b581ee2
+  - source: finmind
+    dataset: TaiwanFuturesDaily
+    product: TMF
+    requested: 2026-10-26..2026-10-30
+    record_count: 128
+    manifest_sha256: cceddf632861bb88bbb647c0b78a675ea7fef13e985d5613c823133ad78c09c2
+    data_sha256: dcdc95016aa49f213c8775089b49a1a9450255058d17d002c0276510a607880b
+baseline:
+  trial_history_sha256: e48f29d9bdfd0d117f3609432cb0590dd2f00a710cd62139fc8cbb46229a9bf2
+  timestamp: '2026-10-31T12:47:33+08:00'
+  config: workspace/research/cycles/research-20261031-batch-4/configs/e1-tmf-transfer-baseline.yaml
+  config_sha256: fa28165c3fda326d438408fadc62eafc3bbb2a08dd2aecd2099f55c57be13d7e
+  run_status: completed
+  exit_code: 0
+  run_id: bt-99600baf19bdb21fcb00
+  artifact_path: workspace/backtests/runs/bt-99600baf19bdb21fcb00.json
+  artifact_location: Development container, not exported
+  artifact_sha256: 44ea547013265b25a00d5af6ff9daa099d31b88fa3704de88c8d547f38a432b8
+  cost_points_per_side: 6
+  metrics: 
+    round_trips: 27
+    long_round_trips: 27
+    short_round_trips: 0
+    gross_pnl_points: 4455
+    total_cost_points: 324
+    net_pnl_points: 4131
+    total_pnl_twd_per_contract: 41310
+    largest_winner_pnl_points: 2253
+    net_without_largest_winner_points: 1878
+    winning_trades: 12
+    win_rate: 0.4444444444444444
+    exit_reasons:
+      stop_loss: 15
+      fixed_window_close: 12
+    events_detected: 27
+    events_skipped: {}
+    cash_observations: 459
+    holding_observations: 86
+    truncated_round_trips: 0
+    end_of_window_open_positions: 0
+stress:
+  trial_history_sha256: 01018a1eac0c49062d782029df14eaf9bac17f8a09206a46e3a3f208162f5857
+  timestamp: '2026-10-31T12:48:12+08:00'
+  config: workspace/research/cycles/research-20261031-batch-4/configs/e1-tmf-transfer-stress.yaml
+  config_sha256: b863fdba77c6087ca4c5d994ab26a85c92e99df42ef74d45ba5d6fa1f18a3b20
+  run_status: completed
+  exit_code: 0
+  run_id: bt-463585bdef8630940fd9
+  artifact_path: workspace/backtests/runs/bt-463585bdef8630940fd9.json
+  artifact_location: Development container, not exported
+  artifact_sha256: 9794a2db690e68f0e8774dbad3640a9c41b224526743f2d61717424468ee2e26
+  cost_points_per_side: 8
+  metrics: 
+    round_trips: 27
+    long_round_trips: 27
+    short_round_trips: 0
+    gross_pnl_points: 4455
+    total_cost_points: 432
+    net_pnl_points: 4023
+    total_pnl_twd_per_contract: 40230
+    largest_winner_pnl_points: 2249
+    net_without_largest_winner_points: 1774
+    winning_trades: 12
+    win_rate: 0.4444444444444444
+    exit_reasons:
+      stop_loss: 15
+      fixed_window_close: 12
+    events_detected: 27
+    events_skipped: {}
+    cash_observations: 459
+    holding_observations: 86
+    truncated_round_trips: 0
+    end_of_window_open_positions: 0
+bias_check: 
+  command: backtest bias-check --run bt-99600baf19bdb21fcb00
+  bias_check_id: bc-a515ab5db1c75df624d8
+  artifact_path: workspace/validation/bias-checks/bc-a515ab5db1c75df624d8.json
+  artifact_location: Development container, not exported
+  artifact_sha256: c8d09ccd67ce334a907e21a8965075ecd388d64b378040e3886d48bd964544af
+  decision: passed
+  reasons: []
+  timestamp: '2026-10-31T12:48:23+08:00'
+  lifecycle_effect: none
+  tool_sha256:
+    backtest.py: 487191df46f7c437db42d0cd9c5182a53b23714daba2df9f4c0de1d5421210e2
+    bias_check.py: 80c45ee9613af9820a89b736d947b84b91ed6133eb6954b125645cd2da12c662
+  note: recursive probes shift start_date and evaluation_start_date together because
+    the hypothesis has a one-day warm-up (evaluation_window_shifted); lookahead cuts
+    at every position-change date matched the reference
+retail_gates: 
+  command: backtest retail-gates --run bt-99600baf19bdb21fcb00 --stress-run bt-463585bdef8630940fd9
+  gates_version: retail-gates-1.0.0
+  verdict: passed
+  timestamp: '2026-10-31T12:48:53+08:00'
+  round_trips: 27
+  blocking:
+    round_trips:
+      actual: 27
+      limit: '>= 12'
+      status: passed
+    net_pnl:
+      actual: 4131
+      status: passed
+    stress_cost_net_pnl:
+      actual: 4023
+      status: passed
+    net_without_largest_winner:
+      actual: 1878
+      status: passed
+  disclosure:
+    profit_factor:
+      actual: 1.413720580871307
+      status: passed
+    max_drawdown:
+      points: 4732
+      twd_per_contract: 47320
+      planned_losses_at_4000_twd: 11.83
+      status: disclosed
+    bootstrap_mean_ci_lower:
+      actual: -237.15
+      status: failed
+    sharpe_ratio_to_in_sample:
+      actual: null
+      status: not_observed
+    out_of_sample_sharpe_per_exit_day: 0.1417
+admission_gates:
+  stress_net_positive: passed (4023 > 0)
+  stress_net_without_largest_winner_positive: passed (1774 > 0)
+  end_of_window_open_positions_zero: passed (0)
+  one_position_at_a_time: engine_contract
+  result: passed
+first_round_without_tool_fix:
+  note: the same hypothesis and configs were run on image 9fb8a22788c8 (main 1d79354) at 11:55 Taipei; baseline bt-094dbb7ea12eb61ad86c and stress bt-a0aedff6da416e3cc8d3 produced identical metrics, but bias-check bc-ce010708a2c6f54eb16b failed with lookahead_bias_detected because the expiry calendar verified each contract's third Wednesday against trading days after the probe's data end; fixed in main 56d0bd7 (tool change, engine metrics unchanged)
+integrity:
+  data_integrity_passed: true
+  basis: both runs completed with status ok; the engine refuses rows with missing prices and skips any event whose contract rolls or whose expiry is unverified instead of guessing
+  parameter_search: forbidden
+  parameters_changed_after_results: false
+  trials_declared_before_backtest: baseline and stress only (hypothesis frozen 2026-10-31 10:20, batch-4 plan PR #225)
+  formal_qualification_granted: false
+  paper_activated: false
+  risk_approved: false
+  broker_authorized: false
+  live_effect: none
+limitations:
+- Daily OHLC stop evaluation is a conservative proxy; the intrabar path is unknown.
+- The backtest exits at the day-session close of the third trading day; the Paper multi-day lane exits at the next open-session poll after the holding clock expires, which is the night-session open of the fourth trading day. Daily data has no night-open price, so the day-close exit stays as the proxy.
+- Profits concentrate in 2026 (index 29,000 to 49,000); 2024 and 2025 entry years are net negative; bootstrap 5% lower bound is negative. Disclosed in conclusion-e1.yaml.
+- Largest historical loss is 1,713 points (17,130 TWD, 2025-04-07 tariff gap), above the 3,960 TWD per-strategy planned loss; a closed-session gap can exceed the planned loss.
+- Expiry distance for rows whose contract expires after the data end is estimated from the nominal third Wednesday without holidays (never binding for month-end entries, which sit 10 or more trading days before expiry).
+- Run artifacts remain in the Development container and were not exported; this record carries their SHA-256 and the tool's summary metrics only.
+live_effect: none
