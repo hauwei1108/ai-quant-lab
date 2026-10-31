@@ -1,0 +1,173 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261031-batch-4
+idea_ids: [E1]
+completed_at: 2026-10-31T10:50:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/research-batch-4-20261031.yaml
+  sha256: 0719f68bb39ff21197fd32c7123f137e4bf8ea8a01cffa57a9eddea0d0349864
+execution_host: research-host i-00a653885562dc4aa（映像 aiql-research-runtime:0c5d3c84（main 0c5d3c846ded04cb0a53e8ef62fd7bda9fb4a003，sha256:45cfc36ce23da9f4f8ed18e43a3f46466a0c1e9e13fcc2edf8da187ee5289860）；Engine 原始碼 sha256 c88eaafa91c85349eac7692121cb6389abb0a5d562a82a101b298780b98c34f4 = tx-daily-event-multiday 1.0.0 family turn_of_month）
+data_batch: rd-20261031-02（Development workspace/data/market 全量快照，527 檔，305,515,625 bytes，sha256 9486f078af782b9310b45fd87b0941fbe9e047a01dd075732553f5d3b09dcbd6；Development 映像 main c17041b）
+data_sha256:
+  TX: fef0c4694df7580a729a626e5bde826437fe675b669377a69346442c6da93925（FinMind TaiwanFuturesDaily TX 2017-01-03～2026-10-28 ＋ 2026-10-26～10-30 增量）
+  TMF: 5c7e31c701c6d3e3b8c6b67a7c7c0936a7e4b692fc4db21e9b69e9e1b2e8b613（FinMind TaiwanFuturesDaily TMF 2024-07-29～2026-10-29 ＋增量）
+regime_sha256: null（無 Regime 門；Engine 拒絕 regime_spec）
+product_spec_sha256:
+  TX: 2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563
+  TMF: 54d346393cbb9fcc6a1f0820346f3ffaf815acdcef41202c117608b842e14e03
+run_batch: rb-20261031-02（runs.tar.gz 含 6 個 Run，sha256 48d8b3e7b8a74d6ccb1f0efea366de51946937fd03cd9b1611938c43b143543f）
+market_source: finmind-daily（日線 OHLC；停損以當日 low 判定、跳空以次日 open 成交，為保守代理）
+evidence_ceiling: exploratory_only
+evaluation_use: exploratory_only
+evaluation_window:
+  TX_discovery: 2017-01-03～2024-12-31（95 個月末事件，0 個跳過）
+  TMF_transfer: 2024-07-30～2026-10-28（27 個月末事件，0 個跳過）
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates 1.0.0；E1 只做多，單一方向）
+decision: tx_discovery_passed_tmf_transfer_passed_owner_decides_shortlist
+classification: exploratory_positive_concentrated_in_bull_years
+tmf_transfer_runs_executed: true
+tmf_transfer_reason: TX 做多通過三道擋人關卡，依 batch.yaml selection_rule 跑一次 TMF 轉移（6 點、8 點各一次），不調參
+candidate_results:
+  - idea_id: E1
+    hypothesis: hypotheses/tx-turn-of-month-long-0.1.0.yaml
+    hypothesis_sha256: 6f52d62d33f0fb08abe6f215bd79fc2954c3bfcca901243da595783cebf19475
+    transfer_hypothesis: hypotheses/tmf-turn-of-month-long-0.1.0.yaml
+    transfer_hypothesis_sha256: 2f379c6e4b314228f99f22de86aee1b30b44b4870171afb97ecdcbcf62820dc9
+    directions: "[long]"
+    decision: exploratory_positive
+    retail_gates_verdict: {TX_discovery: passed, TMF_transfer: passed}
+    gate_result_tx_long: {round_trips: pass（95）, net_after_cost: pass（+1292）, cost_doubled: pass（+152）, net_without_largest_winner: pass（+220）}
+    gate_result_tmf_long: {round_trips: pass（27）, net_after_cost: pass（+4131）, cost_doubled: pass（+4023）, net_without_largest_winner: pass（+1878）}
+    runs:
+      - name: tx_baseline
+        run_id: bt-99d4f94dc2723e41be49
+        created_at: 2026-10-31T10:32:28+08:00
+        config: configs/e1-tx-discovery-baseline.yaml
+        config_sha256: dccc4a9ef875a9d32e375d75300179713ee3a513c4cf522919c31133c78bb7cf
+        cost_points_per_side: 6
+        artifact_sha256: 12592af382afdc7fa1d879dce008c2bae5cc71f28ccbc17294a93edd55abb790
+        metrics:
+          round_trips: 95
+          long_round_trips: 95
+          short_round_trips: 0
+          gross_pnl_points: 2432
+          total_cost_points: 1140
+          net_pnl_points_after_cost: 1292
+          net_pnl_twd_per_contract: 258400
+          largest_winner_points: 1072
+          net_without_largest_winner_points: 220
+          largest_loser_points: -1086
+          winning_trades: 54
+          win_rate: 0.568
+          profit_factor: 1.135
+          exit_reasons: {fixed_window_close: 82, stop_loss: 13}
+          net_by_entry_year: {2017: 55, 2018: -528, 2019: -356, 2020: 1620, 2021: 525, 2022: 514, 2023: -100, 2024: -438}
+          first_trade: 2017-01-24
+          last_trade: 2024-12-04
+          max_drawdown_points_trade_sequence: -2557
+          end_of_window_open_positions: 0
+      - name: tx_stress
+        run_id: bt-ee8ae22e67e96aee4890
+        created_at: 2026-10-31T10:33:15+08:00
+        config: configs/e1-tx-discovery-stress.yaml
+        config_sha256: d823a86c59fe57ad9cfd908004f66c7c90b2c49daec06855604156cf93dc13b7
+        cost_points_per_side: 8
+        artifact_sha256: ddf2890fcda9ec2235afd736354a195aec8b8be45576b0d5433d1542d8800bf7
+        metrics:
+          round_trips: 95
+          net_pnl_points_after_cost: 912
+          net_pnl_twd_per_contract: 182400
+          largest_winner_points: 1068
+          net_without_largest_winner_points: -156
+          profit_factor: 1.094
+          net_by_entry_year: {2017: 7, 2018: -576, 2019: -404, 2020: 1572, 2021: 477, 2022: 466, 2023: -148, 2024: -482}
+          max_drawdown_points_trade_sequence: -2573
+      - name: tmf_baseline
+        run_id: bt-1371e4db2310b7602c1e
+        created_at: 2026-10-31T10:41:01+08:00
+        config: configs/e1-tmf-transfer-baseline.yaml
+        config_sha256: fa28165c3fda326d438408fadc62eafc3bbb2a08dd2aecd2099f55c57be13d7e
+        cost_points_per_side: 6
+        artifact_sha256: 933cd33457daf09af945e9158067807559446ae3c9aa3ce0ca187dec1882c737
+        metrics:
+          round_trips: 27
+          long_round_trips: 27
+          short_round_trips: 0
+          gross_pnl_points: 4455
+          total_cost_points: 324
+          net_pnl_points_after_cost: 4131
+          net_pnl_twd_per_contract: 41310
+          largest_winner_points: 2253
+          net_without_largest_winner_points: 1878
+          largest_loser_points: -1713
+          winning_trades: 12
+          win_rate: 0.444
+          profit_factor: 1.414
+          exit_reasons: {fixed_window_close: 12, stop_loss: 15}
+          net_by_entry_year: {2024: -943, 2025: -1634, 2026: 6708}
+          first_trade: 2024-07-31
+          last_trade: 2026-10-05
+          max_drawdown_points_trade_sequence: -4732
+          end_of_window_open_positions: 0
+      - name: tmf_stress
+        run_id: bt-d2d541acc977d41830c9
+        created_at: 2026-10-31T10:41:30+08:00
+        config: configs/e1-tmf-transfer-stress.yaml
+        config_sha256: b863fdba77c6087ca4c5d994ab26a85c92e99df42ef74d45ba5d6fa1f18a3b20
+        cost_points_per_side: 8
+        artifact_sha256: fd3620b5caa452de84bfce463aa584268325757fd19698003b59145212cb65cd
+        metrics:
+          round_trips: 27
+          net_pnl_points_after_cost: 4023
+          net_pnl_twd_per_contract: 40230
+          largest_winner_points: 2249
+          net_without_largest_winner_points: 1774
+          profit_factor: 1.400
+          net_by_entry_year: {2024: -967, 2025: -1682, 2026: 6672}
+          max_drawdown_points_trade_sequence: -4788
+integrity:
+  entry_uses_execution_session_open: true
+  future_observations_used: 0
+  signal_information_cutoff: trading_calendar_only（月末日期事前已知）
+  regime_gate_configured: false
+  overnight_exposure: true
+  position_after_window: 0
+  same_day_stop_and_fixed_exit_resolution: stop_first
+  closed_gap_fill: session_open
+  contract_roll_inside_window_skips: 0
+reading:
+  - TX 八年 95 個月末事件，成本後 +1,292 點、成本加倍仍 +152、拿掉最大一筆 +220，三道擋人關卡都過，但每一關都只是「勉強為正」；8 點成本版拿掉最大一筆已經是 −156。
+  - 損益按進場年分：2017～2019 三年合計 −829，2020～2022 合計 +2,659，2023～2024 合計 −538。所有正 Edge 來自 2020～2022 的多頭行情；2024（同為多頭年）也是負。這像「多頭市場月初順風」，不像穩定的月曆效應。
+  - TMF 27 個事件通過全部關卡（+4,131），但 2024 下半年 −943、2025 全年 −1,634、2026 一年 +6,708；2026 指數從 2.9 萬漲到 4.9 萬，9 個 2026 事件中 6 個收盤歸零獲利平均 +1,781 點。TMF 與 TX 窗口不重疊，TMF 不是 TX 的獨立驗證，而是另一段多頭行情。
+  - 380 點固定停損在指數 1 萬點（2017）與 4.9 萬點（2026）的相對寬度差 5 倍：TX 95 筆只停損 13 筆，TMF 27 筆停損 15 筆。假說凍結時沒把停損相對化，這是結構限制，不在本批次調整。
+  - bootstrap 總損益 5% 分位 TX −3,152、TMF −4,622，兩邊都為負；retail-gates 的逐筆平均淨損益信賴下限 TX −44.9、TMF −237.1 也都 failed（只揭露不擋）。
+  - 日線 OHLC 判停損是保守代理；日線含夜盤區間，實際日盤停損觸發可能更少，也可能更多；evidence_ceiling exploratory_only。此結論不授予 Paper、Risk、Broker 或 Live 任何權限。
+stop_rule_applied: 散戶門檻通過 → 不再跑任何變體；不試不同持有天數、不試停損百分比化、不試季末或結算週版本（那些是新假說，要重新進 Idea 預算）
+next_step_if_pursued: Owner 決定是否列入 issue #145 暫定 Paper 准入備選。若列入，進 Paper 前至少需要：(1) Shioaji 分鐘棒重跑確認日盤 open／close 成交與停損觸發；(2) 多日持倉 Runtime 支援（目前 Runtime 只支援固定時間進場＋停損＋收盤歸零，不能跨日持倉）；(3) 准入評估與 Release PR。建議標註「多頭年集中、bootstrap 下限為負」兩個弱點一起進備選紀錄
+development_trial_ledger:
+  runs_copied_into_development: true（research-import rb-20261031-02 於 2026-10-31 10:57 Taipei 完成，added_runs 6，conflicting_runs 0；與資料串協調，在夜盤回補兩批之間執行）
+  ledger_status: unavailable_subjects（Development 映像 main c17041b 的 repo 尚無 batch-4 假說檔；下次 release-development 含 main ≥ 0c5d3c8 後重跑 `backtest trial-history --import-existing` 即可登錄）
+cleanup:
+  research_batches_removed: [rb-20261031-02, rd-20261031-02]
+  s3_objects_deleted: [transfers/research/data/rd-20261031-02/data.tar.gz, transfers/research/runs/rb-20261031-02/runs.tar.gz]
+paper_effect: none
+live_effect: none
+owner_evaluation_standard_20261030:
+  source: Owner 2026-10-30 於「整理期貨策略評估標準」串拍板；規則檔與工具（backtest retail-gates）由該串寫入，此處只套用分級並揭露數字
+  tool_verdict:
+    baseline_bt-99d4f94dc2723e41be49_with_stress_bt-ee8ae22e67e96aee4890: passed
+    baseline_bt-1371e4db2310b7602c1e_with_stress_bt-d2d541acc977d41830c9: passed
+  sample_grade: {E1_TX_long: pass（95 筆）, E1_TMF_long: pass（27 筆）}
+  blocking_gates:
+    E1_TX_baseline_6pt: {net_after_cost: 1292, net_with_cost_doubled_12pt_per_side: 152, net_without_largest_winner: 220, result: pass}
+    E1_TX_stress_8pt: {net_after_cost: 912, net_with_cost_doubled_16pt_per_side: -608, net_without_largest_winner: -156, result: fail（揭露：8 點成本版不過）}
+    E1_TMF_baseline_6pt: {net_after_cost: 4131, net_with_cost_doubled_12pt_per_side: 3807, net_without_largest_winner: 1878, result: pass}
+    E1_TMF_stress_8pt: {net_after_cost: 4023, net_with_cost_doubled_16pt_per_side: 3591, net_without_largest_winner: 1774, result: pass}
+  disclosure_only:
+    profit_factor: {E1_TX_baseline: 1.135, E1_TX_stress: 1.094, E1_TMF_baseline: 1.414, E1_TMF_stress: 1.400}
+    max_drawdown_points_trade_sequence: {E1_TX_baseline: -2557（TX 每點 200 元 = 127.9 個 4,000 元計畫虧損）, E1_TMF_baseline: -4732（TMF 每點 10 元 = 11.8 個計畫虧損）}
+    bootstrap_mean_net_per_trade_ci_lower_points: {method: retail-gates 工具內建, E1_TX_baseline: -44.9（failed）, E1_TMF_baseline: -237.1（failed）}
+    bootstrap_total_net_lower_bound_points: {method: 5000 次逐筆重抽、5% 分位、seed 20261031, E1_TX_baseline: -3152, E1_TX_stress: -3532, E1_TMF_baseline: -4622, E1_TMF_stress: -4730}
+    oos_sharpe_per_exit_day: {E1_TX_baseline: 0.047, E1_TMF_baseline: 0.142}
+    oos_is_sharpe_ratio: not_observed（單一評估窗，無樣本內／外切分）
+  note: 工具判定 passed；研究者判讀為「多頭年集中、小樣本為正」，是否列備選由 Owner 決定

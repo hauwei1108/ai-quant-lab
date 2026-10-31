@@ -1,0 +1,131 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261031-batch-4
+idea_ids: [P1]
+completed_at: 2026-10-31T10:50:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/research-batch-4-20261031.yaml
+  sha256: 0719f68bb39ff21197fd32c7123f137e4bf8ea8a01cffa57a9eddea0d0349864
+execution_host: research-host i-00a653885562dc4aa（映像 aiql-research-runtime:0c5d3c84（main 0c5d3c846ded04cb0a53e8ef62fd7bda9fb4a003，sha256:45cfc36ce23da9f4f8ed18e43a3f46466a0c1e9e13fcc2edf8da187ee5289860）；Engine 原始碼 sha256 c88eaafa91c85349eac7692121cb6389abb0a5d562a82a101b298780b98c34f4 = tx-daily-event-multiday 1.0.0 family put_call_oi_ratio_extreme）
+data_batch: rd-20261031-02（Development workspace/data/market 全量快照，527 檔，sha256 9486f078af782b9310b45fd87b0941fbe9e047a01dd075732553f5d3b09dcbd6；Development 映像 main c17041b）
+data_sha256:
+  TX: 46d0aaeb4d24715aa3933b4fb377dd94069c42b83dfb81065a3db1e180894cf1（FinMind TaiwanFuturesDaily TX，自 2018-01-02 起載入）
+  TXO_PUT_CALL: taifex PutCallRatio 快照 2018-01-01_2023-10-31（ff71d670…）；見 data_coverage_limitation
+regime_sha256: null（無 Regime 門）
+product_spec_sha256:
+  TX: 2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563
+run_batch: rb-20261031-02（runs.tar.gz sha256 48d8b3e7b8a74d6ccb1f0efea366de51946937fd03cd9b1611938c43b143543f）
+market_source: finmind-daily（日線 OHLC 停損代理）
+evidence_ceiling: exploratory_only（TXO-PUT-CALL 官方檔無公布時間，qualification_eligible=false，永不作准入證據）
+evaluation_use: exploratory_only
+evaluation_window: 2019-01-02～2024-12-31 事前凍結；實際有 P/C 報告的區間只到 2023-10-31（見下）
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates 1.0.0；兩個方向分開判）
+decision: tx_discovery_failed_both_directions_no_tmf_transfer
+classification: exploratory_negative_with_data_coverage_caveat
+tmf_transfer_runs_executed: false
+tmf_transfer_reason_not_run: 合併與兩個方向都未通過擋人關卡；依 selection_rule，tmf-put-call-oi-ratio-extreme-multiday-0.1.0 不跑、不列正式候選
+data_coverage_limitation:
+  observed: Run 證據只列 PutCallRatio 快照 2018-01-01_2023-10-31；2023-11～2024-12 每個交易日都記 report_missing_for_prior_trading_day（共 284 日），最後一筆交易 2023-08-23。
+  cause: tools/backtest/bin/backtest.py load_txo_put_call_market 一次只選一段「requested_start ≤ 評估起點且 requested_end ≤ 評估終點」的密封快照，取其中最後一段；Development 的 TXO-PUT-CALL 是兩批下載（資料串 2026-10-31 補到 2026-10-30），第二批 requested_start 晚於評估起點所以被排除，載入器不串接相鄰快照。
+  effect: 評估窗少了約 14 個月（約 2 成事件），結果是「不完整的否定」，不是乾淨的否定；但 2019～2023 的 85 筆離三道關卡都遠（成本後 −126、成本加倍 −1,146、拿掉最大一筆 −1,177），補齊 14 個月翻盤的機會很低。
+  handling: 不重跑；記 GitHub issue（載入器串接相鄰快照）。若 Owner 要補跑，用同一凍結假說、同一 Config、新的資料批次即可，屬資料修正不屬調參。
+  secondary_skip: contract_roll_inside_window 56 次。front_series 以當日最大量合約選近月，結算週前後會在 5 日持有窗內換約，Engine 依規則跳過不交易；這是事前凍結的保守規則，不是資料錯誤。
+candidate_results:
+  - idea_id: P1
+    hypothesis: hypotheses/tx-put-call-oi-ratio-extreme-multiday-0.1.0.yaml
+    hypothesis_sha256: bc488ce9c54e444ce769f948ef57157e9077cb7e21e9d390f87c7c40ccdb2e55
+    transfer_hypothesis: hypotheses/tmf-put-call-oi-ratio-extreme-multiday-0.1.0.yaml
+    transfer_hypothesis_sha256: 9a3a0e4ff5f49fe0ba1350e775a4916fa0caa9b0882f8a251f278102279b1398
+    directions: "[long, short]（contrarian：P/C 分位 ≥0.90 做多、≤0.10 做空；同一次跑，依 round_trip_log 分方向結算）"
+    decision: exploratory_negative
+    retail_gates_verdict: failed
+    gate_result_combined: {round_trips: pass（85）, net_after_cost: fail（-126）, cost_doubled: fail（-1146）, net_without_largest_winner: fail（-1177）}
+    gate_result_long: {round_trips: pass（34）, net_after_cost: pass（+33）, cost_doubled: fail（-375）, net_without_largest_winner: fail（-460）}
+    gate_result_short: {round_trips: pass（51）, net_after_cost: fail（-159）, cost_doubled: fail（-771）, net_without_largest_winner: fail（-1210）}
+    runs:
+      - name: baseline
+        run_id: bt-c4c45b1579cfba398d8c
+        created_at: 2026-10-31T10:33:21+08:00
+        config: configs/p1-tx-discovery-baseline.yaml
+        config_sha256: 4ad9f76c4ed20f28f4862787e890721f58f85dfdf0e5460727369896ea406ab3
+        cost_points_per_side: 6
+        artifact_sha256: 0d801c05c0b0069ae8ef97f552f13c8f79537c6c7cbcde8c267dfe3d1720cb24
+        metrics:
+          round_trips: 85
+          long_round_trips: 34
+          short_round_trips: 51
+          events_detected: 159
+          events_skipped: {contract_roll_inside_window: 56, expiry_too_close: 18, lookback_history_insufficient: 6, report_missing_for_prior_trading_day: 284}
+          gross_pnl_points: 894
+          total_cost_points: 1020
+          net_pnl_points_after_cost: -126
+          net_pnl_twd_per_contract: -25200
+          largest_winner_points: 1051
+          net_without_largest_winner_points: -1177
+          largest_loser_points: -614
+          winning_trades: 40
+          win_rate: 0.471
+          profit_factor: 0.990
+          exit_reasons: {fixed_window_close: 65, stop_loss: 20}
+          net_by_entry_year: {2019: -239, 2020: -2380, 2021: -1848, 2022: 4111, 2023: 230}
+          long_net_by_entry_year: {2019: -71, 2020: -145, 2021: -291, 2023: 540}
+          short_net_by_entry_year: {2019: -168, 2020: -2235, 2021: -1557, 2022: 4111, 2023: -310}
+          first_trade: 2019-02-22
+          last_trade: 2023-08-23
+          max_drawdown_points_trade_sequence: -4886
+          end_of_window_open_positions: 0
+      - name: stress
+        run_id: bt-b8bd0a54714c6e14a6ce
+        created_at: 2026-10-31T10:33:27+08:00
+        config: configs/p1-tx-discovery-stress.yaml
+        config_sha256: e9d5cbe290bbe77207470af3c2a626bc6f560a9ac532ca3cc6917d615b1c3e26
+        cost_points_per_side: 8
+        artifact_sha256: a0a8493436a39d6d466d6af5f6357eb3326889d9fce6c0e3765a19a1dba5396d
+        metrics:
+          round_trips: 85
+          net_pnl_points_after_cost: -466
+          net_pnl_twd_per_contract: -93200
+          largest_winner_points: 1047
+          net_without_largest_winner_points: -1513
+          profit_factor: 0.962
+          net_by_entry_year: {2019: -291, 2020: -2476, 2021: -1908, 2022: 4019, 2023: 190}
+          max_drawdown_points_trade_sequence: -5094
+integrity:
+  entry_uses_execution_session_open: true
+  future_observations_used: 0
+  signal_information_cutoff: put_call_report_of_prior_trading_day（公布時間未知，保守假設次日開盤前可得）
+  regime_gate_configured: false
+  overnight_exposure: true
+  position_after_window: 0
+  same_day_stop_and_fixed_exit_resolution: stop_first
+reading:
+  - 85 筆毛利 +894 不夠付 1,020 點成本；做空 51 筆全部獲利來自 2022 一年（+4,111，空頭年），其餘四年做空合計 −4,270；做多 34 筆接近零（+33）。P/C 極端值逆向在 TX 上沒有可用邊際，和 0813 次日日盤版本結論一致，多日持有沒有改變結論。
+  - 2022 做空賺的是空頭趨勢，不是情緒反轉：P/C 比低分位（市場偏多）在空頭年持續出現，做空剛好順勢。這和「逆向」機制相反，不能當作支持。
+  - 評估窗只到 2023-10（載入器限制，見 data_coverage_limitation），結論標為帶資料缺口的否定。
+  - 56 次換約跳過使 159 個事件只成交 85 筆；若 Engine 允許持倉跨換約（需定義換約價差處理），樣本會多但機制不變。
+  - 此結論不授予 Paper、Risk、Broker 或 Live 任何權限。
+stop_rule_applied: 成本後 Edge 為負（合併與做空；做多未過成本加倍）→ 停止本版本；不試其他分位、持有天數、停損或 lookback
+next_step_if_pursued: 無（P/C 情緒家族兩次否定：0813 次日日盤、本批次多日持有）。資料端：issue 記錄載入器串接快照；若未來補跑只做同一凍結假說
+development_trial_ledger:
+  runs_copied_into_development: true（research-import rb-20261031-02 於 2026-10-31 10:57 Taipei 完成，added_runs 6，conflicting_runs 0；與資料串協調，在夜盤回補兩批之間執行）
+  ledger_status: unavailable_subjects（Development 映像 main c17041b 的 repo 尚無 batch-4 假說檔；下次 release-development 含 main ≥ 0c5d3c8 後重跑 `backtest trial-history --import-existing` 即可登錄）
+cleanup:
+  research_batches_removed: [rb-20261031-02, rd-20261031-02]
+  s3_objects_deleted: [transfers/research/data/rd-20261031-02/data.tar.gz, transfers/research/runs/rb-20261031-02/runs.tar.gz]
+paper_effect: none
+live_effect: none
+owner_evaluation_standard_20261030:
+  source: Owner 2026-10-30 於「整理期貨策略評估標準」串拍板；此處只套用分級並揭露數字
+  tool_verdict: {baseline_bt-c4c45b1579cfba398d8c_with_stress_bt-b8bd0a54714c6e14a6ce: failed}
+  sample_grade: {P1_combined: pass（85 筆）, P1_long: pass（34 筆）, P1_short: pass（51 筆）}
+  blocking_gates:
+    P1_combined_baseline_6pt: {net_after_cost: -126, net_with_cost_doubled_12pt_per_side: -1146, net_without_largest_winner: -1177, result: fail}
+    P1_combined_stress_8pt: {net_after_cost: -466, net_with_cost_doubled_16pt_per_side: -1826, net_without_largest_winner: -1513, result: fail}
+    P1_long_baseline_6pt: {net_after_cost: 33, net_with_cost_doubled_12pt_per_side: -375, net_without_largest_winner: -460, result: fail}
+    P1_short_baseline_6pt: {net_after_cost: -159, net_with_cost_doubled_12pt_per_side: -771, net_without_largest_winner: -1210, result: fail}
+  disclosure_only:
+    profit_factor: {P1_baseline: 0.990, P1_stress: 0.962}
+    max_drawdown_points_trade_sequence: {P1_baseline: -4886（244.3 個計畫虧損）, P1_stress: -5094}
+    bootstrap_total_net_lower_bound_points: {method: 5000 次逐筆重抽、5% 分位、seed 20261031, P1_baseline: -5602, P1_stress: -5942}
+    oos_is_sharpe_ratio: not_observed
+  note: 新標準結論與事前 baseline_stop_rule 一致：fail

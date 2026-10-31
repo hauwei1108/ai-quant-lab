@@ -103,6 +103,20 @@ configs:
 paper_effect: none
 live_effect: none
 outputs:
-  backtest_runs: {}
-  conclusion: {}
-status: approved_running
+  backtest_runs:
+    E1_tx_baseline: bt-99d4f94dc2723e41be49
+    E1_tx_stress: bt-ee8ae22e67e96aee4890
+    E1_tmf_baseline: bt-1371e4db2310b7602c1e
+    E1_tmf_stress: bt-d2d541acc977d41830c9
+    P1_tx_baseline: bt-c4c45b1579cfba398d8c
+    P1_tx_stress: bt-b8bd0a54714c6e14a6ce
+    P1_tmf_transfer: not_run_gate_failed
+  research_host_batches: {data: rd-20261031-02, runs: rb-20261031-02}
+  conclusion:
+    E1: workspace/research/cycles/research-20261031-batch-4/conclusion-e1.yaml
+    P1: workspace/research/cycles/research-20261031-batch-4/conclusion-p1.yaml
+  results_summary:
+    E1: TX 95 筆成本後 +1292、TMF 27 筆 +4131，散戶門檻 TX／TMF 皆 passed；獲利集中多頭年、bootstrap 下限為負；是否列 issue #145 備選由 Owner 決定
+    P1: TX 85 筆成本後 -126，散戶門檻 failed；P/C 資料只載到 2023-10（載入器一次只讀一段快照），帶資料缺口的否定，不重跑
+  formal_candidates_surviving: 1（E1，待 Owner 決定是否列備選）
+status: closed_2026-10-31（Run 已匯回 Development，研究機與 S3 已清理；E1 是否列備選待 Owner）
