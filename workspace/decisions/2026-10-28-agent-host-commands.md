@@ -27,8 +27,8 @@ live_effect: none
    - 這道邊界只約束該 IAM 使用者。AWS 連接器必須以該 IAM 使用者登入；以 root 或其他管理員身分登入時，白名單之外的事都擋不住，Agent 發現時停用連接器上的主機指令並請 Owner 改登入。
 4. 換版類指令（`prepare-daily`、`migrate-daily`、`release`、`update-selector`）只執行 Owner 已核准的那次換版（Paper 切換仍走 `plan-change`／`paper-ops`）；Agent 是代替 Owner 在主機按下指令，不取得新的 Paper 權限。Owner 知道一般 `migrate-daily <release-id>` 會啟用完整交易 timer set（不看先前是否暫停），也就是 Agent 能恢復暫停中的 Paper 交易；決定卡的選項說明即「你核准換版後我自己在主機執行」。這項核准只由對話約束，主機與 Document 不檢查，所以 Agent 只在 Owner 於對話中核准該次換版後才送，並在回報第一句寫明。
 5. `acknowledge-alerts` 只能帶單一告警檔名，不能一次確認全部；Agent 回報時列出確認了哪一筆、為什麼。
-6. `deactivate` 會留下 Recovery Gate；清除 Gate 的 `complete-recovery` 只由 Owner 在主機執行。
-7. 永不進白名單：`stage-live`、`refresh-secrets`、`install-host-broker`、`bootstrap*`、`complete-recovery`、`portfolio-recover`、`recover-release`、`validate-shioaji`、`start`、`switch-paper`，以及任何讀 `/etc/aiql/secrets` 或 `/run/aiql-secrets` 的方式。白名單要再擴大，另開方案由 Owner 核准。
+6. `deactivate` 會留下 Recovery Gate；清除 Gate 的 complete-recovery 可由 Agent 經指令單執行，條件是 recovery-status 顯示 0 部位、0 活動／未知委託且對帳成功；執行後在對話回報原因與結果。
+7. 永不進白名單：`stage-live`、`refresh-secrets`、`install-host-broker`、`bootstrap*`、`portfolio-recover`、`recover-release`、`validate-shioaji`、`start`、`switch-paper`，以及任何讀 `/etc/aiql/secrets` 或 `/run/aiql-secrets` 的方式。白名單要再擴大，另開方案由 Owner 核准。
 8. Stack 更新由 Owner 在 CloudFormation 主控台執行（10/27 D3 不變）。
 
 ## 效果
