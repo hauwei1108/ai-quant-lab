@@ -2872,7 +2872,7 @@ FINMIND_TICK_DERIVATION = {
 
 
 NIGHT_SESSION_BAR_COUNT = 840
-NIGHT_MAX_FILLED_MINUTES = 10  # Owner 2026-10-31: quiet night minutes without trades are filled, larger gaps still exclude the night
+NIGHT_MAX_FILLED_MINUTES = 60  # Owner 2026-10-31: quiet night minutes without trades are filled (10 at 11:27, raised to 60 at 17:11 for TX), larger gaps still exclude the night
 FINMIND_TICK_NIGHT_MAX_CALENDAR_DAYS = 91  # nights stream one request date at a time, so a quarter fits the run-tool limits
 FINMIND_TICK_NIGHT_DERIVATION = {
     **{key: value for key, value in FINMIND_TICK_DERIVATION.items() if key not in {"expiry_day_rule", "session", "closing_match_rule", "contract_rule"}},
@@ -2882,7 +2882,7 @@ FINMIND_TICK_NIGHT_DERIVATION = {
     "date_kind": "session_open_calendar_date",
     "closing_match_rule": "ticks_timestamped_05:00:00_join_the_05:00_bar",
     "validation": "near_month_ohlc_must_equal_finmind_taiwan_futures_daily_after_market_row_dated_the_open_date_or_the_next_trading_date",
-    "missing_minutes": "up_to_10_minutes_per_night_without_trades_are_filled_with_the_previous_close_volume_0_and_marked_filled_a_missing_15:01_bar_or_more_gaps_exclude_the_night",
+    "missing_minutes": "up_to_60_minutes_per_night_without_trades_are_filled_with_the_previous_close_volume_0_and_marked_filled_a_missing_15:01_bar_or_more_gaps_exclude_the_night",
 }
 
 

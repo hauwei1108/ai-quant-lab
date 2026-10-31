@@ -346,7 +346,7 @@ FinMind 逐筆衍生的日盤分鐘資料保存於：
 夜盤日期是 15:00 開盤那天，涵蓋到隔日 05:00。逐筆依時間戳歸入夜盤，不依 FinMind 的請求日期；每個夜盤會請求
 開盤日、隔一個日曆日與下一交易日（批內共用、不重複請求）。同一夜盤分在兩個請求日期（例如午夜前後）時合併；兩個請求時間重疊的部分逐筆必須完全相同、只留一份，不同就整批拒絕（`night_tick_source_ambiguous`）。
 近月是第三個星期三晚於開盤日的最小月份（到期日當晚已是次月），沒有盤中換月；05:00:00 的撮合歸入 05:00 那根，
-完整夜盤是 840 根 15:01–05:00。依 Owner 2026-10-31 決定，近月一夜最多 10 分鐘沒有成交時，用前一根收盤補開高低收、量與金額記 0、列標 `filled_from_previous_close: true`，Manifest 的 `contract_coverage.<R1>.dates.<date>.filled_bar_count`、`contract_dates.<date>.filled_minutes` 與回傳的 `filled_minutes` 揭露；15:01 第一根沒有成交或缺超過 10 分鐘就整夜排除（`incomplete_session`）；沒有任何逐筆記為 `no_session`。
+完整夜盤是 840 根 15:01–05:00。依 Owner 2026-10-31 決定，近月一夜最多 60 分鐘沒有成交時（17:11 由 10 分鐘放寬），用前一根收盤補開高低收、量與金額記 0、列標 `filled_from_previous_close: true`，Manifest 的 `contract_coverage.<R1>.dates.<date>.filled_bar_count`、`contract_dates.<date>.filled_minutes` 與回傳的 `filled_minutes` 揭露；15:01 第一根沒有成交或缺超過 60 分鐘就整夜排除（`incomplete_session`）；沒有任何逐筆記為 `no_session`。
 每個完整夜盤的近月開高低收必須等於 FinMind `TaiwanFuturesDaily` 同契約的 `after_market` 列（日期為開盤日或
 下一交易日），否則整夜排除（`daily_mismatch`）；日線列還沒有時記為 `validation_unavailable`。量的對應寫在
 `contract_dates.<date>.validation`，回傳 `volume_mismatch_dates`。夜盤每批最多 92 個日曆日：逐個請求日期串流處理，只保留還沒建完的夜盤逐筆。其餘規則與日盤相同，同樣只是探索證據。
