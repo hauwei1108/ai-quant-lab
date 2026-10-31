@@ -15,15 +15,30 @@ protocol:
   path: 版本化Experimental Paper Protocol路徑
   sha256: 64字元SHA-256
 paper_evidence_cutoff: YYYY-MM-DD
-fixed_minimum_calendar_days: null
-fixed_minimum_round_trips: null
+admission_decision: workspace/decisions/2026-10-31-paper-to-live-admission.md
+fixed_minimum_trading_days: 20
+fixed_minimum_round_trips: 8
+admission_checks:
+  closed_round_trips: 實際值（≥8）
+  paper_trading_days: 實際值（≥20）
+  expiry_days_covered: 實際值（≥1）
+  net_pnl_twd: 實際值（≥-4000）
+  signal_agreement_ratio: 實際值（≥0.90，不一致逐筆附原因）
+  max_drawdown_twd: 實際值（≤12000）
+  max_single_loss_twd: 實際值（≤5000）
+  unresolved_operational_anomalies_last_20_days: 實際值（=0）
+  disclosure_only:
+    stress_cost_net_pnl_twd: 實際值
+    net_pnl_without_largest_winner_twd: 實際值
+    longest_losing_streak: 實際值
+    profit_factor: 實際值
 domains:
   strategy_edge_and_regime_fit:
     conclusion: sufficient|insufficient|uncertain
     evidence:
       - path: Repository內不可變證據路徑
         sha256: 64字元SHA-256
-    rationale: 不以單一盈虧或固定交易數決定
+    rationale: 依admission_checks；短期獲利不能跳過筆數、交易日與營運條件
   paper_execution_quality:
     conclusion: sufficient|insufficient|uncertain
     evidence:
@@ -57,12 +72,16 @@ domains:
 integrity_blockers: []
 uncertainties: []
 agent_decision: insufficient_evidence|continue_paper|recommend_first_live
-decision_rationale: Agent綜合證據判斷，不以固定日數或固定筆數機械決定
+decision_rationale: admission_checks全部擋人條件通過才可recommend_first_live；說明各領域證據
 proposed_first_live_constraints:
   maximum_contracts: 1
   maximum_planned_loss_twd: 4000
   live_capital_twd: 待人類批准
-  rollback_conditions: []
+  rollback_conditions:
+    - Live累計淨虧損達TWD 8000
+    - 連續虧損4筆
+    - 任一錯單、重複送單、對帳不符或停損沒觸發
+    - 前5筆起實際平均滑價超過回測假設2倍
 human_approval:
   required: true
   status: not_requested|pending|approved|rejected

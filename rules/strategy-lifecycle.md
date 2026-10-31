@@ -28,7 +28,7 @@ idea
 - `experimental_paper`只允許模擬資本與Paper Broker，不需要固定前瞻天數或交易數，也不產生Live資格。
 - Agent可自主啟用、暫停、替換及淘汰`experimental_paper`策略，必須保存Qualification與理由。
 - 活動Mandate允許時，Validation Agent與Portfolio Agent可在上述跨Session資格及Risk Tool全部通過後，自主決定該策略是否在Paper使用隔夜或週末持倉；不得把這項自主權套用到仍要求Session結束歸零的舊策略版本。
-- `live_eligible`由Validation Agent與Portfolio Agent依策略、Paper成交、風險、對帳、通知及帳戶證據綜合建議，不設固定月份或交易數。
+- `live_eligible`由Validation Agent與Portfolio Agent依`workspace/decisions/2026-10-31-paper-to-live-admission.md`的門檻（Paper已平倉筆數、交易日、淨損益、訊號一致、回撤、營運異常、帳戶）逐策略建議；全部擋人條件通過前不得建議。
 - 第一次`live`、實際入金及提高絕對風險限額必須由人類批准。
 - 任一階段的資料、假設或風控失效時，可立即降級或停止。
 - 策略版本、資料版本與驗證結果必須一起保存。
