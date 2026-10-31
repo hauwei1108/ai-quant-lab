@@ -34,6 +34,6 @@ disable-model-invocation: true
 
 - Paper 的目的就是取得歷史回測沒有的真實時間順序與營運證據。
 - 筆數與交易日以准入 Decision 為下限；達到下限不代表自動建議，六個領域仍要足夠。
-- 第一次 Live 的範圍（只開一個策略、TMF 1 口）與回退條件寫在准入 Decision，填進 Assessment 的 `proposed_first_live_constraints`。
+- 第一次 Live 的範圍（全部過關的策略一次上、每個 TMF 1 口，權益放不下的排隊）與回退條件寫在准入 Decision，填進 Assessment 的 `proposed_first_live_constraints`。
 - 沒有交易的日子仍可驗證資料、現金決策、風控、通知與對帳，但不能冒充成交品質證據。
 - 252 個交易日與 20 筆往返保留為長期研究基準，不是第一次 Live 的門檻。
