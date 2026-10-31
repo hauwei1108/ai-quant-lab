@@ -44,7 +44,7 @@ func EvaluateTMFPortfolio(ctx context.Context, request TMFPortfolioRequest) (Dec
 			return decision(ReasonCloseExposureMissing, base.Evidence), nil
 		}
 		if bookNet[owned.ContractID]*owned.Exposure() > 0 {
-			return evaluateTMFPolicy(ctx, base, limits.MaximumAccountContracts, 0)
+			return evaluateTMFPolicy(ctx, base, limits.MaximumAccountContracts, 0, TMFDailyForcedPauseTWD)
 		}
 		// An offset lot leaving by its own order moves the account to the
 		// remaining strategies' net, one contract further from flat. It is
@@ -76,14 +76,16 @@ func EvaluateTMFPortfolio(ctx context.Context, request TMFPortfolioRequest) (Dec
 		}
 		return decision(reason, base.Evidence), nil
 	}
-	lossLimit := float64(multidaypaper.IntradayLossCapTWD)
+	lossLimit, overnightCap := float64(multidaypaper.IntradayLossCapTWD), TMFDailyForcedPauseTWD
 	if opening.Lane == multidaypaper.MultiDayLane {
-		lossLimit = 6000
+		// A multi-day lot declares its buffered worst overnight loss against
+		// the aggregate cap, never the day lane's forced-pause bound.
+		lossLimit, overnightCap = 6000, TMFMultiDayOvernightStressCapTWD
 		if !base.Order.OvernightPosition {
 			return decision(ReasonInvalidOvernightStress, base.Evidence), nil
 		}
 	}
-	return evaluateTMFPolicy(ctx, base, limits.MaximumAccountContracts, lossLimit)
+	return evaluateTMFPolicy(ctx, base, limits.MaximumAccountContracts, lossLimit, overnightCap)
 }
 
 // portfolioPreflight proves the whole account before any order-specific
@@ -151,7 +153,7 @@ func EvaluateTMFVirtualOpen(ctx context.Context, requests []TMFPortfolioRequest)
 		if !validPortfolioOpening(request) {
 			return decision(ReasonInvalidIdentity, base.Evidence), nil
 		}
-		evaluated, err := evaluateTMFPolicy(ctx, base, limits.MaximumAccountContracts, float64(multidaypaper.IntradayLossCapTWD))
+		evaluated, err := evaluateTMFPolicy(ctx, base, limits.MaximumAccountContracts, float64(multidaypaper.IntradayLossCapTWD), TMFDailyForcedPauseTWD)
 		if err != nil || !evaluated.Allowed() {
 			return evaluated, err
 		}

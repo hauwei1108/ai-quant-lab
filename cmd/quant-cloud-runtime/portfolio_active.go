@@ -234,6 +234,24 @@ func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, pro
 		}
 		return executePortfolioDayOpen(ctx, config, program, []portfolioDailyLeg{{strategy: strategy, slot: slot, signal: signal}}, newBroker)
 	}
+	if strategy.Lane == multidaypaper.MultiDayLane && strategy.StrategyID == turnOfMonthStrategyID {
+		// The Host's signal file asserts a month end; the Runtime re-derives
+		// it and the long-only side before any Broker or Risk call, so a
+		// forged or stale signal cannot open this frozen rule.
+		if err := turnOfMonthGenerator(strategy); err != nil {
+			return nil, notSubmitted("multi_day_entry_not_eligible", err)
+		}
+		contractID, _, reason, err := turnOfMonthEntry(config.RepositoryRoot, signal.TradingDate, config.Now(), strategy)
+		if err != nil {
+			return nil, notSubmitted("multi_day_entry_not_eligible", err)
+		}
+		if reason != "" || signal.Side != agentpaperexecution.Buy || signal.ContractID != contractID {
+			if reason == "" {
+				reason = "signal_contradicts_frozen_rule"
+			}
+			return nil, notSubmitted("multi_day_entry_not_eligible", fmt.Errorf("%s", reason))
+		}
+	}
 	calendar, err := loadPortfolioCalendar(config.RepositoryRoot, signal.TradingDate)
 	if err != nil {
 		return nil, notSubmitted("calendar_unavailable", err)

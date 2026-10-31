@@ -14,7 +14,13 @@ import (
 const (
 	AbsoluteAggregateLossCapTWD int64 = 12_000
 	IntradayLossCapTWD          int64 = 4_000
-	MaximumHoldingTradingDays         = 20
+	// AggregateEquityDivisor turns verified equity into the Context-bound
+	// aggregate planned-loss limit: 6.25 percent (Owner Decision
+	// workspace/decisions/2026-10-31-paper-aggregate-planned-loss-cap-20000.md,
+	// model capital 320,000 → 20,000). The historical multi-day rule below
+	// keeps its own five percent.
+	AggregateEquityDivisor    int64 = 16
+	MaximumHoldingTradingDays       = 20
 	// MaximumDayPositions bounds the day lane by the roster's upper size. The
 	// Context's own contract limit is enforced by the gate, never raised here.
 	MaximumDayPositions = 7
@@ -79,10 +85,11 @@ func (l PortfolioLimits) normalized() PortfolioLimits {
 
 // Validate bounds the limits themselves: at most one lot per roster strategy
 // in the day lane, one more for the multi-day lane, and a planned-loss cap no
-// larger than the day lots' frozen 4,000 each.
+// larger than 4,000 per account contract (every day lot plus the multi-day
+// lot; Owner Decision 2026-10-31).
 func (l PortfolioLimits) Validate() error {
 	limits := l.normalized()
-	if limits.MaximumDayContracts < 1 || limits.MaximumDayContracts > MaximumDayPositions || limits.MaximumAccountContracts != limits.MaximumDayContracts+1 || limits.MaximumPlannedLossTWD <= 0 || limits.MaximumPlannedLossTWD > int64(limits.MaximumDayContracts)*IntradayLossCapTWD && limits.MaximumPlannedLossTWD > AbsoluteAggregateLossCapTWD {
+	if limits.MaximumDayContracts < 1 || limits.MaximumDayContracts > MaximumDayPositions || limits.MaximumAccountContracts != limits.MaximumDayContracts+1 || limits.MaximumPlannedLossTWD <= 0 || limits.MaximumPlannedLossTWD > int64(limits.MaximumAccountContracts)*IntradayLossCapTWD && limits.MaximumPlannedLossTWD > AbsoluteAggregateLossCapTWD {
 		return errors.New("portfolio limits are invalid")
 	}
 	return nil
@@ -191,20 +198,20 @@ type GateResult struct {
 // AggregateLossLimitTWD keeps the historical multi-day aggregate rule: five
 // percent of verified equity, capped at the absolute 12,000.
 func AggregateLossLimitTWD(snapshot AccountSnapshot) (int64, bool) {
-	return aggregateLossLimit(snapshot, AbsoluteAggregateLossCapTWD)
+	return aggregateLossLimit(snapshot, AbsoluteAggregateLossCapTWD, 20)
 }
 
-// AggregateLossLimitWithinTWD applies the Context's own absolute cap instead of
-// the historical constant. The five percent of verified equity still applies.
+// AggregateLossLimitWithinTWD applies the Context's own absolute cap and the
+// Decision's equity fraction (6.25 percent) instead of the historical rule.
 func AggregateLossLimitWithinTWD(snapshot AccountSnapshot, limits PortfolioLimits) (int64, bool) {
-	return aggregateLossLimit(snapshot, limits.normalized().MaximumPlannedLossTWD)
+	return aggregateLossLimit(snapshot, limits.normalized().MaximumPlannedLossTWD, AggregateEquityDivisor)
 }
 
-func aggregateLossLimit(snapshot AccountSnapshot, absoluteCap int64) (int64, bool) {
-	if !snapshot.EquityVerified || snapshot.VerifiedEquityTWD <= 0 || absoluteCap <= 0 {
+func aggregateLossLimit(snapshot AccountSnapshot, absoluteCap, equityDivisor int64) (int64, bool) {
+	if !snapshot.EquityVerified || snapshot.VerifiedEquityTWD <= 0 || absoluteCap <= 0 || equityDivisor <= 0 {
 		return 0, false
 	}
-	limit := snapshot.VerifiedEquityTWD / 20
+	limit := snapshot.VerifiedEquityTWD / equityDivisor
 	if limit > absoluteCap {
 		limit = absoluteCap
 	}

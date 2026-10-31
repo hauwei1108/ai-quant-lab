@@ -13,33 +13,38 @@ const (
 	TMFMaxPlannedLossPerTradeTWD = 4_000.0
 	TMFDailyNewRiskStopTWD       = 10_000.0
 	TMFDailyForcedPauseTWD       = 15_000.0
-	TMFMajorAnomalyLossTWD       = 20_000.0
-	TMFDrawdownWarningTWD        = 20_000.0
-	TMFDrawdownDeRiskTWD         = 30_000.0
-	TMFDrawdownHumanRestartTWD   = 40_000.0
-	TMFMaxMarginUtilization      = 0.40
-	TMFPointValueTWD             = 10.0
-	TMFRoundTripCostsTWD         = 80.0
-	ReasonSnapshotUnverified     = "snapshot_unverified"
-	ReasonSnapshotNotCurrent     = "snapshot_not_current"
-	ReasonActiveStop             = "active_stop"
-	ReasonInvalidIdentity        = "invalid_identity"
-	ReasonInvalidStrategy        = "invalid_strategy"
-	ReasonInvalidSession         = "invalid_session"
-	ReasonInvalidOvernightStress = "invalid_overnight_stress"
-	ReasonInvalidPositionEffect  = "invalid_position_effect"
-	ReasonInvalidQuantity        = "invalid_quantity"
-	ReasonCloseExposureMissing   = "close_exposure_missing"
-	ReasonOrderLimitExceeded     = "order_limit_exceeded"
-	ReasonPlannedLossExceeded    = "planned_loss_exceeded"
-	ReasonMarginExceeded         = "margin_exceeded"
-	ReasonDailyNewRiskBlocked    = "daily_new_risk_blocked"
-	ReasonDailyForcedPause       = "daily_forced_pause"
-	ReasonMajorAnomaly           = "major_anomaly"
-	ReasonDrawdownWarning        = "drawdown_warning"
-	ReasonDrawdownDeRisk         = "drawdown_de_risk"
-	ReasonHumanRestartRequired   = "human_restart_required"
-	ReasonApproved               = "approved"
+	// TMFMultiDayOvernightStressCapTWD bounds the declared buffered worst
+	// overnight loss of a multi-day lane lot. It equals the account's
+	// aggregate planned-loss cap (Owner Decision 2026-10-31, 20,000); day and
+	// night lane lots keep the daily forced-pause bound.
+	TMFMultiDayOvernightStressCapTWD = 20_000.0
+	TMFMajorAnomalyLossTWD           = 20_000.0
+	TMFDrawdownWarningTWD            = 20_000.0
+	TMFDrawdownDeRiskTWD             = 30_000.0
+	TMFDrawdownHumanRestartTWD       = 40_000.0
+	TMFMaxMarginUtilization          = 0.40
+	TMFPointValueTWD                 = 10.0
+	TMFRoundTripCostsTWD             = 80.0
+	ReasonSnapshotUnverified         = "snapshot_unverified"
+	ReasonSnapshotNotCurrent         = "snapshot_not_current"
+	ReasonActiveStop                 = "active_stop"
+	ReasonInvalidIdentity            = "invalid_identity"
+	ReasonInvalidStrategy            = "invalid_strategy"
+	ReasonInvalidSession             = "invalid_session"
+	ReasonInvalidOvernightStress     = "invalid_overnight_stress"
+	ReasonInvalidPositionEffect      = "invalid_position_effect"
+	ReasonInvalidQuantity            = "invalid_quantity"
+	ReasonCloseExposureMissing       = "close_exposure_missing"
+	ReasonOrderLimitExceeded         = "order_limit_exceeded"
+	ReasonPlannedLossExceeded        = "planned_loss_exceeded"
+	ReasonMarginExceeded             = "margin_exceeded"
+	ReasonDailyNewRiskBlocked        = "daily_new_risk_blocked"
+	ReasonDailyForcedPause           = "daily_forced_pause"
+	ReasonMajorAnomaly               = "major_anomaly"
+	ReasonDrawdownWarning            = "drawdown_warning"
+	ReasonDrawdownDeRisk             = "drawdown_de_risk"
+	ReasonHumanRestartRequired       = "human_restart_required"
+	ReasonApproved                   = "approved"
 )
 
 type PositionEffect string
@@ -156,10 +161,10 @@ type TMFPolicy13Request struct {
 // connects to a broker nor changes account state. A Close may pass while new risk is
 // blocked, but never bypasses identity, snapshot, active-stop, or exposure checks.
 func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decision, error) {
-	return evaluateTMFPolicy(ctx, request, TMFMaxContracts, 0)
+	return evaluateTMFPolicy(ctx, request, TMFMaxContracts, 0, TMFDailyForcedPauseTWD)
 }
 
-func evaluateTMFPolicy(ctx context.Context, request TMFPolicy13Request, accountContractLimit int, portfolioLossLimit float64) (Decision, error) {
+func evaluateTMFPolicy(ctx context.Context, request TMFPolicy13Request, accountContractLimit int, portfolioLossLimit, overnightStressCap float64) (Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return Decision{reasonCode: ReasonRejected}, err
 	}
@@ -206,7 +211,7 @@ func evaluateTMFPolicy(ctx context.Context, request TMFPolicy13Request, accountC
 	if request.Order.Session == TMFTradingSessionNight && !request.Order.OvernightPosition {
 		return decision(ReasonInvalidOvernightStress, request.Evidence), nil
 	}
-	if request.Order.OvernightPosition && !validOvernightStress(request.Proposal, request.Stress) {
+	if request.Order.OvernightPosition && !validOvernightStress(request.Proposal, request.Stress, overnightStressCap) {
 		return decision(ReasonInvalidOvernightStress, request.Evidence), nil
 	}
 	maximumPlannedLoss := request.MaximumPlannedLossTWD
@@ -347,8 +352,11 @@ func hasActiveStop(conditions []string) bool {
 	}
 	return false
 }
-func validOvernightStress(proposal TMFProposalIdentity, stress TMFOvernightStress) bool {
-	return stress.TaskID == proposal.TaskID && stress.Product == proposal.Product && stress.StrategyID == proposal.StrategyID && stress.StrategyVersion == proposal.StrategyVersion && stress.Passed && finiteNonNegative(stress.BufferedWorstLossTWD) && stress.BufferedWorstLossTWD <= TMFDailyForcedPauseTWD
+func validOvernightStress(proposal TMFProposalIdentity, stress TMFOvernightStress, cap float64) bool {
+	if cap != TMFDailyForcedPauseTWD && cap != TMFMultiDayOvernightStressCapTWD {
+		return false
+	}
+	return stress.TaskID == proposal.TaskID && stress.Product == proposal.Product && stress.StrategyID == proposal.StrategyID && stress.StrategyVersion == proposal.StrategyVersion && stress.Passed && finiteNonNegative(stress.BufferedWorstLossTWD) && stress.BufferedWorstLossTWD <= cap
 }
 func requiredPolicyString(value string) bool {
 	return strings.TrimSpace(value) != "" && strings.TrimSpace(value) == value

@@ -76,3 +76,23 @@ func TestNightExchangeDateRejectsHolidayEveOutsideTheVerifiedWindow(t *testing.T
 		}
 	}
 }
+
+func TestLastTradingDateOfMonthFollowsTheExchangeCalendar(t *testing.T) {
+	calendar, err := Load("../../rules/calendars/taifex-2026.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		date string
+		last bool
+	}{
+		{"2026-10-16", false}, {"2026-10-30", true}, {"2026-11-27", false}, {"2026-11-30", true},
+		{"2026-12-30", false}, {"2026-12-31", true}, {"2026-11-28", false}, {"2026-01-30", true},
+	} {
+		at, _ := time.ParseInLocation(time.DateOnly, tc.date, taipeiLocation)
+		last, err := calendar.IsLastTradingDateOfMonth(at)
+		if err != nil || last != tc.last {
+			t.Fatalf("%s: last=%v err=%v want %v", tc.date, last, err, tc.last)
+		}
+	}
+}

@@ -15,8 +15,16 @@ DAILY_BINDINGS = {
 }
 BINDINGS = {
     **DAILY_BINDINGS,
-    "portfolio_policy": "rules/tmf-multi-day-paper-1.1.0.yaml",
-    "limits_decision": "workspace/decisions/2026-10-29-independent-strategy-contract-cap.md",
+    "portfolio_policy": "rules/tmf-multi-day-paper-1.2.0.yaml",
+    # 2026-10-29: one day lot per roster strategy, 4 day contracts, 5 account
+    # contracts. 2026-10-31: the multi-day lot counts in the aggregate planned
+    # loss (20,000, 6.25 percent of verified equity); it is the program's
+    # limits Decision because it states every current account limit.
+    "contract_cap_decision": "workspace/decisions/2026-10-29-independent-strategy-contract-cap.md",
+    "limits_decision": "workspace/decisions/2026-10-31-paper-aggregate-planned-loss-cap-20000.md",
+    # 2026-10-31: the multi-day lane alone may declare a buffered overnight
+    # stress up to the aggregate cap (20,000); the day lane keeps 15,000.
+    "overnight_stress_decision": "workspace/decisions/2026-10-31-multi-day-lane-overnight-stress-cap-20000.md",
     "night_qualification": "workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.2.0-20260815.yaml",
 }
 
@@ -27,15 +35,23 @@ DAILY_REGIMES = {
     "tmf-securities-lending-fee-sideway-rebound-provisional": ["Sideway"],
 }
 NIGHT_STRATEGY = ("tmf-day-price-shock-night-reversal", "0.2.0")
-# The Owner's contract-cap Decision: one day lot per roster strategy, the
-# account holds only their net, and every Broker order is one contract.
-PORTFOLIO_LIMITS = {"maximum_day_contracts": 4, "maximum_account_contracts": 5, "maximum_total_planned_loss_twd": 16000}
+# The multi-day lane's admitted strategies. Every number in their Contexts is
+# read from the frozen provisional admission and its contract, never typed
+# here; this table only names them and the Regimes their book may record.
+MULTI_DAY_STRATEGIES = {
+    ("tmf-turn-of-month-long", "0.1.0"): {"held_regimes": ["Bull", "Bear", "Sideway"]},
+}
+# The Owner's Decisions: one day lot per roster strategy plus one multi-day
+# lot, the account holds only their net, every Broker order is one contract,
+# and the aggregate planned loss is min(verified equity x 6.25%, 20,000).
+PORTFOLIO_LIMITS = {"maximum_day_contracts": 4, "maximum_account_contracts": 5, "maximum_total_planned_loss_twd": 20000}
 PORTFOLIO_AUTHORITY = {
     "simulation": True, "live_effect": "none", "maximum_total_contracts": 5,
     "day_lane_maximum_contracts": 4, "day_lane_maximum_contracts_per_strategy": 1, "day_lane_maximum_planned_loss_twd": 4000,
     "day_lane_maximum_total_planned_loss_twd": 16000, "maximum_contracts_per_order": 1,
     "multi_day_lane_maximum_contracts": 1, "multi_day_lane_maximum_planned_loss_twd": 6000,
-    "aggregate_planned_loss_policy": "min(verified_equity_twd*0.05,16000)", "maximum_switches_per_day": 0,
+    "multi_day_lane_overnight_stress_cap_twd": 20000, "multi_day_lane_entry": "runtime_month_end_signal_before_day_entry",
+    "aggregate_planned_loss_policy": "min(verified_equity_twd*0.0625,20000)", "maximum_switches_per_day": 0,
 }
 
 
@@ -93,6 +109,9 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
         safe_id = strategy_id.replace("_", "-")
         strategy_context_refs.append(publish(f"workspace/automation/runtime-control/contexts/{release_id}-{safe_id}-{version}.json", active))
 
+    for (strategy_id, version), declaration in MULTI_DAY_STRATEGIES.items():
+        strategy_context_refs.append(publish(f"workspace/automation/runtime-control/contexts/{release_id}-{strategy_id}-{version}.json", multi_day_context(root, release_id, strategy_id, version, declaration, refs, repository_ref)))
+
     night_id, night_version = NIGHT_STRATEGY
     night_state = repository_ref(f"strategies/state/{night_id}/{night_version}.json")
     night_library = repository_ref(f"strategies/library/{night_id}/{night_version}.yaml")
@@ -124,3 +143,51 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
     entry = {"experimental_paper_entry_schema_version": 4, "entry_id": "portfolio-" + release_id, "starts_on": starts_on, "authorized_at": at.isoformat(), "expires_at": original["expires_at"], "release": {"release_id": release_id, "manifest_path": manifest_ref["path"], "manifest_sha256": manifest_ref["sha256"]}, "strategy": {"selection_mode": "daily_roster_plus_night_signal", "roster_reference": roster_ref, "portfolio_program_reference": program_ref}, "authority": dict(PORTFOLIO_AUTHORITY), "safety_boundaries": {name: True for name in ("live_and_real_funds_disabled", "hard_contract_and_loss_limits_enforced", "stop_flatten_and_reconcile_available", "active_context_and_portfolio_verified", "sqlite_and_runtime_logs_traceable", "core_safety_tests_passed")}, "operation": {"signal_time": "08:15", "continuous_agent_market_redecision": False, "aws_protective_poll_seconds": 60, "day_primary_flat_time": "13:43", "day_independent_safety_time": "13:44", "night_primary_flat_time": "04:50", "night_independent_safety_time": "04:55"}, "performance_eligible": False, "daily_operation": {"duration": "until_human_pause_or_safety_failure", "cash_only_day_counts_as_completion": True, "cash_only_day_execution_path_verified": False, "safe_day_keeps_future_schedules_active": True, "minor_transport_failure_retries_next_trading_day": True, "safety_failure_pauses_future_schedules": True}, "references": refs}
     entry_ref = publish("workspace/automation/runtime-control/experimental-paper-entries/" + release_id + ".json", entry)
     return artifacts, {"control_schema_version": 3, "purpose": "activate", "release_id": release_id, "runtime_context": context, "portfolio_program": program, "entry_path": entry_ref["path"], "entry": entry, "manifest_path": manifest_ref["path"], "manifest": manifest, "context_reference": context_ref, "portfolio_program_reference": program_ref, "strategy_context_references": strategy_context_refs}
+
+
+def multi_day_context(root: Path, release_id: str, strategy_id: str, version: str, declaration: dict, refs: dict, repository_ref):
+    """One multi-day lane strategy Context, every number taken from the frozen
+    provisional admission and the contract it binds (strategy register / admit)."""
+    state_path = f"strategies/state/{strategy_id}/{version}.json"
+    library_path = f"strategies/library/{strategy_id}/{version}.yaml"
+    state = json.loads((root / state_path).read_bytes())
+    admission_ref = state.get("provisional_paper_admission") or {}
+    admission_path = f"workspace/validation/provisional-paper/{strategy_id}-{version}.json"
+    if state.get("stage") != "provisional_paper" or admission_ref.get("path") != admission_path or repository_ref(admission_path)["sha256"] != admission_ref.get("sha256"):
+        raise ValueError("multi-day strategy is not an admitted provisional Paper candidate")
+    admission = json.loads((root / admission_path).read_bytes())
+    assessment = admission.get("assessment") or {}
+    contract_ref, signal_ref, evidence_ref = assessment.get("data_contract_reference") or {}, assessment.get("paper_signal_config_reference") or {}, assessment.get("development_evidence_reference") or {}
+    for reference in (contract_ref, signal_ref, evidence_ref):
+        if not isinstance(reference.get("path"), str) or repository_ref(reference["path"])["sha256"] != reference.get("sha256"):
+            raise ValueError("multi-day admission evidence drifted from its frozen bytes")
+    import yaml
+    contract = yaml.safe_load((root / contract_ref["path"]).read_text(encoding="utf-8"))
+    risk, holding = contract.get("risk") or {}, contract.get("holding") or {}
+    loss, costs, stop = risk.get("maximum_planned_loss_twd"), risk.get("stress_cost_buffer_twd"), risk.get("protective_stop_points")
+    overnight, weekend_loss = holding.get("overnight_stress_twd"), holding.get("weekend_stress_loss_twd")
+    if (admission.get("risk_approved") is not False or admission.get("broker_authorized") is not False or admission.get("live_effect") != "none"
+            or assessment.get("qualification_decision") != "eligible_for_provisional_paper_observation" or assessment.get("lane") != "multi_day"
+            or assessment.get("session") != "day" or contract.get("paper_signal_contract_schema_version") != 3 or contract.get("lane") != "multi_day"
+            or contract.get("status") != "frozen" or contract.get("strategy_id") != strategy_id or contract.get("version") != version
+            or type(loss) is not int or type(costs) not in (int, float) or type(stop) not in (int, float) or stop * 10 + costs != loss
+            or loss != assessment.get("frozen_planned_loss_twd") or not 0 < loss <= 6000 or risk.get("maximum_contracts") != 1
+            or holding.get("maximum_trading_days") != assessment.get("maximum_holding_trading_days") or not 1 <= holding["maximum_trading_days"] <= 20
+            or holding.get("regime_policy") != "ignore_after_entry" or holding.get("roll_allowed") is not False
+            or holding.get("weekend_holding") is not True or type(weekend_loss) is not int or weekend_loss != assessment.get("weekend_stress_loss_twd") or weekend_loss < loss
+            or type(overnight) is not int or overnight != assessment.get("overnight_stress_twd") or not loss <= overnight <= 20000
+            or not 0.6 <= risk.get("regime_confidence_threshold", 0) <= 0.85):
+        raise ValueError("multi-day contract differs from its frozen admission")
+    return {
+        "portfolio_runtime_context_schema_version": 1, "context_id": "tmf-portfolio-runtime", "version": "1.0.0",
+        "task_id": "portfolio-" + hashlib.sha256(f"{strategy_id}@{version}".encode()).hexdigest()[:24],
+        "mode": "paper", "status": "active", "product": "TMF", "strategy_id": strategy_id, "strategy_version": version,
+        "strategy_stage": "provisional_paper", "lane": "multi_day", "execution_session": "day", "maximum_contracts": 1,
+        "planned_loss_twd": loss, "round_trip_costs_twd": float(costs), "stop_distance_points": float(stop),
+        "maximum_holding_trading_days": holding["maximum_trading_days"], "regime_policy": "ignore_after_entry", "held_regimes": list(declaration["held_regimes"]),
+        "regime_confidence_threshold": float(risk["regime_confidence_threshold"]), "overnight_stress_twd": float(overnight), "weekend_holding": True,
+        "weekend_stress_loss_twd": weekend_loss, "weekend_evidence_id": evidence_ref["path"] + "@" + evidence_ref["sha256"][:16], "roll_allowed": False, "roll_maximum_cost_twd": 0,
+        "roll_evidence_id": "", "operational_release_id": release_id, "strategy_state_reference": repository_ref(state_path),
+        "repository_evidence": [repository_ref(library_path), repository_ref(admission_path), dict(contract_ref), dict(signal_ref), dict(evidence_ref), refs["limits_decision"], refs["overnight_stress_decision"]],
+        "simulation": True, "broker_orders": True, "automation_initial_state": "ACTIVE", "live_effect": "none",
+    }

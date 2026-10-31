@@ -80,7 +80,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 		arguments = append([]string{command}, arguments[2:]...)
 	} else if command == "paper-portfolio" {
-		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "flat-proof": true, "ledger": true, "ledger-program": true, "close-session": true, "status": true, "observe-night-session": true, "invalidate-review-source": true, "record-night-diagnostic": true}
+		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "month-end-signal": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "flat-proof": true, "ledger": true, "ledger-program": true, "close-session": true, "status": true, "observe-night-session": true, "invalidate-review-source": true, "record-night-diagnostic": true}
 		if len(arguments) < 2 || !actions[arguments[1]] {
 			fmt.Fprintln(stderr, "Paper portfolio action is invalid")
 			return 2
@@ -298,6 +298,18 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		if err != nil {
 			operationFailure = err
 			fmt.Fprintln(stderr, "Portfolio flat proof unavailable")
+			return 1
+		}
+		return encode(stdout, stderr, result)
+	case "month-end-signal":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *tradingDateValue == "" || *initializeIfMissing {
+			fmt.Fprintln(stderr, "portfolio month-end signal configuration is incomplete")
+			return 2
+		}
+		result, err := monthEndSignal(ctx, portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, TradingDate: *tradingDateValue, Now: runtimeNow, OperationLog: operationRecorder})
+		if err != nil {
+			operationFailure = err
+			fmt.Fprintln(stderr, "portfolio month-end signal failed:", err)
 			return 1
 		}
 		return encode(stdout, stderr, result)

@@ -24,6 +24,11 @@ const PortfolioTickTimeout = 10 * time.Minute
 // SignalUnit is the systemd service the tick starts for the 08:15 signal.
 const SignalUnit = "aiql-agent-paper-signal"
 
+// MultiDayOpenKind is the month-end multi-day lane entry work. It is due only
+// in the day entry minute of a month's last trading date and, like "open",
+// never replays later.
+const MultiDayOpenKind = "open-multi-day"
+
 // PortfolioCalendarDate is the physical session date whose calendar year a
 // Portfolio tick needs: 00:00-04:59 belongs to the previous day's night.
 func PortfolioCalendarDate(now time.Time) time.Time {
@@ -73,6 +78,17 @@ func (p Plan) PortfolioWork(calendar tradingcalendar.Calendar, now time.Time) ([
 		case minute.Equal(entry):
 			// Dispatch only in this minute; legitimate in-flight input work keeps
 			// the existing bounded tick budget. A later wake never gets an open.
+			// On the last trading date of a calendar month the multi-day lane's
+			// turn-of-month entry runs first, so its lot is on the book before
+			// the day lots are judged against it; the Runtime re-derives the
+			// month end and every other entry condition itself.
+			monthEnd, err := calendar.IsLastTradingDateOfMonth(now)
+			if err != nil {
+				return nil, err
+			}
+			if monthEnd {
+				add(MultiDayOpenKind, "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
+			}
 			add("open", "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
 		case minute.After(entry) && minute.Before(primary):
 			add("poll-risk", "day", day, minute, minute.Add(time.Minute), false, "")

@@ -29,7 +29,12 @@ func TestLimitsComeFromTheRequestAndNeverWidenSilently(t *testing.T) {
 	if (PortfolioLimits{}).Validate() != nil || fourLotLimits.Validate() != nil {
 		t.Fatal("historical and Decision limits must be valid")
 	}
-	for _, invalid := range []PortfolioLimits{{MaximumDayContracts: 8, MaximumAccountContracts: 9, MaximumPlannedLossTWD: 16_000}, {MaximumDayContracts: 4, MaximumAccountContracts: 6, MaximumPlannedLossTWD: 16_000}, {MaximumDayContracts: 4, MaximumAccountContracts: 5, MaximumPlannedLossTWD: 16_001}} {
+	// Owner Decision 2026-10-31: the multi-day lot counts, so 5 account
+	// contracts may declare 20,000; one TWD more is still refused.
+	if (PortfolioLimits{MaximumDayContracts: 4, MaximumAccountContracts: 5, MaximumPlannedLossTWD: 20_000}).Validate() != nil {
+		t.Fatal("five account contracts must be able to declare 20,000")
+	}
+	for _, invalid := range []PortfolioLimits{{MaximumDayContracts: 8, MaximumAccountContracts: 9, MaximumPlannedLossTWD: 16_000}, {MaximumDayContracts: 4, MaximumAccountContracts: 6, MaximumPlannedLossTWD: 16_000}, {MaximumDayContracts: 4, MaximumAccountContracts: 5, MaximumPlannedLossTWD: 20_001}, {MaximumDayContracts: 1, MaximumAccountContracts: 2, MaximumPlannedLossTWD: 12_001}} {
 		if invalid.Validate() == nil {
 			t.Fatalf("invalid limits accepted: %+v", invalid)
 		}
@@ -67,9 +72,17 @@ func TestDayLaneHoldsOneLotPerStrategyUpToTheContextLimit(t *testing.T) {
 	if gate := GateNewRisk(Book{Day: book.Day[:1]}, snapshot(320_000, map[string]int{"TMF202609": 1}), again); gate.Allowed || !containsReason(gate.Reasons, "strategy_already_holds_day_lot") {
 		t.Fatalf("a strategy opened a second day lot: %+v", gate)
 	}
-	// Five percent of 200,000 equity still caps simultaneous planned loss.
-	if gate := GateNewRisk(Book{Day: book.Day[:2]}, snapshot(200_000, map[string]int{"TMF202609": 2}), dayRequest("c", Long)); gate.Allowed || !containsReason(gate.Reasons, "aggregate_planned_loss_over_limit") {
+	// 6.25 percent of verified equity still caps simultaneous planned loss:
+	// 180,000 allows 11,250, so a third 4,000 lot (12,000) is refused while
+	// 320,000 allows the full 20,000 cap.
+	if gate := GateNewRisk(Book{Day: book.Day[:2]}, snapshot(180_000, map[string]int{"TMF202609": 2}), dayRequest("c", Long)); gate.Allowed || !containsReason(gate.Reasons, "aggregate_planned_loss_over_limit") {
 		t.Fatalf("equity rule bypassed: %+v", gate)
+	}
+	if limit, ok := AggregateLossLimitWithinTWD(snapshot(320_000, nil), PortfolioLimits{MaximumDayContracts: 4, MaximumAccountContracts: 5, MaximumPlannedLossTWD: 20_000}); !ok || limit != 20_000 {
+		t.Fatalf("Decision equity fraction = %d %v", limit, ok)
+	}
+	if limit, ok := AggregateLossLimitWithinTWD(snapshot(200_000, nil), PortfolioLimits{MaximumDayContracts: 4, MaximumAccountContracts: 5, MaximumPlannedLossTWD: 20_000}); !ok || limit != 12_500 {
+		t.Fatalf("Decision equity fraction = %d %v", limit, ok)
 	}
 }
 
