@@ -1,0 +1,21 @@
+task_id: research-batch-3-20261031
+mode: research
+status: active
+decision: workspace/decisions/2026-10-30-research-host.md
+plan: workspace/plans/2026-10-31-research-batch-3.md
+purpose: research batch 3 - two frozen intraday hypotheses that do not depend on any
+  Regime gate (N1 unconditional opening range breakout, N2 settlement-day closing
+  continuation); exploration only, no admission
+cycle_id: research-20261031-batch-3
+product: TMF
+signal_product: TX
+session: day
+maximum_ideas: 15
+maximum_formal_candidates: 2
+evaluation_use: exploratory_only
+evaluation_end_date: 2026-10-28
+execution_host: research-host i-00a653885562dc4aa (exploratory evidence only)
+paper: false
+risk: false
+broker: false
+live_effect: none

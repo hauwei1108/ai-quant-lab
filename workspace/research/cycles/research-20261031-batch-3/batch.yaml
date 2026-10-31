@@ -1,0 +1,81 @@
+research_batch_schema_version: 1
+cycle_id: research-20261031-batch-3
+created_at: 2026-10-31T08:30:00+08:00
+owner: Research Agent
+plan: workspace/plans/2026-10-31-research-batch-3.md
+plan_approval: pending（合併本 PR 即核准 N1、N2）
+owner_direction: 2026-10-31 Owner「好的不要依賴bear regime研究」；不重新定義 Regime
+context:
+  path: workspace/context/research-batch-3-20261031.yaml
+  sha256: 24c5f00b5dc7880efcef00fb9d03d87ad5c451180803d868da2c3bf7985a0d2a
+execution_host: research-host i-00a653885562dc4aa（exploratory evidence only）
+objective_product: TMF
+discovery_product: TX
+evaluation_end_date: 2026-10-28
+exposure_scope:
+  signal: N1 執行日 08:46–09:00 區間後第一根收在區間外的分鐘棒；N2 月結算日 13:00 收盤相對 08:46 開盤的方向
+  execution: N1 觸發後下一根 open 進場、13:43 歸零、停損 min(區間另一側, 380)、11:30 後不再進場；N2 13:01 open 進場到期月 R1、380 點保護停損、13:30 歸零
+  holding: 日盤內最多一口
+  exit: 日盤收盤前強制歸零
+  overnight: forbidden
+  regime_gate: none
+maximum_ideas: 15
+ideas_considered: 6
+maximum_formal_candidates: 2
+formal_candidates_selected: 2
+selection_completed_before_new_backtests: true
+selection_rule: N1、N2 事前選定；TMF 轉移只對通過散戶門檻的 TX 方向執行
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates；交易 ≥12 過關、8–11 證據偏少、<8 線索；擋人關卡＝總損益>0、成本加倍>0、拿掉最大一筆>0；PF／MDD／bootstrap／OOS-IS Sharpe 只揭露）
+ideas:
+  - idea_id: N1
+    family_id: opening-range-breakout
+    hypothesis: workspace/research/cycles/research-20261031-batch-3/hypotheses/tx-opening-range-breakout-unconditional-0.1.0.yaml
+    hypothesis_sha256: f77316bb2a1a18e088270b63952a8764a0acc24d91e676454642dd81cb5616d6
+    transfer_hypothesis: workspace/research/cycles/research-20261031-batch-3/hypotheses/tmf-opening-range-breakout-unconditional-0.1.0.yaml
+    transfer_hypothesis_sha256: 3de92adc7f3a7075df2a2fc640c1c912d16bb2fbf45242011d3eb5ea0daf27dc
+    engine: tx-same-day-opening-intraday@3.6.0 opening_range_breakout family, no regime gate
+    mechanism: 08:46–09:00 區間；09:01 起第一根 close 嚴格高於區間高點做多／低於區間低點做空，下一根 open 進場；停損 min(區間另一側, 380)；11:30 前未觸發放棄；13:43 歸零
+    prior_result: 同規則綁 Regime 的 C2 兩方向皆未存活（research-20261031-batch-2/conclusion-c2.yaml）
+    expectation_declared_before_result: 低
+    formal: true
+  - idea_id: N2
+    family_id: settlement-day-closing-continuation
+    hypothesis: to_be_frozen_after_engine_family_merged（workspace/research/cycles/research-20261031-batch-3/hypotheses/tx-settlement-day-closing-continuation-0.1.0.yaml）
+    engine: tx-same-day-opening-intraday@3.7.0 settlement_day_closing_continuation family + trading_day_filter monthly_settlement_day（待寫）
+    mechanism: 月結算日 13:00 close 相對 08:46 open 的方向；13:01 open 進場到期月 R1；380 點保護停損；13:30 歸零
+    prior_result: 未測（0813 post-expiry-reset 只看結算隔日）
+    expectation_declared_before_result: 中低；TX 2021–2024 共 48 個結算日
+    formal: true
+  - idea_id: I3
+    family_id: night-session-volume-burst-short
+    status: idea_only_not_run
+    reason: FinMind 衍生分鐘棒無夜盤；Shioaji 夜盤分鐘棒需正式行情登入與逐月回補
+  - idea_id: I4
+    family_id: large-trader-cot-normalised
+    status: idea_only_not_run
+    reason: 需回補 large-trader-open-interest 與新 family；同家族 6 個假說曾零合格，批次 4 候補
+  - idea_id: I5
+    family_id: large-trader-far-month
+    status: infeasible
+    reason: 期交所大額交易人只有「所有契約」口徑
+  - idea_id: I6
+    family_id: opening-ten-minute-breakout
+    status: covered_by_N1
+formal_selection: [N1, N2]
+data_reuse:
+  prior_tx_results_seen: true（C2 看過 2021–2024 的 Regime 子集）
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+  minute_market_evidence_ceiling: exploratory_only（FinMind 衍生分鐘棒）
+baseline_stop_rule: 散戶門檻任一擋人關卡失敗即停止該方向；不降低門檻、不跑鄰近參數、不改方向、區間長度、截止時間或停損
+configs:
+  N1_tx_discovery_baseline: workspace/research/cycles/research-20261031-batch-3/configs/n1-tx-discovery-baseline.yaml
+  N1_tx_discovery_stress: workspace/research/cycles/research-20261031-batch-3/configs/n1-tx-discovery-stress.yaml
+  N1_tmf_transfer_baseline: workspace/research/cycles/research-20261031-batch-3/configs/n1-tmf-transfer-baseline.yaml
+  N1_tmf_transfer_stress: workspace/research/cycles/research-20261031-batch-3/configs/n1-tmf-transfer-stress.yaml
+paper_effect: none
+live_effect: none
+outputs:
+  backtest_runs: {}
+  conclusion: {}
+status: pending_owner_approval
