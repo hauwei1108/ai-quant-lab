@@ -1,0 +1,375 @@
+"""Research-only multi-day engine for calendar and daily-report events on TX/TMF.
+
+Two frozen families share one causal execution contract: the signal is known
+before the execution session opens (a trading-calendar date, or a report
+published on an earlier trading day), the position is entered at that
+session's day-session open, held for a fixed number of trading sessions, and
+closed at the day-session close of the last session unless a protective stop
+is touched first. No Regime gate exists in this engine. Results grant no
+Strategy, Paper, Risk, Broker or Live authority.
+"""
+from __future__ import annotations
+
+from datetime import date
+import math
+from typing import Any
+
+ENGINE_ID = "tx-daily-event-multiday"
+ENGINE_VERSION = "1.0.0"
+TURN_OF_MONTH = "turn_of_month"
+PUT_CALL_EXTREME = "put_call_oi_ratio_extreme"
+FAMILIES = {TURN_OF_MONTH, PUT_CALL_EXTREME}
+EXIT_FIXED = "fixed_window_close"
+EXIT_STOP = "stop_loss"
+COMMON_KEYS = {"event_family", "protective_stop_points", "minimum_trading_days_to_expiry"}
+FAMILY_KEYS = {
+    TURN_OF_MONTH: {"direction", "entry_day", "exit_trading_day_of_next_month"},
+    PUT_CALL_EXTREME: {
+        "direction",
+        "ratio_field",
+        "lookback_observations",
+        "upper_percentile",
+        "lower_percentile",
+        "holding_trading_days",
+    },
+}
+
+
+class DailyEventMultidayError(ValueError):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _day(value: Any) -> date:
+    try:
+        return date.fromisoformat(str(value))
+    except (TypeError, ValueError) as exc:
+        raise DailyEventMultidayError("daily_event_date_invalid", "Daily observation date is invalid") from exc
+
+
+def _finite(value: Any, code: str, message: str) -> float:
+    if isinstance(value, bool):
+        raise DailyEventMultidayError(code, message)
+    try:
+        result = float(value)
+    except (TypeError, ValueError) as exc:
+        raise DailyEventMultidayError(code, message) from exc
+    if not math.isfinite(result):
+        raise DailyEventMultidayError(code, message)
+    return result
+
+
+def _positive_int(value: Any, code: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise DailyEventMultidayError(code, "Daily event parameter must be a positive integer")
+    return value
+
+
+def validate_parameters(parameters: Any) -> dict[str, Any]:
+    """Return the frozen parameters after checking the family contract exactly."""
+    if not isinstance(parameters, dict):
+        raise DailyEventMultidayError("daily_event_parameters_invalid", "Hypothesis parameters must be a mapping")
+    family = parameters.get("event_family")
+    if family not in FAMILIES:
+        raise DailyEventMultidayError("daily_event_family_invalid", "Unknown daily event family")
+    if set(parameters) != COMMON_KEYS | FAMILY_KEYS[family]:
+        raise DailyEventMultidayError(
+            "daily_event_parameters_invalid",
+            "Hypothesis parameters must contain exactly the family's frozen keys",
+        )
+    stop = _finite(parameters["protective_stop_points"], "daily_event_parameters_invalid", "Protective stop must be finite")
+    if stop <= 0:
+        raise DailyEventMultidayError("daily_event_parameters_invalid", "Protective stop must be positive")
+    minimum_expiry = parameters["minimum_trading_days_to_expiry"]
+    if isinstance(minimum_expiry, bool) or not isinstance(minimum_expiry, int) or minimum_expiry < 0:
+        raise DailyEventMultidayError("daily_event_parameters_invalid", "Minimum trading days to expiry must be a non-negative integer")
+    if family == TURN_OF_MONTH:
+        if parameters["direction"] != "long" or parameters["entry_day"] != "last_trading_day_of_month":
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Turn-of-month family is long only from the last trading day of the month")
+        _positive_int(parameters["exit_trading_day_of_next_month"], "daily_event_parameters_invalid")
+    else:
+        if parameters["direction"] != "contrarian" or parameters["ratio_field"] != "put_call_open_interest_ratio":
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Put/Call family is contrarian on the open-interest ratio")
+        _positive_int(parameters["lookback_observations"], "daily_event_parameters_invalid")
+        _positive_int(parameters["holding_trading_days"], "daily_event_parameters_invalid")
+        upper = _finite(parameters["upper_percentile"], "daily_event_parameters_invalid", "Percentile must be finite")
+        lower = _finite(parameters["lower_percentile"], "daily_event_parameters_invalid", "Percentile must be finite")
+        if not (0.0 < lower < upper < 1.0):
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Percentiles must satisfy 0 < lower < upper < 1")
+    return parameters
+
+
+def validate_hypothesis(hypothesis: dict[str, Any]) -> dict[str, Any]:
+    if hypothesis.get("engine_id") != ENGINE_ID:
+        raise DailyEventMultidayError("daily_event_engine_invalid", "Hypothesis is not bound to tx-daily-event-multiday")
+    if hypothesis.get("regime_spec") is not None or hypothesis.get("regime_eligibility") is not None:
+        raise DailyEventMultidayError("daily_event_regime_forbidden", "Daily event engine has no Regime gate")
+    return validate_parameters(hypothesis.get("parameters"))
+
+
+def _validate_series(day_series: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not day_series:
+        raise DailyEventMultidayError("daily_event_series_missing", "Daily series is empty")
+    rows = []
+    previous: date | None = None
+    for row in day_series:
+        current = _day(row.get("date"))
+        if previous is not None and current <= previous:
+            raise DailyEventMultidayError("daily_event_series_order_invalid", "Daily observations must be unique and increasing")
+        previous = current
+        prices = {}
+        for field in ("open", "high", "low", "close"):
+            prices[field] = _finite(row.get(field), "daily_event_price_invalid", f"Daily {field} is missing or invalid")
+            if prices[field] <= 0:
+                raise DailyEventMultidayError("daily_event_price_invalid", f"Daily {field} must be positive")
+        if not prices["low"] <= min(prices["open"], prices["close"]) <= max(prices["open"], prices["close"]) <= prices["high"]:
+            raise DailyEventMultidayError("daily_event_price_invalid", "Daily high/low must bracket open and close")
+        expiry = row.get("trading_days_to_last_trading_day")
+        if expiry is not None and (isinstance(expiry, bool) or not isinstance(expiry, int)):
+            raise DailyEventMultidayError("daily_event_expiry_invalid", "Trading days to expiry must be an integer or null")
+        rows.append({"date": current, **prices, "contract": str(row.get("contract", "")), "trading_days_to_last_trading_day": expiry})
+    return rows
+
+
+def _ratio_history(put_call_rows: list[dict[str, Any]], field: str) -> list[tuple[date, float]]:
+    history: dict[date, float] = {}
+    for row in put_call_rows:
+        report_day = _day(row.get("date"))
+        value = _finite(row.get(field), "daily_event_put_call_invalid", "Put/Call ratio row is invalid")
+        if value <= 0:
+            raise DailyEventMultidayError("daily_event_put_call_invalid", "Put/Call ratio must be positive")
+        if report_day in history and history[report_day] != value:
+            raise DailyEventMultidayError("daily_event_put_call_conflict", "Put/Call ratio rows conflict for one date")
+        history[report_day] = value
+    return sorted(history.items())
+
+
+def _percentile_rank(prior: list[float], current: float) -> float:
+    """Share of prior observations strictly below the current value."""
+    return sum(value < current for value in prior) / len(prior)
+
+
+def _window_eligibility(rows, entry_index, exit_index, minimum_expiry) -> str | None:
+    if exit_index >= len(rows):
+        return "window_beyond_data"
+    contract = rows[entry_index]["contract"]
+    if any(rows[k]["contract"] != contract for k in range(entry_index, exit_index + 1)):
+        return "contract_roll_inside_window"
+    expiry = rows[entry_index]["trading_days_to_last_trading_day"]
+    if expiry is None:
+        return "expiry_unverified"
+    if expiry - (exit_index - entry_index) < minimum_expiry:
+        return "expiry_too_close"
+    return None
+
+
+def _fill_trade(rows, entry_index, exit_index, direction, stop_points, cost, point_value, extra) -> dict[str, Any]:
+    sign = 1 if direction == "long" else -1
+    entry_price = rows[entry_index]["open"]
+    stop_price = entry_price - sign * stop_points
+    exit_price = None
+    exit_reason = EXIT_FIXED
+    exit_at = exit_index
+    for k in range(entry_index, exit_index + 1):
+        row = rows[k]
+        touched = row["low"] <= stop_price if sign == 1 else row["high"] >= stop_price
+        if touched:
+            gap = row["open"] <= stop_price if sign == 1 else row["open"] >= stop_price
+            exit_price = row["open"] if gap and k > entry_index else stop_price
+            exit_reason = EXIT_STOP
+            exit_at = k
+            break
+    if exit_price is None:
+        exit_price = rows[exit_index]["close"]
+    gross = sign * (exit_price - entry_price)
+    cost_points = 2.0 * cost
+    net = gross - cost_points
+    return {
+        "direction": direction,
+        "entry_date": rows[entry_index]["date"].isoformat(),
+        "entry_price": entry_price,
+        "exit_date": rows[exit_at]["date"].isoformat(),
+        "exit_price": exit_price,
+        "exit_reason": exit_reason,
+        "stop_price": stop_price,
+        "held_contract": rows[entry_index]["contract"],
+        "holding_sessions": exit_at - entry_index + 1,
+        "planned_exit_date": rows[exit_index]["date"].isoformat(),
+        "gross_pnl_points": gross,
+        "cost_points": cost_points,
+        "net_pnl_points": net,
+        "net_pnl_twd": net * point_value,
+        "winning": net > 0,
+        **extra,
+    }, exit_at
+
+
+def evaluate(
+    *,
+    day_series: list[dict[str, Any]],
+    config: dict[str, Any],
+    hypothesis: dict[str, Any],
+    put_call_rows: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    parameters = validate_hypothesis(hypothesis)
+    family = parameters["event_family"]
+    rows = _validate_series(day_series)
+    evaluation_start = _day(config.get("evaluation_start_date"))
+    evaluation_end = _day(config.get("evaluation_end_date"))
+    if evaluation_end < evaluation_start:
+        raise DailyEventMultidayError("daily_event_config_invalid", "Evaluation window is reversed")
+    cost = _finite(config.get("cost_points_per_side"), "daily_event_config_invalid", "Cost per side must be finite")
+    point_value = _finite(config.get("point_value_twd"), "daily_event_config_invalid", "Point value must be finite")
+    if cost < 0 or point_value <= 0:
+        raise DailyEventMultidayError("daily_event_config_invalid", "Cost and point value must be non-negative and positive")
+    stop_points = float(parameters["protective_stop_points"])
+    minimum_expiry = int(parameters["minimum_trading_days_to_expiry"])
+
+    history: list[tuple[date, float]] = []
+    if family == PUT_CALL_EXTREME:
+        history = _ratio_history(put_call_rows or [], str(parameters["ratio_field"]))
+        if not history:
+            raise DailyEventMultidayError("daily_event_put_call_missing", "Put/Call family requires ratio observations")
+    history_dates = [item[0] for item in history]
+    history_values = [item[1] for item in history]
+
+    trades: list[dict[str, Any]] = []
+    periods: list[dict[str, Any]] = []
+    skips: dict[str, int] = {}
+    events_detected = 0
+    in_position_until = -1
+    last_index = len(rows) - 1
+
+    def skip(reason: str) -> None:
+        skips[reason] = skips.get(reason, 0) + 1
+
+    for index, row in enumerate(rows):
+        current = row["date"]
+        if not evaluation_start <= current <= evaluation_end:
+            continue
+        if index <= in_position_until:
+            periods.append({"date": current.isoformat(), "position": trades[-1]["direction"], "reason": "holding"})
+            continue
+        direction = None
+        extra: dict[str, Any] = {}
+        reason = "no_event"
+        exit_index = -1
+        if family == TURN_OF_MONTH:
+            if index == last_index:
+                reason = "calendar_end_unknown"
+            elif rows[index + 1]["date"].month != current.month or rows[index + 1]["date"].year != current.year:
+                events_detected += 1
+                direction = "long"
+                exit_index = index + int(parameters["exit_trading_day_of_next_month"])
+                extra = {"signal_date": current.isoformat(), "event": TURN_OF_MONTH, "event_month": current.strftime("%Y-%m")}
+                if exit_index <= last_index and rows[exit_index]["date"].month != rows[index + 1]["date"].month:
+                    direction = None
+                    reason = "next_month_too_short"
+        else:
+            if index == 0:
+                reason = "signal_history_missing"
+            else:
+                signal_day = rows[index - 1]["date"]
+                if signal_day not in history_dates:
+                    reason = "report_missing_for_prior_trading_day"
+                else:
+                    position = history_dates.index(signal_day)
+                    lookback = int(parameters["lookback_observations"])
+                    if position < lookback:
+                        reason = "lookback_history_insufficient"
+                    else:
+                        current_ratio = history_values[position]
+                        prior = history_values[position - lookback:position]
+                        rank = _percentile_rank(prior, current_ratio)
+                        extra = {
+                            "signal_date": signal_day.isoformat(),
+                            "event": PUT_CALL_EXTREME,
+                            "put_call_open_interest_ratio": current_ratio,
+                            "percentile_rank": rank,
+                        }
+                        if rank >= float(parameters["upper_percentile"]):
+                            direction = "long"
+                        elif rank <= float(parameters["lower_percentile"]):
+                            direction = "short"
+                        else:
+                            reason = "ratio_not_extreme"
+                        if direction is not None:
+                            events_detected += 1
+                            exit_index = index + int(parameters["holding_trading_days"]) - 1
+        if direction is not None:
+            if exit_index > last_index or rows[min(exit_index, last_index)]["date"] > evaluation_end:
+                reason = "window_beyond_evaluation_end"
+                direction = None
+            else:
+                ineligible = _window_eligibility(rows, index, exit_index, minimum_expiry)
+                if ineligible is not None:
+                    reason = ineligible
+                    direction = None
+        if direction is None:
+            if reason not in {"no_event", "ratio_not_extreme", "calendar_end_unknown"}:
+                skip(reason)
+            periods.append({"date": current.isoformat(), "position": "cash", "reason": reason, **({k: v for k, v in extra.items() if k != "event"})})
+            continue
+        trade, exit_at = _fill_trade(rows, index, exit_index, direction, stop_points, cost, point_value, extra)
+        trades.append(trade)
+        in_position_until = exit_at
+        periods.append({"date": current.isoformat(), "position": direction, "reason": "entry", **extra})
+
+    nets = [trade["net_pnl_points"] for trade in trades]
+    total = sum(nets)
+    best = max(nets) if nets else None
+    exit_reasons: dict[str, int] = {}
+    for trade in trades:
+        exit_reasons[trade["exit_reason"]] = exit_reasons.get(trade["exit_reason"], 0) + 1
+    metrics = {
+        "round_trips": len(trades),
+        "long_round_trips": sum(trade["direction"] == "long" for trade in trades),
+        "short_round_trips": sum(trade["direction"] == "short" for trade in trades),
+        "gross_pnl_points": sum(trade["gross_pnl_points"] for trade in trades),
+        "total_cost_points": sum(trade["cost_points"] for trade in trades),
+        "net_pnl_points": total,
+        "total_pnl_points": total,
+        "total_pnl_twd_per_contract": total * point_value,
+        "largest_winner_pnl_points": best,
+        "net_without_largest_winner_points": total - best if best is not None else None,
+        "winning_trades": sum(trade["winning"] for trade in trades),
+        "win_rate": (sum(trade["winning"] for trade in trades) / len(trades)) if trades else None,
+        "exit_reasons": exit_reasons,
+        "events_detected": events_detected,
+        "events_skipped": skips,
+        "cash_observations": sum(period["position"] == "cash" for period in periods),
+        "holding_observations": sum(period["position"] != "cash" for period in periods),
+        "end_of_window_open_positions": 0,
+    }
+    return {
+        "metrics": metrics,
+        "parameters": {**parameters, "cost_points_per_side": cost, "point_value_twd": point_value},
+        "round_trip_log": trades,
+        "period_log": periods,
+        "sample": {
+            "start": evaluation_start.isoformat(),
+            "end": evaluation_end.isoformat(),
+            "observations": sum(evaluation_start <= row["date"] <= evaluation_end for row in rows),
+        },
+        "integrity": {
+            "regime_gate_configured": False,
+            "entry_uses_execution_session_open": True,
+            "signal_information_cutoff": (
+                "trading_calendar_known_before_session" if family == TURN_OF_MONTH
+                else "put_call_report_dated_prior_trading_day_percentile_over_prior_reports_only"
+            ),
+            "future_observations_used": 0,
+            "stop_evaluated_on_daily_extremes": True,
+            "closed_gap_fill": "session_open",
+            "same_day_stop_and_fixed_exit_resolution": "stop_first",
+            "overnight_exposure": True,
+            "position_after_window": 0,
+        },
+        "warnings": [
+            "Research-only engine; it is unavailable to Agent Signal and Go Runtime trading paths",
+            "Daily OHLC stop evaluation is a conservative proxy; intrabar path is unknown",
+            "Put/Call official files carry no publication time; results are exploratory only",
+        ],
+    }

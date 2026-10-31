@@ -348,6 +348,10 @@ from tools.backtest.lib import tmf_paper_candidates
 SUPPORTED_STRATEGIES.extend(sorted(tmf_paper_candidates.ENGINES))
 RESEARCH_HYPOTHESIS_ENGINES.update(tmf_paper_candidates.ENGINES)
 RESEARCH_ONLY_ENGINES.update(tmf_paper_candidates.ENGINES)
+from tools.backtest.lib import daily_event_multiday
+SUPPORTED_STRATEGIES.append(daily_event_multiday.ENGINE_ID)
+RESEARCH_HYPOTHESIS_ENGINES.add(daily_event_multiday.ENGINE_ID)
+RESEARCH_ONLY_ENGINES.add(daily_event_multiday.ENGINE_ID)
 from tools.backtest.lib.securities_lending_fee_crowding import (
     SecuritiesLendingFeeCrowdingError,
     evaluate_securities_lending_fee_crowding_intraday,
@@ -24491,6 +24495,7 @@ def command_run(args: argparse.Namespace):
         "tx-twse-sector-relative-strength-sideway-reversal-intraday",
         "tmf-twse-sector-relative-strength-sideway-reversal-intraday",
         "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
+        daily_event_multiday.ENGINE_ID,
     }:
         if product_spec is None:
             raise CliError(
@@ -24590,7 +24595,10 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *large_trader_evidence]
-    if engine_id == "tx-market-wide-options-sentiment-intraday":
+    if engine_id == "tx-market-wide-options-sentiment-intraday" or (
+        engine_id == daily_event_multiday.ENGINE_ID
+        and (strategy.get("parameters") or {}).get("event_family") == daily_event_multiday.PUT_CALL_EXTREME
+    ):
         txo_put_call_rows, txo_put_call_evidence = load_txo_put_call_market(
             start,
             end,
@@ -24919,6 +24927,8 @@ def command_run(args: argparse.Namespace):
         )
     if engine_id == "tmf-bull-slow-trend-paper-multiday":
         engine_source_paths.append((ROOT / "tools/backtest/lib/full_session_trend_stop.py").resolve())
+    if engine_id == daily_event_multiday.ENGINE_ID:
+        engine_source_paths.append((ROOT / "tools/backtest/lib/daily_event_multiday.py").resolve())
     engine_source_evidence = [
         {"type": "engine_source", "path": str(path), "sha256": file_hash(path)}
         for path in engine_source_paths
@@ -24995,6 +25005,16 @@ def command_run(args: argparse.Namespace):
             try:
                 result = evaluate_tmf_bull_trend_paper(day_series=series, regime_tags=paper_trend_tags, day_contract_rows=contract_series(rows, "day"), night_contract_rows=contract_series(rows, "night"), parameters=strategy.get("parameters", {}), evaluation_start=parse_day(config["evaluation_start_date"], "evaluation start"), evaluation_end=parse_day(config["evaluation_end_date"], "evaluation end"), coverage_windows=config.get("recent_oos_windows", []), cost_points_per_side=config.get("cost_points_per_side"))
             except FullSessionTrendStopError as exc:
+                raise CliError(4, exc.code, exc.message) from exc
+        elif engine_id == daily_event_multiday.ENGINE_ID:
+            try:
+                result = daily_event_multiday.evaluate(
+                    day_series=series,
+                    config=config,
+                    hypothesis=strategy,
+                    put_call_rows=txo_put_call_rows or [],
+                )
+            except daily_event_multiday.DailyEventMultidayError as exc:
                 raise CliError(4, exc.code, exc.message) from exc
         elif engine_id == "tx-trend-following":
             result = run_trend(series, config, strategy, regime_spec)
