@@ -1,0 +1,91 @@
+research_batch_schema_version: 1
+cycle_id: research-20261031-batch-4
+created_at: 2026-10-31T10:10:00+08:00
+owner: Research Agent
+plan: workspace/plans/2026-10-31-research-batch-4.md
+plan_approval: pending（合併該 PR 即核准）
+owner_direction: 2026-10-31 Owner「除了毫秒級的策略 其他各種頻率我都想做看看」；「不要依賴 bear regime」；不重新定義 Regime
+context:
+  path: workspace/context/research-batch-4-20261031.yaml
+  sha256: 0719f68bb39ff21197fd32c7123f137e4bf8ea8a01cffa57a9eddea0d0349864
+execution_host: research-host i-00a653885562dc4aa（exploratory evidence only）
+objective_product: TMF
+discovery_product: TX
+evaluation_end_date: 2026-10-28
+exposure_scope:
+  signal: E1 日曆（月末最後一個交易日）；P1 前一完整報告日的 TXO 未平倉 P/C 比相對過去 252 個報告日的分位
+  execution: 訊號後第一個日盤 open 進場近月 R1；E1 持有到次月第 3 個交易日收盤，P1 持有 5 個交易日；380 點保護停損；距到期 <3 日不進場
+  holding: 多日，最多一口，含隔夜與夜盤時段的部位
+  exit: 固定視窗結束日盤收盤歸零、停損或到期安全
+  overnight: allowed
+  regime_gate: none
+maximum_ideas: 15
+ideas_considered: 10
+maximum_formal_candidates: 2
+formal_candidates_selected: 2
+selection_completed_before_new_backtests: true
+selection_rule: E1、P1 事前選定；TMF 轉移只對通過散戶門檻的 TX 方向執行
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates；交易 ≥12 過關、8–11 證據偏少、<8 線索；擋人關卡＝總損益>0、成本加倍>0、拿掉最大一筆>0；PF／MDD／bootstrap／OOS-IS Sharpe 只揭露）
+ideas:
+  - idea_id: E1
+    family_id: turn-of-month-long
+    frequency: multi_day_event
+    engine: tx-daily-event-multiday（新，family turn_of_month）
+    mechanism: 月末最後一個交易日日盤 open 做多近月 R1，次月第 3 個交易日日盤 close 歸零；380 點保護停損；只做多
+    prior_result: 未測
+    expectation_declared_before_result: 中低；TX 2017-01～2024-12 共 96 個事件
+    formal: true
+  - idea_id: P1
+    family_id: put-call-oi-ratio-extreme-multiday
+    frequency: daily_signal_multi_day_hold
+    engine: tx-daily-event-multiday（新，family put_call_oi_ratio_extreme）
+    mechanism: TXO 未平倉 P/C 比在過去 252 個報告日分位 ≥0.90 做多、≤0.10 做空；次一日盤 open 進場，持有 5 個交易日；380 點保護停損；距到期 <3 日不進場
+    prior_result: research-20260813-market-wide-options-sentiment 次日日盤版本否定；多日持有未測
+    expectation_declared_before_result: 低
+    data_note: TXO-PUT-CALL 官方檔無公布時間，qualification_eligible=false，結果永不作准入證據
+    formal: true
+  - idea_id: I3
+    family_id: night-session-volume-burst-short
+    status: idea_only_not_run
+    reason: 缺夜盤分鐘棒；資料串正在問 Owner 是否建置 --session night
+  - idea_id: I4
+    family_id: large-trader-cot-normalised
+    status: covered_by_prior_cycle
+    reason: research-20260813-large-trader-open-interest 的 252 日分位 level／change 六個假說零合格；COT 52 週正規化是同一分位機制
+  - idea_id: I5
+    family_id: unconditional-dual-moving-average-two-sided
+    status: covered_by_prior_cycle
+    reason: research-20260815-slow-trend-regime-specialist baseline（20／120 兩方向）獲利全來自做多、做空虧損而否定
+  - idea_id: I6
+    family_id: quarter-end-msci-rebalance
+    status: idea_only_not_run
+    reason: 事件數太少（季末 32）
+  - idea_id: I7
+    family_id: pre-long-holiday
+    status: idea_only_not_run
+    reason: 事件數太少（約 8）
+  - idea_id: I8
+    family_id: day-of-week-unconditional
+    status: idea_only_not_run
+    reason: 弱先驗；0825 Bear 週五版本 coverage_insufficient；不佔正式名額
+  - idea_id: I9
+    family_id: dealer-trading-volume-concentration
+    status: idea_only_not_run
+    reason: TX-TXO-DEALER-VOLUME 新資料需先讀欄位再定義機制；批次 5
+  - idea_id: I10
+    family_id: us-close-to-tx-multiday
+    status: covered_by_prior_cycle
+    reason: 0812 global-risk-night、0813 nasdaq-leadership、0829 linkage-drift 皆否定或無結論
+formal_selection: [E1, P1]
+data_reuse:
+  prior_tx_results_seen: true（TX 日線 2017～2024 在多個週期看過；P/C 在 0813 看過次日日盤版本）
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+baseline_stop_rule: 散戶門檻任一擋人關卡失敗即停止該方向；不降低門檻、不跑鄰近分位、持有天數、視窗或停損
+configs: {}
+paper_effect: none
+live_effect: none
+outputs:
+  backtest_runs: {}
+  conclusion: {}
+status: proposed

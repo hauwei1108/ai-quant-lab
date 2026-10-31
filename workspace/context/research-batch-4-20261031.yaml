@@ -1,0 +1,21 @@
+task_id: research-batch-4-20261031
+mode: research
+status: active
+decision: workspace/decisions/2026-10-30-research-host.md
+plan: workspace/plans/2026-10-31-research-batch-4.md
+purpose: research batch 4 - cross-frequency inventory plus two frozen multi-day daily
+  hypotheses without any Regime gate (E1 turn-of-month long, P1 put-call open-interest
+  ratio extreme multi-day contrarian); exploration only, no admission
+cycle_id: research-20261031-batch-4
+product: TMF
+signal_product: TX
+session: day
+maximum_ideas: 15
+maximum_formal_candidates: 2
+evaluation_use: exploratory_only
+evaluation_end_date: 2026-10-28
+execution_host: research-host i-00a653885562dc4aa (exploratory evidence only)
+paper: false
+risk: false
+broker: false
+live_effect: none
