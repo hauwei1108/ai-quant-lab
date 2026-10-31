@@ -349,7 +349,7 @@ FinMind 逐筆衍生的日盤分鐘資料保存於：
 完整夜盤恰好 840 根 15:01–05:00，否則整夜排除（`incomplete_session`）；沒有任何逐筆記為 `no_session`。
 每個完整夜盤的近月開高低收必須等於 FinMind `TaiwanFuturesDaily` 同契約的 `after_market` 列（日期為開盤日或
 下一交易日），否則整夜排除（`daily_mismatch`）；日線列還沒有時記為 `validation_unavailable`。量的對應寫在
-`contract_dates.<date>.validation`，回傳 `volume_mismatch_dates`。其餘規則與日盤相同，同樣只是探索證據。
+`contract_dates.<date>.validation`，回傳 `volume_mismatch_dates`。夜盤每批最多 92 個日曆日：逐個請求日期串流處理，只保留還沒建完的夜盤逐筆。其餘規則與日盤相同，同樣只是探索證據。
 
 官方美國日收盤資料保存於：
 
