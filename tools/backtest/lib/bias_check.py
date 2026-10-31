@@ -27,6 +27,12 @@ DECISION_FIELDS = (
     "contract",
     "candidate_position_before_regime",
 )
+# An engine may flag a row whose decision cannot exist without the next
+# trading date (for example "is today the month's last trading day").  Only
+# the probe's own data-end row may be excluded on that flag; see
+# ``undecidable_cut_dates``.
+UNDECIDABLE_FIELD = "undecidable_at_data_end"
+UNDECIDABLE_KEY = "_undecidable_at_data_end"
 MISMATCH_SAMPLE_LIMIT = 20
 
 
@@ -57,7 +63,18 @@ def decision_view(rows: list[dict[str, Any]], key: str) -> dict[str, dict[str, A
         if "position" not in row:
             raise BiasCheckError("decision_position_missing", "period_log row lacks position")
         view[day] = {field: row[field] for field in DECISION_FIELDS if field in row}
+        if row.get(UNDECIDABLE_FIELD) is True:
+            view[day][UNDECIDABLE_KEY] = True
     return view
+
+
+def undecidable_cut_dates(probe: dict[str, dict[str, Any]], cut: str) -> list[str]:
+    """The cut date itself when the probe flags it undecidable at its data end.
+
+    Any other flagged date stays in the comparison: an engine cannot dodge the
+    check by flagging rows that had data after them.
+    """
+    return [cut] if probe.get(cut, {}).get(UNDECIDABLE_KEY) is True else []
 
 
 def compare_decisions(
@@ -75,7 +92,7 @@ def compare_decisions(
         if actual is None:
             mismatches.append({"date": day, "field": "row", "reference": "present", "probe": "missing"})
             continue
-        for field in sorted(set(expected) | set(actual)):
+        for field in sorted((set(expected) | set(actual)) - {UNDECIDABLE_KEY}):
             if expected.get(field, "absent") != actual.get(field, "absent"):
                 mismatches.append(
                     {

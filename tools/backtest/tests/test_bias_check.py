@@ -66,11 +66,24 @@ def fake_run(engine, fingerprint, failing_ends=()):
     return command_run
 
 
+def calendar_engine(index, first, last):
+    # Month-end entry needs the next trading date, which is calendar knowledge,
+    # not price data; at the data end it declares the row undecidable.
+    if index == last:
+        return 0, True
+    return (1 if DAYS[index + 1].month != DAYS[index].month else 0), False
+
+
 def period_log(engine, first, last, evaluation):
-    return [
-        {"execution_date": DAYS[index].isoformat(), "position": engine(index, first, last), "net_pnl_points": 1.0}
-        for index in range(evaluation, last + 1)
-    ]
+    rows = []
+    for index in range(evaluation, last + 1):
+        decided = engine(index, first, last)
+        position, undecidable = decided if isinstance(decided, tuple) else (decided, False)
+        row = {"execution_date": DAYS[index].isoformat(), "position": position, "net_pnl_points": 1.0}
+        if undecidable:
+            row["undecidable_at_data_end"] = True
+        rows.append(row)
+    return rows
 
 
 class BiasCheckCommandTests(unittest.TestCase):
@@ -135,6 +148,14 @@ class BiasCheckCommandTests(unittest.TestCase):
         self.assertEqual(len(artifact["lookahead"]), 6)
         self.assertTrue(all(item["status"] == "matched" for item in artifact["lookahead"]))
         self.assertEqual([item["status"] for item in artifact["recursive"]], ["matched", "matched"])
+
+    def test_calendar_engine_flagging_its_data_end_row_passes(self):
+        artifact = self.check(calendar_engine)
+
+        self.assertEqual(artifact["decision"], "passed")
+        excluded = [probe["undecidable_at_data_end_excluded"] for probe in artifact["lookahead"]]
+        self.assertTrue(all(item == [probe["cut_date"]] for item, probe in zip(excluded, artifact["lookahead"])))
+        self.assertEqual(artifact["settings"]["undecidable_field"], "undecidable_at_data_end")
 
     def test_engine_reading_tomorrow_fails_lookahead(self):
         artifact = self.check(lookahead_engine)
@@ -292,6 +313,20 @@ class BiasCheckLibraryTests(unittest.TestCase):
         )
 
         self.assertEqual(mismatches[0]["field"], "held_contract")
+
+    def test_only_the_cut_date_may_be_excluded_as_undecidable(self):
+        view = bias_check.decision_view(
+            [
+                {"date": "2026-01-29", "position": 0, "undecidable_at_data_end": True},
+                {"date": "2026-01-30", "position": 0, "undecidable_at_data_end": True},
+            ],
+            "date",
+        )
+
+        self.assertEqual(bias_check.undecidable_cut_dates(view, "2026-01-30"), ["2026-01-30"])
+        self.assertEqual(bias_check.undecidable_cut_dates(view, "2026-01-28"), [])
+        mismatches = bias_check.compare_decisions({"2026-01-29": {"position": 1}}, view, ["2026-01-29"])
+        self.assertEqual([item["field"] for item in mismatches], ["position"])
 
     def test_period_log_without_unique_dates_is_rejected(self):
         with self.assertRaises(bias_check.BiasCheckError) as raised:

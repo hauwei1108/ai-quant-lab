@@ -15,12 +15,14 @@ import math
 from typing import Any
 
 ENGINE_ID = "tx-daily-event-multiday"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 TURN_OF_MONTH = "turn_of_month"
 PUT_CALL_EXTREME = "put_call_oi_ratio_extreme"
 FAMILIES = {TURN_OF_MONTH, PUT_CALL_EXTREME}
 EXIT_FIXED = "fixed_window_close"
 EXIT_STOP = "stop_loss"
+EXIT_TRUNCATED = "evaluation_window_truncated"
+UNDECIDABLE_FLAG = "undecidable_at_data_end"
 COMMON_KEYS = {"event_family", "protective_stop_points", "minimum_trading_days_to_expiry"}
 FAMILY_KEYS = {
     TURN_OF_MONTH: {"direction", "entry_day", "exit_trading_day_of_next_month"},
@@ -151,8 +153,9 @@ def _percentile_rank(prior: list[float], current: float) -> float:
     return sum(value < current for value in prior) / len(prior)
 
 
-def _window_eligibility(rows, entry_index, exit_index, minimum_expiry) -> str | None:
-    if exit_index >= len(rows):
+def _window_eligibility(rows, entry_index, exit_index, minimum_expiry, planned_sessions=None) -> str | None:
+    """Roll is checked over the sessions available; expiry over the planned window."""
+    if exit_index >= len(rows) or exit_index < entry_index:
         return "window_beyond_data"
     contract = rows[entry_index]["contract"]
     if any(rows[k]["contract"] != contract for k in range(entry_index, exit_index + 1)):
@@ -160,12 +163,20 @@ def _window_eligibility(rows, entry_index, exit_index, minimum_expiry) -> str | 
     expiry = rows[entry_index]["trading_days_to_last_trading_day"]
     if expiry is None:
         return "expiry_unverified"
-    if expiry - (exit_index - entry_index) < minimum_expiry:
+    sessions = (exit_index - entry_index) if planned_sessions is None else planned_sessions
+    if expiry - sessions < minimum_expiry:
         return "expiry_too_close"
     return None
 
 
-def _fill_trade(rows, entry_index, exit_index, direction, stop_points, cost, point_value, extra) -> dict[str, Any]:
+def _fill_trade(rows, entry_index, exit_index, direction, stop_points, cost, point_value, extra, truncated=False) -> tuple[dict[str, Any], int]:
+    """Fill one trip; ``exit_index`` is the last session available inside the window.
+
+    A truncated trip is one whose planned exit lies beyond the evaluation
+    window: it is marked, closed at the last available session, and never
+    counted in metrics, so the entry decision stays visible in ``period_log``
+    without a partial P&L leaking into the scored sample.
+    """
     sign = 1 if direction == "long" else -1
     entry_price = rows[entry_index]["open"]
     stop_price = entry_price - sign * stop_points
@@ -183,6 +194,8 @@ def _fill_trade(rows, entry_index, exit_index, direction, stop_points, cost, poi
             break
     if exit_price is None:
         exit_price = rows[exit_index]["close"]
+        if truncated:
+            exit_reason = EXIT_TRUNCATED
     gross = sign * (exit_price - entry_price)
     cost_points = 2.0 * cost
     net = gross - cost_points
@@ -196,7 +209,8 @@ def _fill_trade(rows, entry_index, exit_index, direction, stop_points, cost, poi
         "stop_price": stop_price,
         "held_contract": rows[entry_index]["contract"],
         "holding_sessions": exit_at - entry_index + 1,
-        "planned_exit_date": rows[exit_index]["date"].isoformat(),
+        "planned_exit_date": None if truncated else rows[exit_index]["date"].isoformat(),
+        "truncated_at_evaluation_end": truncated,
         "gross_pnl_points": gross,
         "cost_points": cost_points,
         "net_pnl_points": net,
@@ -236,11 +250,15 @@ def evaluate(
     history_values = [item[1] for item in history]
 
     trades: list[dict[str, Any]] = []
+    truncated_trades: list[dict[str, Any]] = []
     periods: list[dict[str, Any]] = []
     skips: dict[str, int] = {}
     events_detected = 0
     in_position_until = -1
+    held_direction = None
     last_index = len(rows) - 1
+    evaluation_indices = [index for index, row in enumerate(rows) if evaluation_start <= row["date"] <= evaluation_end]
+    evaluation_last_index = evaluation_indices[-1] if evaluation_indices else -1
 
     def skip(reason: str) -> None:
         skips[reason] = skips.get(reason, 0) + 1
@@ -250,7 +268,7 @@ def evaluate(
         if not evaluation_start <= current <= evaluation_end:
             continue
         if index <= in_position_until:
-            periods.append({"date": current.isoformat(), "position": trades[-1]["direction"], "reason": "holding"})
+            periods.append({"date": current.isoformat(), "position": held_direction, "reason": "holding"})
             continue
         direction = None
         extra: dict[str, Any] = {}
@@ -298,24 +316,33 @@ def evaluate(
                         if direction is not None:
                             events_detected += 1
                             exit_index = index + int(parameters["holding_trading_days"]) - 1
+        truncated = False
         if direction is not None:
-            if exit_index > last_index or rows[min(exit_index, last_index)]["date"] > evaluation_end:
-                reason = "window_beyond_evaluation_end"
+            # The entry decision never depends on the window being complete:
+            # a planned exit beyond the evaluation end is held to the last
+            # session inside the window and excluded from metrics.
+            truncated = exit_index > evaluation_last_index
+            available_exit = min(exit_index, evaluation_last_index)
+            ineligible = _window_eligibility(rows, index, available_exit, minimum_expiry, planned_sessions=exit_index - index)
+            if ineligible is not None:
+                reason = ineligible
                 direction = None
-            else:
-                ineligible = _window_eligibility(rows, index, exit_index, minimum_expiry)
-                if ineligible is not None:
-                    reason = ineligible
-                    direction = None
         if direction is None:
             if reason not in {"no_event", "ratio_not_extreme", "calendar_end_unknown"}:
                 skip(reason)
-            periods.append({"date": current.isoformat(), "position": "cash", "reason": reason, **({k: v for k, v in extra.items() if k != "event"})})
+            period = {"date": current.isoformat(), "position": "cash", "reason": reason, **({k: v for k, v in extra.items() if k != "event"})}
+            if reason == "calendar_end_unknown":
+                period[UNDECIDABLE_FLAG] = True
+            periods.append(period)
             continue
-        trade, exit_at = _fill_trade(rows, index, exit_index, direction, stop_points, cost, point_value, extra)
-        trades.append(trade)
+        trade, exit_at = _fill_trade(rows, index, available_exit, direction, stop_points, cost, point_value, extra, truncated=truncated)
+        (truncated_trades if truncated else trades).append(trade)
         in_position_until = exit_at
-        periods.append({"date": current.isoformat(), "position": direction, "reason": "entry", **extra})
+        held_direction = direction
+        entry = {"date": current.isoformat(), "position": direction, "reason": "entry", **extra}
+        if truncated:
+            entry["truncated_at_evaluation_end"] = True
+        periods.append(entry)
 
     nets = [trade["net_pnl_points"] for trade in trades]
     total = sum(nets)
@@ -341,12 +368,14 @@ def evaluate(
         "events_skipped": skips,
         "cash_observations": sum(period["position"] == "cash" for period in periods),
         "holding_observations": sum(period["position"] != "cash" for period in periods),
+        "truncated_round_trips": len(truncated_trades),
         "end_of_window_open_positions": 0,
     }
     return {
         "metrics": metrics,
         "parameters": {**parameters, "cost_points_per_side": cost, "point_value_twd": point_value},
         "round_trip_log": trades,
+        "truncated_round_trip_log": truncated_trades,
         "period_log": periods,
         "sample": {
             "start": evaluation_start.isoformat(),
@@ -366,6 +395,8 @@ def evaluate(
             "same_day_stop_and_fixed_exit_resolution": "stop_first",
             "overnight_exposure": True,
             "position_after_window": 0,
+            "evaluation_end_truncation": "planned_exit_beyond_window_held_in_period_log_excluded_from_metrics",
+            "undecidable_rows_flagged": UNDECIDABLE_FLAG,
         },
         "warnings": [
             "Research-only engine; it is unavailable to Agent Signal and Go Runtime trading paths",

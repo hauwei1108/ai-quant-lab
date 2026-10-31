@@ -28396,6 +28396,7 @@ def command_bias_check(args: argparse.Namespace):
         "start_shift_calendar_days": bias_check_parse_shifts(args.start_shift_days),
         "tail_observations": args.tail_observations,
         "decision_fields": list(bias_check.DECISION_FIELDS),
+        "undecidable_field": bias_check.UNDECIDABLE_FIELD,
     }
     if args.max_cuts < 1 or args.tail_observations < 1:
         raise CliError(2, "bias_check_settings_invalid", "--max-cuts 與 --tail-observations 必須是正整數")
@@ -28439,13 +28440,15 @@ def command_bias_check(args: argparse.Namespace):
             if view is None:
                 lookahead.append({"cut_date": cut, "status": "probe_failed", "error_code": error})
                 continue
-            compared = [day for day in sorted(reference) if day <= cut]
+            undecidable = bias_check.undecidable_cut_dates(view, cut)
+            compared = [day for day in sorted(reference) if day <= cut and day not in undecidable]
             mismatches = bias_check.compare_decisions(reference, view, compared)
             lookahead.append(
                 {
                     "cut_date": cut,
                     "status": "mismatch" if mismatches else "matched",
                     "compared_observations": len(compared),
+                    "undecidable_at_data_end_excluded": undecidable,
                     "mismatches": bias_check.summarize_mismatches(mismatches),
                 }
             )

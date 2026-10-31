@@ -142,13 +142,38 @@ class TurnOfMonthTests(unittest.TestCase):
         result = engine.evaluate(day_series=rolled, config=config(), hypothesis=hypothesis(turn_of_month_parameters()))
         self.assertEqual(result["metrics"]["events_skipped"], {"contract_roll_inside_window": 1})
 
-    def test_evaluation_window_limits_events_and_never_leaves_an_open_position(self):
+    def test_window_beyond_evaluation_end_is_entered_held_and_excluded_from_metrics(self):
         days = weekdays(date(2026, 1, 19), 30)
         series = flat_series(days)
+        last_jan = max(day for day in days if day.month == 1)
         result = engine.evaluate(day_series=series, config=config(end="2026-02-02"), hypothesis=hypothesis(turn_of_month_parameters()))
         self.assertEqual(result["metrics"]["round_trips"], 0)
-        self.assertEqual(result["metrics"]["events_skipped"], {"window_beyond_evaluation_end": 1})
+        self.assertEqual(result["metrics"]["truncated_round_trips"], 1)
+        self.assertEqual(result["metrics"]["events_skipped"], {})
         self.assertEqual(result["metrics"]["end_of_window_open_positions"], 0)
+        truncated = result["truncated_round_trip_log"][0]
+        self.assertEqual(truncated["exit_reason"], "evaluation_window_truncated")
+        self.assertEqual(truncated["exit_date"], "2026-02-02")
+        self.assertIsNone(truncated["planned_exit_date"])
+        self.assertTrue(truncated["truncated_at_evaluation_end"])
+        positions = {period["date"]: period for period in result["period_log"]}
+        self.assertEqual(positions[last_jan.isoformat()]["position"], "long")
+        self.assertTrue(positions[last_jan.isoformat()]["truncated_at_evaluation_end"])
+        self.assertEqual(positions["2026-02-02"]["position"], "long")
+        self.assertEqual(result["round_trip_log"], [])
+
+    def test_truncation_keeps_the_full_window_metrics_unchanged(self):
+        days = weekdays(date(2026, 1, 19), 30)
+        series = flat_series(days)
+        full = engine.evaluate(day_series=series, config=config(), hypothesis=hypothesis(turn_of_month_parameters()))
+        cut = engine.evaluate(day_series=series[: days.index(max(day for day in days if day.month == 1)) + 1], config=config(), hypothesis=hypothesis(turn_of_month_parameters()))
+        self.assertEqual(full["metrics"]["round_trips"], 1)
+        self.assertEqual(full["metrics"]["truncated_round_trips"], 0)
+        last_row = cut["period_log"][-1]
+        self.assertEqual(last_row["reason"], "calendar_end_unknown")
+        self.assertTrue(last_row["undecidable_at_data_end"])
+        self.assertNotIn("undecidable_at_data_end", full["period_log"][0])
+        self.assertEqual(cut["metrics"]["round_trips"], 0)
 
 
 class PutCallExtremeTests(unittest.TestCase):
