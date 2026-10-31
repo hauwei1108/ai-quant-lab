@@ -2872,6 +2872,7 @@ FINMIND_TICK_DERIVATION = {
 
 
 NIGHT_SESSION_BAR_COUNT = 840
+NIGHT_MAX_FILLED_MINUTES = 10  # Owner 2026-10-31: quiet night minutes without trades are filled, larger gaps still exclude the night
 FINMIND_TICK_NIGHT_MAX_CALENDAR_DAYS = 91  # nights stream one request date at a time, so a quarter fits the run-tool limits
 FINMIND_TICK_NIGHT_DERIVATION = {
     **{key: value for key, value in FINMIND_TICK_DERIVATION.items() if key not in {"expiry_day_rule", "session", "closing_match_rule", "contract_rule"}},
@@ -2881,6 +2882,7 @@ FINMIND_TICK_NIGHT_DERIVATION = {
     "date_kind": "session_open_calendar_date",
     "closing_match_rule": "ticks_timestamped_05:00:00_join_the_05:00_bar",
     "validation": "near_month_ohlc_must_equal_finmind_taiwan_futures_daily_after_market_row_dated_the_open_date_or_the_next_trading_date",
+    "missing_minutes": "up_to_10_minutes_per_night_without_trades_are_filled_with_the_previous_close_volume_0_and_marked_filled_a_missing_15:01_bar_or_more_gaps_exclude_the_night",
 }
 
 
@@ -3109,10 +3111,22 @@ def aggregate_tick_night_session_bars(raw_rows: list[dict[str, Any]], *, futures
     buckets = bucket_tick_minute_bars(raw_rows, futures_id=futures_id, session_open=session_open, closing_match=closing_match)
     live = [contract for contract in sorted(buckets) if 1 <= int(contract[4:]) <= 12 and third_wednesday(int(contract[:4]), int(contract[4:])) > session_date] + [None, None]
     near, following = live[0], live[1]
-    near_bars = [buckets[near][label] for label in sorted(buckets[near])] if near else []
     next_bars = [buckets[following][label] for label in sorted(buckets[following])] if following else []
     expected_times = [session_open + timedelta(minutes=index + 1) for index in range(NIGHT_SESSION_BAR_COUNT)]
-    complete = near is not None and [datetime.fromisoformat(bar["timestamp"]) for bar in near_bars] == expected_times
+    observed = buckets[near] if near else {}
+    missing = [label for label in expected_times if label not in observed]
+    complete = near is not None and expected_times[0] in observed and len(missing) <= NIGHT_MAX_FILLED_MINUTES
+    near_bars: list[dict[str, Any]] = []
+    if complete:
+        # A minute without trades keeps the previous close; the first bar has none to carry, so it is never filled.
+        for label in expected_times:
+            bar = observed.get(label)
+            if bar is None:
+                close = near_bars[-1]["close"]
+                bar = {"timestamp": label.isoformat(), "open": close, "high": close, "low": close, "close": close, "volume": 0, "amount": 0.0, "tick_count": 0, "contract_date": near, "timestamp_normalization": "finmind_tick_minute_end_label", "filled_from_previous_close": True}
+            near_bars.append(bar)
+    elif near:
+        near_bars = [observed[label] for label in sorted(observed)]
     return {
         "session_date": session_date.isoformat(),
         "near_contract": near,
@@ -3121,6 +3135,7 @@ def aggregate_tick_night_session_bars(raw_rows: list[dict[str, Any]], *, futures
         "next_bars": next_bars,
         "near_tick_count": sum(bar["tick_count"] for bar in near_bars),
         "next_tick_count": sum(bar["tick_count"] for bar in next_bars),
+        "filled_minutes": [label.strftime("%H:%M") for label in missing] if complete else [],
         "complete": complete,
         "exclusion_reason": None if complete else ("no_outright_ticks" if near is None else "incomplete_session"),
     }
@@ -3253,19 +3268,21 @@ def sync_finmind_tick_night_minute_bars(args: argparse.Namespace, evidence: list
             night_ticks = merge_night_tick_sources({day: by_request[day] for day in sources}, session_date=session)
             aggregate = aggregate_tick_night_session_bars(night_ticks, futures_id=product, session_date=session)
             if not aggregate["complete"]:
-                excluded_signal_dates[session_text] = {"reason": aggregate["exclusion_reason"], "contract": aggregate["near_contract"], "observed_bar_count": len(aggregate["near_bars"]), "expected_bar_count": NIGHT_SESSION_BAR_COUNT, "tick_request_dates": [day.isoformat() for day in sources]}
+                excluded_signal_dates[session_text] = {"reason": aggregate["exclusion_reason"], "contract": aggregate["near_contract"], "observed_bar_count": len(aggregate["near_bars"]), "expected_bar_count": NIGHT_SESSION_BAR_COUNT, "max_filled_minutes": NIGHT_MAX_FILLED_MINUTES, "tick_request_dates": [day.isoformat() for day in sources]}
                 continue
             candidates = [session_text] + ([next_trading[session].isoformat()] if next_trading[session] else [])
             validation = validate_night_bars_against_daily(aggregate["near_bars"], contract=aggregate["near_contract"], candidate_dates=candidates, daily_rows=daily_rows)
             if validation["status"] != "matched":
                 excluded_signal_dates[session_text] = {"reason": validation["status"], "contract": aggregate["near_contract"], "tick_request_dates": [day.isoformat() for day in sources], **{key: value for key, value in validation.items() if key != "status"}}
                 continue
-            contract_dates[session_text] = {"near": aggregate["near_contract"], "next": aggregate["next_contract"], "tick_request_dates": [day.isoformat() for day in sources], "validation": validation}
+            contract_dates[session_text] = {"near": aggregate["near_contract"], "next": aggregate["next_contract"], "tick_request_dates": [day.isoformat() for day in sources], "filled_minutes": aggregate["filled_minutes"], "validation": validation}
             for contract_code, bars, tick_count, role in ((signal_contract, aggregate["near_bars"], aggregate["near_tick_count"], "signal_source"), (roll_contract, aggregate["next_bars"], aggregate["next_tick_count"], "roll_observation_only")):
                 if contract_code == roll_contract and not bars:
                     coverage_dates[roll_contract][session_text] = {"status": "no_trades", "expected_bar_count": NIGHT_SESSION_BAR_COUNT, "observed_bar_count": 0, "missing_bar_count": NIGHT_SESSION_BAR_COUNT, "contract_date": aggregate["next_contract"], "tick_count": 0}
                     continue
                 coverage_dates[contract_code][session_text] = {"status": "complete" if len(bars) == NIGHT_SESSION_BAR_COUNT else "partial", "expected_bar_count": NIGHT_SESSION_BAR_COUNT, "observed_bar_count": len(bars), "missing_bar_count": NIGHT_SESSION_BAR_COUNT - len(bars), "contract_date": bars[0]["contract_date"], "tick_count": tick_count}
+                if role == "signal_source":
+                    coverage_dates[contract_code][session_text]["filled_bar_count"] = len(aggregate["filled_minutes"])
                 rows.extend({"source": "finmind", "dataset": FINMIND_TICK_KBARS_DATASET, "product": product, "contract": contract_code, "continuous_contract": True, "research_role": role, "signal_eligible": contract_code == signal_contract, "trading_date": session_text, "session": "night", **bar} for bar in bars)
     trading_dates = sorted(contract_dates)
     if not rows:
@@ -3276,7 +3293,7 @@ def sync_finmind_tick_night_minute_bars(args: argparse.Namespace, evidence: list
     }
     written = write_minute_kbars_snapshot(target_root=target_root, snapshot_name=snapshot_name, run_id=run_id, source="finmind", dataset=FINMIND_TICK_KBARS_DATASET, product=product, session="night", start_date=start_date, end_date=end_date, trading_dates=trading_dates, rows=rows, contract_codes=[signal_contract, roll_contract], contract_coverage=contract_coverage, excluded_signal_dates=excluded_signal_dates, existing_snapshots=existing_snapshots, manifest_extra={"provider_dataset": "TaiwanFuturesTick", "derivation": FINMIND_TICK_NIGHT_DERIVATION, "contract_dates": contract_dates, "request_dates": [day.isoformat() for day in request_dates], "research_only": True, "qualification_eligible": False}, evidence=evidence)
     volume_mismatches = sorted(day for day, item in contract_dates.items() if not item["validation"]["volume_match"])
-    return make_envelope("data sync", run_id=run_id, data={"source": "finmind", "dataset": FINMIND_TICK_KBARS_DATASET, "provider_dataset": "TaiwanFuturesTick", "product": product, "session": "night", "record_count": len(rows), "data_start": trading_dates[0], "data_end": trading_dates[-1], "trading_date_count": len(trading_dates), "requested_session_dates": [day.isoformat() for day in session_dates], "request_dates": [day.isoformat() for day in request_dates], "tick_request_dates": {day: item["tick_request_dates"] for day, item in contract_dates.items()}, "daily_dates": {day: item["validation"]["daily_date"] for day, item in contract_dates.items()}, "volume_mismatch_dates": volume_mismatches, "volume_checks": {day: {"daily_volume": item["validation"]["daily_volume"], "bars_volume": item["validation"]["bars_volume"]} for day, item in contract_dates.items()}, "sessions": ["night"], "contracts": [signal_contract, roll_contract], "excluded_signal_dates": excluded_signal_dates, "derivation": FINMIND_TICK_NIGHT_DERIVATION, "artifact": str(written["data_path"]), "manifest": str(written["manifest_path"]), "manifest_sha256": written["manifest_sha256"], "snapshot_index": str(written["index_path"]), "snapshot_index_sha256": written["index_sha256"], "immutable_snapshot": True, "sha256": written["sha256"], "research_only": True, "qualification_eligible": False, **MINUTE_SNAPSHOT_SAFETY_FIELDS}, evidence=evidence), 0
+    return make_envelope("data sync", run_id=run_id, data={"source": "finmind", "dataset": FINMIND_TICK_KBARS_DATASET, "provider_dataset": "TaiwanFuturesTick", "product": product, "session": "night", "record_count": len(rows), "data_start": trading_dates[0], "data_end": trading_dates[-1], "trading_date_count": len(trading_dates), "requested_session_dates": [day.isoformat() for day in session_dates], "request_dates": [day.isoformat() for day in request_dates], "tick_request_dates": {day: item["tick_request_dates"] for day, item in contract_dates.items()}, "daily_dates": {day: item["validation"]["daily_date"] for day, item in contract_dates.items()}, "volume_mismatch_dates": volume_mismatches, "volume_checks": {day: {"daily_volume": item["validation"]["daily_volume"], "bars_volume": item["validation"]["bars_volume"]} for day, item in contract_dates.items()}, "filled_minutes": {day: item["filled_minutes"] for day, item in contract_dates.items() if item["filled_minutes"]}, "sessions": ["night"], "contracts": [signal_contract, roll_contract], "excluded_signal_dates": excluded_signal_dates, "derivation": FINMIND_TICK_NIGHT_DERIVATION, "artifact": str(written["data_path"]), "manifest": str(written["manifest_path"]), "manifest_sha256": written["manifest_sha256"], "snapshot_index": str(written["index_path"]), "snapshot_index_sha256": written["index_sha256"], "immutable_snapshot": True, "sha256": written["sha256"], "research_only": True, "qualification_eligible": False, **MINUTE_SNAPSHOT_SAFETY_FIELDS}, evidence=evidence), 0
 
 
 def request_finmind_futures_tick_with_backoff(token: str, futures_id: str, trading_date: date) -> list[dict[str, Any]]:

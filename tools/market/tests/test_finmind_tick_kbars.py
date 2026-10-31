@@ -281,11 +281,28 @@ class NightAggregationTest(unittest.TestCase):
         aggregate = market_cli.aggregate_tick_night_session_bars(complete_night_ticks(eve, "202601") + complete_night_ticks(eve, "202602"), futures_id="TX", session_date=eve)
         self.assertEqual(aggregate["near_contract"], "202601")
 
-    def test_missing_minute_marks_night_incomplete(self) -> None:
+    def test_quiet_minutes_up_to_the_limit_are_filled_with_the_previous_close(self) -> None:
         night = date(2026, 1, 5)
-        aggregate = market_cli.aggregate_tick_night_session_bars(complete_night_ticks(night, "202601", skip_minutes={700}), futures_id="TX", session_date=night)
-        self.assertFalse(aggregate["complete"])
-        self.assertEqual((aggregate["exclusion_reason"], len(aggregate["near_bars"])), ("incomplete_session", 839))
+        skipped = set(range(700, 700 + market_cli.NIGHT_MAX_FILLED_MINUTES - 1)) | {839}
+        aggregate = market_cli.aggregate_tick_night_session_bars(complete_night_ticks(night, "202601", skip_minutes=skipped), futures_id="TX", session_date=night)
+        self.assertTrue(aggregate["complete"])
+        bars = aggregate["near_bars"]
+        self.assertEqual(len(bars), 840)
+        self.assertEqual(aggregate["filled_minutes"][0], "02:41")
+        self.assertEqual(aggregate["filled_minutes"][-1], "05:00")
+        self.assertEqual(len(aggregate["filled_minutes"]), market_cli.NIGHT_MAX_FILLED_MINUTES)
+        previous_close = bars[699]["close"]
+        self.assertEqual((bars[700]["open"], bars[700]["high"], bars[700]["low"], bars[700]["close"], bars[700]["volume"], bars[700]["tick_count"]), (previous_close,) * 4 + (0, 0))
+        self.assertTrue(bars[700]["filled_from_previous_close"])
+        self.assertNotIn("filled_from_previous_close", bars[699])
+        self.assertEqual(bars[-1]["close"], bars[-2]["close"])
+
+    def test_more_missing_minutes_or_a_missing_first_bar_exclude_the_night(self) -> None:
+        night = date(2026, 1, 5)
+        for skipped, observed in ((set(range(100, 100 + market_cli.NIGHT_MAX_FILLED_MINUTES + 1)), 840 - market_cli.NIGHT_MAX_FILLED_MINUTES - 1), ({0}, 839)):
+            aggregate = market_cli.aggregate_tick_night_session_bars(complete_night_ticks(night, "202601", skip_minutes=skipped), futures_id="TX", session_date=night)
+            self.assertFalse(aggregate["complete"])
+            self.assertEqual((aggregate["exclusion_reason"], len(aggregate["near_bars"]), aggregate["filled_minutes"]), ("incomplete_session", observed, []))
 
 
 class NightSyncTest(unittest.TestCase):
@@ -352,6 +369,25 @@ class NightSyncTest(unittest.TestCase):
         self.assertEqual((status["data"]["sessions"], status["data"]["complete_day_count"]), (["night"], 1))
         # The day-session dataset is untouched.
         self.assertFalse((Path(self.temp.name) / "finmind" / "FuturesKbars1mFromTick" / "TMF").exists())
+
+    def test_filled_night_is_written_and_disclosed(self) -> None:
+        night = date(2026, 1, 5)
+        ticks = complete_night_ticks(night, "202601", skip_minutes={300, 301}, futures_id="TMF")
+
+        def fake_request(token, futures_id, day):
+            if day != date(2026, 1, 6):
+                raise market_cli.CliError(4, "empty_dataset", "none")
+            return ticks
+
+        with patch.dict(os.environ, {"FINMIND_TOKEN": "t"}), patch.object(market_cli, "request_finmind_futures_tick", side_effect=fake_request):
+            envelope, _ = market_cli.command_data_sync(self.args(end="2026-01-05"))
+        data = envelope["data"]
+        self.assertEqual(data["filled_minutes"], {"2026-01-05": ["20:01", "20:02"]})
+        self.assertEqual(data["volume_checks"]["2026-01-05"], {"daily_volume": 1680.0, "bars_volume": 1676})
+        coverage = json.loads(Path(data["manifest"]).read_text(encoding="utf-8"))["contract_coverage"]["TMFR1"]["dates"]["2026-01-05"]
+        self.assertEqual((coverage["status"], coverage["observed_bar_count"], coverage["missing_bar_count"], coverage["filled_bar_count"]), ("complete", 840, 0, 2))
+        rows = [json.loads(line) for line in Path(data["artifact"]).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(sum(1 for row in rows if row.get("filled_from_previous_close")), 2)
 
     def test_night_split_or_repeated_across_requests_is_merged_once(self) -> None:
         night = date(2026, 1, 5)
