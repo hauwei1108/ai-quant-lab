@@ -1,0 +1,62 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-put-call-oi-ratio-extreme-multiday
+version: 0.1.0
+status: frozen
+mode: research
+created_at: '2026-10-31T10:20:00+08:00'
+owner: Research Agent
+cycle_id: research-20261031-batch-4
+idea_id: P1
+plan: workspace/plans/2026-10-31-research-batch-4.md
+family_id: put-call-oi-ratio-extreme-multiday
+strategy_role: unconditional_multi_day
+engine_id: tx-daily-event-multiday
+minimum_engine_version: 1.0.0
+hypothesis: When the TAIFEX TXO open-interest put/call ratio reported on the prior trading day sits in the top decile of its prior 252 reports, TX rises over the next five day sessions (crowded puts unwind);
+  in the bottom decile it falls. Contrarian, multi-day, no Regime gate.
+market:
+  product: TX
+  contract: TXFR1
+  session: day
+  frequency: daily_signal_multi_day_hold
+product_spec:
+  id: taifex-tx-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tx-1.0.0.json
+regime_gate: none
+parameters:
+  event_family: put_call_oi_ratio_extreme
+  direction: contrarian
+  ratio_field: put_call_open_interest_ratio
+  lookback_observations: 252
+  upper_percentile: 0.9
+  lower_percentile: 0.1
+  holding_trading_days: 5
+  protective_stop_points: 380
+  minimum_trading_days_to_expiry: 3
+execution:
+  entry: day_session_open_of_the_trading_day_after_the_report_date
+  exit: day_session_close_of_the_fifth_held_session
+  stop: protective_points_on_daily_extremes_gap_fills_at_open
+  contract: front_month_R1_same_contract_through_window
+  maximum_contracts: 1
+  re_entry_while_holding: forbidden
+data_note: TXO-PUT-CALL official files carry no publication time (qualification_eligible=false); evidence ceiling exploratory_only
+survival_gate_declared_before_result:
+  standard: owner_evaluation_standard_20261030（backtest retail-gates）
+  round_trips: '>= 12 pass; 8-11 證據偏少; < 8 線索'
+  net_pnl_points_after_cost: '> 0'
+  net_pnl_points_with_cost_doubled: '> 0'
+  net_pnl_points_without_largest_winner: '> 0'
+  directions_judged_separately: true
+expectation_declared_before_result: 低。research-20260813-market-wide-options-sentiment 的次日日盤版本否定；多日持有是不同曝險
+data_reuse_disclosure: TX 日線與 TXO-PUT-CALL 已在 0813 看過次日日盤版本；官方檔無公布時間；evaluation_use 固定 exploratory_only
+parameter_search: forbidden
+evaluation_use: exploratory_only
+prospective_evidence_required: true
+transfer: TMF version runs only for a TX direction that passes every retail blocking gate
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

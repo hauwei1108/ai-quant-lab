@@ -3,7 +3,8 @@ cycle_id: research-20261031-batch-4
 created_at: 2026-10-31T10:10:00+08:00
 owner: Research Agent
 plan: workspace/plans/2026-10-31-research-batch-4.md
-plan_approval: pending（合併該 PR 即核准）
+plan_approval: PR #225 merged by Owner 2026-10-31 10:11 Taipei (main da1c8ef)
+engine_commit: main d19b01a（tx-daily-event-multiday 1.0.0）
 owner_direction: 2026-10-31 Owner「除了毫秒級的策略 其他各種頻率我都想做看看」；「不要依賴 bear regime」；不重新定義 Regime
 context:
   path: workspace/context/research-batch-4-20261031.yaml
@@ -30,7 +31,11 @@ ideas:
   - idea_id: E1
     family_id: turn-of-month-long
     frequency: multi_day_event
-    engine: tx-daily-event-multiday（新，family turn_of_month）
+    engine: tx-daily-event-multiday@1.0.0 family turn_of_month
+    hypothesis: workspace/research/cycles/research-20261031-batch-4/hypotheses/tx-turn-of-month-long-0.1.0.yaml
+    hypothesis_sha256: 6f52d62d33f0fb08abe6f215bd79fc2954c3bfcca901243da595783cebf19475
+    transfer_hypothesis: workspace/research/cycles/research-20261031-batch-4/hypotheses/tmf-turn-of-month-long-0.1.0.yaml
+    transfer_hypothesis_sha256: 2f379c6e4b314228f99f22de86aee1b30b44b4870171afb97ecdcbcf62820dc9
     mechanism: 月末最後一個交易日日盤 open 做多近月 R1，次月第 3 個交易日日盤 close 歸零；380 點保護停損；只做多
     prior_result: 未測
     expectation_declared_before_result: 中低；TX 2017-01～2024-12 共 96 個事件
@@ -38,7 +43,11 @@ ideas:
   - idea_id: P1
     family_id: put-call-oi-ratio-extreme-multiday
     frequency: daily_signal_multi_day_hold
-    engine: tx-daily-event-multiday（新，family put_call_oi_ratio_extreme）
+    engine: tx-daily-event-multiday@1.0.0 family put_call_oi_ratio_extreme
+    hypothesis: workspace/research/cycles/research-20261031-batch-4/hypotheses/tx-put-call-oi-ratio-extreme-multiday-0.1.0.yaml
+    hypothesis_sha256: bc488ce9c54e444ce769f948ef57157e9077cb7e21e9d390f87c7c40ccdb2e55
+    transfer_hypothesis: workspace/research/cycles/research-20261031-batch-4/hypotheses/tmf-put-call-oi-ratio-extreme-multiday-0.1.0.yaml
+    transfer_hypothesis_sha256: 9a3a0e4ff5f49fe0ba1350e775a4916fa0caa9b0882f8a251f278102279b1398
     mechanism: TXO 未平倉 P/C 比在過去 252 個報告日分位 ≥0.90 做多、≤0.10 做空；次一日盤 open 進場，持有 5 個交易日；380 點保護停損；距到期 <3 日不進場
     prior_result: research-20260813-market-wide-options-sentiment 次日日盤版本否定；多日持有未測
     expectation_declared_before_result: 低
@@ -82,10 +91,18 @@ data_reuse:
   evaluation_use: exploratory_only
   independent_oos_claim: forbidden
 baseline_stop_rule: 散戶門檻任一擋人關卡失敗即停止該方向；不降低門檻、不跑鄰近分位、持有天數、視窗或停損
-configs: {}
+configs:
+  E1_TMF_TRANSFER_BASELINE: workspace/research/cycles/research-20261031-batch-4/configs/e1-tmf-transfer-baseline.yaml
+  E1_TMF_TRANSFER_STRESS: workspace/research/cycles/research-20261031-batch-4/configs/e1-tmf-transfer-stress.yaml
+  E1_TX_DISCOVERY_BASELINE: workspace/research/cycles/research-20261031-batch-4/configs/e1-tx-discovery-baseline.yaml
+  E1_TX_DISCOVERY_STRESS: workspace/research/cycles/research-20261031-batch-4/configs/e1-tx-discovery-stress.yaml
+  P1_TMF_TRANSFER_BASELINE: workspace/research/cycles/research-20261031-batch-4/configs/p1-tmf-transfer-baseline.yaml
+  P1_TMF_TRANSFER_STRESS: workspace/research/cycles/research-20261031-batch-4/configs/p1-tmf-transfer-stress.yaml
+  P1_TX_DISCOVERY_BASELINE: workspace/research/cycles/research-20261031-batch-4/configs/p1-tx-discovery-baseline.yaml
+  P1_TX_DISCOVERY_STRESS: workspace/research/cycles/research-20261031-batch-4/configs/p1-tx-discovery-stress.yaml
 paper_effect: none
 live_effect: none
 outputs:
   backtest_runs: {}
   conclusion: {}
-status: proposed
+status: approved_running
