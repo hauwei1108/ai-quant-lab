@@ -78,10 +78,11 @@ proposed_first_live_constraints:
   maximum_planned_loss_twd: 4000
   live_capital_twd: 待人類批准
   rollback_conditions:
-    - Live累計淨虧損達TWD 8000
-    - 連續虧損4筆
-    - 任一錯單、重複送單、對帳不符或停損沒觸發
-    - 前5筆起實際平均滑價超過回測假設2倍
+    - 該策略Live累計淨虧損達TWD 8000
+    - 該策略連續虧損4筆
+    - 任一錯單、重複送單、對帳不符或停損沒觸發（全部Live策略退回）
+    - 該策略前5筆起實際平均滑價超過回測假設2倍
+    - 帳戶Live累計淨虧損達N×TWD 8000（全部Live策略退回）
 human_approval:
   required: true
   status: not_requested|pending|approved|rejected
