@@ -69,7 +69,7 @@ ops paper-daily-prepare --release-id <id> --image-digest <sha256:64hex image ID>
 ops provisional-paper assess --candidate <workspace/...yaml> --output <workspace/validation/provisional-paper/...json>
 ```
 
-`provisional-paper assess` 依 Experimental Paper 規則檢查凍結契約、Development 資料完整性及既有風險邊界；歷史交易筆數與報酬只作研究限制揭露，不要求八筆或正報酬。缺失或非有限的指標不得當成零，資料錯誤仍拒絕。准入結果不啟動交易，也不授予正式 Qualification 或 Live 資格。
+`provisional-paper assess` 依 `rules/provisional-paper-admission-1.1.0.yaml` 檢查凍結契約、Development 資料完整性及既有風險邊界；候選可宣告 `lane: day`（預設，收盤歸零）或 `lane: multi_day`（須宣告 `maximum_holding_trading_days` 1～20、`overnight_stress_twd`、`weekend_holding` 與週末壓力 ≥ 計畫虧損）；歷史交易筆數與報酬只作研究限制揭露，不要求八筆或正報酬。缺失或非有限的指標不得當成零，資料錯誤仍拒絕。准入結果不啟動交易，也不授予正式 Qualification 或 Live 資格。
 
 日常選擇使用 Paper 主機的 `aiql-agent-paper select-strategy <請求>`：selection_mode=manual 時提供策略 id、版本與 trial_date；selection_mode=ai 時指定日期即可，表示交回整份名單由 Runtime 判斷。它只追加當日選擇來源到 SQLite，不部署、不停 timer、不重建容器；08:15 後不可改變當日來源。兩種模式都輸出 DailyProposal，固定 Runtime 再以凍結配置計算 Signal。Root 的 accept-selection 寫入一次性的 canonical Decision/Input/Proposal；Session 在開 Broker 前核對同一份 accepted bytes。傳輸檔可從 SQLite 恢復，不是第二個決策來源。
 

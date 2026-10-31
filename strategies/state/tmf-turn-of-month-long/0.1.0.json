@@ -1,0 +1,29 @@
+{
+  "strategy_id": "tmf-turn-of-month-long",
+  "version": "0.1.0",
+  "stage": "provisional_paper",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-10-31T12:56:48.602093+08:00",
+      "evidence": "5db5a11f540e2d9d89ea214aab3719b7288743e4756f04bec4589cc1bc508bf4"
+    },
+    {
+      "from": "idea",
+      "to": "provisional_paper",
+      "at": "2026-10-31T12:56:58.510275+08:00",
+      "event": "provisional_paper_admitted",
+      "evidence": "8090a9e9e3f10cd465b9a546c2f76fb317fd9031539fb8bbb0321528ac779cdf"
+    }
+  ],
+  "portfolio_evaluation_eligible": true,
+  "portfolio_eligible": true,
+  "qualification_authority": false,
+  "provisional_paper_admission": {
+    "path": "workspace/validation/provisional-paper/tmf-turn-of-month-long-0.1.0.json",
+    "sha256": "8090a9e9e3f10cd465b9a546c2f76fb317fd9031539fb8bbb0321528ac779cdf"
+  },
+  "paper_activated": false,
+  "live_eligible": false
+}

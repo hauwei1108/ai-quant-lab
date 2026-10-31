@@ -71,6 +71,23 @@ SUPPORTED_ENGINE_IDS = {
     "tmf-twse-sector-relative-strength-sideway-reversal-intraday",
     "txo-oi-strike-magnet-sideway-reversion-intraday",
     "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
+    "tx-daily-event-multiday",
+}
+DAILY_EVENT_MULTIDAY_CONSTRAINTS = {
+    "protective_stop_points > 0",
+    "minimum_trading_days_to_expiry >= 1",
+    "maximum_contracts == 1",
+    "entry at the day-session open of the event day; exit at the day-session close of the last planned holding day or at the protective stop",
+    "contract roll inside the planned window or unverified expiry maps to cash",
+    "no add-on and no re-entry while a position is held",
+    "market regime is recorded only and never gates entry",
+}
+MULTI_DAY_REGIME_POLICIES = {"ignore_after_entry", "exit_outside_held_regimes"}
+MULTI_DAY_MAXIMUM_HOLDING_TRADING_DAYS = 20
+MULTI_DAY_EXIT_SCHEDULE = {
+    "holding_clock": "day_session_end_ages_clock",
+    "exit_at": "next_open_session_poll_after_clock_expiry",
+    "protective_stop_poll_seconds": 60,
 }
 TX_DIRECTIONAL_CARRY_CONSTRAINTS = {
     "lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile",
@@ -1292,9 +1309,46 @@ def validate(candidate: dict[str, Any]) -> tuple[str, str]:
                     "parameter_constraints_incomplete",
                     "Price-Shock Cross-Session Reversal Candidate 缺少引擎必要參數約束",
                 )
+        if engine_id == "tx-daily-event-multiday":
+            constraints = candidate.get("parameter_constraints")
+            if not isinstance(constraints, list) or not DAILY_EVENT_MULTIDAY_CONSTRAINTS.issubset(
+                {str(item) for item in constraints}
+            ):
+                raise CliError(
+                    2,
+                    "parameter_constraints_incomplete",
+                    "Daily-event multi-day Candidate is missing required engine constraints",
+                )
+            validate_multi_day_declaration(candidate)
         if schema_version == 5:
             verify_research_coverage(candidate)
     return strategy_id, version
+
+
+def validate_multi_day_declaration(candidate: dict[str, Any]) -> None:
+    """A multi-day lane Candidate predeclares its holding and exposure (Decision 2026-08-30 items 8-11)."""
+    market = candidate.get("market")
+    if not isinstance(market, dict) or market.get("lane") != "multi_day" or market.get("session") != "day":
+        raise CliError(2, "multi_day_lane_invalid", "Multi-day Candidate must enter in the day session on lane multi_day")
+    declaration = candidate.get("multi_day")
+    if not isinstance(declaration, dict):
+        raise CliError(2, "multi_day_declaration_incomplete", "Multi-day Candidate lacks its multi_day declaration")
+    holding = declaration.get("maximum_holding_trading_days")
+    if isinstance(holding, bool) or not isinstance(holding, int) or not 1 <= holding <= MULTI_DAY_MAXIMUM_HOLDING_TRADING_DAYS:
+        raise CliError(2, "multi_day_declaration_invalid", "maximum_holding_trading_days must be 1 to 20")
+    weekend = declaration.get("weekend_holding")
+    if not isinstance(weekend, bool):
+        raise CliError(2, "multi_day_declaration_invalid", "weekend_holding must be declared true or false")
+    for field in ("overnight_stress_twd", "weekend_stress_loss_twd"):
+        value = declaration.get(field)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise CliError(2, "multi_day_declaration_invalid", field + " must be a non-negative integer")
+    if not weekend and declaration.get("weekend_stress_loss_twd") != 0:
+        raise CliError(2, "multi_day_declaration_invalid", "weekend_stress_loss_twd must be 0 without weekend holding")
+    if declaration.get("regime_policy") not in MULTI_DAY_REGIME_POLICIES:
+        raise CliError(2, "multi_day_declaration_invalid", "regime_policy must be ignore_after_entry or exit_outside_held_regimes")
+    if declaration.get("roll_allowed") is not False:
+        raise CliError(2, "multi_day_declaration_invalid", "roll_allowed must be false; rolling needs its own frozen rule")
 
 
 def library_path(strategy_id: str, version: str) -> Path:
@@ -2089,7 +2143,8 @@ def command_admit_provisional(args: argparse.Namespace):
     artifact=json.loads(raw)
     probe={**state,"provisional_paper_admission":reference}
     validate_provisional_paper_state(probe,args.id,args.version)
-    if candidate.get("provisional_paper_admission")!=reference or candidate.get("market",{}).get("product")!="TMF" or candidate.get("market",{}).get("session")!="day":
+    lane=candidate.get("market",{}).get("lane","day")
+    if candidate.get("provisional_paper_admission")!=reference or candidate.get("market",{}).get("product")!="TMF" or candidate.get("market",{}).get("session")!="day" or lane not in {"day","multi_day"}:
         raise CliError(5,"provisional_candidate_mismatch","Library 與 admission 或日盤範圍不一致")
     def bound(value,label):
         if not isinstance(value,dict) or not str(value.get("path","")).startswith("workspace/") or not SHA256.fullmatch(str(value.get("sha256",""))) or any(part.startswith(".env") for part in Path(value["path"]).parts):
@@ -2105,7 +2160,7 @@ def command_admit_provisional(args: argparse.Namespace):
     try: expected=assess_provisional_admission(source)
     except ProvisionalPaperError as exc: raise CliError(5,"provisional_assessment_invalid",str(exc)) from exc
     assessment=artifact.get("assessment")
-    if expected!=assessment or expected.get("status")!="pending" or expected.get("strategy_id")!=args.id or expected.get("version")!=args.version or expected.get("frozen_contract_sha256")!=expected.get("data_contract_reference",{}).get("sha256"):
+    if expected!=assessment or expected.get("status")!="pending" or expected.get("strategy_id")!=args.id or expected.get("version")!=args.version or expected.get("frozen_contract_sha256")!=expected.get("data_contract_reference",{}).get("sha256") or expected.get("lane","day")!=lane:
         raise CliError(5,"provisional_assessment_mismatch","Admission 不符合來源的既有規則")
     # The frozen rerun's environment names its reference: development since
     # 2026-10-22, aws_development for the evidence recorded before.
@@ -2136,16 +2191,39 @@ def command_admit_provisional(args: argparse.Namespace):
             or hypothesis.get("parameters",{}).get("protective_stop_points")!=stop or signal.get("protective_stop_points")!=stop
             or hypothesis.get("parameters",{}).get("force_flat_at")!=parameters.get("force_flat_at") or parameters.get("force_flat_at")!="13:43" or signal.get("earlier_exit_at")!="13:43"):
             raise CliError(5,"provisional_signal_contract_mismatch","既有策略的開盤與退出規則不同")
+    elif schema==3:
+        # Multi-day lane: the frozen hypothesis `execution` block, the Candidate's
+        # multi_day declaration, the contract's holding block and the assessed
+        # candidate must all state the same holding, exposure and stop.
+        frozen=hypothesis.get("execution",{})
+        stop=hypothesis.get("parameters",{}).get("protective_stop_points")
+        declared=candidate.get("multi_day",{});holding=contract.get("holding",{})
+        if (lane!="multi_day" or contract.get("lane")!="multi_day"
+            or contract.get("execution_hypothesis_reference")!={"path":subject.get("hypothesis"),"sha256":subject.get("hypothesis_sha256")}
+            or frozen.get("maximum_contracts")!=1 or hypothesis.get("regime_gate")!="none"
+            or holding.get("maximum_trading_days")!=declared.get("maximum_holding_trading_days") or holding.get("maximum_trading_days")!=expected.get("maximum_holding_trading_days")
+            or holding.get("weekend_holding")!=declared.get("weekend_holding") or holding.get("weekend_holding")!=expected.get("weekend_holding")
+            or holding.get("weekend_stress_loss_twd")!=declared.get("weekend_stress_loss_twd") or holding.get("weekend_stress_loss_twd")!=expected.get("weekend_stress_loss_twd")
+            or holding.get("overnight_stress_twd")!=declared.get("overnight_stress_twd") or holding.get("overnight_stress_twd")!=expected.get("overnight_stress_twd")
+            or holding.get("regime_policy")!=declared.get("regime_policy") or holding.get("regime_policy") not in MULTI_DAY_REGIME_POLICIES
+            or holding.get("roll_allowed") is not False or declared.get("roll_allowed") is not False
+            or signal.get("protective_stop_points")!=stop
+            or any(signal.get(key)!=value for key,value in hypothesis.get("parameters",{}).items())
+            or contract.get("exit_schedule")!=MULTI_DAY_EXIT_SCHEDULE):
+            raise CliError(5,"provisional_signal_contract_mismatch","Multi-day Paper 執行規則未綁定凍結研究")
     else:
         raise CliError(5,"provisional_signal_contract_mismatch","未知的 Paper 執行契約")
+    threshold=contract.get("risk",{}).get("regime_confidence_threshold",0.7) if schema==3 else 0.7
+    if schema==3 and (not isinstance(threshold,(int,float)) or isinstance(threshold,bool) or not 0.6<=threshold<=0.85):
+        raise CliError(5,"provisional_signal_contract_mismatch","Multi-day Regime 信心門檻必須介於 0.60 與 0.85")
     if (not engine or hypothesis.get("engine_id")!=engine or signal.get("engine_id")!=engine
         or hypothesis.get("hypothesis_id")!=candidate.get("research_lineage",{}).get("hypothesis_id") or not hypothesis.get("hypothesis_id")
         or any(parameters.get(key)!=value for key,value in hypothesis.get("parameters",{}).items())
         or any(candidate.get("regime_eligibility",{}).get(key)!=value for key,value in hypothesis.get("regime_eligibility",{}).items())
-        or candidate.get("regime_eligibility",{}).get("minimum_live_market_agent_confidence")!=0.7
+        or candidate.get("regime_eligibility",{}).get("minimum_live_market_agent_confidence")!=threshold
         or hypothesis.get("version")!=args.version or hypothesis.get("status")!="frozen" or signal.get("status")!="frozen"
         or hypothesis.get("market",{}).get("product")!="TMF" or hypothesis.get("market",{}).get("session")!="day" or signal.get("product")!="TMF" or signal.get("session")!="day"
-        or contract.get("exit_schedule")!={"primary_flatten_at":"13:43","independent_safety_at":"13:44"}
+        or (schema!=3 and contract.get("exit_schedule")!={"primary_flatten_at":"13:43","independent_safety_at":"13:44"})
         or signal.get("cost_points_per_side")!=costs.get("points_per_side") or evidence.get("baseline",{}).get("cost_points_per_side")!=costs.get("points_per_side")
         or evidence.get("stress",{}).get("cost_points_per_side")!=costs.get("stress_points_per_side") or contract.get("risk",{}).get("stress_cost_buffer_twd")!=costs.get("stress_points_per_side",0)*20):
         raise CliError(5,"provisional_signal_contract_mismatch","實際 Hypothesis、Signal、成本或退出規則未綁定")

@@ -36,6 +36,14 @@ ALLOWED_EVIDENCE_GAPS = {
     "no_qualifying_historical_trades",
 }
 ELIGIBLE_DECISIONS = {"eligible_for_provisional_paper_observation"}
+# Portfolio lanes a provisional candidate may declare.  The day lane keeps the
+# original contract (one round trip, flat at 13:43).  The multi-day lane holds
+# one contract across sessions for a predeclared number of trading days with
+# a frozen stop; its weekend and overnight exposure must be declared up front
+# (workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md,
+# items 8-11, and rules/tmf-multi-day-paper-1.1.0.yaml `holding`).
+LANES = {"day", "multi_day"}
+MULTI_DAY_MAXIMUM_HOLDING_TRADING_DAYS = 20
 
 
 def _aware_time(value: Any, field: str) -> datetime:
@@ -101,13 +109,46 @@ def assess_provisional_admission(
     admitted_at = _aware_time(candidate.get("admitted_at"), "admitted_at")
     reasons: list[str] = []
 
+    lane = candidate.get("lane", "day")
     if (
         candidate.get("product") != "TMF"
         or candidate.get("session") != "day"
         or candidate.get("simulation") is not True
         or candidate.get("live_effect") != "none"
         or candidate.get("maximum_contracts") != 1
-        or candidate.get("end_of_day_flat_required") is not True
+        or lane not in LANES
+        or candidate.get("end_of_day_flat_required") is not (lane == "day")
+    ):
+        reasons.append("unsupported_exposure_scope")
+    if lane == "multi_day":
+        holding = candidate.get("maximum_holding_trading_days")
+        if (
+            not isinstance(holding, int)
+            or isinstance(holding, bool)
+            or not 1 <= holding <= MULTI_DAY_MAXIMUM_HOLDING_TRADING_DAYS
+        ):
+            reasons.append("multi_day_holding_invalid")
+        overnight = candidate.get("overnight_stress_twd")
+        weekend = candidate.get("weekend_holding")
+        weekend_stress = candidate.get("weekend_stress_loss_twd")
+        planned = candidate.get("frozen_planned_loss_twd")
+        if not isinstance(overnight, int) or isinstance(overnight, bool) or overnight < 0:
+            reasons.append("overnight_stress_undeclared")
+        if not isinstance(weekend, bool):
+            reasons.append("weekend_declaration_invalid")
+        elif weekend and (
+            not isinstance(weekend_stress, int)
+            or isinstance(weekend_stress, bool)
+            or not isinstance(planned, int)
+            or isinstance(planned, bool)
+            or weekend_stress < planned
+        ):
+            reasons.append("weekend_declaration_invalid")
+        elif not weekend and weekend_stress not in (None, 0):
+            reasons.append("weekend_declaration_invalid")
+    elif any(
+        field in candidate
+        for field in ("maximum_holding_trading_days", "weekend_holding", "weekend_stress_loss_twd", "overnight_stress_twd")
     ):
         reasons.append("unsupported_exposure_scope")
 

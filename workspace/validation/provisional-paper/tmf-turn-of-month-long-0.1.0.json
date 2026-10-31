@@ -1,0 +1,74 @@
+{
+  "provisional_paper_admission_schema_version": 1,
+  "policy": "rules/provisional-paper-admission-1.1.0.yaml",
+  "candidate_source": {
+    "path": "workspace/research/cycles/research-20261031-batch-4/e1-provisional-candidate-0.1.0.yaml",
+    "sha256": "1e2eaf847963563e64d47b0c81a690b1a2c19165697fc7d0bd95318af51d437b"
+  },
+  "assessment": {
+    "provisional_paper_candidate_schema_version": 1,
+    "strategy_id": "tmf-turn-of-month-long",
+    "version": "0.1.0",
+    "admitted_at": "2026-10-31T13:10:00+08:00",
+    "product": "TMF",
+    "session": "day",
+    "lane": "multi_day",
+    "simulation": true,
+    "live_effect": "none",
+    "maximum_contracts": 1,
+    "end_of_day_flat_required": false,
+    "maximum_holding_trading_days": 4,
+    "weekend_holding": true,
+    "weekend_stress_loss_twd": 17130,
+    "overnight_stress_twd": 17130,
+    "frozen_planned_loss_twd": 3960,
+    "complete_round_trips": 27,
+    "normal_cost_net_twd": 41310,
+    "stress_cost_net_twd": 40230,
+    "net_without_largest_winner_twd": 17740,
+    "data_integrity_passed": true,
+    "evidence_environment": "development",
+    "development_evidence_reference": {
+      "path": "workspace/research/cycles/research-20261031-batch-4/development-evidence-e1.yaml",
+      "sha256": "01522e5e53ec82f46d7e2082631d229e48c884455ce5d1338a96db24578c2384"
+    },
+    "data_contract_reference": {
+      "path": "workspace/research/cycles/research-20261031-batch-4/e1-paper-contract-0.1.0.yaml",
+      "sha256": "3847fc245197afe52ab1711c0215bb37f68cc6b05adc858799f5a8ee54a1aeea"
+    },
+    "paper_signal_config_reference": {
+      "path": "workspace/research/cycles/research-20261031-batch-4/e1-paper-signal-0.1.0.yaml",
+      "sha256": "011a02842b0258eba9242af22f96f979530138915ba8c51242801b5c84e4a4d8"
+    },
+    "evidence_gaps": [],
+    "failure_classes": [],
+    "frozen_contract": {
+      "hypothesis": "TMF rises from the day-session open of the last trading day of a calendar month into the first trading days of the next month (turn-of-month flows); the position holds overnight with a protective stop and no Regime gate.",
+      "direction": "Long only. One TMF contract.",
+      "regime": "No Regime gate. The Market Agent regime at entry is recorded with confidence at least 0.60 for the multi-day lane book and ignored after entry (regime_policy ignore_after_entry).",
+      "signal": "Calendar only: last trading day of the month from the official TAIFEX calendar; exit after the third trading day of the next month.",
+      "entry": "Day-session open (first open-session poll) of the last trading day of the calendar month; an unverified expiry, fewer than 3 trading days to expiry, a contract roll inside the planned window, a held position or missing evidence maps to cash.",
+      "exit": "Protective stop at 380 TMF points polled every 60 seconds in day and night sessions; otherwise the holding clock (4 trading days, aged at each day-session end) expires and the position closes at the next open-session poll, which is the night-session open of the third trading day of the next month. The backtest used the day-session close of that day as its proxy.",
+      "holding": "One contract for at most 4 trading days across day and night sessions, including weekends and the month boundary; no add-on, no re-entry, no roll.",
+      "cost": "Baseline 6 points per side and stress 8 points per side.",
+      "risk": "Maximum planned loss TWD 3,960 under stress cost (380 points x 10 + 160), absolute cap TWD 4,000, Simulation only. Declared overnight and weekend stress TWD 17,130 (largest historical gap loss, 2025-04-07)."
+    },
+    "frozen_contract_sha256": "3847fc245197afe52ab1711c0215bb37f68cc6b05adc858799f5a8ee54a1aeea",
+    "qualification_authority": false,
+    "paper_activated": false,
+    "risk_approved": false,
+    "broker_authorized": false,
+    "market_evidence_roots": [
+      "workspace/data/market/finmind/TaiwanFuturesDaily/TMF"
+    ],
+    "status": "pending",
+    "admission_class": "provisional",
+    "qualification_decision": "eligible_for_provisional_paper_observation",
+    "observation_attempts": 0,
+    "new_risk": false
+  },
+  "paper_activated": false,
+  "risk_approved": false,
+  "broker_authorized": false,
+  "live_effect": "none"
+}

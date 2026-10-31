@@ -1,8 +1,27 @@
 policy_id: provisional-paper-admission
-version: 1.0.0
+version: 1.1.0
 status: active_for_candidate_admission_runtime_release_pending
 decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
 scope: {product: TMF, simulation: true, live_effect: none}
+# Lanes a frozen candidate may declare (default day). The multi-day lane
+# follows workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
+# items 8-11 and rules/tmf-multi-day-paper-1.1.0.yaml `holding`.
+lanes:
+  day:
+    entry_session: day
+    end_of_day_flat_required: true
+    maximum_contracts: 1
+  multi_day:
+    entry_session: day
+    end_of_day_flat_required: false
+    maximum_contracts: 1
+    maximum_holding_trading_days: 20
+    overnight_stress_twd: declared_nonnegative_required
+    weekend_holding: predeclared_boolean_required
+    weekend_stress_loss_twd: at_least_frozen_planned_loss_when_weekend_holding
+    regime_confidence_threshold: strategy_specific_0.60_to_0.85
+    regime_policy: [ignore_after_entry, exit_outside_held_regimes]
+    multi_day_fields_on_day_lane_candidate: rejected
 absolute_maximum_planned_loss_twd: 4000
 historical_entry:
   complete_round_trips: nonnegative_observation_count_required

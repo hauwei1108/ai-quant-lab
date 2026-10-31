@@ -27,7 +27,7 @@ strategy record-validation --id <strategy_id> --version <version> --validation <
 
 `admit-provisional` 只將既有 `ops provisional-paper assess` 的 pending 准入登記到同版 Library／state；重算既有政策並核對候選、Development 結果摘要（`development` 或 2026-10-22 前的 `aws_development`）、Signal 與安全契約的 SHA、策略身分及一口／4,000 元上限。只能從未啟用的 idea／backtested 進入 provisional_paper，同一 admission 冪等，不改寫既有實驗／Live 策略。這不是正式 Qualification，也不啟用 Paper timers、Risk、Broker 或 Live。
 
-此入口目前支援已批准的 13:43 主退出、13:44 備援與 0.70 最低信心；完整 hypothesis 參數必須相符。既有 Validation 拒絕不得重入。所有 Strategy 狀態寫入共用同一策略的作業系統鎖；另有寫入時立即拒絕，程序結束自動釋放，不留下鎖檔。
+此入口支援兩種 lane：日盤 lane（契約 schema 1／2）用已批准的 13:43 主退出、13:44 備援與 0.70 最低信心；多日 lane（契約 schema 3，`market.lane: multi_day`）核對 Candidate 的 `multi_day` 宣告、契約 `holding`（最長持有 1～20 交易日、週末與跨夜壓力、`regime_policy`、`roll_allowed: false`）、`exit_schedule`（持有時鐘到期後下一次開盤輪詢出場）與契約內 0.60～0.85 的 Regime 信心門檻，三者和 assess 結果必須一致。完整 hypothesis 參數必須相符。既有 Validation 拒絕不得重入。所有 Strategy 狀態寫入共用同一策略的作業系統鎖；另有寫入時立即拒絕，程序結束自動釋放，不留下鎖檔。
 
 Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`backtested`或`validated_candidate`可由Validation Agent與Portfolio Agent引用完整Qualification，經`activate-experimental`進入`experimental_paper`；`rejected`或`needs_revision`不可進入。
 

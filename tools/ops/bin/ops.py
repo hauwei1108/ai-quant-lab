@@ -8527,7 +8527,7 @@ def command_provisional_paper_assess(args: argparse.Namespace) -> dict[str, Any]
         raise CliError(2, "provisional_output_invalid", "Provisional admission輸出必須位於Repository") from exc
     if tuple(relative.parts[:3]) != ("workspace", "validation", "provisional-paper"):
         raise CliError(2, "provisional_output_invalid", "Provisional admission輸出必須位於workspace/validation/provisional-paper")
-    payload = {"provisional_paper_admission_schema_version": 1, "policy": "rules/provisional-paper-admission-1.0.0.yaml", "candidate_source": {"path": relative_repo_path(source), "sha256": digest(source)}, "assessment": result, "paper_activated": False, "risk_approved": False, "broker_authorized": False, "live_effect": "none"}
+    payload = {"provisional_paper_admission_schema_version": 1, "policy": "rules/provisional-paper-admission-1.1.0.yaml", "candidate_source": {"path": relative_repo_path(source), "sha256": digest(source)}, "assessment": result, "paper_activated": False, "risk_approved": False, "broker_authorized": False, "live_effect": "none"}
     target, checksum, replayed = write_json_immutable(output, payload)
     return {"artifact": relative_repo_path(target), "sha256": checksum, "status": result["status"], "replayed": replayed, "paper_activated": False, "live_effect": "none"}
 
