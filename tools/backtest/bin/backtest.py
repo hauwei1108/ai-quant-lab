@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import bisect
 import argparse
 import ast
 import hashlib
@@ -26,7 +27,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "3.6.0"
+ENGINE_VERSION = "3.7.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-trend-following-full-session-fixed-stop",
     "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
@@ -17077,6 +17078,29 @@ def minute_bar_clock(bar: dict[str, Any]) -> str:
     return str(bar.get("timestamp", ""))[11:16]
 
 
+def monthly_settlement_days(trading_calendar: list[str]) -> set[str]:
+    """Return the verified trading day on or after each month's third Wednesday inside the calendar.
+
+    The TX/TMF monthly contract settles on the third Wednesday; when that day is a holiday the
+    exchange moves settlement to the next trading day, which is the first calendar entry at or
+    after the nominal date. Months whose nominal date falls outside the calendar are skipped.
+    """
+    if not trading_calendar:
+        return set()
+    ordered = sorted(trading_calendar)
+    settlement: set[str] = set()
+    first = parse_day(ordered[0], "trading calendar start")
+    last = parse_day(ordered[-1], "trading calendar end")
+    year, month = first.year, first.month
+    while (year, month) <= (last.year, last.month):
+        nominal = third_wednesday(year, month).isoformat()
+        index = bisect.bisect_left(ordered, nominal)
+        if index < len(ordered) and ordered[index][:7] == nominal[:7]:
+            settlement.add(ordered[index])
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return settlement
+
+
 def run_same_day_opening_intraday(
     minute_days: list[dict[str, Any]],
     trading_calendar: list[str],
@@ -17093,6 +17117,8 @@ def run_same_day_opening_intraday(
     signal_direction = str(frozen.get("signal_direction", ""))
     observation_minutes = int(frozen.get("observation_minutes", 0))
     breakout_family = signal_family == "opening_range_breakout"
+    settlement_family = signal_family == "settlement_day_closing_continuation"
+    threshold_free_family = breakout_family or settlement_family
     minimum_prior = int(frozen.get("minimum_prior_observations", 0))
     feature_percentile = float(frozen.get("feature_percentile", -1))
     exit_spec = frozen.get("exit")
@@ -17107,10 +17133,11 @@ def run_same_day_opening_intraday(
             "opening_volume_expansion",
             "failed_opening_drive",
             "opening_range_breakout",
+            "settlement_day_closing_continuation",
         }
         or signal_direction not in {"continuation", "reversal"}
         or not 5 <= observation_minutes < 300
-        or (not breakout_family and (minimum_prior < 2 or not 0 < feature_percentile < 1))
+        or (not threshold_free_family and (minimum_prior < 2 or not 0 < feature_percentile < 1))
         or not isinstance(exit_spec, dict)
         or cost < 0
         or annualization <= 0
@@ -17140,6 +17167,30 @@ def run_same_day_opening_intraday(
                 "Opening range breakout requires continuation, a latest trigger clock, positive protective stop points and no percentile threshold",
             )
         protective_stop_points = float(protective_stop_points)
+    trading_day_filter = frozen.get("trading_day_filter")
+    if settlement_family:
+        protective_stop_points = frozen.get("protective_stop_points")
+        if (
+            signal_direction != "continuation"
+            or "minimum_prior_observations" in frozen
+            or "feature_percentile" in frozen
+            or "stop_loss_opening_range_multiple" in frozen
+            or "take_profit_opening_range_multiple" in frozen
+            or "latest_trigger_time" in frozen
+            or frozen.get("stop_rule") != "protective_points"
+            or trading_day_filter != "monthly_settlement_day"
+            or not isinstance(protective_stop_points, (int, float))
+            or isinstance(protective_stop_points, bool)
+            or float(protective_stop_points) <= 0
+        ):
+            raise CliError(
+                2,
+                "opening_hypothesis_invalid",
+                "Settlement-day closing continuation requires continuation, trading_day_filter monthly_settlement_day, stop_rule protective_points, positive protective stop points and no percentile threshold",
+            )
+        protective_stop_points = float(protective_stop_points)
+    elif trading_day_filter is not None:
+        raise CliError(2, "opening_hypothesis_invalid", "trading_day_filter is only defined for settlement_day_closing_continuation")
     exit_type = str(exit_spec.get("type", ""))
     holding_minutes = int(exit_spec.get("holding_minutes", 0))
     fixed_exit_time = opening_session_clock(exit_spec.get("time")) if exit_type == "fixed_time_close" else None
@@ -17150,7 +17201,7 @@ def run_same_day_opening_intraday(
             and (holding_minutes <= 0 or observation_minutes + holding_minutes > 300)
         )
         or (exit_type == "fixed_time_close" and fixed_exit_time is None)
-        or (breakout_family != (exit_type == "fixed_time_close"))
+        or (threshold_free_family != (exit_type == "fixed_time_close"))
         or (
             breakout_family
             and latest_trigger_time is not None
@@ -17222,6 +17273,8 @@ def run_same_day_opening_intraday(
     for calendar_day in trading_calendar:
         prior_regime_date_by_execution[calendar_day] = prior_trading_day
         prior_trading_day = calendar_day
+    settlement_days = monthly_settlement_days(trading_calendar) if settlement_family else set()
+    trading_day_filter_cash_observations = 0
     prior_strengths: list[float] = []
     feature_log: list[dict[str, Any]] = []
     period_log: list[dict[str, Any]] = []
@@ -17254,7 +17307,15 @@ def run_same_day_opening_intraday(
         family_condition = True
         breakout_trigger_index: int | None = None
         breakout_trigger_clock: str | None = None
-        if breakout_family:
+        settlement_day: bool | None = None
+        if settlement_family:
+            settlement_day = day_text in settlement_days
+            signed_signal = observation_close - session_open
+            strength = abs(signed_signal)
+            family_condition = bool(settlement_day and observation_minutes + 1 < len(bars))
+            if not settlement_day:
+                trading_day_filter_cash_observations += 1
+        elif breakout_family:
             signed_signal = 0.0
             for bar_index in range(observation_minutes, len(bars)):
                 bar_clock = minute_bar_clock(bars[bar_index])
@@ -17296,13 +17357,13 @@ def run_same_day_opening_intraday(
             )
         boundary = (
             percentile(prior_strengths, feature_percentile)
-            if not breakout_family and len(prior_strengths) >= minimum_prior
+            if not threshold_free_family and len(prior_strengths) >= minimum_prior
             else None
         )
         triggered = bool(
-            (breakout_family or boundary is not None)
+            (threshold_free_family or boundary is not None)
             and family_condition
-            and (breakout_family or strength >= float(boundary))
+            and (threshold_free_family or strength >= float(boundary))
             and signed_signal != 0
         )
         information_cutoff = (
@@ -17345,6 +17406,7 @@ def run_same_day_opening_intraday(
                 bars[breakout_trigger_index]["timestamp"] if breakout_trigger_index is not None else None
             ),
             "breakout_trigger_clock": breakout_trigger_clock,
+            "settlement_day": settlement_day,
             "opening_return": opening_return,
             "opening_range": opening_range,
             "opening_close_location": close_location,
@@ -17401,6 +17463,8 @@ def run_same_day_opening_intraday(
                 range_stop = opening_low if position > 0 else opening_high
                 points_stop = float(entry_price) - position * protective_stop_points
                 stop_price = max(range_stop, points_stop) if position > 0 else min(range_stop, points_stop)
+            elif settlement_family and protective_stop_points is not None:
+                stop_price = float(entry_price) - position * protective_stop_points
             else:
                 stop_price = (
                     float(entry_price) - position * opening_range * float(stop_multiple)
@@ -17541,8 +17605,13 @@ def run_same_day_opening_intraday(
             "signal_information_cutoff": (
                 "same_day_first_completed_close_outside_frozen_opening_range_before_latest_trigger"
                 if breakout_family
+                else "monthly_settlement_day_completed_session_direction_at_frozen_observation_end"
+                if settlement_family
                 else "same_day_frozen_completed_opening_window"
             ),
+            "trading_day_filter": trading_day_filter,
+            "trading_day_filter_cash_observations": trading_day_filter_cash_observations,
+            "monthly_settlement_days_in_calendar": len(settlement_days) if settlement_family else None,
             "entry_uses_next_bar_open": True,
             "breakout_latest_trigger_time": latest_trigger_time,
             "breakout_protective_stop_points": protective_stop_points,

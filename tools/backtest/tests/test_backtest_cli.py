@@ -12719,6 +12719,198 @@ class MinuteStructureResearchCliTests(unittest.TestCase):
                 )
             self.assertEqual(raised.exception.error_code, "opening_hypothesis_invalid")
 
+    # --- settlement_day_closing_continuation family (Engine 3.7.0) --------------------------
+    @staticmethod
+    def _settlement_parameters(**overrides):
+        parameters = {
+            "signal_family": "settlement_day_closing_continuation",
+            "signal_direction": "continuation",
+            "observation_minutes": 255,
+            "trading_day_filter": "monthly_settlement_day",
+            "stop_rule": "protective_points",
+            "protective_stop_points": 5,
+            "exit": {"type": "fixed_time_close", "time": "13:30"},
+        }
+        parameters.update(overrides)
+        return parameters
+
+    @staticmethod
+    def _settlement_day(session_open=100.0, close_1300=110.0, entry_open=None, post_entry=None, exit_1330=120.0):
+        """Bar 0 opens at ``session_open``; bars 0..254 (08:46–13:00) close at ``close_1300``; bar 255 is 13:01."""
+        bars = []
+        for index in range(300):
+            if index == 0:
+                lo, hi = min(session_open, close_1300), max(session_open, close_1300)
+                bar = {"open": session_open, "high": hi, "low": lo, "close": close_1300, "volume": 1.0}
+            elif index < 255:
+                bar = {"open": close_1300, "high": close_1300, "low": close_1300, "close": close_1300, "volume": 1.0}
+            elif index == 255:
+                price = entry_open if entry_open is not None else close_1300
+                bar = {"open": price, "high": price, "low": price, "close": price, "volume": 1.0}
+            elif index == 256 and post_entry is not None:
+                bar = dict(post_entry)
+            elif index == 284:
+                bar = {"open": exit_1330, "high": exit_1330, "low": exit_1330, "close": exit_1330, "volume": 1.0}
+            elif index > 284:
+                bar = {"open": 999.0, "high": 999.0, "low": 999.0, "close": 999.0, "volume": 1.0}
+            else:
+                price = entry_open if entry_open is not None else close_1300
+                bar = {"open": price, "high": price, "low": price, "close": price, "volume": 1.0}
+            bars.append(bar)
+        return bars
+
+    def test_settlement_closing_continuation_trades_only_the_third_wednesday_from_1301_to_1330(self):
+        # August 2026: the third Wednesday is 2026-08-19.
+        trading_days = [date(2026, 8, 17), date(2026, 8, 18), date(2026, 8, 19), date(2026, 8, 20)]
+        day_prices = [(day, 100, 110, 110) for day in trading_days]
+        payload, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-settlement-closing-continuation-test",
+            self._settlement_parameters(),
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                day.isoformat(): self._settlement_day(entry_open=111.0) for day in trading_days
+            },
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["status"], "ok")
+        trades = artifact["result"]["round_trip_log"]
+        self.assertEqual([item["signal_date"] for item in trades], ["2026-08-19"])
+        trade = trades[0]
+        self.assertEqual(trade["direction"], "long")
+        self.assertEqual(trade["information_cutoff"], "2026-08-19T13:00:00+08:00")
+        self.assertEqual(trade["entry_timestamp"], "2026-08-19T13:01:00+08:00")
+        self.assertEqual(trade["entry_price"], 111.0)
+        self.assertEqual(trade["stop_price"], 106.0)
+        self.assertEqual(trade["exit_timestamp"], "2026-08-19T13:30:00+08:00")
+        self.assertEqual(trade["exit_price"], 120.0)
+        self.assertEqual(trade["exit_reason"], "fixed_time_close")
+        self.assertEqual(trade["net_pnl_points"], 9.0 - 12.0)
+        self.assertEqual(trade["end_of_day_position"], 0)
+        features = {item["date"]: item for item in artifact["result"]["feature_log"]}
+        for other in ("2026-08-17", "2026-08-18", "2026-08-20"):
+            self.assertFalse(features[other]["settlement_day"])
+            self.assertFalse(features[other]["triggered"])
+            self.assertEqual(features[other]["raw_position"], 0)
+        self.assertTrue(features["2026-08-19"]["settlement_day"])
+        self.assertIsNone(features["2026-08-19"]["feature_boundary"])
+        self.assertEqual(features["2026-08-19"]["feature_strength"], 10.0)
+        evidence = artifact["result"]["minute_integrity_evidence"]
+        self.assertEqual(evidence["trading_day_filter"], "monthly_settlement_day")
+        self.assertEqual(evidence["trading_day_filter_cash_observations"], 3)
+        self.assertEqual(evidence["monthly_settlement_days_in_calendar"], 1)
+        self.assertEqual(evidence["fixed_exit_time"], "13:30")
+        self.assertEqual(
+            evidence["signal_information_cutoff"],
+            "monthly_settlement_day_completed_session_direction_at_frozen_observation_end",
+        )
+        self.assertEqual(artifact["result"]["metrics"]["round_trips"], 1)
+        self.assertEqual(artifact["result"]["metrics"]["end_of_day_open_position_observations"], 0)
+        self.assertEqual(artifact["input_fingerprint"]["engine_version"], BACKTEST.ENGINE_VERSION)
+
+    def test_settlement_closing_continuation_shorts_a_down_session_and_stops_before_1330(self):
+        trading_days = [date(2026, 8, 18), date(2026, 8, 19)]
+        day_prices = [(day, 110, 100, 100) for day in trading_days]
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-settlement-closing-continuation-short",
+            self._settlement_parameters(),
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                "2026-08-18": self._settlement_day(session_open=110.0, close_1300=100.0),
+                "2026-08-19": self._settlement_day(
+                    session_open=110.0,
+                    close_1300=100.0,
+                    entry_open=99.0,
+                    post_entry={"open": 100.0, "high": 106.0, "low": 99.0, "close": 105.0, "volume": 1.0},
+                    exit_1330=80.0,
+                ),
+            },
+        )
+        self.assertEqual(exit_code, 0)
+        trades = artifact["result"]["round_trip_log"]
+        self.assertEqual(len(trades), 1)
+        trade = trades[0]
+        self.assertEqual(trade["direction"], "short")
+        self.assertEqual(trade["entry_price"], 99.0)
+        self.assertEqual(trade["stop_price"], 104.0)
+        self.assertEqual(trade["exit_timestamp"], "2026-08-19T13:02:00+08:00")
+        self.assertEqual(trade["exit_price"], 104.0)
+        self.assertEqual(trade["exit_reason"], "stop_loss")
+        self.assertEqual(trade["net_pnl_points"], -5.0 - 12.0)
+
+    def test_settlement_closing_continuation_stays_cash_when_1300_close_equals_the_open(self):
+        trading_days = [date(2026, 8, 18), date(2026, 8, 19)]
+        day_prices = [(day, 100, 100, 100) for day in trading_days]
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-settlement-closing-continuation-flat",
+            self._settlement_parameters(),
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                day.isoformat(): self._settlement_day(session_open=100.0, close_1300=100.0) for day in trading_days
+            },
+        )
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(artifact["result"]["round_trip_log"], [])
+        features = {item["date"]: item for item in artifact["result"]["feature_log"]}
+        self.assertTrue(features["2026-08-19"]["settlement_day"])
+        self.assertFalse(features["2026-08-19"]["triggered"])
+
+    def test_settlement_closing_continuation_moves_to_the_next_trading_day_when_the_third_wednesday_is_closed(self):
+        # 2026-08-19 is absent from the verified calendar, so settlement falls on 2026-08-20.
+        trading_days = [date(2026, 8, 17), date(2026, 8, 18), date(2026, 8, 20), date(2026, 8, 21)]
+        day_prices = [(day, 100, 110, 110) for day in trading_days]
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-settlement-closing-continuation-holiday",
+            self._settlement_parameters(),
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={day.isoformat(): self._settlement_day() for day in trading_days},
+        )
+        self.assertEqual(exit_code, 0)
+        trades = artifact["result"]["round_trip_log"]
+        self.assertEqual([item["signal_date"] for item in trades], ["2026-08-20"])
+        features = {item["date"]: item for item in artifact["result"]["feature_log"]}
+        self.assertFalse(features["2026-08-21"]["settlement_day"])
+        self.assertEqual(artifact["result"]["minute_integrity_evidence"]["monthly_settlement_days_in_calendar"], 1)
+
+    def test_settlement_closing_continuation_rejects_missing_filter_percentiles_and_breakout_fields(self):
+        day_prices = [(date(2026, 8, 18), 100, 110, 110), (date(2026, 8, 19), 100, 110, 110)]
+        for label, parameters in (
+            ("missing_filter", {k: v for k, v in self._settlement_parameters().items() if k != "trading_day_filter"}),
+            ("wrong_filter", self._settlement_parameters(trading_day_filter="every_day")),
+            ("percentile", self._settlement_parameters(feature_percentile=0.8, minimum_prior_observations=2)),
+            ("latest_trigger", self._settlement_parameters(latest_trigger_time="13:00")),
+            ("range_stop_rule", self._settlement_parameters(stop_rule="nearer_of_opening_range_opposite_side_and_protective_points")),
+            ("day_close_exit", self._settlement_parameters(exit={"type": "day_close"})),
+            ("reversal", self._settlement_parameters(signal_direction="reversal")),
+            ("filter_on_breakout", self._breakout_parameters(trading_day_filter="monthly_settlement_day")),
+        ):
+            with self.subTest(label), self.assertRaises(BACKTEST.CliError) as raised:
+                run_minute_research_cli_fixture(
+                    f"tx-settlement-closing-continuation-invalid-{label}",
+                    parameters,
+                    day_prices,
+                    use_hypothesis_file=True,
+                    engine_id="tx-same-day-opening-intraday",
+                    minute_bars_by_date={day.isoformat(): self._settlement_day() for day, *_ in day_prices},
+                )
+            self.assertEqual(raised.exception.error_code, "opening_hypothesis_invalid")
+
+    def test_monthly_settlement_days_helper_follows_the_third_wednesday_and_holiday_shift(self):
+        calendar = ["2026-07-15", "2026-07-16", "2026-08-18", "2026-08-20", "2026-09-16", "2026-10-21"]
+        self.assertEqual(
+            BACKTEST.monthly_settlement_days(calendar),
+            {"2026-07-15", "2026-08-20", "2026-09-16", "2026-10-21"},
+        )
+        self.assertEqual(BACKTEST.monthly_settlement_days([]), set())
+
     def test_run_parser_accepts_research_hypothesis_without_strategy_version(self):
         args = BACKTEST.build_parser().parse_args(
             [

@@ -3,7 +3,7 @@ cycle_id: research-20261031-batch-3
 created_at: 2026-10-31T08:30:00+08:00
 owner: Research Agent
 plan: workspace/plans/2026-10-31-research-batch-3.md
-plan_approval: pending（合併本 PR 即核准 N1、N2）
+plan_approval: PR #224 merged by Owner 2026-10-31 08:28 Taipei (main daece0a)
 owner_direction: 2026-10-31 Owner「好的不要依賴bear regime研究」；不重新定義 Regime
 context:
   path: workspace/context/research-batch-3-20261031.yaml
@@ -40,8 +40,11 @@ ideas:
     formal: true
   - idea_id: N2
     family_id: settlement-day-closing-continuation
-    hypothesis: to_be_frozen_after_engine_family_merged（workspace/research/cycles/research-20261031-batch-3/hypotheses/tx-settlement-day-closing-continuation-0.1.0.yaml）
-    engine: tx-same-day-opening-intraday@3.7.0 settlement_day_closing_continuation family + trading_day_filter monthly_settlement_day（待寫）
+    hypothesis: workspace/research/cycles/research-20261031-batch-3/hypotheses/tx-settlement-day-closing-continuation-0.1.0.yaml
+    hypothesis_sha256: 7040c4940837dc6447baee3a27626484ec7dbbfdd1b59ff153169a6e42b07e74
+    transfer_hypothesis: workspace/research/cycles/research-20261031-batch-3/hypotheses/tmf-settlement-day-closing-continuation-0.1.0.yaml
+    transfer_hypothesis_sha256: cd106e15e85a5a5ec38836ab541e72c33fac230b2b2b30a46b16249c27b53b5c
+    engine: tx-same-day-opening-intraday@3.7.0 settlement_day_closing_continuation family + trading_day_filter monthly_settlement_day
     mechanism: 月結算日 13:00 close 相對 08:46 open 的方向；13:01 open 進場到期月 R1；380 點保護停損；13:30 歸零
     prior_result: 未測（0813 post-expiry-reset 只看結算隔日）
     expectation_declared_before_result: 中低；TX 2021–2024 共 48 個結算日
@@ -73,9 +76,13 @@ configs:
   N1_tx_discovery_stress: workspace/research/cycles/research-20261031-batch-3/configs/n1-tx-discovery-stress.yaml
   N1_tmf_transfer_baseline: workspace/research/cycles/research-20261031-batch-3/configs/n1-tmf-transfer-baseline.yaml
   N1_tmf_transfer_stress: workspace/research/cycles/research-20261031-batch-3/configs/n1-tmf-transfer-stress.yaml
+  N2_tx_discovery_baseline: workspace/research/cycles/research-20261031-batch-3/configs/n2-tx-discovery-baseline.yaml
+  N2_tx_discovery_stress: workspace/research/cycles/research-20261031-batch-3/configs/n2-tx-discovery-stress.yaml
+  N2_tmf_transfer_baseline: workspace/research/cycles/research-20261031-batch-3/configs/n2-tmf-transfer-baseline.yaml
+  N2_tmf_transfer_stress: workspace/research/cycles/research-20261031-batch-3/configs/n2-tmf-transfer-stress.yaml
 paper_effect: none
 live_effect: none
 outputs:
   backtest_runs: {}
   conclusion: {}
-status: pending_owner_approval
+status: approved_running

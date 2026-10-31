@@ -1,0 +1,46 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-settlement-day-closing-continuation
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-10-31T09:20:00+08:00
+owner: Research Agent
+cycle_id: research-20261031-batch-3
+plan: workspace/plans/2026-10-31-research-batch-3.md
+family_id: settlement-day-closing-continuation
+strategy_role: event_driven_intraday
+engine_id: tx-same-day-opening-intraday
+minimum_engine_version: 3.7.0
+hypothesis: 月結算日（第三個星期三，休市順延）當天 08:46 開盤到 13:00 的方向，在 13:00–13:30 結算價計算窗內可能延續（民間「拉尾盤／殺尾盤」說法）；順向於 13:01 進場到期月近月，13:30 歸零。
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+minute_source: finmind-tick
+minute_market_evidence_ceiling: exploratory_only
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_gate: none
+parameters:
+  signal_family: settlement_day_closing_continuation
+  signal_direction: continuation
+  observation_minutes: 255
+  trading_day_filter: monthly_settlement_day
+  stop_rule: protective_points
+  protective_stop_points: 380
+  exit: {type: fixed_time_close, time: "13:30"}
+execution_notes:
+  - 到期月於結算日 13:30 停止交易；FinMind 衍生分鐘棒的 R1 在 13:31 起換成次月，本假說整筆（13:01～13:30）都在到期月成交
+  - 結算價是 13:00–13:30 現貨指數成交價算術平均，與期貨 13:30 那根 close 不同；以期貨 close 出場是保守近似
+survival_gate_declared_before_result:
+  standard: owner_evaluation_standard_20261030（backtest retail-gates）
+  round_trips: ">= 12 pass; 8-11 證據偏少; < 8 線索"
+  net_pnl_points_after_cost: "> 0"
+  net_pnl_points_with_cost_doubled: "> 0"
+  net_pnl_points_without_largest_winner: "> 0"
+  directions_judged_separately: true
+expectation_declared_before_result: 中低。民間說法常見但無公開回測；TX 2021-01-04～2024-12-31 共 48 個結算日，樣本剛過 12 筆門檻
+data_reuse_disclosure: TX 2021–2024 分鐘棒已被 C2／N1 用於開盤家族；結算日 13:00 後的段落未被任何假說看過。evaluation_use 固定 exploratory_only
+evaluation_use: exploratory_only
+prospective_evidence_required: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
