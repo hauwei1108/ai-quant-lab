@@ -344,7 +344,7 @@ FinMind 逐筆衍生的日盤分鐘資料保存於：
 `--session night`（方案 `workspace/plans/2026-10-31-finmind-tick-night-minute-bars.md`）建同一資料集的夜盤，保存於
 `workspace/data/market/finmind/FuturesKbars1mFromTick/night/<TX|TMF>/`，`date_kind=session_open_calendar_date`：
 夜盤日期是 15:00 開盤那天，涵蓋到隔日 05:00。逐筆依時間戳歸入夜盤，不依 FinMind 的請求日期；每個夜盤會請求
-開盤日、隔一個日曆日與下一交易日（批內共用、不重複請求），同一夜盤的逐筆出現在兩個請求日期就整批拒絕。
+開盤日、隔一個日曆日與下一交易日（批內共用、不重複請求）。同一夜盤分在兩個請求日期（例如午夜前後）時合併；兩個請求時間重疊的部分逐筆必須完全相同、只留一份，不同就整批拒絕（`night_tick_source_ambiguous`）。
 近月是第三個星期三晚於開盤日的最小月份（到期日當晚已是次月），沒有盤中換月；05:00:00 的撮合歸入 05:00 那根，
 完整夜盤恰好 840 根 15:01–05:00，否則整夜排除（`incomplete_session`）；沒有任何逐筆記為 `no_session`。
 每個完整夜盤的近月開高低收必須等於 FinMind `TaiwanFuturesDaily` 同契約的 `after_market` 列（日期為開盤日或

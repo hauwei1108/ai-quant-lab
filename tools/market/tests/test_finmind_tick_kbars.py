@@ -331,7 +331,7 @@ class NightSyncTest(unittest.TestCase):
         self.assertEqual(calls, [date(2026, 1, day) for day in (5, 6, 7, 8)])
         data = envelope["data"]
         self.assertEqual((data["session"], data["data_start"], data["data_end"], data["trading_date_count"]), ("night", "2026-01-05", "2026-01-05", 1))
-        self.assertEqual(data["tick_request_dates"], {"2026-01-05": "2026-01-06"})
+        self.assertEqual(data["tick_request_dates"], {"2026-01-05": ["2026-01-06"]})
         self.assertEqual(data["daily_dates"], {"2026-01-05": "2026-01-06"})
         self.assertEqual(data["volume_mismatch_dates"], [])
         self.assertEqual(data["excluded_signal_dates"]["2026-01-06"]["reason"], "no_session")
@@ -352,10 +352,36 @@ class NightSyncTest(unittest.TestCase):
         # The day-session dataset is untouched.
         self.assertFalse((Path(self.temp.name) / "finmind" / "FuturesKbars1mFromTick" / "TMF").exists())
 
-    def test_same_night_in_two_requests_is_rejected_without_writing(self) -> None:
-        _, fake_request = self.provider({date(2026, 1, 5): [date(2026, 1, 5), date(2026, 1, 6)]})
+    def test_night_split_or_repeated_across_requests_is_merged_once(self) -> None:
+        night = date(2026, 1, 5)
+        ticks = complete_night_ticks(night, "202601", futures_id="TMF")
+        before_midnight = [row for row in ticks if row["date"] < "2026-01-06"]
+        after_midnight = [row for row in ticks if row["date"] >= "2026-01-06"]
+        for responses in ({date(2026, 1, 5): before_midnight, date(2026, 1, 6): after_midnight}, {date(2026, 1, 5): ticks, date(2026, 1, 6): ticks}):
+            def fake_request(token, futures_id, day, responses=responses):
+                if not responses.get(day):
+                    raise market_cli.CliError(4, "empty_dataset", "none")
+                return responses[day]
+            with patch.dict(os.environ, {"FINMIND_TOKEN": "t"}), patch.object(market_cli, "request_finmind_futures_tick", side_effect=fake_request):
+                envelope, _ = market_cli.command_data_sync(self.args(end="2026-01-05"))
+            self.assertEqual(envelope["data"]["tick_request_dates"], {"2026-01-05": ["2026-01-05", "2026-01-06"]})
+            self.assertEqual(envelope["data"]["daily_dates"], {"2026-01-05": "2026-01-06"})
+            manifest = json.loads(Path(envelope["data"]["manifest"]).read_text(encoding="utf-8"))
+            self.assertEqual(manifest["contract_coverage"]["TMFR1"]["dates"]["2026-01-05"]["tick_count"], 2520)
+
+    def test_conflicting_overlap_between_requests_is_rejected_without_writing(self) -> None:
+        night = date(2026, 1, 5)
+        ticks = complete_night_ticks(night, "202601", futures_id="TMF")
+        altered = [dict(row, price=row["price"] + 1) if index == 100 else row for index, row in enumerate(ticks)]
+        responses = {date(2026, 1, 5): ticks, date(2026, 1, 6): altered}
+
+        def fake_request(token, futures_id, day):
+            if day not in responses:
+                raise market_cli.CliError(4, "empty_dataset", "none")
+            return responses[day]
+
         with patch.dict(os.environ, {"FINMIND_TOKEN": "t"}), patch.object(market_cli, "request_finmind_futures_tick", side_effect=fake_request), self.assertRaises(market_cli.CliError) as raised:
-            market_cli.command_data_sync(self.args())
+            market_cli.command_data_sync(self.args(end="2026-01-05"))
         self.assertEqual(raised.exception.error_code, "night_tick_source_ambiguous")
         self.assertEqual(list(Path(self.temp.name).rglob("*.jsonl")), [])
 

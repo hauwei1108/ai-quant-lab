@@ -17,7 +17,7 @@ import sys
 import time as time_module
 import uuid
 import zipfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta, timezone
@@ -3140,6 +3140,41 @@ def night_ticks_in_window(raw_rows: list[dict[str, Any]], session_date: date) ->
     return selected
 
 
+def merge_night_tick_sources(sources: dict[date, list[dict[str, Any]]], *, session_date: date) -> list[dict[str, Any]]:
+    """Combine one night's ticks returned under several request dates.
+
+    A provider may split a night across calendar-date requests (before and after midnight) or
+    repeat it. Ticks inside the time span covered by two requests must be identical there and are
+    kept once; anything else is rejected rather than guessed.
+    """
+    if len(sources) == 1:
+        return next(iter(sources.values()))
+    def identity(row: dict[str, Any]) -> tuple[str, str, str, str]:
+        return (str(row.get("date")), str(row.get("contract_date")), str(row.get("price")), str(row.get("volume")))
+    spans = {day: (min(str(row["date"]) for row in rows), max(str(row["date"]) for row in rows)) for day, rows in sources.items()}
+    ordered = sorted(sources)
+    for index, left in enumerate(ordered):
+        for right in ordered[index + 1:]:
+            low, high = max(spans[left][0], spans[right][0]), min(spans[left][1], spans[right][1])
+            if low > high:
+                continue
+            left_overlap = Counter(identity(row) for row in sources[left] if low <= str(row["date"]) <= high)
+            right_overlap = Counter(identity(row) for row in sources[right] if low <= str(row["date"]) <= high)
+            if left_overlap != right_overlap:
+                raise CliError(4, "night_tick_source_ambiguous", "同一夜盤在多個請求日期的重疊時段逐筆不一致", {"session_date": session_date.isoformat(), "request_dates": [left.isoformat(), right.isoformat()], "overlap_start": low, "overlap_end": high})
+    kept: Counter[tuple[str, str, str, str]] = Counter()
+    merged: list[dict[str, Any]] = []
+    for day in ordered:
+        seen: Counter[tuple[str, str, str, str]] = Counter()
+        for row in sources[day]:
+            key = identity(row)
+            seen[key] += 1
+            if seen[key] > kept[key]:
+                kept[key] = seen[key]
+                merged.append(row)
+    return sorted(merged, key=lambda row: str(row["date"]))
+
+
 def validate_night_bars_against_daily(near_bars: list[dict[str, Any]], *, contract: str, candidate_dates: list[str], daily_rows: dict[tuple[str, str], dict[str, Any]]) -> dict[str, Any]:
     """Compare a night's near-month OHLC with FinMind TaiwanFuturesDaily after_market rows."""
     bars_ohlc = (near_bars[0]["open"], max(bar["high"] for bar in near_bars), min(bar["low"] for bar in near_bars), near_bars[-1]["close"])
@@ -3204,18 +3239,17 @@ def sync_finmind_tick_night_minute_bars(args: argparse.Namespace, evidence: list
         if not sources:
             excluded_signal_dates[session_text] = {"reason": "no_session", "contract": None}
             continue
-        if len(sources) > 1:
-            raise CliError(4, "night_tick_source_ambiguous", "同一夜盤的逐筆出現在多個請求日期", {"session_date": session_text, "request_dates": [day.isoformat() for day in sources]})
-        aggregate = aggregate_tick_night_session_bars(by_request[sources[0]], futures_id=product, session_date=session)
+        night_ticks = merge_night_tick_sources({day: by_request[day] for day in sources}, session_date=session)
+        aggregate = aggregate_tick_night_session_bars(night_ticks, futures_id=product, session_date=session)
         if not aggregate["complete"]:
-            excluded_signal_dates[session_text] = {"reason": aggregate["exclusion_reason"], "contract": aggregate["near_contract"], "observed_bar_count": len(aggregate["near_bars"]), "expected_bar_count": NIGHT_SESSION_BAR_COUNT, "tick_request_date": sources[0].isoformat()}
+            excluded_signal_dates[session_text] = {"reason": aggregate["exclusion_reason"], "contract": aggregate["near_contract"], "observed_bar_count": len(aggregate["near_bars"]), "expected_bar_count": NIGHT_SESSION_BAR_COUNT, "tick_request_dates": [day.isoformat() for day in sources]}
             continue
         candidates = [session_text] + ([next_trading[session].isoformat()] if next_trading[session] else [])
         validation = validate_night_bars_against_daily(aggregate["near_bars"], contract=aggregate["near_contract"], candidate_dates=candidates, daily_rows=daily_rows)
         if validation["status"] != "matched":
-            excluded_signal_dates[session_text] = {"reason": validation["status"], "contract": aggregate["near_contract"], "tick_request_date": sources[0].isoformat(), **{key: value for key, value in validation.items() if key != "status"}}
+            excluded_signal_dates[session_text] = {"reason": validation["status"], "contract": aggregate["near_contract"], "tick_request_dates": [day.isoformat() for day in sources], **{key: value for key, value in validation.items() if key != "status"}}
             continue
-        contract_dates[session_text] = {"near": aggregate["near_contract"], "next": aggregate["next_contract"], "tick_request_date": sources[0].isoformat(), "validation": validation}
+        contract_dates[session_text] = {"near": aggregate["near_contract"], "next": aggregate["next_contract"], "tick_request_dates": [day.isoformat() for day in sources], "validation": validation}
         for contract_code, bars, tick_count, role in ((signal_contract, aggregate["near_bars"], aggregate["near_tick_count"], "signal_source"), (roll_contract, aggregate["next_bars"], aggregate["next_tick_count"], "roll_observation_only")):
             if contract_code == roll_contract and not bars:
                 coverage_dates[roll_contract][session_text] = {"status": "no_trades", "expected_bar_count": NIGHT_SESSION_BAR_COUNT, "observed_bar_count": 0, "missing_bar_count": NIGHT_SESSION_BAR_COUNT, "contract_date": aggregate["next_contract"], "tick_count": 0}
@@ -3231,7 +3265,7 @@ def sync_finmind_tick_night_minute_bars(args: argparse.Namespace, evidence: list
     }
     written = write_minute_kbars_snapshot(target_root=target_root, snapshot_name=snapshot_name, run_id=run_id, source="finmind", dataset=FINMIND_TICK_KBARS_DATASET, product=product, session="night", start_date=start_date, end_date=end_date, trading_dates=trading_dates, rows=rows, contract_codes=[signal_contract, roll_contract], contract_coverage=contract_coverage, excluded_signal_dates=excluded_signal_dates, existing_snapshots=existing_snapshots, manifest_extra={"provider_dataset": "TaiwanFuturesTick", "derivation": FINMIND_TICK_NIGHT_DERIVATION, "contract_dates": contract_dates, "request_dates": [day.isoformat() for day in request_dates], "research_only": True, "qualification_eligible": False}, evidence=evidence)
     volume_mismatches = sorted(day for day, item in contract_dates.items() if not item["validation"]["volume_match"])
-    return make_envelope("data sync", run_id=run_id, data={"source": "finmind", "dataset": FINMIND_TICK_KBARS_DATASET, "provider_dataset": "TaiwanFuturesTick", "product": product, "session": "night", "record_count": len(rows), "data_start": trading_dates[0], "data_end": trading_dates[-1], "trading_date_count": len(trading_dates), "requested_session_dates": [day.isoformat() for day in session_dates], "request_dates": [day.isoformat() for day in request_dates], "tick_request_dates": {day: item["tick_request_date"] for day, item in contract_dates.items()}, "daily_dates": {day: item["validation"]["daily_date"] for day, item in contract_dates.items()}, "volume_mismatch_dates": volume_mismatches, "sessions": ["night"], "contracts": [signal_contract, roll_contract], "excluded_signal_dates": excluded_signal_dates, "derivation": FINMIND_TICK_NIGHT_DERIVATION, "artifact": str(written["data_path"]), "manifest": str(written["manifest_path"]), "manifest_sha256": written["manifest_sha256"], "snapshot_index": str(written["index_path"]), "snapshot_index_sha256": written["index_sha256"], "immutable_snapshot": True, "sha256": written["sha256"], "research_only": True, "qualification_eligible": False, **MINUTE_SNAPSHOT_SAFETY_FIELDS}, evidence=evidence), 0
+    return make_envelope("data sync", run_id=run_id, data={"source": "finmind", "dataset": FINMIND_TICK_KBARS_DATASET, "provider_dataset": "TaiwanFuturesTick", "product": product, "session": "night", "record_count": len(rows), "data_start": trading_dates[0], "data_end": trading_dates[-1], "trading_date_count": len(trading_dates), "requested_session_dates": [day.isoformat() for day in session_dates], "request_dates": [day.isoformat() for day in request_dates], "tick_request_dates": {day: item["tick_request_dates"] for day, item in contract_dates.items()}, "daily_dates": {day: item["validation"]["daily_date"] for day, item in contract_dates.items()}, "volume_mismatch_dates": volume_mismatches, "sessions": ["night"], "contracts": [signal_contract, roll_contract], "excluded_signal_dates": excluded_signal_dates, "derivation": FINMIND_TICK_NIGHT_DERIVATION, "artifact": str(written["data_path"]), "manifest": str(written["manifest_path"]), "manifest_sha256": written["manifest_sha256"], "snapshot_index": str(written["index_path"]), "snapshot_index_sha256": written["index_sha256"], "immutable_snapshot": True, "sha256": written["sha256"], "research_only": True, "qualification_eligible": False, **MINUTE_SNAPSHOT_SAFETY_FIELDS}, evidence=evidence), 0
 
 
 def request_finmind_futures_tick_with_backoff(token: str, futures_id: str, trading_date: date) -> list[dict[str, Any]]:
