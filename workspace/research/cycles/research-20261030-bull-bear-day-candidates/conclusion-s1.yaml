@@ -99,3 +99,13 @@ owner_evaluation_standard_20261030:
     bootstrap_total_net_lower_bound_points: {method: 5000 次逐筆重抽、5% 分位, baseline: -445, stress: -457}
     oos_is_sharpe_ratio: not_observed（本假說無獨立樣本外切分；評估窗全段只看一次）
   note: 門檻全過但樣本 18 筆、bootstrap 5% 下限為負，且分鐘棒證據上限 exploratory_only；分級維持 promising_unqualified
+owner_decision_20261031:
+  decision: admitted_to_provisional_paper_shortlist
+  source: Owner 2026-10-31 08:00 Taipei 在「研究可用策略」串回覆「可以納入備選」
+  meaning: S1（tmf-bear-opening-vwap-acceptance-short 系列，本結論凍結假說）列入暫定 Paper 准入的備選名單；這不是准入、不是 Paper 權限，也不改 paper_effect
+  grants: none（Paper 權限只來自版本化的 Decision、Context 與 Release）
+  prerequisites_before_admission:
+    - 在 Paper 主機 Development 用 Shioaji FuturesKbars1m 對同一凍結假說重跑一次（見 next_step_if_pursued）
+    - "ops provisional-paper assess → strategy admit-provisional 流程；bias-check 關卡依 issue #145 決定"
+    - 新 Paper Release 與 Context 走 PR，由 Owner 核准
+  known_limitation: 2025-05-29 後 TX 日線無 Bear regime，進 Paper 後可能長期零出手
