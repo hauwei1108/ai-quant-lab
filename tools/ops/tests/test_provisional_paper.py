@@ -73,6 +73,73 @@ def observation(outcome: str = "complete_round_trip", **overrides):
     return value
 
 
+
+def multi_day_candidate(**overrides):
+    value = candidate(
+        "candidate-multi",
+        lane="multi_day",
+        end_of_day_flat_required=False,
+        maximum_holding_trading_days=4,
+        overnight_stress_twd=17130,
+        weekend_holding=True,
+        weekend_stress_loss_twd=17130,
+        frozen_planned_loss_twd=3960,
+        complete_round_trips=27,
+        evidence_gaps=[],
+    )
+    value.update(overrides)
+    return value
+
+
+class MultiDayLaneAdmissionTests(unittest.TestCase):
+    def test_multi_day_candidate_with_declared_exposure_is_pending(self):
+        result = assess_provisional_admission(multi_day_candidate())
+        self.assertEqual(result["status"], "pending")
+        self.assertEqual(result["lane"], "multi_day")
+        self.assertFalse(result["qualification_authority"])
+
+    def test_day_lane_candidate_is_unchanged(self):
+        self.assertEqual(admitted()["status"], "pending")
+        self.assertNotIn("lane", admitted())
+
+    def test_multi_day_candidate_must_not_claim_end_of_day_flat(self):
+        result = assess_provisional_admission(multi_day_candidate(end_of_day_flat_required=True))
+        self.assertEqual(result["status"], "ineligible")
+        self.assertIn("unsupported_exposure_scope", result["reasons"])
+
+    def test_day_lane_candidate_cannot_carry_multi_day_fields(self):
+        result = assess_provisional_admission(candidate(maximum_holding_trading_days=4))
+        self.assertEqual(result["status"], "ineligible")
+        self.assertIn("unsupported_exposure_scope", result["reasons"])
+
+    def test_holding_longer_than_twenty_trading_days_is_rejected(self):
+        for holding in (0, 21, "4", True, None):
+            result = assess_provisional_admission(multi_day_candidate(maximum_holding_trading_days=holding))
+            self.assertEqual(result["status"], "ineligible", holding)
+            self.assertIn("multi_day_holding_invalid", result["reasons"], holding)
+
+    def test_weekend_holding_needs_stress_at_least_planned_loss(self):
+        result = assess_provisional_admission(multi_day_candidate(weekend_stress_loss_twd=3000))
+        self.assertEqual(result["status"], "ineligible")
+        self.assertIn("weekend_declaration_invalid", result["reasons"])
+        result = assess_provisional_admission(multi_day_candidate(weekend_holding="yes"))
+        self.assertIn("weekend_declaration_invalid", result["reasons"])
+        result = assess_provisional_admission(multi_day_candidate(weekend_holding=False, weekend_stress_loss_twd=5000))
+        self.assertIn("weekend_declaration_invalid", result["reasons"])
+        self.assertEqual(
+            assess_provisional_admission(multi_day_candidate(weekend_holding=False, weekend_stress_loss_twd=0))["status"],
+            "pending",
+        )
+
+    def test_overnight_stress_must_be_declared(self):
+        for value in (None, -1, "17130", True):
+            result = assess_provisional_admission(multi_day_candidate(overnight_stress_twd=value))
+            self.assertIn("overnight_stress_undeclared", result["reasons"], value)
+
+    def test_unknown_lane_is_rejected(self):
+        result = assess_provisional_admission(multi_day_candidate(lane="night"))
+        self.assertIn("unsupported_exposure_scope", result["reasons"])
+
 class ProvisionalPaperTests(unittest.TestCase):
     def test_active_b_admission_keeps_its_existing_exact_assessment(self):
         root = Path(__file__).resolve().parents[3]

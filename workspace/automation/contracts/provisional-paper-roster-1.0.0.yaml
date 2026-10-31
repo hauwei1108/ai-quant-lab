@@ -3,7 +3,7 @@ contract_id: provisional-paper-roster
 version: 1.0.0
 status: runtime_integrated_operational_release_pending
 decision: workspace/decisions/2026-09-23-portfolio-runtime-paper-activation.md
-policy: rules/provisional-paper-admission-1.0.0.yaml
+policy: rules/provisional-paper-admission-1.1.0.yaml
 implementation: tools/ops/lib/provisional_paper.py
 cli_binding: ops_provisional_paper_assess
 timezone: Asia/Taipei

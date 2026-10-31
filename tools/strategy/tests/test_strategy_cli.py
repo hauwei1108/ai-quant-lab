@@ -169,6 +169,48 @@ class ProvisionalLifecycleTests(unittest.TestCase):
         publish("aws_development")
         with self.assertRaises(STRATEGY.CliError) as caught: STRATEGY.command_admit_provisional(self.args)
         self.assertEqual(caught.exception.error_code,"provisional_frozen_evidence_mismatch")
+    def test_multi_day_lane_admission_binds_holding_stop_and_threshold(self):
+        # The first multi-day lane strategy (E1 turn-of-month long) admits through
+        # contract schema 3: the frozen hypothesis `execution` block, the Candidate's
+        # multi_day declaration, the contract's holding block and the assessment all
+        # state one holding window, one stop and one weekend/overnight exposure.
+        from tools.ops.lib.provisional_paper import assess_provisional_admission
+        from tools.ops.tests.test_provisional_paper import multi_day_candidate
+        self.args.dry_run=True
+        parameters={"event_family":"turn_of_month","direction":"long","entry_day":"last_trading_day_of_month","exit_trading_day_of_next_month":3,"protective_stop_points":380,"minimum_trading_days_to_expiry":3}
+        hypothesis={"hypothesis_id":"tmf-turn-of-month-long","engine_id":"tx-daily-event-multiday","version":"0.1.0","status":"frozen","regime_gate":"none","market":{"product":"TMF","session":"day"},"parameters":parameters,"execution":{"entry":"day_session_open_of_last_trading_day","exit":"day_session_close_of_third_trading_day_of_next_month","maximum_contracts":1}}
+        hyp_ref=self.write("workspace/research/hypothesis.yaml",hypothesis)
+        evidence={"environment":"development","integrity":{"data_integrity_passed":True},"frozen_subject":{"hypothesis":hyp_ref["path"],"hypothesis_sha256":hyp_ref["sha256"]},"baseline":{"cost_points_per_side":6,"metrics":{"round_trips":27,"net_pnl_points":4131}},"stress":{"cost_points_per_side":8,"metrics":{"round_trips":27,"net_pnl_points":4023,"net_without_largest_winner_points":1774}}}
+        evidence_ref=self.write(self.evidence["path"],evidence)
+        config_ref=self.write("workspace/research/config.yaml",{"engine_id":"tx-daily-event-multiday","status":"frozen","product":"TMF","session":"day","cost_points_per_side":6,**parameters})
+        holding={"maximum_trading_days":4,"weekend_holding":True,"weekend_stress_loss_twd":17130,"overnight_stress_twd":17130,"regime_policy":"ignore_after_entry","roll_allowed":False}
+        contract={"paper_signal_contract_schema_version":3,"strategy_id":"candidate-a","version":"0.1.0","status":"frozen","product":"TMF","session":"day","lane":"multi_day","execution_hypothesis_reference":hyp_ref,"holding":holding,"exit_schedule":dict(STRATEGY.MULTI_DAY_EXIT_SCHEDULE),"risk":{"maximum_contracts":1,"protective_stop_points":380,"stress_cost_buffer_twd":160,"maximum_planned_loss_twd":3960,"absolute_paper_cap_twd":4000,"regime_confidence_threshold":0.6,"simulation":True,"live_effect":"none"}}
+        def publish(contract,library_candidate):
+            contract_ref=self.write(self.contract["path"],contract)
+            source=multi_day_candidate(strategy_id="candidate-a",evidence_environment="development",development_evidence_reference=evidence_ref,data_contract_reference=contract_ref,paper_signal_config_reference=config_ref,frozen_contract_sha256=contract_ref["sha256"],normal_cost_net_twd=41310,stress_cost_net_twd=40230,net_without_largest_winner_twd=17740)
+            source.pop("aws_development_evidence_reference")
+            source_ref=self.write("workspace/research/candidate.yaml",source)
+            artifact={"provisional_paper_admission_schema_version":1,"candidate_source":source_ref,"assessment":assess_provisional_admission(source),"paper_activated":False,"risk_approved":False,"broker_authorized":False,"live_effect":"none"}
+            library_candidate["provisional_paper_admission"]=self.write(self.admission["path"],artifact)
+            self.write(self.library_path,{"candidate":library_candidate})
+        declaration={"maximum_holding_trading_days":4,"weekend_holding":True,"weekend_stress_loss_twd":17130,"overnight_stress_twd":17130,"regime_policy":"ignore_after_entry","roll_allowed":False}
+        def library():
+            return {"strategy_id":"candidate-a","version":"0.1.0","engine_id":"tx-daily-event-multiday","market":{"product":"TMF","session":"day","lane":"multi_day"},"parameters":dict(parameters),"multi_day":dict(declaration),"cost_assumption":{"points_per_side":6,"stress_points_per_side":8},"research_lineage":{"hypothesis_fingerprint":hyp_ref["sha256"],"hypothesis_id":"tmf-turn-of-month-long"},"regime_eligibility":{"minimum_live_market_agent_confidence":0.6}}
+        publish(contract,library())
+        result,code=STRATEGY.command_admit_provisional(self.args)
+        self.assertEqual(code,0);self.assertEqual(result["data"]["stage"],"provisional_paper")
+        shorter=library();shorter["multi_day"]["maximum_holding_trading_days"]=3
+        publish(contract,shorter)
+        with self.assertRaises(STRATEGY.CliError) as caught: STRATEGY.command_admit_provisional(self.args)
+        self.assertEqual(caught.exception.error_code,"provisional_signal_contract_mismatch")
+        loose=json.loads(json.dumps(contract));loose["risk"]["regime_confidence_threshold"]=0.5
+        publish(loose,library())
+        with self.assertRaises(STRATEGY.CliError) as caught: STRATEGY.command_admit_provisional(self.args)
+        self.assertEqual(caught.exception.error_code,"provisional_signal_contract_mismatch")
+        day_exit=json.loads(json.dumps(contract));day_exit["exit_schedule"]={"primary_flatten_at":"13:43","independent_safety_at":"13:44"}
+        publish(day_exit,library())
+        with self.assertRaises(STRATEGY.CliError) as caught: STRATEGY.command_admit_provisional(self.args)
+        self.assertEqual(caught.exception.error_code,"provisional_signal_contract_mismatch")
     def test_zero_event_aws_evidence_is_distinct_from_a_missing_metric(self):
         from tools.ops.lib.provisional_paper import assess_provisional_admission
         self.args.dry_run=True

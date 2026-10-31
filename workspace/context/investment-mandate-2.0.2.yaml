@@ -61,8 +61,8 @@ strategy_lifecycle:
     - suspended
     - retired
   provisional_paper_admission:
-    policy: rules/provisional-paper-admission-1.0.0.yaml
-    scope: TMF_day_simulation_only
+    policy: rules/provisional-paper-admission-1.1.0.yaml
+    scope: TMF_day_and_multi_day_lane_simulation_only
     absolute_maximum_planned_loss_twd: 4000
     roster_maximum_strategies: 7
     selection_status_after_one_complete_round_trip: equal_to_experimental_paper

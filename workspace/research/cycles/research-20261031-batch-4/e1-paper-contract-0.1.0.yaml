@@ -1,0 +1,59 @@
+paper_signal_contract_schema_version: 3
+strategy_id: tmf-turn-of-month-long
+version: 0.1.0
+status: frozen
+product: TMF
+session: day
+lane: multi_day
+hypothesis: TMF rises from the day-session open of the last trading day of a calendar month into the first
+  trading days of the next month (turn-of-month flows); the position holds overnight with a protective
+  stop and no Regime gate.
+direction: Long only. One TMF contract.
+regime: No Regime gate. The Market Agent regime at entry is recorded with confidence at least 0.60 for
+  the multi-day lane book and ignored after entry (regime_policy ignore_after_entry).
+signal:
+  event_family: turn_of_month
+  entry_day: last_trading_day_of_month
+  exit_trading_day_of_next_month: 3
+  data_cutoff: official TAIFEX trading calendar; no price data needed before entry
+entry: Day-session open (first open-session poll) of the last trading day of the calendar month; an unverified
+  expiry, fewer than 3 trading days to expiry, a contract roll inside the planned window, a held position
+  or missing evidence maps to cash.
+exit: Protective stop at 380 TMF points polled every 60 seconds in day and night sessions; otherwise the
+  holding clock (4 trading days, aged at each day-session end) expires and the position closes at the
+  next open-session poll, which is the night-session open of the third trading day of the next month.
+  The backtest used the day-session close of that day as its proxy.
+holding:
+  maximum_trading_days: 4
+  weekend_holding: true
+  weekend_stress_loss_twd: 17130
+  overnight_stress_twd: 17130
+  regime_policy: ignore_after_entry
+  roll_allowed: false
+cost: Baseline 6 points per side and stress 8 points per side.
+risk:
+  maximum_contracts: 1
+  protective_stop_points: 380
+  stress_cost_buffer_twd: 160
+  maximum_planned_loss_twd: 3960
+  absolute_paper_cap_twd: 4000
+  regime_confidence_threshold: 0.6
+  simulation: true
+  live_effect: none
+exit_schedule:
+  holding_clock: day_session_end_ages_clock
+  exit_at: next_open_session_poll_after_clock_expiry
+  protective_stop_poll_seconds: 60
+execution_hypothesis_reference:
+  path: workspace/research/cycles/research-20261031-batch-4/hypotheses/tmf-turn-of-month-long-0.1.0.yaml
+  sha256: 2f379c6e4b314228f99f22de86aee1b30b44b4870171afb97ecdcbcf62820dc9
+parameter_search: forbidden
+missing_or_conflicting_evidence_effect: cash
+paper_effect: none_until_operational_release
+qualification_authority: false
+live_effect: none
+market_evidence_roots:
+- workspace/data/market/finmind/TaiwanFuturesDaily/TMF
+source_hypothesis: workspace/research/cycles/research-20261031-batch-4/hypotheses/tmf-turn-of-month-long-0.1.0.yaml
+scope_decision: workspace/decisions/2026-10-31-paper-aggregate-planned-loss-cap-20000.md
+plan: workspace/plans/2026-10-31-e1-turn-of-month-paper-path.md

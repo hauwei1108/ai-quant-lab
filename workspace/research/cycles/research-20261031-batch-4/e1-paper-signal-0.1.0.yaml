@@ -1,0 +1,25 @@
+paper_signal_config_schema_version: 1
+strategy_id: tmf-turn-of-month-long
+version: 0.1.0
+status: frozen
+engine_id: tx-daily-event-multiday
+product: TMF
+contract: TMFFR1
+session: day
+lane: multi_day
+cost_points_per_side: 6
+event_family: turn_of_month
+direction: long
+entry_day: last_trading_day_of_month
+exit_trading_day_of_next_month: 3
+protective_stop_points: 380
+minimum_trading_days_to_expiry: 3
+entry: day-session open of the last trading day of the calendar month, one TMF contract, long only
+exit: holding clock of 4 trading days ages at each day-session end; the position closes at the next open-session
+  poll after the clock expires (night-session open of the third trading day of the next month) or at the
+  protective stop
+parameter_search: forbidden
+source_hypothesis:
+  path: workspace/research/cycles/research-20261031-batch-4/hypotheses/tmf-turn-of-month-long-0.1.0.yaml
+  sha256: 2f379c6e4b314228f99f22de86aee1b30b44b4870171afb97ecdcbcf62820dc9
+live_effect: none

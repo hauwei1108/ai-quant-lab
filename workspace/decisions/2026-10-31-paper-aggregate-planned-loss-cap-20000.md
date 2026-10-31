@@ -25,7 +25,7 @@ live_effect: none
 | `rules/tmf-multi-day-paper` `aggregate_risk.absolute_cap_twd` | 16,000 | 20,000 | 隨 E1 Release 出 1.2.0 版 |
 | `rules/tmf-multi-day-paper` `aggregate_risk.equity_fraction` | 0.05 | 0.0625 | 同上 |
 | `multidaypaper.PortfolioLimits.Validate` 的上限公式 | 日盤口數 × 4,000 | （日盤口數 ＋ 1）× 4,000 | 讓 multi-day lane 那一口算進可宣告的總計畫損失 |
-| 每個策略 `maximum_planned_loss_twd` | 4,000 | 4,000 | 不變；E1 一口 380 點 × 10 = 3,800 |
+| 每個策略 `maximum_planned_loss_twd` | 4,000 | 4,000 | 不變；E1 一口 380 點 × 10 + 加壓成本 160 = 3,960（准入時凍結） |
 | `maximum_day_contracts` / `maximum_account_contracts` | 4 / 5 | 4 / 5 | 不變（2026-10-29 Decision） |
 
 ## 為何改比例不改模擬資金

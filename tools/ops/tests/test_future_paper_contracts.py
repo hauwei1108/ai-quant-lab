@@ -15,7 +15,7 @@ def load(relative: str):
 
 class FuturePaperContractsTest(unittest.TestCase):
     def test_provisional_admission_is_bounded_and_cannot_activate_live(self):
-        policy = load("rules/provisional-paper-admission-1.0.0.yaml")
+        policy = load("rules/provisional-paper-admission-1.1.0.yaml")
         contract = load("workspace/automation/contracts/provisional-paper-roster-1.0.0.yaml")
 
         self.assertEqual(policy["status"], "active_for_candidate_admission_runtime_release_pending")
@@ -40,6 +40,11 @@ class FuturePaperContractsTest(unittest.TestCase):
             },
         )
         self.assertEqual(policy["paper_observation"]["cash_effect"], "record_and_automatic_fifo_requeue")
+        self.assertEqual(policy["version"], "1.1.0")
+        self.assertEqual(set(policy["lanes"]), {"day", "multi_day"})
+        self.assertEqual(policy["lanes"]["multi_day"]["maximum_holding_trading_days"], 20)
+        self.assertTrue(policy["lanes"]["day"]["end_of_day_flat_required"])
+        self.assertFalse(policy["lanes"]["multi_day"]["end_of_day_flat_required"])
         self.assertEqual(policy["roster"]["maximum_strategies"], 7)
         self.assertEqual(contract["roster"]["maximum_strategies"], 7)
         self.assertEqual(policy["roster"]["revalidation_complete_trades"], 10)
