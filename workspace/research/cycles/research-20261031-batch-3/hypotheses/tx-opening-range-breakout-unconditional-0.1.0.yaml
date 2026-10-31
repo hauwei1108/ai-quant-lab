@@ -1,0 +1,45 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-opening-range-breakout-unconditional
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-10-31T08:30:00+08:00
+owner: Research Agent
+cycle_id: research-20261031-batch-3
+plan: workspace/plans/2026-10-31-research-batch-3.md
+family_id: opening-range-breakout
+related_family: opening-range-breakout-regime-specialist（research-20261031-batch-2 C2，兩方向各綁 Regime，TX 2021–2024 皆未存活）
+relation_to_related_family: 規則逐字相同，只拿掉 Regime Gate；兩方向在同一假說內依突破方向成交
+strategy_role: unconditional_intraday
+engine_id: tx-same-day-opening-intraday
+minimum_engine_version: 3.6.0
+hypothesis: 不論前一日 Regime，08:46–09:00 形成的開盤區間若在 11:30 前被收盤價明確突破，開盤未完成的單向流動可能延續到日盤收盤前；向上突破做多、向下跌破做空。
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+minute_source: finmind-tick
+minute_market_evidence_ceiling: exploratory_only
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_gate: none
+parameters:
+  signal_family: opening_range_breakout
+  signal_direction: continuation
+  observation_minutes: 15
+  latest_trigger_time: "11:30"
+  stop_rule: nearer_of_opening_range_opposite_side_and_protective_points
+  protective_stop_points: 380
+  exit: {type: fixed_time_close, time: "13:43"}
+survival_gate_declared_before_result:
+  standard: owner_evaluation_standard_20261030（backtest retail-gates）
+  round_trips: ">= 12 pass; 8-11 證據偏少; < 8 線索"
+  net_pnl_points_after_cost: "> 0"
+  net_pnl_points_with_cost_doubled: "> 0"
+  net_pnl_points_without_largest_winner: "> 0"
+  directions_judged_separately: true
+expectation_declared_before_result: 低。C2 的 Bear 子集只靠 2022 撐、Bull 子集三年皆負；本假說的價值是便宜地關掉「開盤區間突破在 TX 有沒有 Edge」這個問題
+data_reuse_disclosure: TX 2021-01-04～2024-12-31 分鐘棒已被 C2 的 Bear／Bull 子集看過；evaluation_use 固定 exploratory_only
+evaluation_use: exploratory_only
+prospective_evidence_required: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
