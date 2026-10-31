@@ -1,0 +1,254 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
+	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
+)
+
+// turnOfMonthStrategyID is the only multi-day lane strategy with a Runtime
+// signal generator. Its frozen rule (strategies/library/tmf-turn-of-month-long,
+// workspace/research/cycles/research-20261031-batch-4/e1-paper-contract-0.1.0.yaml)
+// needs no price data: the exchange calendar names the last trading date of a
+// month, the lot is long, and the front-month contract must keep at least
+// turnOfMonthMinimumExpiryDays trading days to its last trading day after the
+// planned holding window.
+const (
+	turnOfMonthStrategyID        = "tmf-turn-of-month-long"
+	turnOfMonthMinimumExpiryDays = 3
+)
+
+// monthEndSignalResult is the deterministic answer the Host turns into a
+// Portfolio signal file. A cash answer carries one bounded reason; neither
+// answer is an order, a Risk authorization or an account change.
+type monthEndSignalResult struct {
+	Status               string  `json:"status"`
+	Reason               string  `json:"reason,omitempty"`
+	StrategyID           string  `json:"strategy_id,omitempty"`
+	StrategyVersion      string  `json:"strategy_version,omitempty"`
+	TradingDate          string  `json:"trading_date"`
+	ContractID           string  `json:"contract_id,omitempty"`
+	Side                 string  `json:"side,omitempty"`
+	Regime               string  `json:"regime,omitempty"`
+	RegimeConfidence     float64 `json:"regime_confidence,omitempty"`
+	TradingDaysToExpiry  int     `json:"trading_days_to_expiry,omitempty"`
+	BrokerOrderCreated   bool    `json:"broker_order_created"`
+	TransactionAuthority bool    `json:"transaction_authority"`
+	Simulation           bool    `json:"simulation"`
+	LiveEffect           string  `json:"live_effect"`
+}
+
+func monthEndSignal(ctx context.Context, config portfolioActiveConfig) (map[string]any, error) {
+	program, err := loadActivePortfolioConfig(config)
+	if err != nil || config.TradingDate == "" {
+		return nil, activePortfolioError(err)
+	}
+	strategy, err := multiDayStrategyOf(program)
+	if err != nil {
+		return nil, err
+	}
+	result := monthEndSignalResult{Status: "cash", StrategyID: strategy.StrategyID, StrategyVersion: strategy.StrategyVersion, TradingDate: config.TradingDate, Simulation: true, LiveEffect: "none"}
+	cash := func(reason string) (map[string]any, error) {
+		result.Reason = reason
+		return monthEndOutput(result)
+	}
+	contractID, toExpiry, reason, err := turnOfMonthEntry(config.RepositoryRoot, config.TradingDate, config.Now(), strategy)
+	if err != nil {
+		return nil, err
+	}
+	if reason != "" {
+		return cash(reason)
+	}
+	result.ContractID, result.TradingDaysToExpiry = contractID, toExpiry
+	store, err := opsruntime.OpenReadOnly(ctx, config.DBPath)
+	if err != nil {
+		return nil, err
+	}
+	defer store.Close()
+	ledger, found, err := store.PortfolioLedger(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if found && ledger.Pending != nil {
+		return cash("pending_order")
+	}
+	if found && ledger.State.Book().MultiDay != nil {
+		return cash("multi_day_lane_occupied")
+	}
+	accepted, found, err := store.AcceptedDailyDecision(ctx, config.TradingDate, agentpaper.PhasePremarket)
+	if err != nil {
+		return nil, err
+	}
+	var proposal agentpaper.DailyProposal
+	if !found || len(accepted.ProposalBytes) == 0 || json.Unmarshal(accepted.ProposalBytes, &proposal) != nil || proposal.TradingDate != config.TradingDate || proposal.Regime == nil {
+		return cash("regime_unavailable")
+	}
+	regime := proposal.Regime
+	if !slices.Contains(strategy.HeldRegimes, regime.Direction) || regime.Confidence < strategy.RegimeThreshold || regime.Confidence > 1 {
+		return cash("regime_not_eligible")
+	}
+	result.Status, result.Side, result.Regime, result.RegimeConfidence = "signal", string(agentpaperexecution.Buy), regime.Direction, regime.Confidence
+	return monthEndOutput(result)
+}
+
+// multiDayStrategyOf finds the program's single multi-day lane strategy and
+// refuses any strategy the Runtime has no frozen generator for.
+func multiDayStrategyOf(program agentpaperexecution.PortfolioProgramContext) (agentpaperexecution.PortfolioRuntimeContext, error) {
+	var found []agentpaperexecution.PortfolioRuntimeContext
+	for key := range program.StrategyKeys() {
+		id, version, _ := splitStrategyKey(key)
+		strategy, ok := program.Strategy(id, version)
+		if ok && strategy.Lane == multidaypaper.MultiDayLane {
+			found = append(found, strategy)
+		}
+	}
+	if len(found) != 1 {
+		return agentpaperexecution.PortfolioRuntimeContext{}, fmt.Errorf("the active program binds %d multi-day lane strategies, want exactly 1", len(found))
+	}
+	if err := turnOfMonthGenerator(found[0]); err != nil {
+		return agentpaperexecution.PortfolioRuntimeContext{}, err
+	}
+	return found[0], nil
+}
+
+// turnOfMonthGenerator refuses a multi-day lane strategy the Runtime has no
+// frozen signal generator for. The Host's open path and the month-end signal
+// share it, so a signal file for a long-only rule can never open anything else.
+func turnOfMonthGenerator(strategy agentpaperexecution.PortfolioRuntimeContext) error {
+	if strategy.Lane != multidaypaper.MultiDayLane || strategy.StrategyID != turnOfMonthStrategyID || strategy.ExecutionSession != multidaypaper.DaySession || strategy.RegimePolicy != multidaypaper.IgnoreRegimeAfterEntry || strategy.RollAllowed {
+		return fmt.Errorf("multi-day lane strategy %s@%s has no Runtime signal generator", strategy.StrategyID, strategy.StrategyVersion)
+	}
+	return nil
+}
+
+// turnOfMonthEntry re-derives the calendar half of E1's entry rule from the
+// exchange calendar alone: the trading date must be the current day session and
+// the last trading date of its month, and the front-month contract must keep
+// turnOfMonthMinimumExpiryDays after the holding window. A non-empty reason is
+// the bounded cash reason; err is a Runtime fault. The signal generator and the
+// open path both call it, so a signal file cannot assert a month end by itself.
+func turnOfMonthEntry(repositoryRoot, tradingDate string, now time.Time, strategy agentpaperexecution.PortfolioRuntimeContext) (contractID string, toExpiry int, reason string, err error) {
+	calendar, err := loadPortfolioCalendar(repositoryRoot, tradingDate)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("portfolio calendar unavailable: %w", err)
+	}
+	day, err := time.ParseInLocation(time.DateOnly, tradingDate, portfolioTaipei())
+	if err != nil {
+		return "", 0, "", err
+	}
+	if exchangeDay, dateErr := calendar.ExchangeTradingDateAt(now.In(portfolioTaipei()), string(multidaypaper.DaySession)); dateErr != nil || exchangeDay.Format(time.DateOnly) != tradingDate {
+		return "", 0, "trading_date_not_current_day_session", nil
+	}
+	monthEnd, err := calendar.IsLastTradingDateOfMonth(day)
+	if err != nil {
+		return "", 0, "", err
+	}
+	if !monthEnd {
+		return "", 0, "not_last_trading_date_of_month", nil
+	}
+	contractID, toExpiry, err = turnOfMonthContract(repositoryRoot, day, strategy.MaximumHoldingDays)
+	if err != nil {
+		return "", 0, "expiry_unverified", nil
+	}
+	if toExpiry-strategy.MaximumHoldingDays < turnOfMonthMinimumExpiryDays {
+		return "", 0, "expiry_too_close", nil
+	}
+	return contractID, toExpiry, "", nil
+}
+
+func splitStrategyKey(key string) (string, string, bool) {
+	for i := len(key) - 1; i >= 0; i-- {
+		if key[i] == '@' {
+			return key[:i], key[i+1:], true
+		}
+	}
+	return key, "", false
+}
+
+// turnOfMonthContract names the front-month TMF contract on a trading date and
+// counts the trading dates from that date (exclusive) to the contract's last
+// trading day (inclusive). The last trading day is the third Wednesday of the
+// delivery month moved to the next trading date when the exchange is closed
+// (rules/product-specs/tmf-1.0.0.json). Any date outside the loaded calendars
+// fails closed.
+func turnOfMonthContract(repositoryRoot string, day time.Time, holdingDays int) (string, int, error) {
+	calendars := map[int]tradingcalendar.Calendar{}
+	calendarFor := func(at time.Time) (tradingcalendar.Calendar, error) {
+		if calendar, ok := calendars[at.Year()]; ok {
+			return calendar, nil
+		}
+		calendar, err := loadPortfolioCalendar(repositoryRoot, at.Format(time.DateOnly))
+		if err != nil {
+			return tradingcalendar.Calendar{}, err
+		}
+		calendars[at.Year()] = calendar
+		return calendar, nil
+	}
+	lastTradingDay := func(year int, month time.Month) (time.Time, error) {
+		first := time.Date(year, month, 1, 0, 0, 0, 0, portfolioTaipei())
+		nominal := first.AddDate(0, 0, (int(time.Wednesday)-int(first.Weekday())+7)%7+14)
+		calendar, err := calendarFor(nominal)
+		if err != nil {
+			return time.Time{}, err
+		}
+		open, err := calendar.IsTradingDate(nominal)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if open {
+			return nominal, nil
+		}
+		return calendar.NextTradingDate(nominal)
+	}
+	if holdingDays < 1 {
+		return "", 0, fmt.Errorf("holding window invalid")
+	}
+	delivery := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, portfolioTaipei())
+	expiry, err := lastTradingDay(delivery.Year(), delivery.Month())
+	if err != nil {
+		return "", 0, err
+	}
+	if !day.Before(expiry) {
+		// The current month's contract has expired or expires today: the
+		// front month is the next delivery month.
+		delivery = delivery.AddDate(0, 1, 0)
+		if expiry, err = lastTradingDay(delivery.Year(), delivery.Month()); err != nil {
+			return "", 0, err
+		}
+	}
+	count := 0
+	for at := day.AddDate(0, 0, 1); !at.After(expiry); at = at.AddDate(0, 0, 1) {
+		calendar, err := calendarFor(at)
+		if err != nil {
+			return "", 0, err
+		}
+		open, err := calendar.IsTradingDate(at)
+		if err != nil {
+			return "", 0, err
+		}
+		if open {
+			count++
+		}
+	}
+	return "TMF" + delivery.Format("200601"), count, nil
+}
+
+func monthEndOutput(result monthEndSignalResult) (map[string]any, error) {
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return nil, err
+	}
+	var output map[string]any
+	if err = json.Unmarshal(raw, &output); err != nil {
+		return nil, err
+	}
+	return output, nil
+}

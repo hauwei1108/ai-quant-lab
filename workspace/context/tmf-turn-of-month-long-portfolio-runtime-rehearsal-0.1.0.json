@@ -1,0 +1,72 @@
+{
+  "portfolio_runtime_context_schema_version": 1,
+  "context_id": "tmf-portfolio-runtime",
+  "version": "1.0.0",
+  "task_id": "portfolio-rehearsal-turn-of-month-0.1.0",
+  "mode": "development",
+  "status": "rehearsal",
+  "product": "TMF",
+  "strategy_id": "tmf-turn-of-month-long",
+  "strategy_version": "0.1.0",
+  "strategy_stage": "provisional_paper",
+  "lane": "multi_day",
+  "execution_session": "day",
+  "maximum_contracts": 1,
+  "planned_loss_twd": 3960,
+  "round_trip_costs_twd": 160,
+  "stop_distance_points": 380,
+  "maximum_holding_trading_days": 4,
+  "regime_policy": "ignore_after_entry",
+  "held_regimes": [
+    "Bull",
+    "Bear",
+    "Sideway"
+  ],
+  "regime_confidence_threshold": 0.6,
+  "overnight_stress_twd": 17130,
+  "weekend_holding": true,
+  "weekend_stress_loss_twd": 17130,
+  "weekend_evidence_id": "workspace/research/cycles/research-20261031-batch-4/development-evidence-e1.yaml@01522e5e53ec82f4",
+  "roll_allowed": false,
+  "roll_maximum_cost_twd": 0,
+  "roll_evidence_id": "",
+  "operational_release_id": "portfolio-rehearsal-turn-of-month-0.1.0",
+  "strategy_state_reference": {
+    "path": "strategies/state/tmf-turn-of-month-long/0.1.0.json",
+    "sha256": "e92b32ba564d41cacca6d40403e12e03880d1b1dc51b4ded5b1cdfd4d2ca4bad"
+  },
+  "repository_evidence": [
+    {
+      "path": "strategies/library/tmf-turn-of-month-long/0.1.0.yaml",
+      "sha256": "9b7bc6a651cba7b31ee7389b23b0d8e17d34d6765f02c0de2829dd29c406baad"
+    },
+    {
+      "path": "workspace/validation/provisional-paper/tmf-turn-of-month-long-0.1.0.json",
+      "sha256": "8090a9e9e3f10cd465b9a546c2f76fb317fd9031539fb8bbb0321528ac779cdf"
+    },
+    {
+      "path": "workspace/research/cycles/research-20261031-batch-4/e1-paper-contract-0.1.0.yaml",
+      "sha256": "3847fc245197afe52ab1711c0215bb37f68cc6b05adc858799f5a8ee54a1aeea"
+    },
+    {
+      "path": "workspace/research/cycles/research-20261031-batch-4/e1-paper-signal-0.1.0.yaml",
+      "sha256": "011a02842b0258eba9242af22f96f979530138915ba8c51242801b5c84e4a4d8"
+    },
+    {
+      "path": "workspace/research/cycles/research-20261031-batch-4/development-evidence-e1.yaml",
+      "sha256": "01522e5e53ec82f46d7e2082631d229e48c884455ce5d1338a96db24578c2384"
+    },
+    {
+      "path": "workspace/decisions/2026-10-31-paper-aggregate-planned-loss-cap-20000.md",
+      "sha256": "95371c405ad4d56b7903e127dadfad72f8239ff25d0a5f470bd39d07a0016ac6"
+    },
+    {
+      "path": "workspace/decisions/2026-10-31-multi-day-lane-overnight-stress-cap-20000.md",
+      "sha256": "b62e1aade35c1cb6a8a4925ff6e4b301ed6dcf93b9270c19bfafb3c4d04e4d14"
+    }
+  ],
+  "simulation": true,
+  "broker_orders": false,
+  "automation_initial_state": "PAUSED",
+  "live_effect": "none"
+}

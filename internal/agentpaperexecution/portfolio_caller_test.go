@@ -305,7 +305,9 @@ func TestPortfolioCallerCarriesCumulativeLossIntoAggregateRisk(t *testing.T) {
 	at := time.Date(2026, 9, 23, 15, 1, 0, 0, taipei())
 	contract := "TMF202610"
 	held := portfolioHeldPosition("held-day", multidaypaper.DayLane, "held-strategy", contract, 4_000, at.Add(-time.Hour), 1)
-	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{held}, RealizedPNLTWD: -120_000, AccountHighWaterTWD: 320_000}}}
+	// 6.25 percent of the cumulative 159,920 equity is 9,995: the held 4,000
+	// plus a 6,000 multi-day lot no longer fits (Owner Decision 2026-10-31).
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{held}, RealizedPNLTWD: -160_000, AccountHighWaterTWD: 320_000}}}
 	snapshot := portfolioSnapshot(at, 320_000, map[string]int{contract: 1})
 	snapshot.DailyUnrealizedPNLTWD = 0
 	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{snapshot}}
@@ -326,7 +328,7 @@ func TestPortfolioCallerCarriesCumulativeLossIntoAggregateRisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if evaluated.Decision.Allowed() || evaluated.Request.Account.VerifiedEquityTWD != 199_920 || evaluated.Request.Risk.Snapshot.EquityTWD != 199_920 || evaluated.Decision.ReasonCode() != "portfolio_aggregate_planned_loss_over_limit" {
+	if evaluated.Decision.Allowed() || evaluated.Request.Account.VerifiedEquityTWD != 159_920 || evaluated.Request.Risk.Snapshot.EquityTWD != 159_920 || evaluated.Decision.ReasonCode() != "portfolio_aggregate_planned_loss_over_limit" {
 		t.Fatalf("cumulative loss escaped aggregate risk: decision=%s equity=%d snapshot=%+v", evaluated.Decision.ReasonCode(), evaluated.Request.Account.VerifiedEquityTWD, evaluated.Request.Risk.Snapshot)
 	}
 }

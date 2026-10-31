@@ -59,11 +59,15 @@ class DailyReleaseTests(unittest.TestCase):
             root = Path(temporary)
             strategy_id, version = "tmf-foreign-options-agreement-only", "0.1.0"
             signal_path = "workspace/research/cycles/research-20260812-foreign-positioning-global/configs/qualification-cost10-20260815.yaml"
+            e1 = "workspace/research/cycles/research-20261031-batch-4/"
             extra = [
                 f"strategies/library/{strategy_id}/{version}.yaml", f"strategies/state/{strategy_id}/{version}.json", signal_path,
                 "strategies/library/tmf-day-price-shock-night-reversal/0.2.0.yaml",
                 "strategies/state/tmf-day-price-shock-night-reversal/0.2.0.json",
                 "workspace/research/cycles/research-20260815-tmf-night-price-shock-recovery/configs/baseline.yaml",
+                "strategies/library/tmf-turn-of-month-long/0.1.0.yaml", "strategies/state/tmf-turn-of-month-long/0.1.0.json",
+                "workspace/validation/provisional-paper/tmf-turn-of-month-long-0.1.0.json",
+                e1 + "e1-paper-contract-0.1.0.yaml", e1 + "e1-paper-signal-0.1.0.yaml", e1 + "development-evidence-e1.yaml",
             ]
             for path in [*BINDINGS.values(), *extra, "rules/calendars/taifex-2026.json"]:
                 target = root / path
@@ -99,8 +103,24 @@ class DailyReleaseTests(unittest.TestCase):
                 self.assertFalse(entry["performance_eligible"])
             self.assertEqual({binding["name"] for binding in envelope["manifest"]["bindings"]}, set(BINDINGS))
             self.assertEqual(envelope["manifest"]["control_plane"], {"kind": "portfolio_paper"})
-            self.assertEqual(len(envelope["portfolio_program"]["strategy_contexts"]), 2)
+            self.assertEqual(len(envelope["portfolio_program"]["strategy_contexts"]), 3)
             self.assertEqual(envelope["portfolio_program"]["exact_image_digest"], "sha256:" + "a" * 64)
+            self.assertEqual(envelope["portfolio_program"]["maximum_total_planned_loss_twd"], 20000)
+            self.assertEqual(envelope["portfolio_program"]["limits_decision"]["path"], "workspace/decisions/2026-10-31-paper-aggregate-planned-loss-cap-20000.md")
+            # The multi-day lane Context repeats only the frozen admission's
+            # numbers (E1 turn-of-month: 380-point stop, 3,960 planned, 4
+            # trading days, 17,130 overnight and weekend stress).
+            multi_day = json.loads(artifacts["workspace/automation/runtime-control/contexts/daily-test-tmf-turn-of-month-long-0.1.0.json"])
+            self.assertEqual({key: multi_day[key] for key in ("lane", "execution_session", "planned_loss_twd", "round_trip_costs_twd", "stop_distance_points", "maximum_holding_trading_days", "regime_confidence_threshold", "overnight_stress_twd", "weekend_holding", "weekend_stress_loss_twd", "roll_allowed", "held_regimes", "strategy_stage")},
+                             {"lane": "multi_day", "execution_session": "day", "planned_loss_twd": 3960, "round_trip_costs_twd": 160.0, "stop_distance_points": 380.0, "maximum_holding_trading_days": 4, "regime_confidence_threshold": 0.6, "overnight_stress_twd": 17130.0, "weekend_holding": True, "weekend_stress_loss_twd": 17130, "roll_allowed": False, "held_regimes": ["Bull", "Bear", "Sideway"], "strategy_stage": "provisional_paper"})
+            self.assertTrue(multi_day["weekend_evidence_id"].startswith(e1 + "development-evidence-e1.yaml@"))
+            self.assertEqual({ref["path"] for ref in multi_day["repository_evidence"]}, {"strategies/library/tmf-turn-of-month-long/0.1.0.yaml", "workspace/validation/provisional-paper/tmf-turn-of-month-long-0.1.0.json", e1 + "e1-paper-contract-0.1.0.yaml", e1 + "e1-paper-signal-0.1.0.yaml", e1 + "development-evidence-e1.yaml", "workspace/decisions/2026-10-31-paper-aggregate-planned-loss-cap-20000.md", "workspace/decisions/2026-10-31-multi-day-lane-overnight-stress-cap-20000.md"})
+            self.assertEqual(entry["authority"]["aggregate_planned_loss_policy"], "min(verified_equity_twd*0.0625,20000)")
+            # A drifted admission (here: a tampered contract byte) stops the release.
+            tampered = root / e1 / "e1-paper-contract-0.1.0.yaml"
+            tampered.write_text(tampered.read_text(encoding="utf-8").replace("protective_stop_points: 380", "protective_stop_points: 300"), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                prepare(root, original, roster, "daily-test-2", "sha256:" + "a" * 64, "2026-09-11", at)
             self.assertNotIn("trial_date", envelope["runtime_context"])
             self.assertNotIn("eligible_strategy_id", envelope["runtime_context"])
 

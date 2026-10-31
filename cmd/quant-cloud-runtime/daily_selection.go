@@ -17,9 +17,11 @@ import (
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
+	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/papercontract"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
+	"gopkg.in/yaml.v3"
 )
 
 type activeRegimeObserver func(context.Context, string, string, *papercontract.MarketRegime) paperday.RegimeShadowObservation
@@ -256,6 +258,25 @@ func ensureDailyDecision(ctx context.Context, root, db, contextPath string, now 
 	return err
 }
 
+// strategyDefinitionLane reads the frozen definition's declared market lane.
+func strategyDefinitionLane(path string) (string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	var definition struct {
+		Candidate struct {
+			Market struct {
+				Lane string `yaml:"lane"`
+			} `yaml:"market"`
+		} `yaml:"candidate"`
+	}
+	if err = yaml.Unmarshal(raw, &definition); err != nil {
+		return "", err
+	}
+	return definition.Candidate.Market.Lane, nil
+}
+
 func previewDailyRoster(ctx context.Context, root, db, beforeDate string) (agentpaper.DailyRoster, []map[string]string, error) {
 	if parsed, err := time.Parse(time.DateOnly, beforeDate); err != nil || parsed.Format(time.DateOnly) != beforeDate {
 		return agentpaper.DailyRoster{}, nil, errors.New("invalid roster observation cutoff date")
@@ -300,6 +321,12 @@ func previewDailyRoster(ctx context.Context, root, db, beforeDate string) (agent
 			}
 			definitionSHA, err := runtimeFileSHA256(filepath.Join(root, "strategies", "library", id, v+".yaml"))
 			if err != nil {
+				continue
+			}
+			// A multi-day lane strategy is never a day roster member: its entry
+			// is the Portfolio's own month-end work, not the 08:15 selection.
+			if lane, laneErr := strategyDefinitionLane(filepath.Join(root, "strategies", "library", id, v+".yaml")); laneErr == nil && lane == string(multidaypaper.MultiDayLane) {
+				rejected = append(rejected, map[string]string{"strategy": id + "@" + v, "reason": "multi_day_lane_not_daily"})
 				continue
 			}
 			stateSHA, err := runtimeFileSHA256(statePath)

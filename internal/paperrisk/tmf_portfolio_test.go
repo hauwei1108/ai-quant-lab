@@ -245,3 +245,47 @@ func TestOffsetExitIsExplicitDayOnlyAndCheckedLikeNewExposure(t *testing.T) {
 		t.Fatal("an opening order carried the offset exit flag")
 	}
 }
+
+// multiDayEntryRequest is a lone multi-day lot entering an empty account: the
+// E1 turn-of-month shape (380-point stop, 3,960 planned, buffered worst
+// overnight loss declared from the frozen backtest).
+func multiDayEntryRequest(overnightStress float64) TMFPortfolioRequest {
+	request := portfolioRequest()
+	request.Book = multidaypaper.Book{}
+	request.Account.NetByContract = map[string]int{}
+	request.Risk.Snapshot.CurrentTotalContracts = 0
+	request.Risk.Context.StrategyID, request.Risk.Context.StrategyVersion = "turn-of-month", "0.1.0"
+	request.Risk.Proposal = request.Risk.Context
+	request.Risk.Order.OvernightPosition = true
+	request.Risk.Stress = TMFOvernightStress{TaskID: request.Risk.Proposal.TaskID, Product: "TMF", StrategyID: request.Risk.Proposal.StrategyID, StrategyVersion: request.Risk.Proposal.StrategyVersion, Passed: true, BufferedWorstLossTWD: overnightStress}
+	request.Opening = multidaypaper.OpenRequest{PositionID: "multi-position", Lane: multidaypaper.MultiDayLane, StrategyID: "turn-of-month", StrategyVersion: "0.1.0", ContractID: "TMF202610", Side: multidaypaper.Long, Contracts: 1, PlannedLossTWD: 3960, OpenedAt: request.Risk.EvaluatedAt, MaximumHoldingDays: 4, EntryRegime: "Bull", RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.6, WeekendHoldingDeclared: true, WeekendStressPassed: true, WeekendStressLossTWD: 17130, WeekendStressEvidenceID: "development-evidence-e1", Limits: request.Limits}
+	return request
+}
+
+func TestMultiDayOvernightStressIsBoundByTheAggregateCapNotTheDailyForcedPause(t *testing.T) {
+	// Owner Decision 2026-10-31: a multi-day lot may declare a buffered worst
+	// overnight loss above the 15,000 daily forced pause, up to the 20,000
+	// aggregate cap. Day and night lane lots keep the forced-pause bound.
+	allowed, err := EvaluateTMFPortfolio(context.Background(), multiDayEntryRequest(17_130))
+	if err != nil || !allowed.Allowed() {
+		t.Fatalf("multi-day lot with 17,130 overnight stress rejected: %+v %v", allowed, err)
+	}
+	denied, err := EvaluateTMFPortfolio(context.Background(), multiDayEntryRequest(TMFMultiDayOvernightStressCapTWD+1))
+	if err != nil || denied.Allowed() || denied.ReasonCode() != ReasonInvalidOvernightStress {
+		t.Fatalf("multi-day lot above the aggregate cap accepted: %+v %v", denied, err)
+	}
+	night := multiDayEntryRequest(17_130)
+	night.Opening.Lane, night.Opening.MaximumHoldingDays, night.Opening.WeekendHoldingDeclared, night.Opening.WeekendStressPassed, night.Opening.WeekendStressLossTWD, night.Opening.WeekendStressEvidenceID = multidaypaper.DayLane, 1, false, false, 0, ""
+	night.Risk.Order.Session = TMFTradingSessionNight
+	denied, err = EvaluateTMFPortfolio(context.Background(), night)
+	if err != nil || denied.Allowed() || denied.ReasonCode() != ReasonInvalidOvernightStress {
+		t.Fatalf("day lane night lot borrowed the multi-day overnight cap: %+v %v", denied, err)
+	}
+	night.Risk.Stress.BufferedWorstLossTWD = TMFDailyForcedPauseTWD
+	if allowed, err = EvaluateTMFPortfolio(context.Background(), night); err != nil || !allowed.Allowed() {
+		t.Fatalf("night lot at the forced-pause bound rejected: %+v %v", allowed, err)
+	}
+	if validOvernightStress(night.Risk.Proposal, night.Risk.Stress, 25_000) {
+		t.Fatal("an unknown overnight cap was accepted")
+	}
+}

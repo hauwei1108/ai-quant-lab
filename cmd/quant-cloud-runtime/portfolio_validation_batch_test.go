@@ -43,11 +43,20 @@ type lifecycleBroker struct {
 func (b *lifecycleBroker) ReferencePrice(context.Context, string) (float64, error) { return 45000, nil }
 func (b *lifecycleBroker) OpeningObservation(context.Context, string, string) (agentpaperexecution.OpeningObservation, error) {
 	f := b.fixture
-	return agentpaperexecution.OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202610", ObservedAt: f.at.Add(-time.Minute), EvaluatedAt: f.at, Open: 44990, Close: 45000, Completed: true}, nil
+	return agentpaperexecution.OpeningObservation{Contract: "TMFR1", DeliveryMonth: f.deliveryMonth(), ObservedAt: f.at.Add(-time.Minute), EvaluatedAt: f.at, Open: 44990, Close: 45000, Completed: true}, nil
 }
 func (b *lifecycleBroker) IntradayQuote(context.Context) (agentpaper.MarketQuote, error) {
 	mark, _ := b.fixture.state()["mark"].(float64)
-	return agentpaper.MarketQuote{Contract: "TMFR1", DeliveryMonth: "202610", ObservedAt: b.fixture.at, Verified: true, Open: 45000, High: 45500, Low: 44500, Last: mark}, nil
+	return agentpaper.MarketQuote{Contract: "TMFR1", DeliveryMonth: b.fixture.deliveryMonth(), ObservedAt: b.fixture.at, Verified: true, Open: 45000, High: 45500, Low: 44500, Last: mark}, nil
+}
+
+// deliveryMonth is the synthetic SDK's front month, shared with the Python
+// transport through the state file; October 2026 unless a test moves it.
+func (f *lifecycleFixture) deliveryMonth() string {
+	if value, ok := f.state()["delivery_month"].(string); ok && value != "" {
+		return value
+	}
+	return "202610"
 }
 
 func (f *lifecycleFixture) Run(ctx context.Context, tool string, args ...string) (hosttool.Result, error) {

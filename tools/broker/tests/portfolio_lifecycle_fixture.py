@@ -32,10 +32,19 @@ class SyntheticSDK:
     def __init__(self, state, at, command):
         self.state, self.at, self.command = state, at, command
         self.futopt_account = NS(account_type="F", signed=False)
-        self.contract = NS(code="TMFR1", symbol="TMFR1", category="TMF", delivery_month="202610", delivery_date="2026/10/21", reference=45000, limit_up=49500, limit_down=40500, unit=10, security_type="FUT", exchange="TAIFEX")
+        # The fixture's front month defaults to October 2026; a test may move it
+        # with the state key delivery_month (YYYYMM). The TAIFEX month code is
+        # A..L and the year digit is the last digit of the year.
+        delivery = str(state.get("delivery_month", "202610"))
+        year, month = int(delivery[:4]), int(delivery[4:])
+        first = datetime(year, month, 1)
+        third_wednesday = first + timedelta(days=(2 - first.weekday()) % 7 + 14)
+        code = "TMF" + "ABCDEFGHIJKL"[month - 1] + delivery[3]
+        self.contract = NS(code="TMFR1", symbol="TMFR1", category="TMF", delivery_month=delivery, delivery_date=third_wednesday.strftime("%Y/%m/%d"), reference=45000, limit_up=49500, limit_down=40500, unit=10, security_type="FUT", exchange="TAIFEX")
         self.Contracts = NS(Futures={"TMFR1": self.contract})
-        self.contracts = NS(get=lambda code: NS(code=code, security_type="FUT", exchange="TAIFEX") if code == "TMFJ6" else None,
-                            info=lambda _: NS(code="TMFJ6", symbol="TMF202610", category="TMF", delivery_month="202610"))
+        self.contracts = NS(get=lambda value: NS(code=value, security_type="FUT", exchange="TAIFEX") if value == code else None,
+                            info=lambda _: NS(code=code, symbol="TMF" + delivery, category="TMF", delivery_month=delivery))
+        self.position_code = code
 
     def raw_trade(self, value):
         filled = value["status"] == "Filled"
@@ -87,7 +96,7 @@ class SyntheticSDK:
         net = self.state.get("net", 0)
         if not net:
             return []
-        return [NS(code=self.state.get("position_code", "TMFJ6"), direction="Buy" if net > 0 else "Sell", quantity=abs(net), price=self.state["entry"], last_price=self.state.get("mark", 45000), pnl=self.unrealized())]
+        return [NS(code=self.state.get("position_code", self.position_code), direction="Buy" if net > 0 else "Sell", quantity=abs(net), price=self.state["entry"], last_price=self.state.get("mark", 45000), pnl=self.unrealized())]
 
     def unrealized(self):
         return (self.state.get("mark", 45000) - self.state.get("entry", 45000)) * self.state.get("net", 0) * 10

@@ -100,3 +100,27 @@ func (c Calendar) Window(tradingDate time.Time, session string) (SessionWindow, 
 func (w SessionWindow) Contains(at time.Time) bool {
 	return !w.OpenAt.IsZero() && w.OpenAt.Before(w.CloseAt) && !at.Before(w.OpenAt) && at.Before(w.CloseAt)
 }
+
+// IsLastTradingDateOfMonth reports whether no later trading date exists in
+// the same calendar month. Only dates inside the month are consulted, so the
+// last trading date of December needs no next-year calendar.
+func (c Calendar) IsLastTradingDateOfMonth(value time.Time) (bool, error) {
+	local, err := inTaipei(value)
+	if err != nil {
+		return false, err
+	}
+	open, err := c.IsTradingDate(local)
+	if err != nil || !open {
+		return false, err
+	}
+	for next := local.AddDate(0, 0, 1); next.Month() == local.Month(); next = next.AddDate(0, 0, 1) {
+		open, err := c.IsTradingDate(next)
+		if err != nil {
+			return false, err
+		}
+		if open {
+			return false, nil
+		}
+	}
+	return true, nil
+}

@@ -39,6 +39,8 @@ func (c *Controller) runWork(ctx context.Context, work paperday.PortfolioWork, b
 		step.Status = recoveryString(value, "status")
 		step.Reason = entryRiskReason(value, "")
 		return step, err
+	case paperday.MultiDayOpenKind:
+		return c.openMultiDay(ctx, work, b)
 	case "poll-risk":
 		_, err := c.recovery.runtime(ctx, "poll-risk", args...)
 		return step, err
@@ -172,6 +174,67 @@ func (c *Controller) openNight(ctx context.Context, work paperday.PortfolioWork,
 	return step, err
 }
 
+// multiDaySignalKeys is the exact shape the Runtime's month-end signal answer
+// must have before the Host freezes it into a Portfolio signal file.
+var multiDaySignalKeys = []string{"strategy_id", "strategy_version", "trading_date", "contract_id", "side", "regime", "regime_confidence"}
+
+// openMultiDay runs the multi-day lane's month-end entry. The Runtime derives
+// the signal from the exchange calendar, the product's expiry rule and the
+// accepted premarket Regime (no price data); the Host only freezes that answer
+// into a signal file and runs the same tracked open the night lane uses. Any
+// failure before the tracked open is this lane's own cash day: it is recorded
+// on the step and never stops the day lane's entry that follows in the tick.
+func (c *Controller) openMultiDay(ctx context.Context, work paperday.PortfolioWork, b Binding) (StepResult, error) {
+	step := StepResult{Kind: work.Kind, Session: work.Session, TradingDate: work.TradingDate, Status: "succeeded"}
+	if work.Session != "day" {
+		return step, fail("control_work_invalid")
+	}
+	if err := c.openGuard(ctx, work, b); err != nil {
+		return step, err
+	}
+	signalCash := func(reason string) (StepResult, error) {
+		step.Status, step.Reason = "multi_day_signal_cash", reason
+		c.recovery.emit("portfolio.multi_day_signal", reason, 0, nil)
+		return step, nil
+	}
+	answer, err := c.recovery.runtime(ctx, "month-end-signal", "--trading-date", work.TradingDate)
+	if err != nil {
+		return signalCash(safeReason(err, "month_end_signal_failed"))
+	}
+	if answer["simulation"] != true || answer["live_effect"] != "none" || answer["broker_order_created"] != false || answer["transaction_authority"] != false || recoveryString(answer, "trading_date") != work.TradingDate {
+		return signalCash("month_end_signal_invalid")
+	}
+	if answer["status"] == "cash" {
+		reason := recoveryString(answer, "reason")
+		if !recoveryHas([]string{"trading_date_not_current_day_session", "not_last_trading_date_of_month", "expiry_unverified", "expiry_too_close", "pending_order", "multi_day_lane_occupied", "regime_unavailable", "regime_not_eligible"}, reason) {
+			reason = "month_end_signal_invalid"
+		}
+		return signalCash(reason)
+	}
+	number, isNumber := answer["regime_confidence"].(json.Number)
+	confidence, numberErr := number.Float64()
+	if answer["status"] != "signal" || !isNumber || numberErr != nil || confidence < 0 || confidence > 1 || answer["side"] != "Buy" || !regexp.MustCompile(`^TMF[0-9]{6}$`).MatchString(recoveryString(answer, "contract_id")) || !recoveryID.MatchString(recoveryString(answer, "strategy_id")) || !recoveryID.MatchString(recoveryString(answer, "strategy_version")) || recoveryString(answer, "regime") == "" {
+		return signalCash("month_end_signal_invalid")
+	}
+	signal := recoveryObject{"portfolio_signal_schema_version": 1, "observed_at": c.now().Format(time.RFC3339Nano), "simulation": true, "live_effect": "none"}
+	for _, key := range multiDaySignalKeys {
+		signal[key] = answer[key]
+	}
+	containerPath := "/opt/aiql/workspace/automation/portfolio-signals/" + work.TradingDate + "-multi-day.json"
+	if err = c.publishSignal(c.recovery.containerPath(containerPath), signal); err != nil {
+		return signalCash(safeReason(err, "multi_day_signal_publish_failed"))
+	}
+	if err := c.openGuard(ctx, work, b); err != nil {
+		return step, err
+	}
+	// From here the Runtime owns the outcome: a Risk rejection is a recorded
+	// terminal, an unknown terminal keeps the command intent and blocks every
+	// later open in this tick, exactly as for the night lane.
+	result, err := c.openRuntime(ctx, work.DeadlineAt, "open", "--portfolio-signal", containerPath)
+	step.Status, step.Reason = recoveryString(result, "status"), entryRiskReason(result, "")
+	return step, err
+}
+
 func entryRiskReason(result recoveryObject, fallback string) string {
 	if result["status"] == "rejected" && result["risk_allowed"] == false && opsruntime.ValidPortfolioRiskRejection(recoveryString(result, "risk_reason_code"), recoveryString(result, "risk_state")) {
 		return recoveryString(result, "risk_reason_code")
@@ -191,7 +254,7 @@ func (c *Controller) openGuard(ctx context.Context, work paperday.PortfolioWork,
 	if ctx.Err() != nil {
 		return fail("open_cancelled")
 	}
-	if work.Kind != "open" || work.ScheduledAt.IsZero() || work.DeadlineAt.IsZero() || !work.DeadlineAt.Equal(work.ScheduledAt.Add(paperday.PortfolioTickTimeout)) || c.now().Before(work.ScheduledAt) || !c.now().Before(work.DeadlineAt) {
+	if work.Kind != "open" && work.Kind != paperday.MultiDayOpenKind || work.ScheduledAt.IsZero() || work.DeadlineAt.IsZero() || !work.DeadlineAt.Equal(work.ScheduledAt.Add(paperday.PortfolioTickTimeout)) || c.now().Before(work.ScheduledAt) || !c.now().Before(work.DeadlineAt) {
 		return fail("open_deadline_expired")
 	}
 	if recoveryExists(c.recovery.gate) {

@@ -1,8 +1,10 @@
 policy_id: tmf-multi-day-paper
-version: 1.1.0
+version: 1.2.0
 status: implementation_complete_operational_release_pending
 decision: workspace/decisions/2026-09-23-portfolio-runtime-paper-activation.md
 limits_decision: workspace/decisions/2026-10-29-independent-strategy-contract-cap.md
+aggregate_decision: workspace/decisions/2026-10-31-paper-aggregate-planned-loss-cap-20000.md
+overnight_stress_decision: workspace/decisions/2026-10-31-multi-day-lane-overnight-stress-cap-20000.md
 scope:
   product: TMF
   sessions: [day, night, cross_midnight]
@@ -17,16 +19,24 @@ lanes:
   maximum_account_contracts: 5
   maximum_contracts_per_order: 1
   offsetting_day_lots: recorded_without_order_at_bound_opening_observation
+  # The multi-day lot enters through the Runtime's own frozen generator in the
+  # day entry minute of a month's last trading date, before the day lots.
+  multi_day_entry: runtime_month_end_signal_before_day_entry
+  multi_day_strategies: [tmf-turn-of-month-long@0.1.0]
 aggregate_risk:
-  calculation: min(verified_account_equity_twd * 0.05, 16000)
-  equity_fraction: 0.05
-  absolute_cap_twd: 16000
+  calculation: min(verified_account_equity_twd * 0.0625, 20000)
+  equity_fraction: 0.0625
+  absolute_cap_twd: 20000
   paper_model_capital_twd: 320000
   unknown_equity_effect: block_new_risk
   strategy_planned_loss: frozen_per_strategy_version
 holding:
   maximum_trading_days: 20
   weekend: strategy_specific_predeclared_and_stress_tested
+  # A multi-day lot's buffered worst overnight loss is declared against the
+  # aggregate cap; day-lane night lots stay within the daily forced pause.
+  multi_day_overnight_stress_cap_twd: 20000
+  day_lane_overnight_stress_cap_twd: 15000
   regime_effect_on_position: strategy_specific_predeclared
   confidence_range: {minimum: 0.60, maximum: 0.85}
   confidence_change_requires_new_version: true

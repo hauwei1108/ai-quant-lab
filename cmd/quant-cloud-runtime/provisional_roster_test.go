@@ -52,6 +52,37 @@ func TestDailyRosterIncludesFrozenCandidateBeforeItsFirstPaperTrade(t *testing.T
 	}
 }
 
+func TestDailyRosterExcludesTheMultiDayLaneStrategyByItsDeclaredLane(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(t.TempDir(), "runtime.sqlite3")
+	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: dbPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	roster, rejected, err := previewDailyRoster(context.Background(), root, dbPath, "2026-11-30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, candidate := range roster.Strategies {
+		if candidate.Strategy.ID == "tmf-turn-of-month-long" {
+			t.Fatal("the multi-day lane strategy entered the day roster")
+		}
+	}
+	found := false
+	for _, item := range rejected {
+		if item["strategy"] == "tmf-turn-of-month-long@0.1.0" {
+			found = item["reason"] == "multi_day_lane_not_daily"
+		}
+	}
+	if !found {
+		t.Fatalf("multi-day lane strategy was not excluded by its lane: %v", rejected)
+	}
+}
+
 func TestFirstProvisionalEnterPassesTheActualSelectionReceiver(t *testing.T) {
 	ctx := context.Background()
 	source, err := filepath.Abs(filepath.Join("..", ".."))

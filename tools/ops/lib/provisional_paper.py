@@ -41,7 +41,7 @@ ELIGIBLE_DECISIONS = {"eligible_for_provisional_paper_observation"}
 # one contract across sessions for a predeclared number of trading days with
 # a frozen stop; its weekend and overnight exposure must be declared up front
 # (workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md,
-# items 8-11, and rules/tmf-multi-day-paper-1.1.0.yaml `holding`).
+# items 8-11, and rules/tmf-multi-day-paper-1.2.0.yaml `holding`).
 LANES = {"day", "multi_day"}
 MULTI_DAY_MAXIMUM_HOLDING_TRADING_DAYS = 20
 

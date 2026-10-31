@@ -231,11 +231,18 @@ func (c PortfolioRuntimeContext) validate(rehearsal bool) error {
 	if c.ExecutionSession != multidaypaper.DaySession && c.ExecutionSession != multidaypaper.NightSession || c.Lane != multidaypaper.DayLane && c.Lane != multidaypaper.MultiDayLane || c.RegimePolicy != multidaypaper.IgnoreRegimeAfterEntry && c.RegimePolicy != multidaypaper.ExitOutsideHeldRegimes {
 		return ErrInvalidRequest
 	}
-	if c.Lane == multidaypaper.DayLane && (c.PlannedLossTWD > multidaypaper.IntradayLossCapTWD || c.MaximumHoldingDays != 1 || c.WeekendHolding || c.RollAllowed) || c.Lane == multidaypaper.MultiDayLane && (c.PlannedLossTWD > 6000 || c.MaximumHoldingDays < 1 || c.MaximumHoldingDays > multidaypaper.MaximumHoldingTradingDays || c.OvernightStressTWD < float64(c.PlannedLossTWD) || c.OvernightStressTWD > 15_000) {
+	// A multi-day lot declares its buffered worst overnight loss against the
+	// aggregate cap (Owner Decision 2026-10-31); a day-lane night lot stays
+	// within the daily forced pause. Risk re-applies the same bounds.
+	overnightCap := paperrisk.TMFDailyForcedPauseTWD
+	if c.Lane == multidaypaper.MultiDayLane {
+		overnightCap = paperrisk.TMFMultiDayOvernightStressCapTWD
+	}
+	if c.Lane == multidaypaper.DayLane && (c.PlannedLossTWD > multidaypaper.IntradayLossCapTWD || c.MaximumHoldingDays != 1 || c.WeekendHolding || c.RollAllowed) || c.Lane == multidaypaper.MultiDayLane && (c.PlannedLossTWD > 6000 || c.MaximumHoldingDays < 1 || c.MaximumHoldingDays > multidaypaper.MaximumHoldingTradingDays) {
 		return ErrInvalidRequest
 	}
 	overnight := c.Lane == multidaypaper.MultiDayLane || c.ExecutionSession == multidaypaper.NightSession
-	if overnight && (c.OvernightStressTWD < float64(c.PlannedLossTWD) || c.OvernightStressTWD > 15_000) || !overnight && c.OvernightStressTWD != 0 {
+	if overnight && (c.OvernightStressTWD < float64(c.PlannedLossTWD) || c.OvernightStressTWD > overnightCap) || !overnight && c.OvernightStressTWD != 0 {
 		return ErrInvalidRequest
 	}
 	if c.RegimePolicy == multidaypaper.ExitOutsideHeldRegimes && len(c.HeldRegimes) == 0 || c.WeekendHolding && (c.WeekendStressLossTWD < c.PlannedLossTWD || c.WeekendEvidenceID == "") || !c.WeekendHolding && (c.WeekendStressLossTWD != 0 || c.WeekendEvidenceID != "") || c.RollAllowed && (c.RollMaximumCostTWD <= 0 || c.RollEvidenceID == "") || !c.RollAllowed && (c.RollMaximumCostTWD != 0 || c.RollEvidenceID != "") {

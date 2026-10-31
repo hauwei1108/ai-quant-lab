@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/paperrisk"
 )
 
 func TestVersionedPortfolioContextBuildsOnlyBoundedNoOrderRehearsal(t *testing.T) {
@@ -121,5 +123,74 @@ func writePortfolioJSON(t *testing.T, path string, value any) {
 	}
 	if err = os.WriteFile(path, append(raw, '\n'), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMultiDayContextDeclaresOvernightStressUpToTheAggregateCap(t *testing.T) {
+	// E1 turn-of-month: 380-point stop, 3,960 planned, worst historical
+	// overnight gap 17,130 (2025-04-07). Owner Decision 2026-10-31 lets the
+	// multi-day lane declare it; a day-lane night lot still may not.
+	base := PortfolioRuntimeContext{
+		SchemaVersion: 1, ContextID: "tmf-portfolio-runtime", Version: "1.0.0", TaskID: "turn-of-month-rehearsal", Mode: "development", Status: "rehearsal", Product: "TMF",
+		StrategyID: "tmf-turn-of-month-long", StrategyVersion: "0.1.0", StrategyStage: "provisional_paper", Lane: multidaypaper.MultiDayLane, ExecutionSession: multidaypaper.DaySession,
+		MaximumContracts: 1, PlannedLossTWD: 3960, RoundTripCostsTWD: 160, StopDistancePoints: 380, MaximumHoldingDays: 4,
+		RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, HeldRegimes: []string{"Bull", "Bear", "Sideway"}, RegimeThreshold: .6, OvernightStressTWD: 17130,
+		WeekendHolding: true, WeekendStressLossTWD: 17130, WeekendEvidenceID: "development-evidence-e1",
+		OperationalReleaseID: "paper-release", StrategyStateReference: PortfolioEvidenceRef{Path: "strategies/state/x.json", SHA256: strings.Repeat("a", 64)}, RepositoryEvidence: []PortfolioEvidenceRef{{Path: "workspace/evidence.yaml", SHA256: strings.Repeat("b", 64)}},
+		Simulation: true, BrokerOrders: false, AutomationInitialState: "PAUSED", LiveEffect: "none",
+	}
+	if err := base.validate(true); err != nil {
+		t.Fatalf("E1-shaped multi-day Context rejected: %v", err)
+	}
+	over := base
+	over.OvernightStressTWD = paperrisk.TMFMultiDayOvernightStressCapTWD + 1
+	if over.validate(true) == nil {
+		t.Fatal("multi-day Context declared overnight stress above the aggregate cap")
+	}
+	night := base
+	night.Lane, night.ExecutionSession, night.MaximumHoldingDays, night.WeekendHolding, night.WeekendStressLossTWD, night.WeekendEvidenceID = multidaypaper.DayLane, multidaypaper.NightSession, 1, false, 0, ""
+	if night.validate(true) == nil {
+		t.Fatal("day-lane night Context borrowed the multi-day overnight cap")
+	}
+	night.OvernightStressTWD = paperrisk.TMFDailyForcedPauseTWD
+	if err := night.validate(true); err != nil {
+		t.Fatalf("night Context at the forced-pause bound rejected: %v", err)
+	}
+}
+
+func TestCheckedInTurnOfMonthRehearsalContextBindsTheFrozenMultiDayAdmission(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "workspace", "context", "tmf-turn-of-month-long-portfolio-runtime-rehearsal-0.1.0.json")
+	value, err := LoadPortfolioRuntimeContext(path, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value.StrategyID != "tmf-turn-of-month-long" || value.StrategyVersion != "0.1.0" || value.StrategyStage != "provisional_paper" || value.Lane != multidaypaper.MultiDayLane || value.ExecutionSession != multidaypaper.DaySession || value.PlannedLossTWD != 3960 || value.StopDistancePoints != 380 || value.RoundTripCostsTWD != 160 || value.MaximumHoldingDays != 4 || value.OvernightStressTWD != 17130 || !value.WeekendHolding || value.WeekendStressLossTWD != 17130 || value.RollAllowed || value.RegimeThreshold != .6 || value.BrokerOrders || value.AutomationInitialState != "PAUSED" {
+		t.Fatalf("checked-in rehearsal context drifted: %+v", value)
+	}
+	// The same numbers build a Risk request the multi-day gate accepts with an
+	// empty book and a verified 320,000 account, and nothing is submitted.
+	now := time.Date(2026, 11, 30, 8, 47, 0, 0, taipei())
+	signalPath := filepath.Join(t.TempDir(), "signal.json")
+	writePortfolioJSON(t, signalPath, PortfolioSignal{SchemaVersion: 1, StrategyID: value.StrategyID, StrategyVersion: value.StrategyVersion, TradingDate: "2026-11-30", ContractID: "TMF202612", Side: Buy, ObservedAt: now, Regime: "Sideway", RegimeConfidence: .6, Simulation: true, LiveEffect: "none"})
+	signal, err := LoadPortfolioSignal(signalPath, value, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := multidaypaper.PortfolioLimits{MaximumDayContracts: 4, MaximumAccountContracts: 5, MaximumPlannedLossTWD: 20_000}
+	request, err := value.OpenRequest(signal, 45_000, limits)
+	if err != nil || request.Opening.Lane != multidaypaper.MultiDayLane || request.Opening.MaximumHoldingDays != 4 || request.Risk.Order.ProtectiveStopTWD != 44_620 || !request.Risk.Order.OvernightPosition || request.Risk.Stress.BufferedWorstLossTWD != 17130 {
+		t.Fatalf("request=%+v err=%v", request, err)
+	}
+	request.Account = multidaypaper.AccountSnapshot{SnapshotID: "verified", CapturedAt: request.Risk.Snapshot.AsOf, VerifiedEquityTWD: 320_000, EquityVerified: true, Reconciled: true, NetByContract: map[string]int{}}
+	request.Risk.Snapshot = paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: true, AsOf: now.Add(-time.Minute), EquityTWD: 320_000, AccountHighWaterTWD: 320_000, AvailableMarginTWD: 320_000}
+	request.Account.CapturedAt = request.Risk.Snapshot.AsOf
+	request.Risk.EvaluatedAt, request.Opening.OpenedAt = now, now
+	decision, err := paperrisk.EvaluateTMFPortfolio(context.Background(), request)
+	if err != nil || !decision.Allowed() {
+		t.Fatalf("Risk rejected the frozen E1 entry: %+v %v", decision, err)
 	}
 }
