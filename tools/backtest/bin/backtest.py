@@ -12798,6 +12798,39 @@ def apply_official_future_expiry_calendar(
         observation["trading_days_to_last_trading_day"] = trading_days
 
 
+def estimate_nominal_expiry_beyond_data_end(series: list[dict[str, Any]]) -> int:
+    """研究引擎專用：資料截止後才到期的 near 契約，以名目第三個週三算到期距離。
+
+    `apply_contract_expiry_calendar` 只以本次資料的交易日驗證到期日，資料
+    截止後才到期的契約會留 `None`，使進場決策依賴截止日之後的資料列，
+    `bias-check` 的 lookahead 探針因此在每個出場日切點都看到少一筆交易。
+    到期日是可事先知道的日曆事實，不是價格資料，所以這裡只數名目第三個
+    週三前的平日數（不扣休市日，可能高估到期距離，最多差休市日數），狀態
+    寫 `future_nominal_weekday_estimate`，`verified_last_trading_day` 保持空。
+    只給研究引擎用；Signal／Paper 路徑照舊以官方年度日曆驗證。回傳改寫的列數。
+    """
+    estimated = 0
+    for observation in series:
+        if observation.get("expiry_calendar_status") != "future_unverified":
+            continue
+        contract = str(observation.get("near_contract", ""))
+        if contract_month_index(contract) is None:
+            continue
+        nominal = third_wednesday(int(contract[:4]), int(contract[4:]))
+        current = parse_day(observation.get("date"), "資料日期")
+        if current > nominal:
+            continue
+        trading_days = sum(
+            1
+            for offset in range(1, (nominal - current).days + 1)
+            if (current + timedelta(days=offset)).weekday() < 5
+        )
+        observation["expiry_calendar_status"] = "future_nominal_weekday_estimate"
+        observation["trading_days_to_last_trading_day"] = trading_days
+        estimated += 1
+    return estimated
+
+
 def official_calendar_is_trading_day(
     value: date,
     calendar: dict[str, Any],
@@ -24506,6 +24539,8 @@ def command_run(args: argparse.Namespace):
         for observation in series:
             observation["near_contract"] = observation.get("contract")
         apply_contract_expiry_calendar(series, product_spec)
+        if engine_id == daily_event_multiday.ENGINE_ID:
+            estimate_nominal_expiry_beyond_data_end(series)
     paper_trend_tags = None
     if engine_id == "tmf-bull-slow-trend-paper-multiday":
         tx_rows, tx_evidence = load_bounded_market_snapshot("TX", date(2021, 1, 4), end)
@@ -28453,25 +28488,41 @@ def command_bias_check(args: argparse.Namespace):
                 }
             )
         tail = bias_check.tail_dates(reference, args.tail_observations)
-        latest_allowed = (
+        tail_start = parse_day(tail[0], "尾段開始日期") if tail else None
+        evaluation_start = (
             parse_day(config["evaluation_start_date"], "評估開始日期")
             if "evaluation_start_date" in config
-            else parse_day(tail[0], "尾段開始日期") if tail else start
+            else None
         )
+        latest_allowed = evaluation_start if evaluation_start is not None else (tail_start if tail_start is not None else start)
+        # A config whose warm-up history is shorter than the shift (for example
+        # a product evaluated from its launch date) cannot move its start
+        # without entering the scored window.  The recursive question is still
+        # answerable: shift the data start and the evaluation start together
+        # and compare only the final tail, which must not depend on how much
+        # history preceded it.
         for shift in settings["start_shift_calendar_days"]:
             shifted = bias_check.shifted_start(start, shift, latest_allowed)
+            window_shifted = False
+            if shifted is None and evaluation_start is not None and tail_start is not None:
+                shifted = bias_check.shifted_start(start, shift, tail_start)
+                window_shifted = shifted is not None
             if shifted is None or not tail:
                 recursive.append({"start_shift_calendar_days": shift, "status": "skipped", "reason": "shift_reaches_scored_window"})
                 continue
-            view, error, _ = probe_view({"start_date": shifted.isoformat()})
+            overrides = {"start_date": shifted.isoformat()}
+            if window_shifted:
+                overrides["evaluation_start_date"] = shifted.isoformat()
+            view, error, _ = probe_view(overrides)
             if view is None:
-                recursive.append({"start_shift_calendar_days": shift, "start_date": shifted.isoformat(), "status": "probe_failed", "error_code": error})
+                recursive.append({"start_shift_calendar_days": shift, "start_date": shifted.isoformat(), "evaluation_window_shifted": window_shifted, "status": "probe_failed", "error_code": error})
                 continue
             mismatches = bias_check.compare_decisions(reference, view, tail)
             recursive.append(
                 {
                     "start_shift_calendar_days": shift,
                     "start_date": shifted.isoformat(),
+                    "evaluation_window_shifted": window_shifted,
                     "status": "mismatch" if mismatches else "matched",
                     "compared_observations": len(tail),
                     "mismatches": bias_check.summarize_mismatches(mismatches),

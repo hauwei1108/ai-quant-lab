@@ -172,6 +172,39 @@ class BiasCheckCommandTests(unittest.TestCase):
         self.assertEqual(artifact["reasons"], ["recursive_dependence_detected"])
         self.assertTrue(all(item["status"] == "matched" for item in artifact["lookahead"]))
 
+    def no_warm_up(self):
+        # Evaluation starts with the data, as a product launched on its data start does.
+        global BASE_CONFIG
+        saved = BASE_CONFIG
+        BASE_CONFIG = {**saved, "evaluation_start_date": saved["start_date"]}
+
+        def restore():
+            global BASE_CONFIG
+            BASE_CONFIG = saved
+
+        self.addCleanup(restore)
+
+    def test_no_warm_up_config_shifts_the_evaluation_window_for_recursive_probes(self):
+        self.no_warm_up()
+        artifact = self.check(clean_engine)
+
+        self.assertEqual(artifact["decision"], "passed")
+        self.assertEqual([item["status"] for item in artifact["recursive"]], ["matched", "matched"])
+        self.assertTrue(all(item["evaluation_window_shifted"] for item in artifact["recursive"]))
+        self.assertTrue(all(item["start_date"] > BASE_CONFIG["start_date"] for item in artifact["recursive"]))
+
+    def test_no_warm_up_config_still_catches_data_start_dependence(self):
+        self.no_warm_up()
+        artifact = self.check(recursive_engine)
+
+        self.assertEqual(artifact["decision"], "failed")
+        self.assertEqual(artifact["reasons"], ["recursive_dependence_detected"])
+
+    def test_warm_up_config_keeps_the_scored_window_fixed(self):
+        artifact = self.check(clean_engine)
+
+        self.assertFalse(any(item["evaluation_window_shifted"] for item in artifact["recursive"]))
+
     def test_unreproducible_run_is_inconclusive_without_probes(self):
         artifact = self.check(clean_engine, tamper=True)
 
