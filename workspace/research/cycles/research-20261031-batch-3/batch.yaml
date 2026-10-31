@@ -83,6 +83,17 @@ configs:
 paper_effect: none
 live_effect: none
 outputs:
-  backtest_runs: {}
-  conclusion: {}
-status: approved_running
+  backtest_runs:
+    N1_tx_discovery_baseline: bt-e6ea2a0579f8e3b2da2d
+    N1_tx_discovery_stress: bt-598d54ea3f3ad98cc6d5
+    N2_tx_discovery_baseline: bt-6fc1ee3dda612308bb48
+    N2_tx_discovery_stress: bt-bc635a3cc9a362286ed7
+    N1_tmf_transfer: not_run（TX 兩方向皆未通過擋人關卡）
+    N2_tmf_transfer: not_run（TX 兩方向皆未通過擋人關卡）
+  conclusion:
+    N1: workspace/research/cycles/research-20261031-batch-3/conclusion-n1.yaml
+    N2: workspace/research/cycles/research-20261031-batch-3/conclusion-n2.yaml
+  research_data_batch: rd-20261031-01
+  research_run_batch: rb-20261031-01
+formal_selection_outcome: {N1: exploratory_negative, N2: exploratory_negative, formal_candidates_surviving: 0}
+status: closed_2026-10-31
