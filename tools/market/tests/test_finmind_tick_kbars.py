@@ -334,6 +334,7 @@ class NightSyncTest(unittest.TestCase):
         self.assertEqual(data["tick_request_dates"], {"2026-01-05": ["2026-01-06"]})
         self.assertEqual(data["daily_dates"], {"2026-01-05": "2026-01-06"})
         self.assertEqual(data["volume_mismatch_dates"], [])
+        self.assertEqual(data["volume_checks"], {"2026-01-05": {"daily_volume": 1680.0, "bars_volume": 1680}})
         self.assertEqual(data["excluded_signal_dates"]["2026-01-06"]["reason"], "no_session")
         self.assertEqual(data["excluded_signal_dates"]["2026-01-07"]["reason"], "daily_mismatch")
         root = Path(self.temp.name) / "finmind" / "FuturesKbars1mFromTick" / "night" / "TMF"
