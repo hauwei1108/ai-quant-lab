@@ -12157,7 +12157,7 @@ def load_minute_market(
 
     ``shioaji`` reads the broker's FuturesKbars1m snapshots; ``finmind-tick``
     reads the FuturesKbars1mFromTick snapshots derived from FinMind ticks
-    (day session only, research evidence only). Night dates identify the
+    (research evidence only). Night dates identify the
     physical opening day; sealed_end is the last physical calendar date that
     may be read, including the following morning of a night session.
     """
@@ -12166,8 +12166,6 @@ def load_minute_market(
     identity = MINUTE_MARKET_SOURCES.get(source)
     if identity is None:
         raise CliError(2, "minute_market_source_invalid", "Unsupported minute market source")
-    if source == "finmind-tick" and session != "day":
-        raise CliError(2, "minute_market_session_invalid", "FinMind tick-derived minute bars cover the day session only")
     physical_end = end + timedelta(days=1) if session == "night" else end
     if sealed_end is not None and physical_end > sealed_end:
         raise CliError(4, "minute_market_sealed_end_exceeded", "Minute Market request crosses the sealed research end")

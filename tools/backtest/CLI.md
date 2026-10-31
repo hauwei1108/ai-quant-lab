@@ -163,7 +163,7 @@ Broker、Automation、部署或 Live。
 - Coverage 未達正式門檻時，只有 Engine 已支援確定性績效、凍結 Hypothesis 與 Coverage Evidence 完全綁定、資料完整且 Config 保持 final holdout 封存，才可依 `rules/research-sample-recency.md` 執行一次探索損益。Artifact 必須標記 `exploratory_performance_screen_only`，不得用於 Strategy 登錄、Validation、Qualification、Paper 或 Live。
 - 這不是 Release、Qualification 或交易例外路徑；若研究結果存活，仍須另行建立正式策略並完成目標 Runtime 的驗證。
 - `--minute-source` 預設 `shioaji`（Market CLI 的 immutable Shioaji `FuturesKbars1m`）。`finmind-tick` 改讀 Market CLI 的
-  `FuturesKbars1mFromTick`（FinMind 逐筆衍生，日盤限定），只接受 `--hypothesis-file`；Artifact 寫入
+  `FuturesKbars1mFromTick`（FinMind 逐筆衍生；日盤讀 `<product>/`、夜盤讀 `night/<product>/`），只接受 `--hypothesis-file`；Artifact 寫入
   `minute_market_source` 與 `minute_market_evidence_ceiling=exploratory_only`，evidence 類型為
   `finmind_tick_minute_kbars_manifest` 且 `qualification_eligible=false`。兩個來源不混用、不互補；
   Strategy Library 的 `--strategy` 執行與 Risk CLI 的 Paper 候選評估只認 Shioaji 來源。

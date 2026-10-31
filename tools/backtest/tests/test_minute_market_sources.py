@@ -45,6 +45,31 @@ def write_snapshot(root: Path, *, source: str, dataset: str, product: str, tradi
     (root / "latest-index.json").write_text(json.dumps(index), encoding="utf-8")
 
 
+def write_night_snapshot(root: Path, *, trading_day: date) -> None:
+    start_at = datetime.combine(trading_day, time(15, 1), tzinfo=BACKTEST.TAIPEI)
+    rows = [
+        {"source": "finmind", "dataset": "FuturesKbars1mFromTick", "product": "TMF", "contract": "TMFR1", "continuous_contract": True, "research_role": "signal_source", "signal_eligible": True, "trading_date": trading_day.isoformat(), "session": "night", "timestamp": (start_at + timedelta(minutes=index)).isoformat(), "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.5, "volume": 3, "amount": 300.0}
+        for index in range(840)
+    ]
+    raw = ("\n".join(json.dumps(row, sort_keys=True, separators=(",", ":")) for row in rows) + "\n").encode("utf-8")
+    root.mkdir(parents=True, exist_ok=True)
+    data_path = root / "night.jsonl"
+    data_path.write_bytes(raw)
+    manifest = {
+        "source": "finmind", "dataset": "FuturesKbars1mFromTick", "product": "TMF", "session": "night", "date_kind": "session_open_calendar_date",
+        "requested_start": trading_day.isoformat(), "requested_end": trading_day.isoformat(), "requested_physical_end": (trading_day + timedelta(days=1)).isoformat(),
+        "sha256": hashlib.sha256(raw).hexdigest(), "data_path": str(data_path), "immutable": True, "read_only": True, "account_queries": False,
+        "subscribe_trade": False, "order_effect": "none", "paper_effect": "none", "live_effect": "none",
+        "derivation": {"bar_label": "minute_end"}, "qualification_eligible": False, "research_only": True,
+        "contract_coverage": {"TMFR1": {"role": "signal_source", "signal_eligible": True, "requires_complete_session": True, "dates": {trading_day.isoformat(): {"status": "complete", "expected_bar_count": 840, "observed_bar_count": 840, "missing_bar_count": 0}}}},
+    }
+    manifest_bytes = json.dumps(manifest).encode("utf-8")
+    manifest_path = root / "night.manifest.json"
+    manifest_path.write_bytes(manifest_bytes)
+    index = {"source": "finmind", "dataset": "FuturesKbars1mFromTick", "product": "TMF", "session": "night", "date_kind": "session_open_calendar_date", "snapshots": [{"requested_start": trading_day.isoformat(), "requested_end": trading_day.isoformat(), "manifest_path": str(manifest_path), "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(), "data_path": str(data_path), "data_sha256": hashlib.sha256(raw).hexdigest()}]}
+    (root / "latest-index.json").write_text(json.dumps(index), encoding="utf-8")
+
+
 class MinuteSourceTest(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
@@ -81,13 +106,19 @@ class MinuteSourceTest(unittest.TestCase):
             BACKTEST.load_minute_market("TX", self.day, self.day, source="finmind-tick")
         self.assertEqual(raised.exception.error_code, "minute_market_manifest_invalid")
 
-    def test_unknown_source_and_night_session_are_rejected(self) -> None:
+    def test_unknown_source_is_rejected(self) -> None:
         with self.assertRaises(BACKTEST.CliError) as raised:
             BACKTEST.load_minute_market("TMF", self.day, self.day, source="csv")
         self.assertEqual(raised.exception.error_code, "minute_market_source_invalid")
+
+    def test_finmind_tick_night_reads_the_night_root(self) -> None:
         with self.assertRaises(BACKTEST.CliError) as raised:
             BACKTEST.load_minute_market("TMF", self.day, self.day, source="finmind-tick", session="night")
-        self.assertEqual(raised.exception.error_code, "minute_market_session_invalid")
+        self.assertEqual(raised.exception.error_code, "minute_market_data_missing")
+        write_night_snapshot(Path(self.temp.name) / "finmind" / "FuturesKbars1mFromTick" / "night" / "TMF", trading_day=self.day)
+        days, evidence = BACKTEST.load_minute_market("TMF", self.day, self.day, source="finmind-tick", session="night")
+        self.assertEqual(len(days[0]["bars"]), 840)
+        self.assertEqual((evidence[0]["minute_market_source"], evidence[0]["qualification_eligible"]), ("finmind-tick", False))
 
 
 class RunMinuteSourceArgumentTest(unittest.TestCase):

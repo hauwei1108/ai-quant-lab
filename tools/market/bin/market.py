@@ -2871,6 +2871,18 @@ FINMIND_TICK_DERIVATION = {
 }
 
 
+NIGHT_SESSION_BAR_COUNT = 840
+FINMIND_TICK_NIGHT_DERIVATION = {
+    **{key: value for key, value in FINMIND_TICK_DERIVATION.items() if key not in {"expiry_day_rule", "session", "closing_match_rule", "contract_rule"}},
+    "request_scope": "one_futures_id_per_request_date_ticks_assigned_to_a_night_by_timestamp_not_by_provider_date",
+    "contract_rule": "near_month_is_smallest_six_digit_contract_date_whose_third_wednesday_is_after_the_session_open_date_next_month_follows",
+    "session": "15:00:00_on_the_open_date_to_05:00:00_next_calendar_day",
+    "date_kind": "session_open_calendar_date",
+    "closing_match_rule": "ticks_timestamped_05:00:00_join_the_05:00_bar",
+    "validation": "near_month_ohlc_must_equal_finmind_taiwan_futures_daily_after_market_row_dated_the_open_date_or_the_next_trading_date",
+}
+
+
 def load_minute_snapshot_index(index_path: Path, *, source: str, dataset: str, product: str, session: str) -> list[dict[str, Any]]:
     """Return the existing selector entries; refuse an index with a different identity."""
     if not index_path.is_file():
@@ -3007,10 +3019,12 @@ def select_tick_continuous_contracts(contracts: set[str], trading_date: date) ->
     return live[0], live[1], live[2], expiry_day
 
 
-def aggregate_tick_day_session_bars(raw_rows: list[dict[str, Any]], *, futures_id: str, trading_date: date) -> dict[str, Any]:
-    """Build minute-end labelled day-session bars per outright contract from one day of FinMind ticks."""
-    session_open = datetime.combine(trading_date, time(8, 45), tzinfo=TAIPEI)
-    closing_match = datetime.combine(trading_date, time(13, 45), tzinfo=TAIPEI)
+def bucket_tick_minute_bars(raw_rows: list[dict[str, Any]], *, futures_id: str, session_open: datetime, closing_match: datetime) -> dict[str, dict[datetime, dict[str, Any]]]:
+    """Group outright-contract ticks in [session_open, closing_match] into minute-end labelled bars.
+
+    Ticks stamped at the closing match second join the last bar; volume and amount are halved
+    because FinMind tick volume counts both sides.
+    """
     buckets: dict[str, dict[datetime, dict[str, Any]]] = defaultdict(dict)
     tick_counts: dict[str, int] = defaultdict(int)
     for row in raw_rows:
@@ -3027,7 +3041,7 @@ def aggregate_tick_day_session_bars(raw_rows: list[dict[str, Any]], *, futures_i
             raise CliError(4, "futures_tick_value_invalid", "Tick時間或數值無效") from exc
         if observed_at.tzinfo is None:
             observed_at = observed_at.replace(tzinfo=TAIPEI)
-        if observed_at.date() != trading_date or observed_at < session_open or observed_at >= closing_match + timedelta(seconds=1):
+        if observed_at < session_open or observed_at >= closing_match + timedelta(seconds=1):
             continue
         if not math.isfinite(price) or price <= 0 or not math.isfinite(volume) or volume <= 0 or not volume.is_integer():
             raise CliError(4, "futures_tick_value_invalid", "Tick價格或數量無效", {"contract_date": contract, "price": row.get("price"), "volume": row.get("volume")})
@@ -3048,6 +3062,12 @@ def aggregate_tick_day_session_bars(raw_rows: list[dict[str, Any]], *, futures_i
             halved = bar["volume"] / FINMIND_TICK_VOLUME_DIVISOR
             bar["volume"] = int(halved) if halved.is_integer() else halved
             bar["amount"] = bar["amount"] / FINMIND_TICK_VOLUME_DIVISOR
+    return buckets
+
+
+def aggregate_tick_day_session_bars(raw_rows: list[dict[str, Any]], *, futures_id: str, trading_date: date) -> dict[str, Any]:
+    """Build minute-end labelled day-session bars per outright contract from one day of FinMind ticks."""
+    buckets = bucket_tick_minute_bars(raw_rows, futures_id=futures_id, session_open=datetime.combine(trading_date, time(8, 45), tzinfo=TAIPEI), closing_match=datetime.combine(trading_date, time(13, 45), tzinfo=TAIPEI))
     near, following, third, expiry_day = select_tick_continuous_contracts(set(buckets), trading_date)
     expected_times = [(datetime.combine(trading_date, time(8, 46), tzinfo=TAIPEI) + timedelta(minutes=index)) for index in range(DAY_SESSION_BAR_COUNT)]
     roll_boundary = datetime.combine(trading_date, EXPIRY_DAY_LAST_EXPIRING_BAR, tzinfo=TAIPEI)
@@ -3077,6 +3097,143 @@ def aggregate_tick_day_session_bars(raw_rows: list[dict[str, Any]], *, futures_i
     }
 
 
+def aggregate_tick_night_session_bars(raw_rows: list[dict[str, Any]], *, futures_id: str, session_date: date) -> dict[str, Any]:
+    """Build the 840 minute-end labelled bars of the night session opening at 15:00 on session_date.
+
+    The expiring month stops at 13:30 on its third Wednesday, so a night's near month is the
+    first month expiring after the open date; there is no intra-session roll.
+    """
+    session_open = datetime.combine(session_date, time(15, 0), tzinfo=TAIPEI)
+    closing_match = datetime.combine(session_date + timedelta(days=1), time(5, 0), tzinfo=TAIPEI)
+    buckets = bucket_tick_minute_bars(raw_rows, futures_id=futures_id, session_open=session_open, closing_match=closing_match)
+    live = [contract for contract in sorted(buckets) if 1 <= int(contract[4:]) <= 12 and third_wednesday(int(contract[:4]), int(contract[4:])) > session_date] + [None, None]
+    near, following = live[0], live[1]
+    near_bars = [buckets[near][label] for label in sorted(buckets[near])] if near else []
+    next_bars = [buckets[following][label] for label in sorted(buckets[following])] if following else []
+    expected_times = [session_open + timedelta(minutes=index + 1) for index in range(NIGHT_SESSION_BAR_COUNT)]
+    complete = near is not None and [datetime.fromisoformat(bar["timestamp"]) for bar in near_bars] == expected_times
+    return {
+        "session_date": session_date.isoformat(),
+        "near_contract": near,
+        "next_contract": following,
+        "near_bars": near_bars,
+        "next_bars": next_bars,
+        "near_tick_count": sum(bar["tick_count"] for bar in near_bars),
+        "next_tick_count": sum(bar["tick_count"] for bar in next_bars),
+        "complete": complete,
+        "exclusion_reason": None if complete else ("no_outright_ticks" if near is None else "incomplete_session"),
+    }
+
+
+def night_ticks_in_window(raw_rows: list[dict[str, Any]], session_date: date) -> list[dict[str, Any]]:
+    """Return the rows whose timestamp falls inside the night session opened on session_date."""
+    session_open = datetime.combine(session_date, time(15, 0))
+    closing_end = datetime.combine(session_date + timedelta(days=1), time(5, 0, 1))
+    selected = []
+    for row in raw_rows:
+        try:
+            observed_at = datetime.fromisoformat(str(row["date"])).replace(tzinfo=None)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise CliError(4, "futures_tick_value_invalid", "Tick時間無效") from exc
+        if session_open <= observed_at < closing_end:
+            selected.append(row)
+    return selected
+
+
+def validate_night_bars_against_daily(near_bars: list[dict[str, Any]], *, contract: str, candidate_dates: list[str], daily_rows: dict[tuple[str, str], dict[str, Any]]) -> dict[str, Any]:
+    """Compare a night's near-month OHLC with FinMind TaiwanFuturesDaily after_market rows."""
+    bars_ohlc = (near_bars[0]["open"], max(bar["high"] for bar in near_bars), min(bar["low"] for bar in near_bars), near_bars[-1]["close"])
+    bars_volume = sum(bar["volume"] for bar in near_bars)
+    observed = []
+    for day_text in candidate_dates:
+        row = daily_rows.get((day_text, contract))
+        if row is None:
+            continue
+        daily_ohlc = tuple(numeric(row.get(field)) for field in ("open", "max", "min", "close"))
+        daily_volume = numeric(row.get("volume"))
+        if daily_ohlc == bars_ohlc:
+            return {"status": "matched", "daily_date": day_text, "daily_volume": daily_volume, "bars_volume": bars_volume, "volume_match": daily_volume == bars_volume}
+        observed.append({"daily_date": day_text, "daily_ohlc": list(daily_ohlc)})
+    return {"status": "daily_mismatch" if observed else "validation_unavailable", "bars_ohlc": list(bars_ohlc), "daily_rows": observed}
+
+
+def sync_finmind_tick_night_minute_bars(args: argparse.Namespace, evidence: list[dict[str, Any]]) -> tuple[dict[str, Any], int]:
+    product = args.product.upper()
+    start_date = parse_date(args.start, "開始日期")
+    end_date = parse_date(args.end, "結束日期")
+    if end_date < start_date:
+        raise CliError(2, "invalid_date_range", "結束日期不可早於開始日期")
+    if (end_date - start_date).days > FINMIND_TICK_MAX_CALENDAR_DAYS:
+        raise CliError(2, "finmind_tick_kbars_range_too_large", f"FinMind 逐筆分鐘棒每批最多{FINMIND_TICK_MAX_CALENDAR_DAYS + 1}個日曆日")
+    session_dates = taiwan_research_request_dates(start_date, end_date)
+    later_trading_dates = [day for day in taiwan_research_request_dates(start_date, end_date + timedelta(days=14)) if day > start_date]
+    next_trading = {day: next((later for later in later_trading_dates if later > day), None) for day in session_dates}
+    request_dates = sorted({day for session in session_dates for day in (session, session + timedelta(days=1), next_trading[session]) if day is not None})
+    run_id = uuid.uuid4().hex
+    signal_contract = ("TXF" if product == "TX" else product) + "R1"
+    roll_contract = ("TXF" if product == "TX" else product) + "R2"
+    target_root = DATA_ROOT / "finmind" / FINMIND_TICK_KBARS_DATASET / "night" / product
+    snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+    if args.dry_run:
+        return make_envelope("data sync", run_id=run_id, data={"dry_run": True, "source": "finmind", "dataset": FINMIND_TICK_KBARS_DATASET, "provider_dataset": "TaiwanFuturesTick", "product": product, "session": "night", "contracts": [signal_contract, roll_contract], "session_dates": [day.isoformat() for day in session_dates], "request_dates": [day.isoformat() for day in request_dates], "target": str(target_root / f"{snapshot_name}.jsonl"), "finmind_token": "可用" if os.environ.get("FINMIND_TOKEN") else "不可用", "research_only": True, "qualification_eligible": False, **MINUTE_SNAPSHOT_SAFETY_FIELDS}, evidence=evidence), 0
+    token = os.environ.get("FINMIND_TOKEN")
+    if not token:
+        raise CliError(3, "secret_unavailable", "FINMIND_TOKEN不可用")
+    existing_snapshots = load_minute_snapshot_index(target_root / "latest-index.json", source="finmind", dataset=FINMIND_TICK_KBARS_DATASET, product=product, session="night")
+    daily_source_rows, daily_evidence = load_rows(product)
+    evidence.extend(daily_evidence)
+    daily_rows = {(str(row.get("date")), str(row.get("contract_date"))): row for row in daily_source_rows if row.get("trading_session") == "after_market" and re.fullmatch(r"\d{6}", str(row.get("contract_date", "")))}
+    responses: dict[date, list[dict[str, Any]]] = {}
+    for index, day in enumerate(request_dates):
+        if index:
+            time_module.sleep(FINMIND_TICK_REQUEST_INTERVAL_SECONDS)
+        try:
+            responses[day] = request_finmind_futures_tick_with_backoff(token, product, day)
+        except CliError as exc:
+            if exc.error_code != "empty_dataset":
+                raise
+            responses[day] = []
+    rows: list[dict[str, Any]] = []
+    excluded_signal_dates: dict[str, dict[str, Any]] = {}
+    coverage_dates: dict[str, dict[str, dict[str, Any]]] = {signal_contract: {}, roll_contract: {}}
+    contract_dates: dict[str, dict[str, Any]] = {}
+    for session in session_dates:
+        session_text = session.isoformat()
+        by_request = {day: night_ticks_in_window(raw, session) for day, raw in responses.items()}
+        sources = [day for day, ticks in by_request.items() if ticks]
+        if not sources:
+            excluded_signal_dates[session_text] = {"reason": "no_session", "contract": None}
+            continue
+        if len(sources) > 1:
+            raise CliError(4, "night_tick_source_ambiguous", "同一夜盤的逐筆出現在多個請求日期", {"session_date": session_text, "request_dates": [day.isoformat() for day in sources]})
+        aggregate = aggregate_tick_night_session_bars(by_request[sources[0]], futures_id=product, session_date=session)
+        if not aggregate["complete"]:
+            excluded_signal_dates[session_text] = {"reason": aggregate["exclusion_reason"], "contract": aggregate["near_contract"], "observed_bar_count": len(aggregate["near_bars"]), "expected_bar_count": NIGHT_SESSION_BAR_COUNT, "tick_request_date": sources[0].isoformat()}
+            continue
+        candidates = [session_text] + ([next_trading[session].isoformat()] if next_trading[session] else [])
+        validation = validate_night_bars_against_daily(aggregate["near_bars"], contract=aggregate["near_contract"], candidate_dates=candidates, daily_rows=daily_rows)
+        if validation["status"] != "matched":
+            excluded_signal_dates[session_text] = {"reason": validation["status"], "contract": aggregate["near_contract"], "tick_request_date": sources[0].isoformat(), **{key: value for key, value in validation.items() if key != "status"}}
+            continue
+        contract_dates[session_text] = {"near": aggregate["near_contract"], "next": aggregate["next_contract"], "tick_request_date": sources[0].isoformat(), "validation": validation}
+        for contract_code, bars, tick_count, role in ((signal_contract, aggregate["near_bars"], aggregate["near_tick_count"], "signal_source"), (roll_contract, aggregate["next_bars"], aggregate["next_tick_count"], "roll_observation_only")):
+            if contract_code == roll_contract and not bars:
+                coverage_dates[roll_contract][session_text] = {"status": "no_trades", "expected_bar_count": NIGHT_SESSION_BAR_COUNT, "observed_bar_count": 0, "missing_bar_count": NIGHT_SESSION_BAR_COUNT, "contract_date": aggregate["next_contract"], "tick_count": 0}
+                continue
+            coverage_dates[contract_code][session_text] = {"status": "complete" if len(bars) == NIGHT_SESSION_BAR_COUNT else "partial", "expected_bar_count": NIGHT_SESSION_BAR_COUNT, "observed_bar_count": len(bars), "missing_bar_count": NIGHT_SESSION_BAR_COUNT - len(bars), "contract_date": bars[0]["contract_date"], "tick_count": tick_count}
+            rows.extend({"source": "finmind", "dataset": FINMIND_TICK_KBARS_DATASET, "product": product, "contract": contract_code, "continuous_contract": True, "research_role": role, "signal_eligible": contract_code == signal_contract, "trading_date": session_text, "session": "night", **bar} for bar in bars)
+    trading_dates = sorted(contract_dates)
+    if not rows:
+        raise CliError(4, "finmind_tick_kbars_data_unavailable", "本批沒有任何完整且核對通過的FinMind逐筆夜盤分鐘棒", {"excluded_signal_dates": excluded_signal_dates})
+    contract_coverage = {
+        signal_contract: {"role": "signal_source", "signal_eligible": True, "requires_complete_session": True, "request_status": "ok", "request_error_type": None, "dates": coverage_dates[signal_contract]},
+        roll_contract: {"role": "roll_observation_only", "signal_eligible": False, "requires_complete_session": False, "request_status": "ok", "request_error_type": None, "dates": coverage_dates[roll_contract]},
+    }
+    written = write_minute_kbars_snapshot(target_root=target_root, snapshot_name=snapshot_name, run_id=run_id, source="finmind", dataset=FINMIND_TICK_KBARS_DATASET, product=product, session="night", start_date=start_date, end_date=end_date, trading_dates=trading_dates, rows=rows, contract_codes=[signal_contract, roll_contract], contract_coverage=contract_coverage, excluded_signal_dates=excluded_signal_dates, existing_snapshots=existing_snapshots, manifest_extra={"provider_dataset": "TaiwanFuturesTick", "derivation": FINMIND_TICK_NIGHT_DERIVATION, "contract_dates": contract_dates, "request_dates": [day.isoformat() for day in request_dates], "research_only": True, "qualification_eligible": False}, evidence=evidence)
+    volume_mismatches = sorted(day for day, item in contract_dates.items() if not item["validation"]["volume_match"])
+    return make_envelope("data sync", run_id=run_id, data={"source": "finmind", "dataset": FINMIND_TICK_KBARS_DATASET, "provider_dataset": "TaiwanFuturesTick", "product": product, "session": "night", "record_count": len(rows), "data_start": trading_dates[0], "data_end": trading_dates[-1], "trading_date_count": len(trading_dates), "requested_session_dates": [day.isoformat() for day in session_dates], "request_dates": [day.isoformat() for day in request_dates], "tick_request_dates": {day: item["tick_request_date"] for day, item in contract_dates.items()}, "daily_dates": {day: item["validation"]["daily_date"] for day, item in contract_dates.items()}, "volume_mismatch_dates": volume_mismatches, "sessions": ["night"], "contracts": [signal_contract, roll_contract], "excluded_signal_dates": excluded_signal_dates, "derivation": FINMIND_TICK_NIGHT_DERIVATION, "artifact": str(written["data_path"]), "manifest": str(written["manifest_path"]), "manifest_sha256": written["manifest_sha256"], "snapshot_index": str(written["index_path"]), "snapshot_index_sha256": written["index_sha256"], "immutable_snapshot": True, "sha256": written["sha256"], "research_only": True, "qualification_eligible": False, **MINUTE_SNAPSHOT_SAFETY_FIELDS}, evidence=evidence), 0
+
+
 def request_finmind_futures_tick_with_backoff(token: str, futures_id: str, trading_date: date) -> list[dict[str, Any]]:
     """Retry provider throttling or outages a bounded number of times; never retry data errors."""
     for attempt in range(1, FINMIND_TICK_MAX_ATTEMPTS + 1):
@@ -3094,8 +3251,8 @@ def sync_finmind_tick_minute_bars(args: argparse.Namespace, evidence: list[dict[
     product = args.product.upper()
     if product not in {"TX", "TMF"}:
         raise CliError(2, "finmind_tick_kbars_product_unsupported", "FinMind 逐筆分鐘棒只接受TX或TMF")
-    if getattr(args, "session", "day") != "day":
-        raise CliError(2, "session_unsupported", "FinMind 逐筆分鐘棒只建日盤")
+    if getattr(args, "session", "day") == "night":
+        return sync_finmind_tick_night_minute_bars(args, evidence)
     start_date = parse_date(args.start, "開始日期")
     end_date = parse_date(args.end, "結束日期")
     if end_date < start_date:
@@ -3152,12 +3309,12 @@ def sync_finmind_tick_minute_bars(args: argparse.Namespace, evidence: list[dict[
     return make_envelope("data sync", run_id=run_id, data={"source": "finmind", "dataset": FINMIND_TICK_KBARS_DATASET, "provider_dataset": "TaiwanFuturesTick", "product": product, "record_count": len(rows), "data_start": trading_dates[0], "data_end": trading_dates[-1], "trading_date_count": len(trading_dates), "requested_trading_dates": [day.isoformat() for day in dates], "sessions": ["day"], "contracts": [signal_contract, roll_contract], "contract_dates": contract_dates, "excluded_signal_dates": excluded_signal_dates, "derivation": FINMIND_TICK_DERIVATION, "artifact": str(written["data_path"]), "manifest": str(written["manifest_path"]), "manifest_sha256": written["manifest_sha256"], "snapshot_index": str(written["index_path"]), "snapshot_index_sha256": written["index_sha256"], "immutable_snapshot": True, "sha256": written["sha256"], "research_only": True, "qualification_eligible": False, **MINUTE_SNAPSHOT_SAFETY_FIELDS}, evidence=evidence), 0
 
 
-def minute_kbars_status(root: Path, *, source: str, dataset: str, product: str) -> dict[str, Any]:
+def minute_kbars_status(root: Path, *, source: str, dataset: str, product: str, session: str = "day") -> dict[str, Any]:
     """Summarize one minute-bar dataset from its selector index and manifests."""
     index_path = root / "latest-index.json"
     if not index_path.is_file():
         raise CliError(4, "data_unavailable", f"找不到 {product} 的 {dataset} 分鐘資料")
-    snapshots = load_minute_snapshot_index(index_path, source=source, dataset=dataset, product=product, session="day")
+    snapshots = load_minute_snapshot_index(index_path, source=source, dataset=dataset, product=product, session=session)
     complete_dates: set[str] = set()
     excluded: dict[str, Any] = {}
     record_count = 0
@@ -3173,13 +3330,13 @@ def minute_kbars_status(root: Path, *, source: str, dataset: str, product: str) 
         complete_dates.update(day for day, status in coverage.items() if isinstance(status, dict) and status.get("status") == "complete")
         excluded.update(manifest.get("excluded_signal_dates", {}))
     if not complete_dates:
-        raise CliError(4, "data_unavailable", f"{product} 的 {dataset} 沒有完整日盤")
-    return {"product": product, "source": source, "dataset": dataset, "partition_count": len(snapshots), "record_count": record_count, "complete_day_count": len(complete_dates), "data_start": min(complete_dates), "data_end": max(complete_dates), "excluded_signal_dates": dict(sorted(excluded.items())), "sessions": ["day"], "artifact_root": str(root)}
+        raise CliError(4, "data_unavailable", f"{product} 的 {dataset} 沒有完整{'夜盤' if session == 'night' else '日盤'}")
+    return {"product": product, "source": source, "dataset": dataset, "partition_count": len(snapshots), "record_count": record_count, "complete_day_count": len(complete_dates), "data_start": min(complete_dates), "data_end": max(complete_dates), "excluded_signal_dates": dict(sorted(excluded.items())), "sessions": [session], "artifact_root": str(root)}
 
 
 def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
-    if getattr(args, "session", "day") != "day" and (args.source != "shioaji" or args.dataset != "futures-kbars"):
-        raise CliError(2, "session_unsupported", "Night history is supported only by Shioaji futures-kbars")
+    if getattr(args, "session", "day") != "day" and (args.source, args.dataset) not in {("shioaji", "futures-kbars"), ("finmind", "futures-kbars-from-tick")}:
+        raise CliError(2, "session_unsupported", "Night history is supported only by Shioaji futures-kbars and FinMind futures-kbars-from-tick")
     evidence = validate_context(args.context)
     if args.source == "finmind" and args.dataset == "futures-kbars-from-tick":
         return sync_finmind_tick_minute_bars(args, evidence)
@@ -6824,10 +6981,12 @@ def command_data_status(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if minute_dataset is not None:
         if product not in {"TX", "TMF"}:
             raise CliError(2, "minute_status_product_unsupported", "分鐘資料狀態只接受TX或TMF")
+        minute_session = getattr(args, "session", None) or "day"
+        session_parts = ("night", product) if minute_session == "night" else (product,)
         if minute_dataset == "futures-kbars":
-            status = minute_kbars_status(DATA_ROOT / "shioaji" / "FuturesKbars1m" / product, source="shioaji", dataset="FuturesKbars1m", product=product)
+            status = minute_kbars_status(DATA_ROOT.joinpath("shioaji", "FuturesKbars1m", *session_parts), source="shioaji", dataset="FuturesKbars1m", product=product, session=minute_session)
         else:
-            status = minute_kbars_status(DATA_ROOT / "finmind" / FINMIND_TICK_KBARS_DATASET / product, source="finmind", dataset=FINMIND_TICK_KBARS_DATASET, product=product)
+            status = minute_kbars_status(DATA_ROOT.joinpath("finmind", FINMIND_TICK_KBARS_DATASET, *session_parts), source="finmind", dataset=FINMIND_TICK_KBARS_DATASET, product=product, session=minute_session)
         evidence.append({"type": "snapshot_index", "path": str(Path(status["artifact_root"]) / "latest-index.json"), "mutable_selector_only": True})
         days_old = (datetime.now(TAIPEI).date() - date.fromisoformat(status["data_end"])).days
         return make_envelope("data status", data={**status, "days_old": days_old, "qualification_eligible": minute_dataset == "futures-kbars"}, evidence=evidence, warnings=["最新資料距今天超過五個日曆日，使用前需確認交易日"] if days_old > 5 else []), 0
@@ -9392,7 +9551,7 @@ def build_parser() -> argparse.ArgumentParser:
     sync.add_argument("--product", required=True)
     sync.add_argument("--start", required=True)
     sync.add_argument("--end", required=True)
-    sync.add_argument("--session", choices=("day", "night"), default="day", help="Shioaji futures-kbars only; night dates refer to the 15:00 session start date")
+    sync.add_argument("--session", choices=("day", "night"), default="day", help="Shioaji futures-kbars and FinMind futures-kbars-from-tick only; night dates refer to the 15:00 session start date")
     sync.add_argument(
         "--archive",
         help="TAIFEX closing-bid-ask only: owner-provided official YYYY_fut.zip; requires the full calendar year",
@@ -9416,7 +9575,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     status = data_commands.add_parser("status", help="檢查本地資料狀態")
     status.add_argument("--product", required=True)
-    status.add_argument("--dataset", choices=("futures-kbars", "futures-kbars-from-tick"), help="TX|TMF 日盤分鐘棒資料集的覆蓋狀態")
+    status.add_argument("--dataset", choices=("futures-kbars", "futures-kbars-from-tick"), help="TX|TMF 分鐘棒資料集的覆蓋狀態")
+    status.add_argument("--session", choices=("day", "night"), help="分鐘棒資料集的日盤或夜盤，預設日盤")
     add_common_options(status)
     status.set_defaults(handler=command_data_status, command_label="data status")
 

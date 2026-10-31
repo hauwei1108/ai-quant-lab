@@ -28,8 +28,11 @@ tools:
       dataset: futures-kbars-from-tick
       artifact_dataset: FuturesKbars1mFromTick
       products: [TX, TMF]
-      session: day
+      sessions: [day, night]
       plan: workspace/plans/2026-10-30-finmind-tick-minute-bars.md
+      night_plan: workspace/plans/2026-10-31-finmind-tick-night-minute-bars.md
+      expected_bars_per_complete_night: 840
+      night_validation: near_month_ohlc_equals_finmind_taiwan_futures_daily_after_market_row
       request_scope: one_futures_id_one_trading_date_all_contracts
       bar_label: minute_end
       expected_bars_per_complete_day: 300
