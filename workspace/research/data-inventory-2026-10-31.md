@@ -10,6 +10,8 @@
 | 日線、多日、事件 | `TMF` 期貨日線 | FinMind `TaiwanFuturesDaily` | 2024-07-29～2026-10-30 | 補 10/30 |
 | 分鐘日內（日盤） | `TX --dataset futures-kbars-from-tick` | FinMind `TaiwanFuturesTick` 聚合 | 2021-01-04～2026-10-30 | 補 10/29～10/30 |
 | 分鐘日內（日盤） | `TMF --dataset futures-kbars-from-tick` | 同上 | 2024-07-29～2026-10-30 | 補 10/29～10/30 |
+| 分鐘日內（夜盤） | `TX --dataset futures-kbars-from-tick --session night` | 同上（15:01～05:00，840 根） | 2021-01-04～2026-10-29 夜 | **新下載**（2026-10-31～11-01，1,395 個完整夜、排除 16 夜） |
+| 分鐘日內（夜盤） | `TMF --dataset futures-kbars-from-tick --session night` | 同上 | 2024-07-29～2026-10-29 夜 | **新下載**（547 個完整夜、排除 0 夜） |
 | 日線（選擇權結構） | `TXO-OPTION-DAILY` | FinMind `TaiwanOptionDaily` | 2019-01-02～2026-10-30 | 補 10/29～10/30 |
 | 日線（籌碼） | `TX-INSTITUTIONAL` 外資期貨＋選擇權部位 | FinMind 期貨／選擇權三大法人 | 2018-06-05～2026-10-30 | **新下載**（6,138 列） |
 | 日線（籌碼） | `TX-DEALER-HEDGING` 自營商部位 | 同上 | 2018-06-05～2026-10-30 | **新下載**（6,138 列） |
@@ -25,7 +27,7 @@
 ## 2. 各頻率缺口與優先順序
 
 1. **已完成（現有工具，本次下載）**：上表「新下載」與「補」各列。日線、多日、事件型（結算日、月底、季底）需要的資料現在都齊，月底／季底只需日線與交易日曆，不需新資料。
-2. **第二優先：夜盤分鐘棒（需要改程式）**。FinMind 逐筆一次請求本來就含夜盤，但 `futures-kbars-from-tick` 只聚合 08:45～13:45。要加 `--session night`（15:00～05:00、夜盤歸屬交易日、契約與換月規則、缺分鐘整日排除），再回補 TX 2021 起、TMF 2024-07 起，約 2,000 次請求。這是原方案 PR #210 §5 明列「不納入」的新功能，依 `CLAUDE.md` 要 Owner 同意後才做。
+2. **夜盤分鐘棒：已完成（2026-11-01）**。Owner 同意方案 `workspace/plans/2026-10-31-finmind-tick-night-minute-bars.md` 後加了 `--session night`（main 84f6dd9），近月一夜最多 60 分鐘沒成交以前收補值（Owner 2026-10-31 17:11）。範圍與排除夜見上表與 `workspace/decisions/2026-10-30-finmind-tick-minute-bars.md` 狀態段；回測用 `backtest run --minute-source finmind-tick` 讀，仍只算探索證據。
 3. **第三優先：秒級／逐筆原始資料**。只供研究（Go Runtime 目前只能固定時間進場）。TX 一天逐筆數十 MB，全期保存需數十 GB，Paper 主機與研究機（60 GB）都不夠放全期；等有具體秒級假說時，只抓該假說需要的日期，存在研究機。
 4. **不建議**：`TaiwanOptionVix`（只有 2026-03 起，歷史太短）、`TaiwanBusinessIndicator`（缺發布時間，會偷看未來）、月營收（同樣缺時間戳）。
 

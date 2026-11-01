@@ -75,3 +75,23 @@ backfill:
     note: both days were limit-down lock days (2025-04 tariff shock); minutes without any trade produce no bar, so the day is excluded rather than filled
 qualification_eligible: false
 research_only: true
+night:
+  plan: workspace/plans/2026-10-31-finmind-tick-night-minute-bars.md
+  code: main 84f6dd9 (Development image 3ff37cbf)
+  session: 15:01..05:00 next day, 840 bars, date = session open calendar date, near month only (no intraday roll)
+  fill_rule: up to 60 quiet minutes per night filled from previous close with volume 0 and filled_from_previous_close=true (Owner 2026-10-31 11:27 Taipei chose 10, 17:11 raised to 60); missing 15:01 bar or more than 60 missing minutes excludes the night
+  validation_against_daily: every written night's near-month OHLC equals FinMind TaiwanFuturesDaily after_market row (no daily_mismatch on any night)
+  volume_vs_daily: {TMF: bars 0-0.2% below daily, TX: bars up to about 925 lots below daily, never above}
+  backfill:
+    started: 2026-10-31 after the Owner 11:27 Taipei fill decision (TMF first, then TX newest to oldest)
+    completed: 2026-11-01T11:10:00+08:00
+    batch_rule: at most 91 calendar days per run-tool (end-start<=91), one SSM command at a time, about 10 minutes each
+    interruption: AWS connector sign-in expired 2026-10-31 20:54 Taipei, resumed 2026-11-01 07:57; no batch lost
+    development_status_after_backfill:
+      TX: {data_start: 2021-01-04, data_end: 2026-10-29, complete_night_count: 1395}
+      TMF: {data_start: 2024-07-29, data_end: 2026-10-29, complete_night_count: 547}
+    excluded_signal_dates:
+      TX: [2021-01-18, 2021-09-06, 2021-11-25, 2021-12-24, 2022-04-15, 2022-12-26, 2023-04-07, 2023-05-29, 2023-06-19, 2023-07-04, 2023-12-25, 2024-12-25, 2025-01-09, 2025-04-18, 2025-11-27, 2026-09-07]
+      TMF: []
+      reason: incomplete_session on every excluded night (US market holidays and Christmas, thin TX trading before dawn)
+      status_caveat: market data status still lists stale exclusions from earlier 10-minute snapshots (TX 52 listed, TMF 14 listed); complete_night_count and this list are authoritative
