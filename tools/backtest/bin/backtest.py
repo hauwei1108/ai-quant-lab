@@ -25043,11 +25043,18 @@ def command_run(args: argparse.Namespace):
                 raise CliError(4, exc.code, exc.message) from exc
         elif engine_id == daily_event_multiday.ENGINE_ID:
             try:
+                night_series = None
+                if (strategy.get("parameters") or {}).get("event_family") == daily_event_multiday.NIGHT_VOLUME_BURST:
+                    # The prior trading date's completed after-market row is the
+                    # only night information this family reads; it is selected by
+                    # that night's own volume, never by the next day session.
+                    night_series = front_series(rows, "night")
                 result = daily_event_multiday.evaluate(
                     day_series=series,
                     config=config,
                     hypothesis=strategy,
                     put_call_rows=txo_put_call_rows or [],
+                    night_series=night_series,
                 )
             except daily_event_multiday.DailyEventMultidayError as exc:
                 raise CliError(4, exc.code, exc.message) from exc

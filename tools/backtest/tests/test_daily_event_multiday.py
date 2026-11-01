@@ -35,6 +35,34 @@ def put_call_parameters(**overrides):
     return parameters
 
 
+def pre_holiday_parameters(**overrides):
+    parameters = {
+        "event_family": "pre_holiday",
+        "direction": "long",
+        "entry_day": "last_trading_day_before_weekday_closure",
+        "exit_trading_days_after_reopen": 1,
+        "protective_stop_points": 380,
+        "minimum_trading_days_to_expiry": 3,
+    }
+    parameters.update(overrides)
+    return parameters
+
+
+def night_burst_parameters(**overrides):
+    parameters = {
+        "event_family": "night_volume_burst",
+        "direction": "short",
+        "lookback_sessions": 4,
+        "volume_percentile": 0.9,
+        "price_filter": "close_below_open",
+        "holding_trading_days": 1,
+        "protective_stop_points": 380,
+        "minimum_trading_days_to_expiry": 3,
+    }
+    parameters.update(overrides)
+    return parameters
+
+
 def hypothesis(parameters):
     return {"engine_id": engine.ENGINE_ID, "parameters": parameters}
 
@@ -258,6 +286,160 @@ class PutCallExtremeTests(unittest.TestCase):
         with self.assertRaises(engine.DailyEventMultidayError) as caught:
             engine.evaluate(day_series=series, config=config(), hypothesis=hypothesis(put_call_parameters(upper_percentile=0.2)))
         self.assertEqual(caught.exception.code, "daily_event_parameters_invalid")
+
+
+class PreHolidayTests(unittest.TestCase):
+    def test_ordinary_weeks_stay_cash_and_weekend_is_not_a_closure(self):
+        days = weekdays(date(2026, 3, 2), 15)
+        result = engine.evaluate(day_series=flat_series(days), config=config(), hypothesis=hypothesis(pre_holiday_parameters()))
+        self.assertEqual(result["metrics"]["round_trips"], 0)
+        self.assertEqual(result["metrics"]["events_detected"], 0)
+        self.assertEqual(result["metrics"]["events_skipped"], {})
+        self.assertTrue(result["period_log"][-1]["undecidable_at_data_end"])
+
+    def test_enters_before_a_midweek_closure_and_exits_at_the_first_reopen_close(self):
+        # 2026-04-01 (Wednesday) is closed: Tuesday open → Thursday close.
+        days = weekdays(date(2026, 3, 23), 12, skip={date(2026, 4, 1)})
+        series = flat_series(days)
+        entry = days.index(date(2026, 3, 31))
+        series[entry]["open"] = 20000.0
+        series[entry + 1]["close"] = 20120.0
+        series[entry + 1]["high"] = 20150.0
+        result = engine.evaluate(day_series=series, config=config(), hypothesis=hypothesis(pre_holiday_parameters()))
+        self.assertEqual(result["metrics"]["round_trips"], 1)
+        trade = result["round_trip_log"][0]
+        self.assertEqual(trade["entry_date"], "2026-03-31")
+        self.assertEqual(trade["exit_date"], "2026-04-02")
+        self.assertEqual(trade["direction"], "long")
+        self.assertEqual(trade["holding_sessions"], 2)
+        self.assertEqual(trade["closure_weekdays"], 1)
+        self.assertEqual(trade["reopen_date"], "2026-04-02")
+        self.assertEqual(trade["gross_pnl_points"], 120.0)
+        self.assertEqual(result["integrity"]["overnight_exposure"], True)
+
+    def test_friday_before_a_closed_monday_and_a_multi_day_closure_count_once(self):
+        # Monday 2026-04-06 closed: Friday 04-03 open → Tuesday 04-07 close.
+        # Thursday 04-16 and Friday 04-17 both closed: one event on 04-15, exit 04-20.
+        skip = {date(2026, 4, 6), date(2026, 4, 16), date(2026, 4, 17)}
+        days = weekdays(date(2026, 3, 30), 18, skip=skip)
+        result = engine.evaluate(day_series=flat_series(days), config=config(), hypothesis=hypothesis(pre_holiday_parameters()))
+        trades = [(trade["entry_date"], trade["exit_date"], trade["closure_weekdays"]) for trade in result["round_trip_log"]]
+        self.assertEqual(trades, [("2026-04-03", "2026-04-07", 1), ("2026-04-15", "2026-04-20", 2)])
+        self.assertEqual(result["metrics"]["events_detected"], 2)
+
+    def test_stop_exits_at_stop_price_or_at_a_gapped_reopen(self):
+        days = weekdays(date(2026, 3, 23), 12, skip={date(2026, 4, 1)})
+        entry = days.index(date(2026, 3, 31))
+        touched = flat_series(days)
+        touched[entry]["low"] = 19600.0
+        result = engine.evaluate(day_series=touched, config=config(), hypothesis=hypothesis(pre_holiday_parameters()))
+        self.assertEqual(result["round_trip_log"][0]["exit_reason"], "stop_loss")
+        self.assertEqual(result["round_trip_log"][0]["exit_price"], 19620.0)
+        self.assertEqual(result["round_trip_log"][0]["exit_date"], "2026-03-31")
+        gapped = flat_series(days)
+        gapped[entry + 1].update({"open": 19500.0, "high": 19550.0, "low": 19400.0, "close": 19500.0})
+        result = engine.evaluate(day_series=gapped, config=config(), hypothesis=hypothesis(pre_holiday_parameters()))
+        self.assertEqual(result["round_trip_log"][0]["exit_reason"], "stop_loss")
+        self.assertEqual(result["round_trip_log"][0]["exit_price"], 19500.0)
+        self.assertEqual(result["round_trip_log"][0]["exit_date"], "2026-04-02")
+
+    def test_skips_roll_inside_window_and_expiry_too_close(self):
+        days = weekdays(date(2026, 3, 23), 12, skip={date(2026, 4, 1)})
+        entry = days.index(date(2026, 3, 31))
+        rolled = flat_series(days)
+        rolled[entry + 1]["contract"] = "202604"
+        result = engine.evaluate(day_series=rolled, config=config(), hypothesis=hypothesis(pre_holiday_parameters()))
+        self.assertEqual(result["metrics"]["events_skipped"], {"contract_roll_inside_window": 1})
+        result = engine.evaluate(day_series=flat_series(days, expiry=3), config=config(), hypothesis=hypothesis(pre_holiday_parameters()))
+        self.assertEqual(result["metrics"]["events_skipped"], {"expiry_too_close": 1})
+
+    def test_rejects_short_direction_or_foreign_keys(self):
+        days = weekdays(date(2026, 3, 23), 6)
+        for parameters in (pre_holiday_parameters(direction="short"), pre_holiday_parameters(exit_trading_days_after_reopen=0), pre_holiday_parameters(holding_trading_days=1)):
+            with self.assertRaises(engine.DailyEventMultidayError) as caught:
+                engine.evaluate(day_series=flat_series(days), config=config(), hypothesis=hypothesis(parameters))
+            self.assertEqual(caught.exception.code, "daily_event_parameters_invalid")
+
+
+class NightVolumeBurstTests(unittest.TestCase):
+    def nights(self, days, volumes, *, open_price=20000.0, close_price=19900.0, contract="202603"):
+        return [
+            {"date": day.isoformat(), "contract": contract, "open": open_price, "close": close_price, "volume": volume}
+            for day, volume in zip(days, volumes)
+        ]
+
+    def test_extreme_volume_night_that_closed_down_shorts_the_next_day_open_to_close(self):
+        days = weekdays(date(2026, 3, 2), 8)
+        series = flat_series(days)
+        series[5]["open"] = 20000.0
+        series[5]["close"] = 19880.0
+        series[5]["low"] = 19850.0
+        nights = self.nights(days, [100, 110, 90, 105, 300, 100, 100, 100])
+        result = engine.evaluate(day_series=series, config=config(), hypothesis=hypothesis(night_burst_parameters()), night_series=nights)
+        self.assertEqual(result["metrics"]["round_trips"], 1)
+        trade = result["round_trip_log"][0]
+        self.assertEqual(trade["direction"], "short")
+        self.assertEqual(trade["signal_date"], days[4].isoformat())
+        self.assertEqual(trade["entry_date"], days[5].isoformat())
+        self.assertEqual(trade["exit_date"], days[5].isoformat())
+        self.assertEqual(trade["holding_sessions"], 1)
+        self.assertEqual(trade["percentile_rank"], 1.0)
+        self.assertEqual(trade["gross_pnl_points"], 120.0)
+        self.assertEqual(trade["exit_reason"], "fixed_window_close")
+        self.assertEqual(result["integrity"]["overnight_exposure"], False)
+        self.assertEqual(result["metrics"]["night_sessions_available"], 8)
+
+    def test_volume_below_percentile_or_night_up_close_or_contract_mismatch_stay_cash(self):
+        days = weekdays(date(2026, 3, 2), 8)
+        series = flat_series(days)
+        quiet = self.nights(days, [100, 110, 90, 105, 104, 100, 100, 100])
+        result = engine.evaluate(day_series=series, config=config(), hypothesis=hypothesis(night_burst_parameters()), night_series=quiet)
+        reasons = {period["date"]: period["reason"] for period in result["period_log"]}
+        self.assertEqual(reasons[days[5].isoformat()], "volume_not_extreme")
+        self.assertEqual(result["metrics"]["events_skipped"], {"lookback_history_insufficient": 4, "signal_history_missing": 1})
+        up = self.nights(days, [100, 110, 90, 105, 300, 100, 100, 100], close_price=20050.0)
+        result = engine.evaluate(day_series=series, config=config(), hypothesis=hypothesis(night_burst_parameters()), night_series=up)
+        self.assertEqual({period["date"]: period["reason"] for period in result["period_log"]}[days[5].isoformat()], "night_close_not_below_open")
+        self.assertEqual(result["metrics"]["round_trips"], 0)
+        rolled = self.nights(days, [100, 110, 90, 105, 300, 100, 100, 100], contract="202604")
+        result = engine.evaluate(day_series=series, config=config(), hypothesis=hypothesis(night_burst_parameters()), night_series=rolled)
+        self.assertEqual(result["metrics"]["events_skipped"]["night_contract_mismatch"], 1)
+
+    def test_percentile_uses_only_the_prior_nights_and_a_missing_night_is_recorded(self):
+        days = weekdays(date(2026, 3, 2), 8)
+        series = flat_series(days)
+        nights = self.nights(days, [100, 110, 90, 105, 300, 100, 100, 100])
+        # The signal night equals a prior night's volume → strictly-less share below 0.9.
+        tied = self.nights(days, [100, 110, 300, 105, 300, 100, 100, 100])
+        result = engine.evaluate(day_series=series, config=config(), hypothesis=hypothesis(night_burst_parameters()), night_series=tied)
+        self.assertEqual(result["metrics"]["round_trips"], 0)
+        missing = [night for night in nights if night["date"] != days[4].isoformat()]
+        result = engine.evaluate(day_series=series, config=config(), hypothesis=hypothesis(night_burst_parameters()), night_series=missing)
+        self.assertEqual({period["date"]: period["reason"] for period in result["period_log"]}[days[5].isoformat()], "night_session_missing")
+        self.assertEqual(result["metrics"]["events_skipped"]["night_session_missing"], 1)
+
+    def test_stop_on_the_day_high_and_dropped_incomplete_nights(self):
+        days = weekdays(date(2026, 3, 2), 8)
+        series = flat_series(days)
+        series[5]["high"] = 20400.0
+        nights = self.nights(days, [100, 110, 90, 105, 300, 100, 100, 100])
+        nights[0]["open"] = None
+        result = engine.evaluate(day_series=series, config=config(), hypothesis=hypothesis(night_burst_parameters(lookback_sessions=3)), night_series=nights)
+        self.assertEqual(result["metrics"]["night_rows_dropped"], 1)
+        trade = result["round_trip_log"][0]
+        self.assertEqual(trade["exit_reason"], "stop_loss")
+        self.assertEqual(trade["exit_price"], 20380.0)
+        self.assertEqual(trade["gross_pnl_points"], -380.0)
+
+    def test_requires_night_rows_and_rejects_long_or_foreign_filters(self):
+        days = weekdays(date(2026, 3, 2), 6)
+        with self.assertRaises(engine.DailyEventMultidayError) as caught:
+            engine.evaluate(day_series=flat_series(days), config=config(), hypothesis=hypothesis(night_burst_parameters()), night_series=[])
+        self.assertEqual(caught.exception.code, "daily_event_night_missing")
+        for parameters in (night_burst_parameters(direction="long"), night_burst_parameters(price_filter="any"), night_burst_parameters(volume_percentile=1.0)):
+            with self.assertRaises(engine.DailyEventMultidayError) as caught:
+                engine.evaluate(day_series=flat_series(days), config=config(), hypothesis=hypothesis(parameters), night_series=self.nights(days, [1] * 6))
+            self.assertEqual(caught.exception.code, "daily_event_parameters_invalid")
 
 
 if __name__ == "__main__":

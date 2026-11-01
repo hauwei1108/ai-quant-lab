@@ -1,28 +1,33 @@
 """Research-only multi-day engine for calendar and daily-report events on TX/TMF.
 
-Two frozen families share one causal execution contract: the signal is known
-before the execution session opens (a trading-calendar date, or a report
-published on an earlier trading day), the position is entered at that
-session's day-session open, held for a fixed number of trading sessions, and
-closed at the day-session close of the last session unless a protective stop
-is touched first. No Regime gate exists in this engine. Results grant no
-Strategy, Paper, Risk, Broker or Live authority.
+Four frozen families share one causal execution contract: the signal is known
+before the execution session opens (a trading-calendar date, a report
+published on an earlier trading day, or the completed night session that
+precedes the day session), the position is entered at that session's
+day-session open, held for a fixed number of trading sessions, and closed at
+the day-session close of the last session unless a protective stop is touched
+first. No Regime gate exists in this engine. Results grant no Strategy, Paper,
+Risk, Broker or Live authority.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 import math
 from typing import Any
 
 ENGINE_ID = "tx-daily-event-multiday"
-ENGINE_VERSION = "1.1.0"
+ENGINE_VERSION = "1.2.0"
 TURN_OF_MONTH = "turn_of_month"
 PUT_CALL_EXTREME = "put_call_oi_ratio_extreme"
-FAMILIES = {TURN_OF_MONTH, PUT_CALL_EXTREME}
+PRE_HOLIDAY = "pre_holiday"
+NIGHT_VOLUME_BURST = "night_volume_burst"
+FAMILIES = {TURN_OF_MONTH, PUT_CALL_EXTREME, PRE_HOLIDAY, NIGHT_VOLUME_BURST}
 EXIT_FIXED = "fixed_window_close"
 EXIT_STOP = "stop_loss"
 EXIT_TRUNCATED = "evaluation_window_truncated"
 UNDECIDABLE_FLAG = "undecidable_at_data_end"
+PRE_HOLIDAY_ENTRY_DAY = "last_trading_day_before_weekday_closure"
+NIGHT_PRICE_FILTER = "close_below_open"
 COMMON_KEYS = {"event_family", "protective_stop_points", "minimum_trading_days_to_expiry"}
 FAMILY_KEYS = {
     TURN_OF_MONTH: {"direction", "entry_day", "exit_trading_day_of_next_month"},
@@ -32,6 +37,14 @@ FAMILY_KEYS = {
         "lookback_observations",
         "upper_percentile",
         "lower_percentile",
+        "holding_trading_days",
+    },
+    PRE_HOLIDAY: {"direction", "entry_day", "exit_trading_days_after_reopen"},
+    NIGHT_VOLUME_BURST: {
+        "direction",
+        "lookback_sessions",
+        "volume_percentile",
+        "price_filter",
         "holding_trading_days",
     },
 }
@@ -91,6 +104,18 @@ def validate_parameters(parameters: Any) -> dict[str, Any]:
         if parameters["direction"] != "long" or parameters["entry_day"] != "last_trading_day_of_month":
             raise DailyEventMultidayError("daily_event_parameters_invalid", "Turn-of-month family is long only from the last trading day of the month")
         _positive_int(parameters["exit_trading_day_of_next_month"], "daily_event_parameters_invalid")
+    elif family == PRE_HOLIDAY:
+        if parameters["direction"] != "long" or parameters["entry_day"] != PRE_HOLIDAY_ENTRY_DAY:
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Pre-holiday family is long only from the last trading day before a weekday closure")
+        _positive_int(parameters["exit_trading_days_after_reopen"], "daily_event_parameters_invalid")
+    elif family == NIGHT_VOLUME_BURST:
+        if parameters["direction"] != "short" or parameters["price_filter"] != NIGHT_PRICE_FILTER:
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Night volume burst family is short only after a night that closed below its open")
+        _positive_int(parameters["lookback_sessions"], "daily_event_parameters_invalid")
+        _positive_int(parameters["holding_trading_days"], "daily_event_parameters_invalid")
+        percentile = _finite(parameters["volume_percentile"], "daily_event_parameters_invalid", "Percentile must be finite")
+        if not 0.0 < percentile < 1.0:
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Volume percentile must satisfy 0 < p < 1")
     else:
         if parameters["direction"] != "contrarian" or parameters["ratio_field"] != "put_call_open_interest_ratio":
             raise DailyEventMultidayError("daily_event_parameters_invalid", "Put/Call family is contrarian on the open-interest ratio")
@@ -146,6 +171,51 @@ def _ratio_history(put_call_rows: list[dict[str, Any]], field: str) -> list[tupl
             raise DailyEventMultidayError("daily_event_put_call_conflict", "Put/Call ratio rows conflict for one date")
         history[report_day] = value
     return sorted(history.items())
+
+
+def _night_history(night_series: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """Return the completed night sessions in date order and the rows dropped for missing prices.
+
+    A night row is keyed by its session-open calendar date (the trading date
+    whose 15:00 session it is). Rows without a positive open, close or volume
+    carry no usable signal and are dropped, never filled.
+    """
+    rows: list[dict[str, Any]] = []
+    dropped = 0
+    previous: date | None = None
+    for row in night_series:
+        night_day = _day(row.get("date"))
+        if previous is not None and night_day <= previous:
+            raise DailyEventMultidayError("daily_event_night_order_invalid", "Night observations must be unique and increasing")
+        previous = night_day
+        values = {}
+        usable = True
+        for field in ("open", "close", "volume"):
+            value = row.get(field)
+            if value is None:
+                usable = False
+                break
+            number = _finite(value, "daily_event_night_invalid", f"Night {field} is invalid")
+            if number <= 0:
+                usable = False
+                break
+            values[field] = number
+        if not usable:
+            dropped += 1
+            continue
+        rows.append({"date": night_day, "contract": str(row.get("contract", "")), **values})
+    return rows, dropped
+
+
+def _weekday_closures_between(first: date, second: date) -> int:
+    """Count Monday-to-Friday calendar days strictly between two trading dates."""
+    closures = 0
+    current = first + timedelta(days=1)
+    while current < second:
+        if current.weekday() < 5:
+            closures += 1
+        current += timedelta(days=1)
+    return closures
 
 
 def _percentile_rank(prior: list[float], current: float) -> float:
@@ -226,10 +296,18 @@ def evaluate(
     config: dict[str, Any],
     hypothesis: dict[str, Any],
     put_call_rows: list[dict[str, Any]] | None = None,
+    night_series: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     parameters = validate_hypothesis(hypothesis)
     family = parameters["event_family"]
     rows = _validate_series(day_series)
+    nights: list[dict[str, Any]] = []
+    night_rows_dropped = 0
+    if family == NIGHT_VOLUME_BURST:
+        nights, night_rows_dropped = _night_history(night_series or [])
+        if not nights:
+            raise DailyEventMultidayError("daily_event_night_missing", "Night volume burst family requires completed night sessions")
+    night_index_by_date = {night["date"]: position for position, night in enumerate(nights)}
     evaluation_start = _day(config.get("evaluation_start_date"))
     evaluation_end = _day(config.get("evaluation_end_date"))
     if evaluation_end < evaluation_start:
@@ -285,6 +363,56 @@ def evaluate(
                 if exit_index <= last_index and rows[exit_index]["date"].month != rows[index + 1]["date"].month:
                     direction = None
                     reason = "next_month_too_short"
+        elif family == PRE_HOLIDAY:
+            if index == last_index:
+                reason = "calendar_end_unknown"
+            else:
+                closures = _weekday_closures_between(current, rows[index + 1]["date"])
+                if closures > 0:
+                    events_detected += 1
+                    direction = "long"
+                    exit_index = index + int(parameters["exit_trading_days_after_reopen"])
+                    extra = {
+                        "signal_date": current.isoformat(),
+                        "event": PRE_HOLIDAY,
+                        "closure_weekdays": closures,
+                        "reopen_date": rows[index + 1]["date"].isoformat(),
+                    }
+        elif family == NIGHT_VOLUME_BURST:
+            if index == 0:
+                reason = "signal_history_missing"
+            else:
+                night_day = rows[index - 1]["date"]
+                position = night_index_by_date.get(night_day)
+                if position is None:
+                    reason = "night_session_missing"
+                else:
+                    night = nights[position]
+                    lookback = int(parameters["lookback_sessions"])
+                    if position < lookback:
+                        reason = "lookback_history_insufficient"
+                    else:
+                        prior = [item["volume"] for item in nights[position - lookback:position]]
+                        rank = _percentile_rank(prior, night["volume"])
+                        extra = {
+                            "signal_date": night_day.isoformat(),
+                            "event": NIGHT_VOLUME_BURST,
+                            "night_contract": night["contract"],
+                            "night_volume": night["volume"],
+                            "percentile_rank": rank,
+                            "night_open": night["open"],
+                            "night_close": night["close"],
+                        }
+                        if rank < float(parameters["volume_percentile"]):
+                            reason = "volume_not_extreme"
+                        elif not night["close"] < night["open"]:
+                            reason = "night_close_not_below_open"
+                        elif night["contract"] != row["contract"]:
+                            reason = "night_contract_mismatch"
+                        else:
+                            events_detected += 1
+                            direction = "short"
+                            exit_index = index + int(parameters["holding_trading_days"]) - 1
         else:
             if index == 0:
                 reason = "signal_history_missing"
@@ -328,7 +456,7 @@ def evaluate(
                 reason = ineligible
                 direction = None
         if direction is None:
-            if reason not in {"no_event", "ratio_not_extreme", "calendar_end_unknown"}:
+            if reason not in {"no_event", "ratio_not_extreme", "volume_not_extreme", "night_close_not_below_open", "calendar_end_unknown"}:
                 skip(reason)
             period = {"date": current.isoformat(), "position": "cash", "reason": reason, **({k: v for k, v in extra.items() if k != "event"})}
             if reason == "calendar_end_unknown":
@@ -371,6 +499,16 @@ def evaluate(
         "truncated_round_trips": len(truncated_trades),
         "end_of_window_open_positions": 0,
     }
+    if family == NIGHT_VOLUME_BURST:
+        metrics["night_sessions_available"] = len(nights)
+        metrics["night_rows_dropped"] = night_rows_dropped
+    overnight_exposure = not (family == NIGHT_VOLUME_BURST and int(parameters["holding_trading_days"]) == 1)
+    information_cutoff = {
+        TURN_OF_MONTH: "trading_calendar_known_before_session",
+        PRE_HOLIDAY: "trading_calendar_known_before_session",
+        PUT_CALL_EXTREME: "put_call_report_dated_prior_trading_day_percentile_over_prior_reports_only",
+        NIGHT_VOLUME_BURST: "completed_night_session_of_prior_trading_day_percentile_over_prior_nights_only",
+    }[family]
     return {
         "metrics": metrics,
         "parameters": {**parameters, "cost_points_per_side": cost, "point_value_twd": point_value},
@@ -385,15 +523,12 @@ def evaluate(
         "integrity": {
             "regime_gate_configured": False,
             "entry_uses_execution_session_open": True,
-            "signal_information_cutoff": (
-                "trading_calendar_known_before_session" if family == TURN_OF_MONTH
-                else "put_call_report_dated_prior_trading_day_percentile_over_prior_reports_only"
-            ),
+            "signal_information_cutoff": information_cutoff,
             "future_observations_used": 0,
             "stop_evaluated_on_daily_extremes": True,
             "closed_gap_fill": "session_open",
             "same_day_stop_and_fixed_exit_resolution": "stop_first",
-            "overnight_exposure": True,
+            "overnight_exposure": overnight_exposure,
             "position_after_window": 0,
             "evaluation_end_truncation": "planned_exit_beyond_window_held_in_period_log_excluded_from_metrics",
             "undecidable_rows_flagged": UNDECIDABLE_FLAG,
@@ -402,5 +537,7 @@ def evaluate(
             "Research-only engine; it is unavailable to Agent Signal and Go Runtime trading paths",
             "Daily OHLC stop evaluation is a conservative proxy; intrabar path is unknown",
             "Put/Call official files carry no publication time; results are exploratory only",
+            "Pre-holiday closures are read from the day-session calendar of the data itself; a missing data day is indistinguishable from a closure",
+            "Night volume burst uses the daily after-market row of the prior trading date (open, close, volume), not minute bars",
         ],
     }
