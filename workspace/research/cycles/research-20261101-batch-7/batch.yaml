@@ -1,0 +1,77 @@
+research_batch_schema_version: 1
+cycle_id: research-20261101-batch-7
+created_at: 2026-11-01T20:30:00+08:00
+owner: Research Agent
+plan: workspace/plans/2026-11-01-research-batch-7.md
+plan_approval: PR #239 merged by Owner 2026-11-01 19:30 Taipei (main 63c753e)
+engine_commit: 1088c52bcd7fdcb8fb85200fb76e1e547e2f7fcc（tx-daily-event-multiday 1.4.0 新增 family channel_breakout；新研究 Engine tx-night-us-open-continuation-intraday 1.0.0）
+owner_direction: 2026-11-01 18:40 Owner「還有什麼策略可以研究的」；19:07 決策卡選「趨勢跟隨 + 夜盤美股開盤順勢」；不依賴 Bear Regime、不重新定義 Regime
+context:
+  path: workspace/context/research-batch-7-20261101.yaml
+  sha256: 441572163940e4aac47c43d75bc85715b60b4b972adcc54bbb1c282eb3021965
+execution_host: research-host i-00a653885562dc4aa（exploratory evidence only）
+objective_product: TMF
+discovery_product: TX
+evaluation_end_date: 2026-10-28
+exposure_scope:
+  signal: T1 前一交易日 TX 日盤 close 相對前 55 日最高價；N1 當夜 TX 夜盤美股開盤後 60 分鐘漲跌幅大小相對前 60 個有效夜晚
+  execution: T1 訊號後第一個日盤 open 做多近月；N1 觀察窗結束後下一根分鐘棒 open 順勢進場
+  holding: T1 多日最多一口含隔夜，最多 20 個交易日；N1 單一夜盤，05:00 前歸零
+  exit: T1 跌破 20 日低點次日 open、持有滿 20 日、距到期 ≤3 日或 380 點停損；N1 05:00 收盤或 380 點停損
+  overnight: T1 allowed；N1 none
+  regime_gate: none
+maximum_ideas: 15
+ideas_considered: 4
+maximum_formal_candidates: 2
+formal_candidates_selected: 2
+selection_completed_before_new_backtests: true
+selection_rule: T1、N1 事前選定（方案 §3）；TMF 轉移只對通過散戶門檻的 TX 假說執行，訊號仍用 TX
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates；交易 ≥12 過關、8–11 證據偏少、<8 線索；擋人關卡＝總損益>0、成本加倍>0、拿掉最大一筆>0；PF／MDD／bootstrap／OOS-IS Sharpe 只揭露）
+design_notes:
+  - T1、N1 的 TMF 轉移 Config 用 signal_history_start_date（T1 2024-03-01、N1 2024-04-01）讓 TX 訊號提前暖機；執行列仍從 2024-07-29 起。這是載入範圍，不改任何凍結參數。
+  - N1 分鐘棒以結束時間標記；方案寫的「U−1 那根 close／U+59 close／U+60 open／04:59 close」即「標記 U 的 close／標記 U+60 的 close／標記 U+61 的 open／標記 05:00 的 close」，同一組價格。
+  - N1 進場另要求 TX 訊號棒與執行商品進場棒的契約相同（與 V1、B1 同一保守做法），只會讓進場更少。
+  - T1 進場日距到期必須 >3 個交易日，持有中距到期 ≤3 當日收盤出場，所以持有中不會換約。
+ideas:
+  - idea_id: T1
+    family_id: regime-free-channel-breakout-long
+    frequency: daily_signal_multi_day
+    engine: tx-daily-event-multiday@1.4.0 family channel_breakout
+    hypothesis: workspace/research/cycles/research-20261101-batch-7/hypotheses/tx-channel-breakout-long-0.1.0.yaml
+    hypothesis_sha256: 72fc1857c0dd6080955aa469117940abc25d39c36face02acd8fb63f2c26d881
+    transfer_hypothesis: workspace/research/cycles/research-20261101-batch-7/hypotheses/tmf-channel-breakout-long-0.1.0.yaml
+    transfer_hypothesis_sha256: 433b5312ff7eb23f6872e1cbc799e784a7a48f8e981f99f4c03a096c0258b1ba
+    mechanism: 收盤突破前 55 日最高價 → 次日日盤 open 做多；跌破前 20 日最低價次日 open 出場、最多 20 日、距到期 ≤3 收盤出場、380 點停損；只做多
+    prior_result: 綁 Bull 的 20/120 均線版（0815）TX 208 筆 +23,412 點、TMF 11 筆判轉移不足；不綁 Regime 的通道版未測
+    expectation_declared_before_result: 中
+    formal: true
+  - idea_id: N1
+    family_id: night-us-open-first-hour-continuation
+    frequency: minute_signal_single_night_session
+    engine: tx-night-us-open-continuation-intraday@1.0.0
+    hypothesis: workspace/research/cycles/research-20261101-batch-7/hypotheses/tx-night-us-open-continuation-0.1.0.yaml
+    hypothesis_sha256: aa2df279ede1e6095523d2d69d7a48cc4459e21279488ddd6cf5c3820549b51a
+    transfer_hypothesis: workspace/research/cycles/research-20261101-batch-7/hypotheses/tmf-night-us-open-continuation-0.1.0.yaml
+    transfer_hypothesis_sha256: 86aaebe28e079ffe69c2f0adda082e5ba4186fe80ed0b8dca24f41c62c83fb48
+    mechanism: 美股開盤（紐約 09:30，台北 21:30／22:30）後 60 分鐘 |漲跌幅| 在前 60 個有效夜晚的分位 ≥0.70 → 下一根 open 順勢進場，05:00 收盤歸零；380 點停損；多空都做
+    prior_result: 未測（Repo 內美股關聯研究都用日線或日盤）
+    expectation_declared_before_result: 低到中
+    formal: true
+  - idea_id: I1
+    family_id: weekly-option-settlement-wednesday
+    formal: false
+    note: 弱先驗，沒有數字；只記錄
+  - idea_id: I2
+    family_id: us-overnight-return-to-tx-day
+    formal: false
+    note: 0813 相近版本已否定；只記錄
+runs_planned:
+  - {idea: T1, product: TX, config: configs/t1-tx-discovery-baseline.yaml, cost_points_per_side: 6}
+  - {idea: T1, product: TX, config: configs/t1-tx-discovery-stress.yaml, cost_points_per_side: 8}
+  - {idea: T1, product: TMF, config: configs/t1-tmf-transfer-baseline.yaml, cost_points_per_side: 6, condition: TX passes}
+  - {idea: T1, product: TMF, config: configs/t1-tmf-transfer-stress.yaml, cost_points_per_side: 8, condition: TX passes}
+  - {idea: N1, product: TX, config: configs/n1-tx-discovery-baseline.yaml, cost_points_per_side: 6, minute_source: finmind-tick}
+  - {idea: N1, product: TX, config: configs/n1-tx-discovery-stress.yaml, cost_points_per_side: 8, minute_source: finmind-tick}
+  - {idea: N1, product: TMF, config: configs/n1-tmf-transfer-baseline.yaml, cost_points_per_side: 6, minute_source: finmind-tick, condition: TX passes}
+  - {idea: N1, product: TMF, config: configs/n1-tmf-transfer-stress.yaml, cost_points_per_side: 8, minute_source: finmind-tick, condition: TX passes}
+status: frozen_before_results

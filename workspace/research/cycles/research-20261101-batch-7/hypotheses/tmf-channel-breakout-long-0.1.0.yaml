@@ -1,0 +1,57 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tmf-channel-breakout-long
+version: 0.1.0
+status: frozen
+mode: research
+created_at: '2026-11-01T20:30:00+08:00'
+owner: Research Agent
+cycle_id: research-20261101-batch-7
+idea_id: T1
+plan: workspace/plans/2026-11-01-research-batch-7.md
+family_id: regime-free-channel-breakout-long
+strategy_role: unconditional_day_session
+engine_id: tx-daily-event-multiday
+minimum_engine_version: 1.4.0
+hypothesis: When the TX day-session close breaks strictly above the highest high of the prior 55 trading days, TX keeps trending up, so a long entered at the next day-session open and held until the close breaks below the prior 20-day low (exit next open), 20 sessions pass, expiry is 3 trading days away or the protective stop fills earns a positive net result after cost; long only, no Regime gate.
+market:
+  product: TMF
+  contract: TMFR1
+  session: day
+  frequency: daily_signal_multi_day
+product_spec:
+  id: taifex-tmf-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tmf-1.0.0.json
+regime_gate: none
+parameters:
+  event_family: channel_breakout
+  direction: long
+  entry_channel_sessions: 55
+  exit_channel_sessions: 20
+  maximum_holding_trading_days: 20
+  protective_stop_points: 380
+  minimum_trading_days_to_expiry: 3
+execution:
+  entry: day_session_open_of_the_trading_day_after_the_breakout_close
+  exit: earliest_of_channel_exit_next_open_or_stop_or_expiry_safety_close_or_twentieth_session_close
+  stop: protective_points_on_daily_extremes_gap_fills_at_open
+  contract: entry_requires_more_than_3_trading_days_to_expiry_exit_before_any_roll
+  maximum_contracts: 1
+signal_source: TX day-session front series (largest-volume contract per day; roll jumps stay in the channel), also when TMF is executed
+survival_gate_declared_before_result:
+  standard: owner_evaluation_standard_20261030（backtest retail-gates）
+  round_trips: '>= 12 pass; 8-11 證據偏少; < 8 線索'
+  net_pnl_points_after_cost: '> 0'
+  net_pnl_points_with_cost_doubled: '> 0'
+  net_pnl_points_without_largest_winner: '> 0'
+expectation_declared_before_result: 中。台股長期偏多，大波段起漲常創 55 日新高；交易少、換月強迫出場、與 E1 搶多日 lane
+data_reuse_disclosure: TX 日線 2017～2024 在多個週期看過；Bull 綁定的 20/120 均線趨勢（0815）已測過，這次是不綁 Regime 的 55/20 通道，參數取通道突破慣用值、未在本 Repo 調過；evaluation_use 固定 exploratory_only
+transfer_of: tx-channel-breakout-long 0.1.0 (runs only because the TX discovery passed every retail blocking gate)
+parameter_search: forbidden
+evaluation_use: exploratory_only
+prospective_evidence_required: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

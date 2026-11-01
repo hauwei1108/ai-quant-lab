@@ -1,0 +1,59 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-night-us-open-continuation
+version: 0.1.0
+status: frozen
+mode: research
+created_at: '2026-11-01T20:30:00+08:00'
+owner: Research Agent
+cycle_id: research-20261101-batch-7
+idea_id: N1
+plan: workspace/plans/2026-11-01-research-batch-7.md
+family_id: night-us-open-first-hour-continuation
+strategy_role: unconditional_night_session
+engine_id: tx-night-us-open-continuation-intraday
+minimum_engine_version: 1.0.0
+hypothesis: On nights when the US cash market opens, a TX night-session move over the first 60 minutes after the US open (09:30 New York, 21:30 or 22:30 Taipei) whose size is in the top 30% of the prior 60 valid nights continues in the same direction from the next minute open to the 05:00 night close; both directions, protective stop, no Regime gate.
+market:
+  product: TX
+  contract: TXFR1
+  session: night
+  frequency: minute_signal_single_night_session
+product_spec:
+  id: taifex-tx-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tx-1.0.0.json
+regime_gate: none
+parameters:
+  us_open_clock: new_york_0930
+  observation_minutes: 60
+  lookback_nights: 60
+  magnitude_percentile: 0.70
+  directions: [long, short]
+  exit: night_session_close
+  protective_stop_points: 380
+execution:
+  entry: open_of_the_minute_bar_after_us_open_plus_60_minutes
+  exit: close_of_the_05_00_night_bar
+  stop: protective_points_on_minute_extremes_gap_fills_at_bar_open
+  contract: signal_and_execution_night_contract_must_match
+  maximum_contracts: 1
+bar_convention: minute bars are stamped at their end, so the plan's "U-1 bar close" is the bar stamped U, "U+59 close" is the bar stamped U+60, "U+60 open" is the bar stamped U+61 and "04:59 close" is the bar stamped 05:00; same prices, same rule
+signal_source: FinMind tick-derived TX night minute bars (--minute-source finmind-tick); US trading calendar = dates in official US close data (US-RISK)
+survival_gate_declared_before_result:
+  standard: owner_evaluation_standard_20261030（backtest retail-gates）
+  round_trips: '>= 12 pass; 8-11 證據偏少; < 8 線索'
+  net_pnl_points_after_cost: '> 0'
+  net_pnl_points_with_cost_doubled: '> 0'
+  net_pnl_points_without_largest_winner: '> 0'
+  directions_judged_separately: true
+expectation_declared_before_result: 低到中。美股開盤第一小時是全球資訊集中消化時段，方向明顯時常延續到美股收盤附近（台北 04:00～05:00）
+data_reuse_disclosure: TX 夜盤分鐘棒 2021～2024 是 11/1 才補齊的資料，從未用於回測；美股與台指的關聯在 0812、0813、0829、批次 5 用日線或日盤看過，都不是美股開盤當下的夜盤分鐘走勢；evaluation_use 固定 exploratory_only
+transfer: TMF version runs only if this TX hypothesis passes every retail blocking gate
+parameter_search: forbidden
+evaluation_use: exploratory_only
+prospective_evidence_required: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
