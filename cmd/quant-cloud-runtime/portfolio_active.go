@@ -309,8 +309,15 @@ func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, pro
 	if err != nil {
 		return nil, notSubmitted("open_request_invalid", err)
 	}
-	if strategy.Lane == multidaypaper.MultiDayLane && !broker.KnownOrder(clientOrderID) && multiDayExitIdentityUsed(broker.KnownOrder, program, cycleID, strategy) {
-		return nil, notSubmitted("multi_day_entry_not_eligible", fmt.Errorf("exit_identity_used_this_cycle"))
+	if strategy.Lane == multidaypaper.MultiDayLane && multiDayExitIdentityUsed(broker.KnownOrder, program, cycleID, strategy) {
+		// Only resuming this entry's own durable pending order is exempt.
+		ledger, found, ledgerErr := store.PortfolioLedger(ctx)
+		if ledgerErr != nil {
+			return nil, notSubmitted("runtime_unavailable", ledgerErr)
+		}
+		if !found || ledger.Pending == nil || ledger.Pending.ClientOrderID != clientOrderID {
+			return nil, notSubmitted("multi_day_entry_not_eligible", fmt.Errorf("exit_identity_used_this_cycle"))
+		}
 	}
 	// Every failure from here on may follow a Broker order call and stays
 	// unknown to the Host.
