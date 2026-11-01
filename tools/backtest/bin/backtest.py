@@ -28644,6 +28644,8 @@ def bias_check_probe_args(run: dict[str, Any]) -> argparse.Namespace:
         "data": run.get("data_product"),
         "config": str(bias_check_source_path(config.get("path"), config.get("sha256"), "Backtest Config")),
         "trial_ledger": None,
+        # The reproduction must read the same minute bars as the Run it checks.
+        "minute_source": run.get("minute_market_source") or "shioaji",
     }
     if run.get("subject_type") == "research_hypothesis":
         hypothesis = recorded("research_hypothesis")

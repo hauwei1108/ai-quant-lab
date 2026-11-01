@@ -327,6 +327,23 @@ class BiasProbeRunHookTests(unittest.TestCase):
         self.assertEqual(persisted, [])
 
 
+    def test_probe_reads_the_minute_source_the_run_recorded(self):
+        original = BACKTEST.bias_check_source_path
+        BACKTEST.bias_check_source_path = lambda path, sha256, label: Path(path)
+        try:
+            evidence = [
+                {"type": "config", "path": "c.yaml", "sha256": "0"},
+                {"type": "research_hypothesis", "path": "h.yaml", "sha256": "0"},
+            ]
+            base = {"subject_type": "research_hypothesis", "data_product": "TMF", "evidence": evidence}
+            tick = BACKTEST.bias_check_probe_args({**base, "minute_market_source": "finmind-tick"})
+            default = BACKTEST.bias_check_probe_args(base)
+        finally:
+            BACKTEST.bias_check_source_path = original
+        self.assertEqual(tick.minute_source, "finmind-tick")
+        self.assertEqual(default.minute_source, "shioaji")
+
+
 class BiasCheckLibraryTests(unittest.TestCase):
     def test_cut_dates_are_spread_over_decision_changes_after_the_first_quarter(self):
         view = {f"2026-01-{day:02d}": {"position": day % 2} for day in range(1, 29)}
