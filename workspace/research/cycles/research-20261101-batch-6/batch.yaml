@@ -85,3 +85,21 @@ configs:
   B2_TX_DISCOVERY_STRESS: workspace/research/cycles/research-20261101-batch-6/configs/b2-tx-discovery-stress.yaml
 paper_effect: none
 live_effect: none
+outputs:
+  backtest_runs:
+    B1_tx_baseline: bt-e880f555997150f8b99f
+    B1_tx_stress: bt-980a53c65f83fc25c3f4
+    B1_tmf_baseline: bt-46e5db33a16b995f0244
+    B1_tmf_stress: bt-2d51e0ba7099b7e345ba
+    B2_tx_baseline: bt-5fce4491a409ce5d9f4c
+    B2_tx_stress: bt-e8907cd1a871b7ab6d01
+    B2_tmf_transfer: not_run_gate_failed
+  research_host_batches: {data: rd-20261101-02, runs: rb-20261101-03}
+  engine_fix_after_freeze: d7e36fc（option_iv_spread 略過 close=0 未成交遠月；凍結參數未改，所有 Run 都在 d7e36fc）
+  conclusion:
+    B1: workspace/research/cycles/research-20261101-batch-6/conclusion-b1.yaml
+    B2: workspace/research/cycles/research-20261101-batch-6/conclusion-b2.yaml
+  results_summary:
+    B1: TX 40 筆成本後 +1273（8 點 +1113、拿掉最大一筆 +713）過關；TMF 29 筆 +2897（拿掉最大一筆 +1120）過關，但 2024～2025 合計 −1038、獲利集中 2026；11 次停損；bootstrap 下限負
+    B2: TX 62 筆成本後 −1596，多 −1096、空 −500，失敗；不跑 TMF
+  status: closed_b1_passed_awaiting_owner_b2_negative

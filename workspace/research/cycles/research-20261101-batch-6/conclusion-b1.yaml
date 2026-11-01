@@ -1,0 +1,202 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261101-batch-6
+completed_at: '2026-11-01T16:20:00+08:00'
+owner: Research Agent
+context:
+  path: workspace/context/research-batch-6-20261101.yaml
+  sha256: 7cb37250a3fb9db8081d0fed1391d5dd1ef60637b2e5f4e5b64bc8b4f73fede0
+execution_host: research-host i-00a653885562dc4aa（映像 aiql-research-runtime:d7e36fcac813df7952de7e69e4cd15291adc4597，sha256:a3d7b4706c74d201630555a6d71c92399ee75d98ebdf13b189184f8c7616fd3f；tx-daily-event-multiday
+  1.3.0）
+engine_commits: 2ef0589（1.3.0）＋ d7e36fc（option_iv_spread 輸入略過 close=0 的未成交遠月；第一次 B2 Run 因此以 daily_event_futures_close_invalid 失敗、沒有產生結果；凍結參數未改，四個 TX Run 全部在 d7e36fc 重跑）
+data_batch: rd-20261101-02（Development workspace/data/market 全量快照，625 檔，sha256 dae3dd024b31aae9044f4e8da652b15b18d4ba9dd0e40c840918db5ab533960f；含新下載的 TAIEX-PRICE-INDEX 2020-10-05～2026-10-30 共 1,475 天，data
+  sha256 74d09fd56bdcff88cd8a664e933a96211ee6da4a0d262db69fc16d32fa7ad2ef）
+run_batch: rb-20261101-03（runs.tar.gz sha256 3c73ea844fe112a7580028865790c5560202d998c81b2978f508cd186b202025，6 個 Run；2026-11-01 16:16 research-import 進 Development 試驗紀錄，unavailable_subjects 空）
+evidence_ceiling: exploratory_only
+evaluation_use: exploratory_only
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates 1.0.0）
+idea_ids:
+- B1
+market_source: finmind-tick（TX R1 13:30 分鐘棒，逐筆聚合）＋ FinMind TaiwanStockPrice TAIEX 收盤；執行用 FinMind 日線 OHLC 停損代理
+evaluation_window: TX 2021-01-04～2024-12-31（前 65 個交易日暖機）；TMF 2024-07-30～2026-10-28（TX 訊號自 2024-03-01 載入暖機）事前凍結
+decision: tx_discovery_passed_tmf_transfer_passed
+classification: exploratory_positive_retail_gates_passed
+tmf_transfer_runs_executed: true
+candidate_results:
+- idea_id: B1
+  hypothesis: hypotheses/tx-basis-deviation-long-0.1.0.yaml
+  hypothesis_sha256: 4c2c29a8240c49aa206da0ef8f4715758060b2dae02114b0f1b2709dd0a9d046
+  transfer_hypothesis: hypotheses/tmf-basis-deviation-long-0.1.0.yaml
+  transfer_hypothesis_sha256: 6de94287235c72b740cc40d1e084c17b3258c8d88411b96c4f220c4f593cc1e5
+  direction: long
+  retail_gates_verdict:
+    TX: passed
+    TMF: passed
+  gate_result_tx:
+    round_trips: pass（40）
+    net_after_cost: pass（+1273）
+    stress_cost_8pt: pass（+1113）
+    cost_doubled_12pt: pass（+793，由毛利 1753 − 24×40 算得）
+    net_without_largest_winner: pass（+713）
+  gate_result_tmf:
+    round_trips: pass（29）
+    net_after_cost: pass（+2897）
+    stress_cost_8pt: pass（+2781）
+    cost_doubled_12pt: pass（+2549）
+    net_without_largest_winner: pass（+1120）
+  disclosure:
+    tx_profit_factor: 1.285
+    tx_max_drawdown_points: 1372
+    tx_bootstrap_mean_ci_lower_points: -60.65
+    tmf_profit_factor: 1.356
+    tmf_max_drawdown: 2838 點（一口 28,380 元，約 7.1 個計畫虧損 4,000）
+    tmf_bootstrap_mean_ci_lower_points: -217.3
+  runs:
+  - name: tx_baseline
+    config: configs/b1-tx-discovery-baseline.yaml
+    run_id: bt-e880f555997150f8b99f
+    artifact_sha256: 15e243395ac0a93cfb3d4ee177c36763ea34ae51404bd8e891b72c4b1ba7750c
+    cost_points_per_side: 6.0
+    round_trips: 40
+    events_detected: 59
+    events_skipped:
+      basis_contract_mismatch: 250
+      contract_roll_inside_window: 5
+      expiry_too_close: 13
+      lookback_history_insufficient: 65
+      signal_history_missing: 1
+    gross_pnl_points: 1753.0
+    net_pnl_points_after_cost: 1273.0
+    net_pnl_twd_per_contract: 254600.0
+    largest_winner_points: 560（2022-10-03）
+    net_without_largest_winner_points: 713.0
+    largest_loser_points: -588（2024-09-05，stop_loss）
+    win_rate: 0.575
+    exit_reasons:
+      fixed_window_close: 33
+      stop_loss: 7
+    stop_loss_net_points: -2940.0
+    net_by_entry_year:
+      '2021': -805
+      '2022': 865
+      '2023': 446
+      '2024': 767
+    net_by_direction:
+      long:
+        trips: 40
+        net_points: 1273
+    truncated_round_trips: 1
+    basis_signal_days: 971
+    valid_deviations: 726
+  - name: tx_stress
+    config: configs/b1-tx-discovery-stress.yaml
+    run_id: bt-980a53c65f83fc25c3f4
+    artifact_sha256: 4469a43e5aa5270554f67cc333c430ca07c2e6dc092fb33d2fce4293e6ad10a4
+    cost_points_per_side: 8.0
+    round_trips: 40
+    events_detected: 59
+    events_skipped:
+      basis_contract_mismatch: 250
+      contract_roll_inside_window: 5
+      expiry_too_close: 13
+      lookback_history_insufficient: 65
+      signal_history_missing: 1
+    gross_pnl_points: 1753.0
+    net_pnl_points_after_cost: 1113.0
+    net_pnl_twd_per_contract: 222600.0
+    largest_winner_points: 556（2022-10-03）
+    net_without_largest_winner_points: 557.0
+    largest_loser_points: -592（2024-09-05，stop_loss）
+    win_rate: 0.575
+    exit_reasons:
+      fixed_window_close: 33
+      stop_loss: 7
+    stop_loss_net_points: -2968.0
+    net_by_entry_year:
+      '2021': -825
+      '2022': 821
+      '2023': 402
+      '2024': 715
+    net_by_direction:
+      long:
+        trips: 40
+        net_points: 1113
+    truncated_round_trips: 1
+    basis_signal_days: 971
+    valid_deviations: 726
+  - name: tmf_baseline
+    config: configs/b1-tmf-transfer-baseline.yaml
+    run_id: bt-46e5db33a16b995f0244
+    artifact_sha256: 80651794ab5f07cfd82eb935bc6498b899ea35f2476ac3e702b6bd16c954fc74
+    cost_points_per_side: 6.0
+    round_trips: 29
+    events_detected: 37
+    events_skipped:
+      basis_contract_mismatch: 138
+      basis_input_missing: 9
+      contract_roll_inside_window: 4
+      expiry_too_close: 4
+    gross_pnl_points: 3245.0
+    net_pnl_points_after_cost: 2897.0
+    net_pnl_twd_per_contract: 28970.0
+    largest_winner_points: 1777（2026-04-07）
+    net_without_largest_winner_points: 1120.0
+    largest_loser_points: -2115（2025-04-02，stop_loss）
+    win_rate: 0.517
+    exit_reasons:
+      fixed_window_close: 18
+      stop_loss: 11
+    stop_loss_net_points: -7867.0
+    net_by_entry_year:
+      '2024': -1083
+      '2025': 45
+      '2026': 3935
+    net_by_direction:
+      long:
+        trips: 29
+        net_points: 2897
+    truncated_round_trips: 0
+    basis_signal_days: 646
+    valid_deviations: 475
+  - name: tmf_stress
+    config: configs/b1-tmf-transfer-stress.yaml
+    run_id: bt-2d51e0ba7099b7e345ba
+    artifact_sha256: a214cdc3628b30df8ebde8b33da70ba47063bd5c9622667e1b6721f9a57ab10c
+    cost_points_per_side: 8.0
+    round_trips: 29
+    events_detected: 37
+    events_skipped:
+      basis_contract_mismatch: 138
+      basis_input_missing: 9
+      contract_roll_inside_window: 4
+      expiry_too_close: 4
+    gross_pnl_points: 3245.0
+    net_pnl_points_after_cost: 2781.0
+    net_pnl_twd_per_contract: 27810.0
+    largest_winner_points: 1773（2026-04-07）
+    net_without_largest_winner_points: 1008.0
+    largest_loser_points: -2119（2025-04-02，stop_loss）
+    win_rate: 0.517
+    exit_reasons:
+      fixed_window_close: 18
+      stop_loss: 11
+    stop_loss_net_points: -7911.0
+    net_by_entry_year:
+      '2024': -1115
+      '2025': 5
+      '2026': 3891
+    net_by_direction:
+      long:
+        trips: 29
+        net_points: 2781
+    truncated_round_trips: 0
+    basis_signal_days: 646
+    valid_deviations: 475
+interpretation:
+- TX 2021 年 5 筆 −805，2022～2024 每年為正；TMF 2024 下半年 8 筆 −1083、2025 年 10 筆 +45、2026 年 11 筆 +3935，TMF 的獲利幾乎都在 2026 年（指數 3 萬點以上、波動大的年份）。
+- 停損多：TX 7/40 筆停損合計 −2940；TMF 11/29 筆停損合計 −7867，最大一筆虧損 2025-04-02 進場遇 04-07 跳空以開盤成交 −2115。380 點停損相對 2026 年的指數水準偏窄。
+- basis_contract_mismatch 很多（TX 250、TMF 138 次）：每次換月後 5 天內同合約基準不齊即不出訊號，這是凍結規則的結果，等於每月只在合約中段約 3 週有訊號。
+- bootstrap 下限 TX、TMF 都為負，PF 約 1.3；依 Owner 2026-10-30 標準只揭露、不擋。
+- 與 E1 同為多日做多：Paper multi-day lane 目前最多 1 口，B1 持有 3 天，月底若與 E1 重疊會互相排擠，上 Paper 前要先決定 lane 容量。
+next_step: 由 Owner 決定是否列入暫定准入備選或走 Paper 准入（E1 先例：進 Paper 前在 Development 以正式資料重跑，並另寫准入方案）。不改任何凍結參數、不試做空、不試 13:45 版本。
+paper_effect: none
+live_effect: none

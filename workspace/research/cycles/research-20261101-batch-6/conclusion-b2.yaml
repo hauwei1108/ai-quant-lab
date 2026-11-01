@@ -1,0 +1,128 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261101-batch-6
+completed_at: '2026-11-01T16:20:00+08:00'
+owner: Research Agent
+context:
+  path: workspace/context/research-batch-6-20261101.yaml
+  sha256: 7cb37250a3fb9db8081d0fed1391d5dd1ef60637b2e5f4e5b64bc8b4f73fede0
+execution_host: research-host i-00a653885562dc4aa（映像 aiql-research-runtime:d7e36fcac813df7952de7e69e4cd15291adc4597，sha256:a3d7b4706c74d201630555a6d71c92399ee75d98ebdf13b189184f8c7616fd3f；tx-daily-event-multiday
+  1.3.0）
+engine_commits: 2ef0589（1.3.0）＋ d7e36fc（option_iv_spread 輸入略過 close=0 的未成交遠月；第一次 B2 Run 因此以 daily_event_futures_close_invalid 失敗、沒有產生結果；凍結參數未改，四個 TX Run 全部在 d7e36fc 重跑）
+data_batch: rd-20261101-02（Development workspace/data/market 全量快照，625 檔，sha256 dae3dd024b31aae9044f4e8da652b15b18d4ba9dd0e40c840918db5ab533960f；含新下載的 TAIEX-PRICE-INDEX 2020-10-05～2026-10-30 共 1,475 天，data
+  sha256 74d09fd56bdcff88cd8a664e933a96211ee6da4a0d262db69fc16d32fa7ad2ef）
+run_batch: rb-20261101-03（runs.tar.gz sha256 3c73ea844fe112a7580028865790c5560202d998c81b2978f508cd186b202025，6 個 Run；2026-11-01 16:16 research-import 進 Development 試驗紀錄，unavailable_subjects 空）
+evidence_ceiling: exploratory_only
+evaluation_use: exploratory_only
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates 1.0.0）
+idea_ids:
+- B2
+market_source: TXO-OPTION-DAILY 日盤 close／volume ＋ FinMind TaiwanFuturesDaily TX 各月份日盤 close；執行用 FinMind 日線 OHLC 停損代理
+evaluation_window: TX 2019-04-01～2024-12-31（2019-01-02 起暖機）事前凍結
+decision: tx_discovery_failed
+classification: exploratory_negative
+tmf_transfer_runs_executed: false
+candidate_results:
+- idea_id: B2
+  hypothesis: hypotheses/tx-option-iv-spread-0.1.0.yaml
+  hypothesis_sha256: 7fffeb40c5d196a34b582924f2ee48185c042451baf857a4b91b902647b830d3
+  direction: long_and_short
+  retail_gates_verdict:
+    TX: failed
+    TMF: not_run_gate_failed
+  gate_result_tx:
+    round_trips: pass（62）
+    net_after_cost: fail（−1596）
+    stress_cost_8pt: fail（−1844）
+    net_without_largest_winner: fail（−2215）
+  directions_judged_separately:
+    long: 35 筆 −1096 失敗
+    short: 27 筆 −500 失敗
+  disclosure:
+    profit_factor: 0.705
+    max_drawdown_points: 2272
+    bootstrap_mean_ci_lower_points: -75.5
+  runs:
+  - name: tx_baseline
+    config: configs/b2-tx-discovery-baseline.yaml
+    run_id: bt-5fce4491a409ce5d9f4c
+    artifact_sha256: 759adf92f5536b04156f1a4319fd1508eac432f76ba95dd9f6ebb0a31f9c08b4
+    cost_points_per_side: 6.0
+    round_trips: 62
+    events_detected: 82
+    events_skipped:
+      expiry_too_close: 20
+      lookback_history_insufficient: 7
+    gross_pnl_points: -852.0
+    net_pnl_points_after_cost: -1596.0
+    net_pnl_twd_per_contract: -319200.0
+    largest_winner_points: 619（2024-08-07）
+    net_without_largest_winner_points: -2215.0
+    largest_loser_points: -392（2020-03-12，stop_loss）
+    win_rate: 0.565
+    exit_reasons:
+      fixed_window_close: 54
+      stop_loss: 8
+    stop_loss_net_points: -3136.0
+    net_by_entry_year:
+      '2019': 135
+      '2020': -1841
+      '2021': 240
+      '2022': 85
+      '2023': 591
+      '2024': -806
+    net_by_direction:
+      long:
+        trips: 35
+        net_points: -1096
+      short:
+        trips: 27
+        net_points: -500
+    truncated_round_trips: 0
+    valid_spreads: 1458
+    iv_unsolvable_legs: 977
+    weekly_option_rows_excluded: 171952
+  - name: tx_stress
+    config: configs/b2-tx-discovery-stress.yaml
+    run_id: bt-e8907cd1a871b7ab6d01
+    artifact_sha256: 855384033baf47dd36e2cc981c51820625e523de38744a9125cef5ea155bd6ea
+    cost_points_per_side: 8.0
+    round_trips: 62
+    events_detected: 82
+    events_skipped:
+      expiry_too_close: 20
+      lookback_history_insufficient: 7
+    gross_pnl_points: -852.0
+    net_pnl_points_after_cost: -1844.0
+    net_pnl_twd_per_contract: -368800.0
+    largest_winner_points: 615（2024-08-07）
+    net_without_largest_winner_points: -2459.0
+    largest_loser_points: -396（2020-03-12，stop_loss）
+    win_rate: 0.548
+    exit_reasons:
+      fixed_window_close: 54
+      stop_loss: 8
+    stop_loss_net_points: -3168.0
+    net_by_entry_year:
+      '2019': 115
+      '2020': -1889
+      '2021': 204
+      '2022': 33
+      '2023': 559
+      '2024': -866
+    net_by_direction:
+      long:
+        trips: 35
+        net_points: -1236
+      short:
+        trips: 27
+        net_points: -608
+    truncated_round_trips: 0
+    valid_spreads: 1458
+    iv_unsolvable_legs: 977
+    weekly_option_rows_excluded: 171952
+interpretation:
+- 多空兩邊都虧；2020 年 12 筆 −1841（3 月崩盤連續停損），2024 年 15 筆 −806，其餘年份小賺。
+- 1,458 個有效交易日中 977 腿隱含波動無解被丟棄（多為日線 close 與期貨 close 時點不同造成的價格落在無套利邊界外），顯示日線 close 的雜訊大，與事前預期「日線版本可能已被套利掉」一致。
+- 不跑 TMF、不調 z 門檻、不改價帶或持有天數。
+paper_effect: none
+live_effect: none
