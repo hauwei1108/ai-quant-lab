@@ -29,6 +29,11 @@ const SignalUnit = "aiql-agent-paper-signal"
 // never replays later.
 const MultiDayOpenKind = "open-multi-day"
 
+// ChannelBreakoutOpenKind is T1's multi-day lane entry work: due in the day
+// entry minute of every trading date, after the month-end entry and before
+// the day lots, and like "open" never replayed later.
+const ChannelBreakoutOpenKind = "open-channel-breakout"
+
 // PortfolioCalendarDate is the physical session date whose calendar year a
 // Portfolio tick needs: 00:00-04:59 belongs to the previous day's night.
 func PortfolioCalendarDate(now time.Time) time.Time {
@@ -89,6 +94,7 @@ func (p Plan) PortfolioWork(calendar tradingcalendar.Calendar, now time.Time) ([
 			if monthEnd {
 				add(MultiDayOpenKind, "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
 			}
+			add(ChannelBreakoutOpenKind, "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
 			add("open", "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
 		case minute.After(entry) && minute.Before(primary):
 			add("poll-risk", "day", day, minute, minute.Add(time.Minute), false, "")

@@ -24338,6 +24338,7 @@ def command_signal(args: argparse.Namespace):
         "tmf-twse-sector-relative-strength-sideway-reversal-intraday",
         tmf_paper_candidates.BANK,
         tmf_paper_candidates.FEE,
+        daily_event_multiday.ENGINE_ID,
     ):
         raise CliError(3, "signal_strategy_unsupported", "Signal Runtime 尚未支援此Engine")
     config, config_path, config_hash = load_yaml(args.config, "Signal Config")
@@ -24440,6 +24441,35 @@ def command_signal(args: argparse.Namespace):
         if not official_calendar_is_trading_day(as_of,official_calendar):
             signal={"as_of":as_of.isoformat(),"raw_signal":"flat","effective_session":"day","decision_reason":"market_closed","end_of_day_flat":True,"uses_execution_day_close":False}
         data_evidence=[*data_evidence,*tx_evidence,*support_evidence]
+    elif engine_id == daily_event_multiday.ENGINE_ID:
+        parameters = strategy.get("parameters", {})
+        if (
+            parameters.get("event_family") != daily_event_multiday.CHANNEL_BREAKOUT
+            or config.get("engine_id") != engine_id
+            or config.get("status") != "frozen"
+            or config.get("product") != "TMF"
+            or config.get("session") != "day"
+            or any(config.get(key) != value for key, value in parameters.items())
+        ):
+            raise CliError(3, "signal_strategy_unsupported", "Daily-event Signal Runtime 只支援凍結的通道突破做多")
+        tx_rows, tx_evidence = load_market("TX", parse_day(config["signal_data_start_date"], "TX signal start"), as_of)
+        previous = as_of - timedelta(days=1)
+        calendars = {as_of.year: official_calendar}
+        while True:
+            if previous.year not in calendars:
+                previous_calendar, previous_path, previous_hash = load_official_market_calendar(previous.year)
+                calendars[previous.year] = previous_calendar
+                signal_extra_evidence.append({"type": "official_market_calendar", "path": str(previous_path), "sha256": previous_hash})
+            if official_calendar_is_trading_day(previous, calendars[previous.year]):
+                break
+            previous -= timedelta(days=1)
+        try:
+            signal = daily_event_multiday.channel_breakout_signal(front_series(tx_rows, "day"), parameters, as_of, previous)
+        except daily_event_multiday.DailyEventMultidayError as exc:
+            raise CliError(4, exc.code, exc.message) from exc
+        if not official_calendar_is_trading_day(as_of, official_calendar):
+            signal = {"as_of": as_of.isoformat(), "raw_signal": "flat", "effective_session": "day", "decision_reason": "market_closed", "end_of_day_flat": False, "uses_execution_day_close": False}
+        data_evidence = [*data_evidence, *tx_evidence]
     elif engine_id == "tx-foreign-positioning-global-intraday":
         try:
             signal = evaluate_institutional_signal(

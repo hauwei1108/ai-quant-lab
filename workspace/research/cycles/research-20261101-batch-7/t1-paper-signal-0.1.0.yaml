@@ -1,0 +1,39 @@
+paper_signal_config_schema_version: 1
+strategy_id: tmf-channel-breakout-long
+version: 0.1.0
+status: frozen
+engine_id: tx-daily-event-multiday
+product: TMF
+contract: TMFR1
+session: day
+lane: multi_day
+cost_points_per_side: 6
+point_value_twd: 10
+event_family: channel_breakout
+direction: long
+entry_channel_sessions: 55
+exit_channel_sessions: 20
+maximum_holding_trading_days: 20
+protective_stop_points: 380
+minimum_trading_days_to_expiry: 3
+# The backtest Signal Runtime reads TMF rows from start_date and TX day rows
+# from signal_data_start_date up to the day before as_of; the 55-session
+# channel needs only the latest 56 completed TX sessions.
+start_date: '2026-10-01'
+end_date: '2026-10-28'
+signal_data_start_date: '2026-01-02'
+signal: TX day-session front series (largest-volume outright contract per day); the previous trading date's
+  close breaks strictly above the highest high of the 55 sessions before it
+entry: day-session open (08:47 entry minute) of the next trading date, one TMF contract, long only; the
+  Runtime derives the front-month contract from the exchange calendar and maps 3 or fewer trading days
+  to its last trading day to cash
+exit: protective stop at 380 points polled every 60 seconds; otherwise the holding clock of
+  min(20, trading days to expiry - 2) ages at each day-session end and the position closes at the next
+  open-session poll (the night-session open of the twentieth session or of the session with 3 trading days
+  left to expiry). The study's channel exit (close below the prior 20-session low, exit next open) is not
+  run in Paper; it fired on 0 of 20 TMF and 1 of 40 TX trades.
+parameter_search: forbidden
+source_hypothesis:
+  path: workspace/research/cycles/research-20261101-batch-7/hypotheses/tmf-channel-breakout-long-0.1.0.yaml
+  sha256: 433b5312ff7eb23f6872e1cbc799e784a7a48f8e981f99f4c03a096c0258b1ba
+live_effect: none

@@ -47,7 +47,8 @@ func TestTickRiskRejectionIsKnownAndKeepsExactReason(t *testing.T) {
 				}
 			}
 			out, err := c.Tick(context.Background())
-			if err != nil || opens != 1 || len(out.Steps) != 1 || out.Steps[0].Status != "rejected" || out.Steps[0].Reason != "daily_new_risk_blocked" {
+			last := len(out.Steps) - 1
+			if err != nil || opens != 1 || last < 0 || out.Steps[last].Status != "rejected" || out.Steps[last].Reason != "daily_new_risk_blocked" {
 				t.Fatal("known denial became unknown or lost reason", out, err)
 			}
 			if recoveryExists(c.runtimeCommandPath()) || recoveryExists(c.recovery.gate) {

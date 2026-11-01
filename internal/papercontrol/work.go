@@ -41,6 +41,8 @@ func (c *Controller) runWork(ctx context.Context, work paperday.PortfolioWork, b
 		return step, err
 	case paperday.MultiDayOpenKind:
 		return c.openMultiDay(ctx, work, b)
+	case paperday.ChannelBreakoutOpenKind:
+		return c.openChannelBreakout(ctx, work, b)
 	case "poll-risk":
 		_, err := c.recovery.runtime(ctx, "poll-risk", args...)
 		return step, err
@@ -235,6 +237,97 @@ func (c *Controller) openMultiDay(ctx context.Context, work paperday.PortfolioWo
 	return step, err
 }
 
+// T1's frozen research rule and its Paper signal config, run by the same
+// backtest Signal Runtime the night lane uses.
+const (
+	channelBreakoutStrategyID = "tmf-channel-breakout-long"
+	channelBreakoutConfig     = containerWorkspace + "/research/cycles/research-20261101-batch-7/t1-paper-signal-0.1.0.yaml"
+)
+
+// channelBreakoutReadyKeys is the exact shape of the Runtime's readiness
+// answer the Host carries into a Portfolio signal file.
+var channelBreakoutReadyKeys = []string{"strategy_id", "strategy_version", "trading_date", "contract_id", "regime", "regime_confidence"}
+
+// openChannelBreakout runs T1's multi-day entry. The Runtime first answers
+// every condition it derives itself (current day session, front contract and
+// expiry, the strategy's own lot, the lane's room, a pending order, the
+// accepted premarket Regime); only then does the Host run the frozen breakout
+// rule on completed TX day rows. A long answer becomes a signal file for the
+// same tracked open the other lanes use, and the Runtime re-derives the side,
+// contract and holding clock again before any Broker or Risk call. Every
+// failure before the tracked open is this strategy's own cash day.
+func (c *Controller) openChannelBreakout(ctx context.Context, work paperday.PortfolioWork, b Binding) (StepResult, error) {
+	step := StepResult{Kind: work.Kind, Session: work.Session, TradingDate: work.TradingDate, Status: "succeeded"}
+	if work.Session != "day" {
+		return step, fail("control_work_invalid")
+	}
+	if err := c.openGuard(ctx, work, b); err != nil {
+		return step, err
+	}
+	signalCash := func(reason string) (StepResult, error) {
+		step.Status, step.Reason = "multi_day_signal_cash", reason
+		c.recovery.emit("portfolio.channel_breakout_signal", reason, 0, nil)
+		return step, nil
+	}
+	answer, err := c.recovery.runtime(ctx, "channel-breakout-ready", "--trading-date", work.TradingDate)
+	if err != nil {
+		return signalCash(safeReason(err, "channel_breakout_ready_failed"))
+	}
+	if answer["simulation"] != true || answer["live_effect"] != "none" || answer["broker_order_created"] != false || answer["transaction_authority"] != false || recoveryString(answer, "trading_date") != work.TradingDate || answer["strategy_id"] != channelBreakoutStrategyID {
+		return signalCash("channel_breakout_ready_invalid")
+	}
+	if answer["status"] == "cash" {
+		reason := recoveryString(answer, "reason")
+		if !recoveryHas([]string{"trading_date_not_current_day_session", "expiry_unverified", "expiry_too_close", "pending_order", "multi_day_lane_occupied", "multi_day_lane_full", "regime_unavailable", "regime_not_eligible"}, reason) {
+			reason = "channel_breakout_ready_invalid"
+		}
+		return signalCash(reason)
+	}
+	number, isNumber := answer["regime_confidence"].(json.Number)
+	confidence, numberErr := number.Float64()
+	version := recoveryString(answer, "strategy_version")
+	if answer["status"] != "ready" || !isNumber || numberErr != nil || confidence < 0 || confidence > 1 || !regexp.MustCompile(`^TMF[0-9]{6}$`).MatchString(recoveryString(answer, "contract_id")) || !recoveryID.MatchString(version) || recoveryString(answer, "regime") == "" {
+		return signalCash("channel_breakout_ready_invalid")
+	}
+	result, runErr := c.paperExec(ctx, 170*time.Second, nil, runtimeEntrypoint, "/opt/venv/bin/python", containerRepository+"/tools/backtest/bin/backtest.py", "signal", "--strategy", channelBreakoutStrategyID, "--version", version, "--data", "TMF", "--config", channelBreakoutConfig, "--as-of", work.TradingDate, "--allow-prospective-as-of")
+	if runErr != nil || result.ExitCode != 0 {
+		return signalCash("channel_breakout_signal_failed")
+	}
+	_, value, err := toolEnvelope(result)
+	data := recoveryMap(value["data"])
+	signal := recoveryMap(data["signal"])
+	if err != nil || value["status"] != "ok" || data["strategy_id"] != channelBreakoutStrategyID || data["strategy_version"] != version || signal["as_of"] != work.TradingDate || data["execution_authorized"] != false || data["risk_approved"] != false {
+		return signalCash("channel_breakout_signal_invalid")
+	}
+	switch signal["raw_signal"] {
+	case "flat":
+		return signalCash("no_breakout")
+	case "long":
+	default:
+		return signalCash("channel_breakout_signal_invalid")
+	}
+	if err := c.openGuard(ctx, work, b); err != nil {
+		return step, err
+	}
+	file := recoveryObject{"portfolio_signal_schema_version": 1, "observed_at": c.now().Format(time.RFC3339Nano), "simulation": true, "live_effect": "none", "side": "Buy"}
+	for _, key := range channelBreakoutReadyKeys {
+		file[key] = answer[key]
+	}
+	containerPath := "/opt/aiql/workspace/automation/portfolio-signals/" + work.TradingDate + "-channel-breakout.json"
+	if err = c.publishSignal(c.recovery.containerPath(containerPath), file); err != nil {
+		return signalCash(safeReason(err, "channel_breakout_signal_publish_failed"))
+	}
+	if err := c.openGuard(ctx, work, b); err != nil {
+		return step, err
+	}
+	// From here the Runtime owns the outcome, exactly as for the month-end
+	// entry: a Risk rejection is a recorded terminal, an unknown terminal
+	// keeps the command intent and blocks every later open in this tick.
+	opened, err := c.openRuntime(ctx, work.DeadlineAt, "open", "--portfolio-signal", containerPath)
+	step.Status, step.Reason = recoveryString(opened, "status"), entryRiskReason(opened, "")
+	return step, err
+}
+
 func entryRiskReason(result recoveryObject, fallback string) string {
 	if result["status"] == "rejected" && result["risk_allowed"] == false && opsruntime.ValidPortfolioRiskRejection(recoveryString(result, "risk_reason_code"), recoveryString(result, "risk_state")) {
 		return recoveryString(result, "risk_reason_code")
@@ -254,7 +347,7 @@ func (c *Controller) openGuard(ctx context.Context, work paperday.PortfolioWork,
 	if ctx.Err() != nil {
 		return fail("open_cancelled")
 	}
-	if work.Kind != "open" && work.Kind != paperday.MultiDayOpenKind || work.ScheduledAt.IsZero() || work.DeadlineAt.IsZero() || !work.DeadlineAt.Equal(work.ScheduledAt.Add(paperday.PortfolioTickTimeout)) || c.now().Before(work.ScheduledAt) || !c.now().Before(work.DeadlineAt) {
+	if work.Kind != "open" && work.Kind != paperday.MultiDayOpenKind && work.Kind != paperday.ChannelBreakoutOpenKind || work.ScheduledAt.IsZero() || work.DeadlineAt.IsZero() || !work.DeadlineAt.Equal(work.ScheduledAt.Add(paperday.PortfolioTickTimeout)) || c.now().Before(work.ScheduledAt) || !c.now().Before(work.DeadlineAt) {
 		return fail("open_deadline_expired")
 	}
 	if recoveryExists(c.recovery.gate) {

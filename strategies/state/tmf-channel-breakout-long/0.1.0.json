@@ -1,0 +1,29 @@
+{
+  "strategy_id": "tmf-channel-breakout-long",
+  "version": "0.1.0",
+  "stage": "provisional_paper",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-11-01T22:46:41.408330+08:00",
+      "evidence": "7e8bec578292b3b23c91e81ddf4b8c8b75ee97c676f744441d909aec161f235e"
+    },
+    {
+      "from": "idea",
+      "to": "provisional_paper",
+      "at": "2026-11-01T22:46:45.602100+08:00",
+      "event": "provisional_paper_admitted",
+      "evidence": "7d698be30a580a5e625a4a1d236454ef1b6ff393ae1e97191427b161a4d894a6"
+    }
+  ],
+  "portfolio_evaluation_eligible": true,
+  "portfolio_eligible": true,
+  "qualification_authority": false,
+  "provisional_paper_admission": {
+    "path": "workspace/validation/provisional-paper/tmf-channel-breakout-long-0.1.0.json",
+    "sha256": "7d698be30a580a5e625a4a1d236454ef1b6ff393ae1e97191427b161a4d894a6"
+  },
+  "paper_activated": false,
+  "live_eligible": false
+}

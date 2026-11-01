@@ -252,6 +252,26 @@ func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, pro
 			return nil, notSubmitted("multi_day_entry_not_eligible", fmt.Errorf("%s", reason))
 		}
 	}
+	holding := 0
+	if strategy.Lane == multidaypaper.MultiDayLane && strategy.StrategyID == channelBreakoutStrategyID {
+		// The Host ran the frozen breakout rule; the Runtime re-derives the
+		// long-only side, the front contract, its expiry and the holding
+		// clock before any Broker or Risk call.
+		if err := channelBreakoutGenerator(strategy); err != nil {
+			return nil, notSubmitted("multi_day_entry_not_eligible", err)
+		}
+		contractID, _, days, reason, err := channelBreakoutEntry(config.RepositoryRoot, signal.TradingDate, config.Now(), strategy)
+		if err != nil {
+			return nil, notSubmitted("multi_day_entry_not_eligible", err)
+		}
+		if reason != "" || signal.Side != agentpaperexecution.Buy || signal.ContractID != contractID {
+			if reason == "" {
+				reason = "signal_contradicts_frozen_rule"
+			}
+			return nil, notSubmitted("multi_day_entry_not_eligible", fmt.Errorf("%s", reason))
+		}
+		holding = days
+	}
 	calendar, err := loadPortfolioCalendar(config.RepositoryRoot, signal.TradingDate)
 	if err != nil {
 		return nil, notSubmitted("calendar_unavailable", err)
@@ -277,6 +297,13 @@ func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, pro
 	request, err := strategy.OpenRequest(signal, entry.PricePoints, program.Limits())
 	if err != nil {
 		return nil, notSubmitted("open_request_invalid", err)
+	}
+	if holding > 0 {
+		// Only shortens the Context's frozen window; never lengthens it.
+		if holding > request.Opening.MaximumHoldingDays {
+			return nil, notSubmitted("open_request_invalid", agentpaperexecution.ErrInvalidRequest)
+		}
+		request.Opening.MaximumHoldingDays = holding
 	}
 	clientOrderID, err := portfolioEntryOrderID(program, cycleID, strategy)
 	if err != nil {

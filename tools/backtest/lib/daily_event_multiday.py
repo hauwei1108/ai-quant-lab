@@ -565,6 +565,44 @@ def _channel_signals(
     return calendar, records
 
 
+def channel_breakout_signal(
+    channel_series: list[dict[str, Any]], parameters: dict[str, Any], as_of: date, previous_trading_date: date
+) -> dict[str, Any]:
+    """Prospective channel-breakout entry for ``as_of`` from completed TX day rows only.
+
+    The same rule as the study: the previous trading date's close must break
+    strictly above the highest high of the ``entry_channel_sessions`` rows
+    before it, and that row must be the immediately previous trading date.
+    Contract, expiry and holding are not decided here; the Paper Runtime
+    derives them from the exchange calendar. No order, Risk or Paper authority.
+    """
+    validated = validate_parameters(parameters)
+    if validated.get("event_family") != CHANNEL_BREAKOUT or validated.get("direction") != "long":
+        raise DailyEventMultidayError("daily_event_channel_signal_unsupported", "Only the long channel breakout has a prospective signal")
+    result: dict[str, Any] = {
+        "as_of": as_of.isoformat(),
+        "raw_signal": "flat",
+        "effective_session": "day",
+        "decision_reason": "signal_not_triggered",
+        "uses_execution_day_close": False,
+        "end_of_day_flat": False,
+    }
+    prior = [row for row in channel_series if _day(row.get("date")) < as_of]
+    if not prior or _day(prior[-1].get("date")) != previous_trading_date:
+        return {**result, "decision_reason": "previous_completed_session_missing"}
+    _, records = _channel_signals(prior, validated)
+    record = records[previous_trading_date]
+    result.update(
+        decision_reason=record["status"],
+        signal_date=record["signal_date"],
+        signal_close=record["signal_close"],
+        entry_channel_high=record.get("entry_channel_high"),
+    )
+    if record["status"] == "signal_long":
+        result["raw_signal"] = "long"
+    return result
+
+
 def _fill_channel_trade(rows, entry_index, last_index, records, stop_points, minimum_expiry, maximum_holding, cost, point_value, extra) -> tuple[dict[str, Any], int, bool]:
     """Fill one long channel trip; return (trip, exit index, truncated).
 

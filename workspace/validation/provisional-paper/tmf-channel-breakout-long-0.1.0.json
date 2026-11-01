@@ -1,0 +1,75 @@
+{
+  "provisional_paper_admission_schema_version": 1,
+  "policy": "rules/provisional-paper-admission-1.1.0.yaml",
+  "candidate_source": {
+    "path": "workspace/research/cycles/research-20261101-batch-7/t1-provisional-candidate-0.1.0.yaml",
+    "sha256": "ef569940bb00404476fa8f62bc6504a8c307f4f2d4237e58bf0ddbdeb28e9a81"
+  },
+  "assessment": {
+    "provisional_paper_candidate_schema_version": 1,
+    "strategy_id": "tmf-channel-breakout-long",
+    "version": "0.1.0",
+    "admitted_at": "2026-11-01T23:00:00+08:00",
+    "product": "TMF",
+    "session": "day",
+    "lane": "multi_day",
+    "simulation": true,
+    "live_effect": "none",
+    "maximum_contracts": 1,
+    "end_of_day_flat_required": false,
+    "maximum_holding_trading_days": 20,
+    "weekend_holding": true,
+    "weekend_stress_loss_twd": 17130,
+    "overnight_stress_twd": 17130,
+    "frozen_planned_loss_twd": 3960,
+    "complete_round_trips": 20,
+    "normal_cost_net_twd": 46520,
+    "stress_cost_net_twd": 45720,
+    "net_without_largest_winner_twd": 1200,
+    "data_integrity_passed": true,
+    "evidence_environment": "development",
+    "development_evidence_reference": {
+      "path": "workspace/research/cycles/research-20261101-batch-7/development-evidence-t1.yaml",
+      "sha256": "4578a512b5b5493474d14000308c6b21e3c8909e0dd8fcf3798d48b55ffaa429"
+    },
+    "data_contract_reference": {
+      "path": "workspace/research/cycles/research-20261101-batch-7/t1-paper-contract-0.1.0.yaml",
+      "sha256": "04aaa35654fa99eca625bde17a19905bb60fd5bd9f92147fd4e22723f255d1eb"
+    },
+    "paper_signal_config_reference": {
+      "path": "workspace/research/cycles/research-20261101-batch-7/t1-paper-signal-0.1.0.yaml",
+      "sha256": "923022115e3a49e4e233f90b021a0b8ea53ba9c54b71c7c0043a4f71429bd22c"
+    },
+    "evidence_gaps": [],
+    "failure_classes": [],
+    "frozen_contract": {
+      "hypothesis": "When the TX day-session close breaks strictly above the highest high of the prior 55 trading days, TX keeps trending up; a TMF long entered at the next day-session open and held to the earlier of 20 sessions, the expiry-safety day or the protective stop earns a positive net result after cost.",
+      "direction": "Long only. One TMF contract.",
+      "regime": "No Regime gate. The Market Agent regime at entry is recorded with confidence at least 0.60 for the multi-day lane book and ignored after entry (regime_policy ignore_after_entry).",
+      "signal": "TX day-session front series: the previous trading date's close breaks strictly above the highest high of the 55 sessions before it.",
+      "entry": "Day-session open (first open-session poll) of the trading date after the breakout close; 3 or fewer trading days to the front contract's last trading day, an unverified expiry, a held T1 lot, a full multi-day lane, a pending order or missing evidence maps to cash.",
+      "exit": "Protective stop at 380 TMF points polled every 60 seconds in day and night sessions; otherwise the holding clock of min(20, trading days to expiry - 2) expires and the position closes at the next open-session poll. The study's channel exit is not run in Paper.",
+      "holding": "One contract for at most 20 trading days across day and night sessions, including weekends; no add-on, no re-entry while held, no roll.",
+      "cost": "Baseline 6 points per side and stress 8 points per side.",
+      "risk": "Maximum planned loss TWD 3,960 under stress cost (380 points x 10 + 160), absolute cap TWD 4,000, Simulation only. Declared overnight and weekend stress TWD 17,130 (largest historical gap loss, 2025-04-07)."
+    },
+    "frozen_contract_sha256": "04aaa35654fa99eca625bde17a19905bb60fd5bd9f92147fd4e22723f255d1eb",
+    "qualification_authority": false,
+    "paper_activated": false,
+    "risk_approved": false,
+    "broker_authorized": false,
+    "market_evidence_roots": [
+      "workspace/data/market/finmind/TaiwanFuturesDaily/TMF",
+      "workspace/data/market/finmind/TaiwanFuturesDaily/TX"
+    ],
+    "status": "pending",
+    "admission_class": "provisional",
+    "qualification_decision": "eligible_for_provisional_paper_observation",
+    "observation_attempts": 0,
+    "new_risk": false
+  },
+  "paper_activated": false,
+  "risk_approved": false,
+  "broker_authorized": false,
+  "live_effect": "none"
+}

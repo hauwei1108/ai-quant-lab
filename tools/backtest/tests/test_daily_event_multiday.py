@@ -869,3 +869,35 @@ class ChannelBreakoutTests(unittest.TestCase):
         with self.assertRaises(engine.DailyEventMultidayError) as caught:
             engine.evaluate(day_series=series, config=config(), hypothesis={**hypothesis(channel_parameters()), "regime_spec": {"id": "x"}})
         self.assertEqual(caught.exception.code, "daily_event_regime_forbidden")
+
+
+class ChannelBreakoutProspectiveSignalTests(unittest.TestCase):
+    """The Paper signal applies the study's breakout rule to completed rows only."""
+
+    def series(self):
+        days = weekdays(date(2026, 2, 2), 6)
+        rows = flat_series(days)
+        rows[4].update({"close": 20060.0, "high": 20070.0})
+        return days, rows
+
+    def test_breakout_on_the_previous_trading_date_is_long_and_later_rows_are_ignored(self):
+        days, rows = self.series()
+        signal = engine.channel_breakout_signal(rows, channel_parameters(), days[5], days[4])
+        self.assertEqual((signal["raw_signal"], signal["decision_reason"], signal["signal_date"]), ("long", "signal_long", days[4].isoformat()))
+        self.assertEqual(signal["entry_channel_high"], 20050.0)
+        self.assertFalse(signal["end_of_day_flat"])
+        # The as-of row itself (if present) never changes the answer.
+        rows[5].update({"close": 1.0, "low": 1.0, "open": 1.0})
+        self.assertEqual(engine.channel_breakout_signal(rows, channel_parameters(), days[5], days[4])["raw_signal"], "long")
+
+    def test_no_breakout_short_history_or_missing_previous_session_is_flat(self):
+        days, rows = self.series()
+        self.assertEqual(engine.channel_breakout_signal(rows, channel_parameters(), days[4], days[3])["decision_reason"], "no_breakout")
+        self.assertEqual(engine.channel_breakout_signal(rows, channel_parameters(), days[2], days[1])["decision_reason"], "lookback_history_insufficient")
+        missing = engine.channel_breakout_signal(rows[:4], channel_parameters(), days[5], days[4])
+        self.assertEqual((missing["raw_signal"], missing["decision_reason"]), ("flat", "previous_completed_session_missing"))
+
+    def test_other_families_have_no_prospective_signal(self):
+        days, rows = self.series()
+        with self.assertRaises(engine.DailyEventMultidayError):
+            engine.channel_breakout_signal(rows, {**channel_parameters(), "direction": "short"}, days[5], days[4])
