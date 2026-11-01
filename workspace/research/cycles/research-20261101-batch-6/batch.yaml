@@ -1,0 +1,87 @@
+research_batch_schema_version: 1
+cycle_id: research-20261101-batch-6
+created_at: 2026-11-01T16:30:00+08:00
+owner: Research Agent
+plan: workspace/plans/2026-11-01-research-batch-6.md
+plan_approval: PR #238 merged by Owner 2026-11-01 15:02 Taipei (main f049317)
+engine_commit: 2ef0589c3cc5b17aa3a6f88b7d92c8a95e5fb274（tx-daily-event-multiday 1.3.0，新增 family basis_deviation、option_iv_spread；market dataset taiex-price-index）
+owner_direction: 2026-11-01 14:09 Owner「你網路上爬爬看有沒有什麼資訊 或是我們的歷史研究」；14:29 決策卡選「期現價差 + IV 差兩個都跑」；不依賴 Bear Regime、不重新定義 Regime
+context:
+  path: workspace/context/research-batch-6-20261101.yaml
+  sha256: 7cb37250a3fb9db8081d0fed1391d5dd1ef60637b2e5f4e5b64bc8b4f73fede0
+execution_host: research-host i-00a653885562dc4aa（exploratory evidence only）
+objective_product: TMF
+discovery_product: TX
+evaluation_end_date: 2026-10-28
+exposure_scope:
+  signal: B1 前一交易日 TX 近月 13:30 分鐘棒 close − 加權指數 close 的同合約 5 日偏離分位；B2 前一交易日 TXO 近月月選與同月 TX close 的 Black-76 買賣權隱含波動差 z 值
+  execution: 訊號後第一個日盤 open 進場近月 R1；B1 持有 3 個交易日到第 3 日收盤；B2 當日收盤歸零；380 點保護停損；距到期 <3 日或持有窗內換約不進場
+  holding: B1 多日最多一口含隔夜；B2 單一日盤不隔夜
+  exit: 固定視窗結束日盤收盤歸零、停損或到期安全
+  overnight: B1 allowed；B2 none
+  regime_gate: none
+maximum_ideas: 15
+ideas_considered: 7
+maximum_formal_candidates: 2
+formal_candidates_selected: 2
+selection_completed_before_new_backtests: true
+selection_rule: B1、B2 事前選定（方案 §3）；TMF 轉移只對通過散戶門檻的 TX 假說執行，訊號仍用 TX
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates；交易 ≥12 過關、8–11 證據偏少、<8 線索；擋人關卡＝總損益>0、成本加倍>0、拿掉最大一筆>0；PF／MDD／bootstrap／OOS-IS Sharpe 只揭露）
+design_notes:
+  - TMF 轉移的 Config 加 signal_history_start_date 2024-03-01，讓 TX 訊號輸入從更早日期載入暖好回看；執行列仍從 2024-07-29 起。這是載入範圍，不改任何凍結參數。
+  - B1 進場另要求訊號日 13:30 棒的合約等於執行日近月（與 V1 的 night_contract_mismatch 同一保守做法）；方案只寫 6 天同合約，這條只會讓進場更少。
+  - B2 的標準差用前 60 個有效 VS 的樣本標準差（n−1）；月選到期日為第三個週三，休市順延到下一個 TX 交易日。
+ideas:
+  - idea_id: B1
+    family_id: spot-futures-basis-deviation-long
+    frequency: daily_signal_multi_day
+    engine: tx-daily-event-multiday@1.3.0 family basis_deviation
+    hypothesis: workspace/research/cycles/research-20261101-batch-6/hypotheses/tx-basis-deviation-long-0.1.0.yaml
+    hypothesis_sha256: 4c2c29a8240c49aa206da0ef8f4715758060b2dae02114b0f1b2709dd0a9d046
+    transfer_hypothesis: workspace/research/cycles/research-20261101-batch-6/hypotheses/tmf-basis-deviation-long-0.1.0.yaml
+    transfer_hypothesis_sha256: 6de94287235c72b740cc40d1e084c17b3258c8d88411b96c4f220c4f593cc1e5
+    mechanism: 偏離在前 60 個有效偏離中的分位 ≤0.10 → 次日日盤 open 做多近月 R1，持有 3 個交易日；380 點停損；只做多
+    prior_result: 未測（元大期貨 2024-03 教學文 MultiCharts 回測沒有成本與交易次數）
+    expectation_declared_before_result: 中低
+    formal: true
+  - idea_id: B2
+    family_id: txo-call-put-implied-vol-spread
+    frequency: daily_signal_single_session
+    engine: tx-daily-event-multiday@1.3.0 family option_iv_spread
+    hypothesis: workspace/research/cycles/research-20261101-batch-6/hypotheses/tx-option-iv-spread-0.1.0.yaml
+    hypothesis_sha256: 7fffeb40c5d196a34b582924f2ee48185c042451baf857a4b91b902647b830d3
+    transfer_hypothesis: workspace/research/cycles/research-20261101-batch-6/hypotheses/tmf-option-iv-spread-0.1.0.yaml
+    transfer_hypothesis_sha256: 639de6b390b4d595327d7dfbd9561a0f49d80bb447a1c5a9221cb2db035d4976
+    mechanism: VS 相對前 60 日 z ≥ +2 次日 open 做多、≤ −2 做空，當日 close 歸零；380 點停損
+    prior_result: 未測（Chen EFMA 2017 為 5 分鐘、現貨標的版本）
+    expectation_declared_before_result: 低
+    formal: true
+  - idea_id: I1
+    family_id: weekly-option-settlement-wednesday
+    status: idea_only_not_run
+    reason: 弱先驗，教學文沒有數字；不佔正式名額
+  - idea_id: I2
+    family_id: lunar-new-year-pre-holiday
+    status: idea_only_not_run
+    reason: 事件約 8 年 8 個，與 H1（已否定）、E1 視窗重疊
+  - idea_id: I3
+    family_id: bear-sideway-bound-leftovers
+    status: idea_only_not_run
+    reason: 五個綁 Bear／Sideway 未跑回測的舊週期；2025-05-29 後無 Bear，Owner 不要依賴 Bear
+formal_selection: [B1, B2]
+data_reuse:
+  prior_tx_results_seen: true（TX 日線、分鐘棒與 TXO 日資料在多個週期看過；期現價差與買賣權隱含波動差從未當訊號）
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+baseline_stop_rule: 散戶門檻任一擋人關卡失敗即停止該假說；不降低門檻、不跑鄰近分位、z 門檻、回看、持有天數、視窗、停損或 13:45 版本
+configs:
+  B1_TMF_TRANSFER_BASELINE: workspace/research/cycles/research-20261101-batch-6/configs/b1-tmf-transfer-baseline.yaml
+  B1_TMF_TRANSFER_STRESS: workspace/research/cycles/research-20261101-batch-6/configs/b1-tmf-transfer-stress.yaml
+  B1_TX_DISCOVERY_BASELINE: workspace/research/cycles/research-20261101-batch-6/configs/b1-tx-discovery-baseline.yaml
+  B1_TX_DISCOVERY_STRESS: workspace/research/cycles/research-20261101-batch-6/configs/b1-tx-discovery-stress.yaml
+  B2_TMF_TRANSFER_BASELINE: workspace/research/cycles/research-20261101-batch-6/configs/b2-tmf-transfer-baseline.yaml
+  B2_TMF_TRANSFER_STRESS: workspace/research/cycles/research-20261101-batch-6/configs/b2-tmf-transfer-stress.yaml
+  B2_TX_DISCOVERY_BASELINE: workspace/research/cycles/research-20261101-batch-6/configs/b2-tx-discovery-baseline.yaml
+  B2_TX_DISCOVERY_STRESS: workspace/research/cycles/research-20261101-batch-6/configs/b2-tx-discovery-stress.yaml
+paper_effect: none
+live_effect: none
