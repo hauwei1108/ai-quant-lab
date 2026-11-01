@@ -42,11 +42,12 @@ market data sync --source taifex --dataset put-call-ratio --product TXO-PUT-CALL
 market data sync --source taifex --dataset closing-bid-ask --product TAIFEX-TX-CLOSING-BID-ASK --start <YYYY-01-01> --end <YYYY-12-31> --archive <official-YYYY_fut.zip>
 market data sync --source twse --dataset market-breadth --product TWSE-BREADTH --start <date> --end <date>
 market data sync --source twse --dataset sector-total-return --product TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN --start <date> --end <date>
+market data sync --source finmind --dataset taiex-price-index --product TAIEX-PRICE-INDEX --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset taiex-tpex-total-return-relative --product TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset government-bank-buy-sell-support --product TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset market-cap-narrow-leadership --product TAIWAN-MARKET-CAP-NARROW-LEADERSHIP --start <date> --end <date> [--dry-run]
 market data status --product TX|TMF [--dataset futures-kbars|futures-kbars-from-tick] [--session day|night]
-market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN|TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE|TAIWAN-MARKET-CAP-NARROW-LEADERSHIP|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION|TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-MARGIN-MAINTENANCE-ALL|TAIWAN-SECURITIES-LENDING-ALL|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-DAY-TRADING-BREADTH|TAIWAN-SBL-SHORT-PRESSURE|TAIWAN-MARGIN-SHORT-COVERING-BREADTH|TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION|TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
+market data status --product TX|TMF|TAIEX-PRICE-INDEX|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN|TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE|TAIWAN-MARKET-CAP-NARROW-LEADERSHIP|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION|TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-MARGIN-MAINTENANCE-ALL|TAIWAN-SECURITIES-LENDING-ALL|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-DAY-TRADING-BREADTH|TAIWAN-SBL-SHORT-PRESSURE|TAIWAN-MARGIN-SHORT-COVERING-BREADTH|TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION|TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
 market indicators --product TX|TMF --indicators <list> [--session-evidence <artifact>]
@@ -395,6 +396,8 @@ Risk、Broker 或 Live 副作用。由於官方網站會限制大量逐日請求
 FinMind 的上市加權與櫃買含息指數配對資料保存於：
 
 `workspace/data/market/finmind/TaiwanStockTotalReturnIndex/TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE/`
+
+`taiex-price-index` 只接受 `TAIEX-PRICE-INDEX`：FinMind `TaiwanStockPrice` 的 `TAIEX` 列（加權指數**價格指數**，不是報酬指數），欄位 open／high／low／close（provider 的 max／min 改名），收盤時間 13:30；`decision_usable_from: same_day_after_close`、`research_only: true`、`qualification_eligible: false`。存放 `workspace/data/market/finmind/TaiwanStockPrice/TAIEX-PRICE-INDEX/`，供期現價差研究（研究批次 6 B1）使用。
 
 `taiex-tpex-total-return-relative` 只接受 `TaiwanStockTotalReturnIndex` 的 `TAIEX` 與 `TPEx`。
 兩個系列必須在每個日期成對、值為正且不可重複，否則整批拒絕；只保存兩個含息指數，不保存或產生

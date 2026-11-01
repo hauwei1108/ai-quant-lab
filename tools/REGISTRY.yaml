@@ -690,6 +690,24 @@ tools:
       order_effect: none
       paper_effect: none
       live_effect: none
+    finmind_taiex_price_index:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockPrice
+      dataset: TaiwanStockPrice
+      product: TAIEX-PRICE-INDEX
+      series: [TAIEX]
+      fields: [open, high, low, close]
+      index_type: price_index_not_total_return
+      decision_usable_from: same_day_after_close
+      historical_revision_risk: provider_history_may_include_later_corrections
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     finmind_taiex_tpex_total_return:
       command: data sync
       source: finmind

@@ -1,9 +1,10 @@
 """Research-only multi-day engine for calendar and daily-report events on TX/TMF.
 
-Four frozen families share one causal execution contract: the signal is known
+Six frozen families share one causal execution contract: the signal is known
 before the execution session opens (a trading-calendar date, a report
-published on an earlier trading day, or the completed night session that
-precedes the day session), the position is entered at that session's
+published on an earlier trading day, the completed night session that
+precedes the day session, or the prior trading day's basis or option-implied
+volatility spread), the position is entered at that session's
 day-session open, held for a fixed number of trading sessions, and closed at
 the day-session close of the last session unless a protective stop is touched
 first. No Regime gate exists in this engine. Results grant no Strategy, Paper,
@@ -16,12 +17,14 @@ import math
 from typing import Any
 
 ENGINE_ID = "tx-daily-event-multiday"
-ENGINE_VERSION = "1.2.0"
+ENGINE_VERSION = "1.3.0"
 TURN_OF_MONTH = "turn_of_month"
 PUT_CALL_EXTREME = "put_call_oi_ratio_extreme"
 PRE_HOLIDAY = "pre_holiday"
 NIGHT_VOLUME_BURST = "night_volume_burst"
-FAMILIES = {TURN_OF_MONTH, PUT_CALL_EXTREME, PRE_HOLIDAY, NIGHT_VOLUME_BURST}
+BASIS_DEVIATION = "basis_deviation"
+OPTION_IV_SPREAD = "option_iv_spread"
+FAMILIES = {TURN_OF_MONTH, PUT_CALL_EXTREME, PRE_HOLIDAY, NIGHT_VOLUME_BURST, BASIS_DEVIATION, OPTION_IV_SPREAD}
 EXIT_FIXED = "fixed_window_close"
 EXIT_STOP = "stop_loss"
 EXIT_TRUNCATED = "evaluation_window_truncated"
@@ -47,6 +50,40 @@ FAMILY_KEYS = {
         "price_filter",
         "holding_trading_days",
     },
+    BASIS_DEVIATION: {
+        "direction",
+        "basis_price_time",
+        "baseline_sessions",
+        "lookback_signals",
+        "deviation_percentile",
+        "holding_trading_days",
+    },
+    OPTION_IV_SPREAD: {
+        "directions",
+        "option_contract",
+        "minimum_option_calendar_days",
+        "maximum_option_calendar_days",
+        "moneyness_band",
+        "minimum_leg_volume",
+        "minimum_pairs",
+        "risk_free_rate",
+        "lookback_sessions",
+        "z_threshold",
+        "holding_trading_days",
+    },
+}
+IV_LOWER = 0.01
+IV_UPPER = 3.0
+IV_TOLERANCE = 1e-6
+IV_MAX_ITERATIONS = 200
+NON_COUNTED_REASONS = {
+    "no_event",
+    "ratio_not_extreme",
+    "volume_not_extreme",
+    "night_close_not_below_open",
+    "calendar_end_unknown",
+    "deviation_not_extreme",
+    "spread_not_extreme",
 }
 
 
@@ -116,6 +153,36 @@ def validate_parameters(parameters: Any) -> dict[str, Any]:
         percentile = _finite(parameters["volume_percentile"], "daily_event_parameters_invalid", "Percentile must be finite")
         if not 0.0 < percentile < 1.0:
             raise DailyEventMultidayError("daily_event_parameters_invalid", "Volume percentile must satisfy 0 < p < 1")
+    elif family == BASIS_DEVIATION:
+        if parameters["direction"] != "long" or parameters["basis_price_time"] != "13:30":
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Basis deviation family is long only on the 13:30 futures price")
+        _positive_int(parameters["baseline_sessions"], "daily_event_parameters_invalid")
+        _positive_int(parameters["lookback_signals"], "daily_event_parameters_invalid")
+        _positive_int(parameters["holding_trading_days"], "daily_event_parameters_invalid")
+        percentile = _finite(parameters["deviation_percentile"], "daily_event_parameters_invalid", "Percentile must be finite")
+        if not 0.0 < percentile < 1.0:
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Deviation percentile must satisfy 0 < p < 1")
+    elif family == OPTION_IV_SPREAD:
+        if parameters["directions"] != ["long", "short"] or parameters["option_contract"] != "nearest_monthly":
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Option IV spread family trades both directions on the nearest monthly option")
+        minimum_days = _positive_int(parameters["minimum_option_calendar_days"], "daily_event_parameters_invalid")
+        maximum_days = _positive_int(parameters["maximum_option_calendar_days"], "daily_event_parameters_invalid")
+        if minimum_days > maximum_days:
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Option calendar-day window is reversed")
+        band = _finite(parameters["moneyness_band"], "daily_event_parameters_invalid", "Moneyness band must be finite")
+        if not 0.0 < band < 1.0:
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Moneyness band must satisfy 0 < band < 1")
+        _positive_int(parameters["minimum_leg_volume"], "daily_event_parameters_invalid")
+        _positive_int(parameters["minimum_pairs"], "daily_event_parameters_invalid")
+        rate = _finite(parameters["risk_free_rate"], "daily_event_parameters_invalid", "Risk-free rate must be finite")
+        if not 0.0 <= rate < 1.0:
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Risk-free rate must satisfy 0 <= r < 1")
+        if _positive_int(parameters["lookback_sessions"], "daily_event_parameters_invalid") < 2:
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Spread lookback needs at least two sessions")
+        threshold = _finite(parameters["z_threshold"], "daily_event_parameters_invalid", "Z threshold must be finite")
+        if threshold <= 0:
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Z threshold must be positive")
+        _positive_int(parameters["holding_trading_days"], "daily_event_parameters_invalid")
     else:
         if parameters["direction"] != "contrarian" or parameters["ratio_field"] != "put_call_open_interest_ratio":
             raise DailyEventMultidayError("daily_event_parameters_invalid", "Put/Call family is contrarian on the open-interest ratio")
@@ -205,6 +272,227 @@ def _night_history(night_series: list[dict[str, Any]]) -> tuple[list[dict[str, A
             continue
         rows.append({"date": night_day, "contract": str(row.get("contract", "")), **values})
     return rows, dropped
+
+
+def _normal_cdf(value: float) -> float:
+    return 0.5 * math.erfc(-value / math.sqrt(2.0))
+
+
+def black76_price(*, forward: float, strike: float, years: float, rate: float, volatility: float, call_put: str) -> float:
+    """Black-76 price of a European option on a futures price."""
+    discount = math.exp(-rate * years)
+    deviation = volatility * math.sqrt(years)
+    d1 = (math.log(forward / strike) + 0.5 * volatility * volatility * years) / deviation
+    d2 = d1 - deviation
+    if call_put == "call":
+        return discount * (forward * _normal_cdf(d1) - strike * _normal_cdf(d2))
+    return discount * (strike * _normal_cdf(-d2) - forward * _normal_cdf(-d1))
+
+
+def black76_implied_volatility(*, price: float, forward: float, strike: float, years: float, rate: float, call_put: str) -> float | None:
+    """Bisect the Black-76 volatility on [0.01, 3.0]; ``None`` when no root lies inside."""
+    if price <= 0 or forward <= 0 or strike <= 0 or years <= 0:
+        return None
+    low, high = IV_LOWER, IV_UPPER
+    low_price = black76_price(forward=forward, strike=strike, years=years, rate=rate, volatility=low, call_put=call_put)
+    high_price = black76_price(forward=forward, strike=strike, years=years, rate=rate, volatility=high, call_put=call_put)
+    if price < low_price - IV_TOLERANCE or price > high_price + IV_TOLERANCE:
+        return None
+    for _ in range(IV_MAX_ITERATIONS):
+        middle = 0.5 * (low + high)
+        middle_price = black76_price(forward=forward, strike=strike, years=years, rate=rate, volatility=middle, call_put=call_put)
+        if abs(middle_price - price) <= IV_TOLERANCE or (high - low) <= IV_TOLERANCE:
+            return middle
+        if middle_price < price:
+            low = middle
+        else:
+            high = middle
+    return 0.5 * (low + high)
+
+
+def _optional_positive(value: Any, code: str, message: str) -> float | None:
+    if value is None:
+        return None
+    number = _finite(value, code, message)
+    if number <= 0:
+        raise DailyEventMultidayError(code, message)
+    return number
+
+
+def _basis_signals(basis_inputs: list[dict[str, Any]], parameters: dict[str, Any]) -> tuple[list[date], dict[date, dict[str, Any]], int]:
+    """Classify every signal-calendar day of the basis family.
+
+    Each input is one TX day-session trading date carrying the near-month
+    contract's 13:30 minute close and the TAIEX close of that date (either may
+    be null). The deviation compares the day's basis with the mean of the
+    previous ``baseline_sessions`` bases of the same contract; the percentile
+    uses only earlier valid deviations, never the current one.
+    """
+    baseline = int(parameters["baseline_sessions"])
+    lookback = int(parameters["lookback_signals"])
+    threshold = float(parameters["deviation_percentile"])
+    calendar: list[date] = []
+    records: dict[date, dict[str, Any]] = {}
+    bases: list[float | None] = []
+    contracts: list[str | None] = []
+    deviations: list[float] = []
+    previous: date | None = None
+    for item in basis_inputs:
+        current = _day(item.get("date"))
+        if previous is not None and current <= previous:
+            raise DailyEventMultidayError("daily_event_basis_order_invalid", "Basis inputs must be unique and increasing")
+        previous = current
+        price = _optional_positive(item.get("futures_price"), "daily_event_basis_invalid", "Basis futures price is invalid")
+        index_close = _optional_positive(item.get("index_close"), "daily_event_basis_invalid", "Basis index close is invalid")
+        contract = item.get("futures_contract")
+        contract = str(contract) if contract not in (None, "") else None
+        basis = price - index_close if price is not None and index_close is not None and contract is not None else None
+        record: dict[str, Any] = {"signal_date": current.isoformat(), "event": BASIS_DEVIATION, "basis_futures_contract": contract, "basis_points": basis}
+        position = len(bases)
+        bases.append(basis)
+        contracts.append(contract)
+        calendar.append(current)
+        records[current] = record
+        if basis is None:
+            record["status"] = "basis_input_missing"
+            continue
+        if position < baseline:
+            record["status"] = "lookback_history_insufficient"
+            continue
+        window = range(position - baseline, position)
+        if any(bases[k] is None for k in window):
+            record["status"] = "basis_input_missing"
+            continue
+        if any(contracts[k] != contract for k in window):
+            record["status"] = "basis_contract_mismatch"
+            continue
+        deviation = basis - sum(bases[k] for k in window) / baseline
+        record["basis_deviation_points"] = deviation
+        if len(deviations) < lookback:
+            record["status"] = "lookback_history_insufficient"
+        else:
+            rank = _percentile_rank(deviations[-lookback:], deviation)
+            record["percentile_rank"] = rank
+            record["status"] = "signal_long" if rank <= threshold else "deviation_not_extreme"
+        deviations.append(deviation)
+    return calendar, records, len(deviations)
+
+
+def _iv_spread_signals(
+    option_rows: list[dict[str, Any]],
+    futures_closes: list[dict[str, Any]],
+    parameters: dict[str, Any],
+) -> tuple[list[date], dict[date, dict[str, Any]], dict[str, int]]:
+    """Classify every TX trading date by its call-minus-put Black-76 IV spread.
+
+    The underlying of each monthly option is the same-month TX day-session
+    close of that date. Weekly series, strikes outside the moneyness band and
+    legs below the minimum volume are excluded. The z-score uses only earlier
+    valid spreads (sample standard deviation), never the current one.
+    """
+    minimum_days = int(parameters["minimum_option_calendar_days"])
+    maximum_days = int(parameters["maximum_option_calendar_days"])
+    band = float(parameters["moneyness_band"])
+    minimum_volume = float(parameters["minimum_leg_volume"])
+    minimum_pairs = int(parameters["minimum_pairs"])
+    rate = float(parameters["risk_free_rate"])
+    lookback = int(parameters["lookback_sessions"])
+    threshold = float(parameters["z_threshold"])
+    futures: dict[date, dict[str, float]] = {}
+    for row in futures_closes:
+        current = _day(row.get("date"))
+        contract = str(row.get("contract", ""))
+        close = _optional_positive(row.get("close"), "daily_event_futures_close_invalid", "Futures close is invalid")
+        if close is None or not contract:
+            continue
+        if contract in futures.setdefault(current, {}) and futures[current][contract] != close:
+            raise DailyEventMultidayError("daily_event_futures_close_conflict", "Futures closes conflict for one contract and date")
+        futures[current][contract] = close
+    options: dict[date, dict[str, dict[float, dict[str, tuple[float, float]]]]] = {}
+    expiries: dict[str, date] = {}
+    weekly_rows = 0
+    for row in option_rows:
+        contract = str(row.get("contract_date", ""))
+        if len(contract) != 6 or not contract.isdigit():
+            weekly_rows += 1
+            continue
+        current = _day(row.get("date"))
+        expiry = _day(row.get("expiry_date"))
+        if expiries.setdefault(contract, expiry) != expiry:
+            raise DailyEventMultidayError("daily_event_option_expiry_conflict", "Option expiry conflicts for one contract")
+        call_put = row.get("call_put")
+        if call_put not in {"call", "put"}:
+            raise DailyEventMultidayError("daily_event_option_invalid", "Option call_put is invalid")
+        strike = _finite(row.get("strike_price"), "daily_event_option_invalid", "Option strike is invalid")
+        close = _finite(row.get("close"), "daily_event_option_invalid", "Option close is invalid")
+        volume = _finite(row.get("volume"), "daily_event_option_invalid", "Option volume is invalid")
+        if strike <= 0 or close < 0 or volume < 0:
+            raise DailyEventMultidayError("daily_event_option_invalid", "Option values must be non-negative")
+        legs = options.setdefault(current, {}).setdefault(contract, {}).setdefault(strike, {})
+        if call_put in legs:
+            raise DailyEventMultidayError("daily_event_option_duplicate", "Option rows repeat one contract, strike and side")
+        legs[call_put] = (close, volume)
+    calendar = sorted(futures)
+    records: dict[date, dict[str, Any]] = {}
+    spreads: list[float] = []
+    counters = {"iv_unsolvable_legs": 0, "weekly_option_rows_excluded": weekly_rows}
+    for current in calendar:
+        record: dict[str, Any] = {"signal_date": current.isoformat(), "event": OPTION_IV_SPREAD}
+        records[current] = record
+        candidates = [
+            ((expiries[contract] - current).days, contract)
+            for contract in options.get(current, {})
+            if (expiries[contract] - current).days >= minimum_days
+        ]
+        if not candidates or min(candidates)[0] > maximum_days:
+            record["status"] = "option_contract_unavailable"
+            continue
+        days, contract = min(candidates)
+        record.update({"option_contract": contract, "option_calendar_days": days})
+        forward = futures[current].get(contract)
+        if forward is None:
+            record["status"] = "option_underlying_missing"
+            continue
+        years = days / 365.0
+        weighted = 0.0
+        weights = 0.0
+        pairs = 0
+        for strike, legs in sorted(options[current][contract].items()):
+            if abs(strike / forward - 1.0) > band or set(legs) != {"call", "put"}:
+                continue
+            (call_close, call_volume), (put_close, put_volume) = legs["call"], legs["put"]
+            if call_volume < minimum_volume or put_volume < minimum_volume or call_close <= 0 or put_close <= 0:
+                continue
+            call_iv = black76_implied_volatility(price=call_close, forward=forward, strike=strike, years=years, rate=rate, call_put="call")
+            put_iv = black76_implied_volatility(price=put_close, forward=forward, strike=strike, years=years, rate=rate, call_put="put")
+            if call_iv is None or put_iv is None:
+                counters["iv_unsolvable_legs"] += (call_iv is None) + (put_iv is None)
+                continue
+            weight = min(call_volume, put_volume)
+            weighted += weight * (call_iv - put_iv)
+            weights += weight
+            pairs += 1
+        record.update({"underlying_futures_close": forward, "option_pairs": pairs})
+        if pairs < minimum_pairs:
+            record["status"] = "option_pairs_insufficient"
+            continue
+        spread = weighted / weights
+        record["iv_spread"] = spread
+        if len(spreads) < lookback:
+            record["status"] = "lookback_history_insufficient"
+        else:
+            prior = spreads[-lookback:]
+            mean = sum(prior) / lookback
+            deviation = math.sqrt(sum((value - mean) ** 2 for value in prior) / (lookback - 1))
+            if deviation == 0:
+                record["status"] = "spread_dispersion_zero"
+            else:
+                z_score = (spread - mean) / deviation
+                record["z_score"] = z_score
+                record["status"] = "signal_long" if z_score >= threshold else "signal_short" if z_score <= -threshold else "spread_not_extreme"
+        spreads.append(spread)
+    counters["valid_spreads"] = len(spreads)
+    return calendar, records, counters
 
 
 def _weekday_closures_between(first: date, second: date) -> int:
@@ -297,6 +585,9 @@ def evaluate(
     hypothesis: dict[str, Any],
     put_call_rows: list[dict[str, Any]] | None = None,
     night_series: list[dict[str, Any]] | None = None,
+    basis_inputs: list[dict[str, Any]] | None = None,
+    option_rows: list[dict[str, Any]] | None = None,
+    futures_closes: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     parameters = validate_hypothesis(hypothesis)
     family = parameters["event_family"]
@@ -308,6 +599,19 @@ def evaluate(
         if not nights:
             raise DailyEventMultidayError("daily_event_night_missing", "Night volume burst family requires completed night sessions")
     night_index_by_date = {night["date"]: position for position, night in enumerate(nights)}
+    signal_calendar: list[date] = []
+    signal_records: dict[date, dict[str, Any]] = {}
+    signal_counters: dict[str, int] = {}
+    if family == BASIS_DEVIATION:
+        signal_calendar, signal_records, valid_deviations = _basis_signals(basis_inputs or [], parameters)
+        if not signal_calendar:
+            raise DailyEventMultidayError("daily_event_basis_missing", "Basis deviation family requires basis inputs")
+        signal_counters = {"basis_signal_days": len(signal_calendar), "valid_deviations": valid_deviations}
+    elif family == OPTION_IV_SPREAD:
+        signal_calendar, signal_records, signal_counters = _iv_spread_signals(option_rows or [], futures_closes or [], parameters)
+        if not signal_calendar:
+            raise DailyEventMultidayError("daily_event_option_missing", "Option IV spread family requires futures closes and option rows")
+    signal_position = {value: position for position, value in enumerate(signal_calendar)}
     evaluation_start = _day(config.get("evaluation_start_date"))
     evaluation_end = _day(config.get("evaluation_end_date"))
     if evaluation_end < evaluation_start:
@@ -413,6 +717,27 @@ def evaluate(
                             events_detected += 1
                             direction = "short"
                             exit_index = index + int(parameters["holding_trading_days"]) - 1
+        elif family in {BASIS_DEVIATION, OPTION_IV_SPREAD}:
+            if index == 0:
+                reason = "signal_history_missing"
+            else:
+                signal_day = rows[index - 1]["date"]
+                position = signal_position.get(signal_day)
+                if position is None:
+                    reason = "signal_session_missing"
+                elif position + 1 < len(signal_calendar) and signal_calendar[position + 1] < current:
+                    reason = "signal_session_gap"
+                else:
+                    record = signal_records[signal_day]
+                    extra = {key: value for key, value in record.items() if key != "status"}
+                    reason = record["status"]
+                    if reason in {"signal_long", "signal_short"}:
+                        if family == BASIS_DEVIATION and record["basis_futures_contract"] != row["contract"]:
+                            reason = "basis_contract_mismatch"
+                        else:
+                            events_detected += 1
+                            direction = "long" if reason == "signal_long" else "short"
+                            exit_index = index + int(parameters["holding_trading_days"]) - 1
         else:
             if index == 0:
                 reason = "signal_history_missing"
@@ -456,7 +781,7 @@ def evaluate(
                 reason = ineligible
                 direction = None
         if direction is None:
-            if reason not in {"no_event", "ratio_not_extreme", "volume_not_extreme", "night_close_not_below_open", "calendar_end_unknown"}:
+            if reason not in NON_COUNTED_REASONS:
                 skip(reason)
             period = {"date": current.isoformat(), "position": "cash", "reason": reason, **({k: v for k, v in extra.items() if k != "event"})}
             if reason == "calendar_end_unknown":
@@ -502,12 +827,15 @@ def evaluate(
     if family == NIGHT_VOLUME_BURST:
         metrics["night_sessions_available"] = len(nights)
         metrics["night_rows_dropped"] = night_rows_dropped
-    overnight_exposure = not (family == NIGHT_VOLUME_BURST and int(parameters["holding_trading_days"]) == 1)
+    metrics.update(signal_counters)
+    overnight_exposure = not (family in {NIGHT_VOLUME_BURST, OPTION_IV_SPREAD} and int(parameters["holding_trading_days"]) == 1)
     information_cutoff = {
         TURN_OF_MONTH: "trading_calendar_known_before_session",
         PRE_HOLIDAY: "trading_calendar_known_before_session",
         PUT_CALL_EXTREME: "put_call_report_dated_prior_trading_day_percentile_over_prior_reports_only",
         NIGHT_VOLUME_BURST: "completed_night_session_of_prior_trading_day_percentile_over_prior_nights_only",
+        BASIS_DEVIATION: "prior_trading_day_1330_futures_minus_index_close_percentile_over_prior_deviations_only",
+        OPTION_IV_SPREAD: "prior_trading_day_option_and_futures_day_close_z_over_prior_spreads_only",
     }[family]
     return {
         "metrics": metrics,
@@ -539,5 +867,7 @@ def evaluate(
             "Put/Call official files carry no publication time; results are exploratory only",
             "Pre-holiday closures are read from the day-session calendar of the data itself; a missing data day is indistinguishable from a closure",
             "Night volume burst uses the daily after-market row of the prior trading date (open, close, volume), not minute bars",
+            "Basis deviation pairs the FinMind tick-derived 13:30 minute close with the TAIEX price-index close; exploratory only",
+            "Option IV spread uses option day closes that carry no last-trade time; a close may be stale relative to the futures close",
         ],
     }

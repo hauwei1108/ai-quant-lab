@@ -3235,6 +3235,78 @@ class MarketCliTest(unittest.TestCase):
             finally:
                 market_cli.DATA_ROOT = original_root
 
+    def test_finmind_taiex_price_index_sync_is_research_only_and_visible_through_status(self) -> None:
+        rows = [
+            {"date": "2024-01-02", "series": "TAIEX", "scope": "taiex_price_index", "open": 17900.0, "high": 17950.0, "low": 17800.0, "close": 17850.0, "observation_status": "complete"},
+            {"date": "2024-01-03", "series": "TAIEX", "scope": "taiex_price_index", "open": 17800.0, "high": 17820.0, "low": 17600.0, "close": 17650.0, "observation_status": "complete"},
+        ]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(market_cli, "request_finmind_taiex_price_index", return_value=rows),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="taiex-price-index",
+                            product="TAIEX-PRICE-INDEX",
+                            start="2024-01-02",
+                            end="2024-01-03",
+                            dry_run=False,
+                        )
+                    )
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["dataset"], "TaiwanStockPrice")
+                self.assertEqual(envelope["data"]["record_count"], 2)
+                self.assertEqual(envelope["data"]["index_type"], "price_index_not_total_return")
+                self.assertEqual(envelope["data"]["close_time_taipei"], "13:30")
+                self.assertTrue(envelope["data"]["research_only"])
+                self.assertFalse(envelope["data"]["qualification_eligible"])
+                self.assertEqual(envelope["data"]["live_effect"], "none")
+                status, status_exit = market_cli.command_data_status(
+                    SimpleNamespace(context=None, product="TAIEX-PRICE-INDEX")
+                )
+                self.assertEqual(status_exit, 0)
+                self.assertEqual(status["data"]["record_count"], 2)
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_finmind_taiex_price_index_rejects_other_products(self) -> None:
+        with self.assertRaises(market_cli.CliError) as raised:
+            market_cli.command_data_sync(
+                SimpleNamespace(context=None, source="finmind", dataset="taiex-price-index", product="TX", start="2024-01-02", end="2024-01-03", dry_run=True)
+            )
+        self.assertEqual(raised.exception.error_code, "finmind_taiex_price_index_product_unsupported")
+
+    def test_fetch_finmind_taiex_price_index_maps_provider_fields(self) -> None:
+        payload = {"status": 200, "msg": "success", "data": [
+            {"date": "2024-01-03", "stock_id": "TAIEX", "open": 17800.0, "max": 17820.0, "min": 17600.0, "close": 17650.0},
+            {"date": "2024-01-02", "stock_id": "TAIEX", "open": 17900.0, "max": 17950.0, "min": 17800.0, "close": 17850.0},
+        ]}
+
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_):
+                return False
+            def read(self):
+                return json.dumps(payload).encode("utf-8")
+
+        with patch.object(market_cli.market_sources.urllib.request, "urlopen", return_value=Response()):
+            rows = market_cli.market_sources.fetch_finmind_taiex_price_index("token", date(2024, 1, 2), date(2024, 1, 3))
+        self.assertEqual([row["date"] for row in rows], ["2024-01-02", "2024-01-03"])
+        self.assertEqual(rows[0]["high"], 17950.0)
+        self.assertEqual(rows[0]["low"], 17800.0)
+        payload["data"][0]["stock_id"] = "TPEx"
+        with patch.object(market_cli.market_sources.urllib.request, "urlopen", return_value=Response()):
+            with self.assertRaises(market_cli.market_sources.MarketSourceError) as raised:
+                market_cli.market_sources.fetch_finmind_taiex_price_index("token", date(2024, 1, 2), date(2024, 1, 3))
+        self.assertEqual(raised.exception.error_code, "finmind_taiex_price_invalid")
+
     def test_finmind_taiex_tpex_total_return_sync_is_paired_research_only_and_visible_through_status(self) -> None:
         rows = [
             {

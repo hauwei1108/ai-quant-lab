@@ -63,6 +63,43 @@ def night_burst_parameters(**overrides):
     return parameters
 
 
+def basis_parameters(**overrides):
+    parameters = {
+        "event_family": "basis_deviation",
+        "direction": "long",
+        "basis_price_time": "13:30",
+        "baseline_sessions": 2,
+        "lookback_signals": 4,
+        "deviation_percentile": 0.10,
+        "holding_trading_days": 3,
+        "protective_stop_points": 380,
+        "minimum_trading_days_to_expiry": 3,
+    }
+    parameters.update(overrides)
+    return parameters
+
+
+def iv_parameters(**overrides):
+    parameters = {
+        "event_family": "option_iv_spread",
+        "directions": ["long", "short"],
+        "option_contract": "nearest_monthly",
+        "minimum_option_calendar_days": 3,
+        "maximum_option_calendar_days": 60,
+        "moneyness_band": 0.05,
+        "minimum_leg_volume": 1,
+        "minimum_pairs": 3,
+        "risk_free_rate": 0.015,
+        "lookback_sessions": 4,
+        "z_threshold": 2.0,
+        "holding_trading_days": 1,
+        "protective_stop_points": 380,
+        "minimum_trading_days_to_expiry": 3,
+    }
+    parameters.update(overrides)
+    return parameters
+
+
 def hypothesis(parameters):
     return {"engine_id": engine.ENGINE_ID, "parameters": parameters}
 
@@ -440,6 +477,250 @@ class NightVolumeBurstTests(unittest.TestCase):
             with self.assertRaises(engine.DailyEventMultidayError) as caught:
                 engine.evaluate(day_series=flat_series(days), config=config(), hypothesis=hypothesis(parameters), night_series=self.nights(days, [1] * 6))
             self.assertEqual(caught.exception.code, "daily_event_parameters_invalid")
+
+
+BASES = [50.0, 50.0, 52.0, 48.0, 51.0, 49.0, 10.0, 50.0, 50.0, 50.0, 50.0, 50.0]
+
+
+def basis_inputs(days, bases, *, index=20000.0, contract="202603"):
+    return [
+        {"date": day.isoformat(), "futures_contract": contract, "futures_price": index + basis, "index_close": index}
+        for day, basis in zip(days, bases)
+    ]
+
+
+class BasisDeviationTests(unittest.TestCase):
+    def run_basis(self, series, inputs, **overrides):
+        return engine.evaluate(day_series=series, config=config(), hypothesis=hypothesis(basis_parameters(**overrides)), basis_inputs=inputs)
+
+    def reasons(self, result):
+        return {period["date"]: period["reason"] for period in result["period_log"]}
+
+    def test_lowest_decile_deviation_goes_long_next_open_and_exits_at_the_third_close(self):
+        days = weekdays(date(2026, 2, 2), 12)
+        series = flat_series(days)
+        series[9].update({"close": 20100.0, "high": 20150.0})
+        result = self.run_basis(series, basis_inputs(days, BASES))
+        self.assertEqual(result["metrics"]["round_trips"], 1)
+        trade = result["round_trip_log"][0]
+        self.assertEqual(trade["direction"], "long")
+        self.assertEqual(trade["signal_date"], days[6].isoformat())
+        self.assertEqual(trade["entry_date"], days[7].isoformat())
+        self.assertEqual(trade["exit_date"], days[9].isoformat())
+        self.assertEqual(trade["holding_sessions"], 3)
+        self.assertEqual(trade["basis_points"], 10.0)
+        self.assertEqual(trade["basis_deviation_points"], -40.0)
+        self.assertEqual(trade["percentile_rank"], 0.0)
+        self.assertEqual(trade["gross_pnl_points"], 100.0)
+        self.assertEqual(result["metrics"]["basis_signal_days"], 12)
+        self.assertEqual(result["integrity"]["overnight_exposure"], True)
+
+    def test_deviation_outside_the_lowest_decile_stays_cash_and_ties_use_strictly_less(self):
+        days = weekdays(date(2026, 2, 2), 12)
+        series = flat_series(days)
+        quiet = list(BASES)
+        quiet[6] = 49.0  # deviation -0.5; one prior deviation (-3) is lower → 0.25
+        result = self.run_basis(series, basis_inputs(days, quiet))
+        self.assertEqual(self.reasons(result)[days[7].isoformat()], "deviation_not_extreme")
+        self.assertEqual(result["metrics"]["round_trips"], 0)
+        tied = list(BASES)
+        tied[6] = 47.0  # deviation -3 equals the prior minimum → strictly-less share 0
+        result = self.run_basis(series, basis_inputs(days, tied))
+        self.assertEqual(result["metrics"]["round_trips"], 1)
+        self.assertEqual(result["round_trip_log"][0]["percentile_rank"], 0.0)
+
+    def test_contract_change_inside_the_baseline_or_against_the_execution_contract(self):
+        days = weekdays(date(2026, 2, 2), 12)
+        inputs = basis_inputs(days, BASES)
+        inputs[5]["futures_contract"] = "202604"
+        result = self.run_basis(flat_series(days), inputs)
+        self.assertEqual(self.reasons(result)[days[7].isoformat()], "basis_contract_mismatch")
+        self.assertEqual(result["metrics"]["round_trips"], 0)
+        result = self.run_basis(flat_series(days, contract="202604"), basis_inputs(days, BASES))
+        self.assertEqual(self.reasons(result)[days[7].isoformat()], "basis_contract_mismatch")
+        self.assertEqual(result["metrics"]["round_trips"], 0)
+
+    def test_short_history_and_missing_inputs_are_recorded(self):
+        days = weekdays(date(2026, 2, 2), 12)
+        series = flat_series(days)
+        result = self.run_basis(series, basis_inputs(days, BASES), lookback_signals=5)
+        self.assertEqual(self.reasons(result)[days[7].isoformat()], "lookback_history_insufficient")
+        missing = basis_inputs(days, BASES)
+        missing[6]["index_close"] = None
+        result = self.run_basis(series, missing)
+        self.assertEqual(self.reasons(result)[days[7].isoformat()], "basis_input_missing")
+        baseline_gap = basis_inputs(days, BASES)
+        baseline_gap[5]["futures_price"] = None
+        result = self.run_basis(series, baseline_gap)
+        self.assertEqual(self.reasons(result)[days[7].isoformat()], "basis_input_missing")
+        self.assertGreaterEqual(result["metrics"]["events_skipped"]["basis_input_missing"], 2)
+        absent = [item for item in basis_inputs(days, BASES) if item["date"] != days[6].isoformat()]
+        result = self.run_basis(series, absent)
+        self.assertEqual(self.reasons(result)[days[7].isoformat()], "signal_session_missing")
+
+    def test_stop_at_stop_price_or_gapped_open_and_no_re_entry_while_holding(self):
+        days = weekdays(date(2026, 2, 2), 12)
+        series = flat_series(days)
+        series[8]["low"] = 19600.0
+        result = self.run_basis(series, basis_inputs(days, BASES))
+        trade = result["round_trip_log"][0]
+        self.assertEqual((trade["exit_reason"], trade["exit_price"], trade["exit_date"]), ("stop_loss", 19620.0, days[8].isoformat()))
+        gapped = flat_series(days)
+        gapped[8].update({"open": 19500.0, "low": 19400.0, "close": 19500.0})
+        result = self.run_basis(gapped, basis_inputs(days, BASES))
+        self.assertEqual(result["round_trip_log"][0]["exit_price"], 19500.0)
+        repeated = list(BASES)
+        repeated[7] = -100.0  # a second extreme deviation while the first trip is held
+        result = self.run_basis(flat_series(days), basis_inputs(days, repeated))
+        self.assertEqual(result["metrics"]["round_trips"], 1)
+        self.assertEqual(result["metrics"]["events_detected"], 1)
+        self.assertEqual(self.reasons(result)[days[8].isoformat()], "holding")
+
+    def test_roll_inside_the_holding_window_is_not_entered(self):
+        days = weekdays(date(2026, 2, 2), 12)
+        series = flat_series(days)
+        for row in series[9:]:
+            row["contract"] = "202604"
+        result = self.run_basis(series, basis_inputs(days, BASES))
+        self.assertEqual(self.reasons(result)[days[7].isoformat()], "contract_roll_inside_window")
+        self.assertEqual(result["metrics"]["round_trips"], 0)
+
+    def test_requires_inputs_and_rejects_short_or_other_price_times(self):
+        days = weekdays(date(2026, 2, 2), 6)
+        with self.assertRaises(engine.DailyEventMultidayError) as caught:
+            self.run_basis(flat_series(days), [])
+        self.assertEqual(caught.exception.code, "daily_event_basis_missing")
+        for overrides in ({"direction": "short"}, {"basis_price_time": "13:45"}, {"deviation_percentile": 0.0}):
+            with self.assertRaises(engine.DailyEventMultidayError) as caught:
+                self.run_basis(flat_series(days), basis_inputs(days, BASES), **overrides)
+            self.assertEqual(caught.exception.code, "daily_event_parameters_invalid")
+
+
+SPREADS = [0.001, -0.001, 0.002, -0.002, 0.05, 0.0, 0.0, 0.0]
+EXPIRY = date(2026, 3, 18)
+STRIKES = (19500.0, 20000.0, 20500.0, 21500.0)
+
+
+def option_rows(days, spreads, *, forward=20000.0, base_vol=0.2, rate=0.015, contract="202603", volume=10):
+    rows = []
+    for day, spread in zip(days, spreads):
+        years = (EXPIRY - day).days / 365.0
+        for strike in STRIKES:
+            for side, vol in (("call", base_vol + spread), ("put", base_vol)):
+                price = engine.black76_price(forward=forward, strike=strike, years=years, rate=rate, volatility=vol, call_put=side)
+                rows.append({"date": day.isoformat(), "contract_date": contract, "expiry_date": EXPIRY.isoformat(), "strike_price": strike, "call_put": side, "close": price, "volume": volume})
+        rows.append({"date": day.isoformat(), "contract_date": "202602W4", "expiry_date": "2026-02-25", "strike_price": 20000.0, "call_put": "call", "close": 999.0, "volume": 5})
+    return rows
+
+
+def futures_closes(days, *, close=20000.0, contract="202603"):
+    return [{"date": day.isoformat(), "contract": contract, "close": close} for day in days]
+
+
+class OptionIvSpreadTests(unittest.TestCase):
+    def run_iv(self, series, options, closes, **overrides):
+        return engine.evaluate(
+            day_series=series,
+            config=config(),
+            hypothesis=hypothesis(iv_parameters(**overrides)),
+            option_rows=options,
+            futures_closes=closes,
+        )
+
+    def reasons(self, result):
+        return {period["date"]: period["reason"] for period in result["period_log"]}
+
+    def test_black76_inversion_recovers_the_volatility_and_rejects_prices_below_intrinsic(self):
+        years = 30 / 365.0
+        for strike in (18000.0, 20000.0, 22000.0):
+            for side in ("call", "put"):
+                price = engine.black76_price(forward=20000.0, strike=strike, years=years, rate=0.015, volatility=0.27, call_put=side)
+                solved = engine.black76_implied_volatility(price=price, forward=20000.0, strike=strike, years=years, rate=0.015, call_put=side)
+                self.assertAlmostEqual(solved, 0.27, places=5)
+        self.assertIsNone(engine.black76_implied_volatility(price=500.0, forward=20000.0, strike=19000.0, years=years, rate=0.015, call_put="call"))
+        self.assertIsNone(engine.black76_implied_volatility(price=0.0, forward=20000.0, strike=19000.0, years=years, rate=0.015, call_put="put"))
+
+    def test_parity_gives_zero_spread_and_a_richer_call_gives_a_positive_spread(self):
+        days = weekdays(date(2026, 2, 2), 8)
+        result = self.run_iv(flat_series(days), option_rows(days, [0.0] * 8), futures_closes(days))
+        spreads = [period.get("iv_spread") for period in result["period_log"] if "iv_spread" in period]
+        self.assertTrue(spreads)
+        self.assertTrue(all(abs(value) < 1e-7 for value in spreads))
+        result = self.run_iv(flat_series(days), option_rows(days, SPREADS), futures_closes(days))
+        trade = result["round_trip_log"][0]
+        self.assertAlmostEqual(trade["iv_spread"], 0.05, places=6)
+        self.assertEqual(trade["option_pairs"], 3)  # 21500 lies outside the 5% band
+        self.assertEqual(trade["option_contract"], "202603")
+        self.assertEqual(result["metrics"]["weekly_option_rows_excluded"], 8)
+
+    def test_high_z_goes_long_low_z_goes_short_and_middle_stays_cash(self):
+        days = weekdays(date(2026, 2, 2), 8)
+        series = flat_series(days)
+        series[5].update({"close": 20100.0, "high": 20150.0})
+        result = self.run_iv(series, option_rows(days, SPREADS), futures_closes(days))
+        self.assertEqual(result["metrics"]["round_trips"], 1)
+        trade = result["round_trip_log"][0]
+        self.assertEqual((trade["direction"], trade["signal_date"], trade["entry_date"], trade["exit_date"]), ("long", days[4].isoformat(), days[5].isoformat(), days[5].isoformat()))
+        self.assertGreaterEqual(trade["z_score"], 2.0)
+        self.assertEqual(trade["gross_pnl_points"], 100.0)
+        self.assertEqual(result["integrity"]["overnight_exposure"], False)
+        low = list(SPREADS)
+        low[4] = -0.05
+        result = self.run_iv(series, option_rows(days, low), futures_closes(days))
+        self.assertEqual(result["round_trip_log"][0]["direction"], "short")
+        self.assertEqual(result["round_trip_log"][0]["gross_pnl_points"], -100.0)
+        middle = list(SPREADS)
+        middle[4] = 0.001
+        result = self.run_iv(series, option_rows(days, middle), futures_closes(days))
+        self.assertEqual(self.reasons(result)[days[5].isoformat()], "spread_not_extreme")
+
+    def test_insufficient_pairs_zero_volume_leg_and_short_history(self):
+        days = weekdays(date(2026, 2, 2), 8)
+        series = flat_series(days)
+        result = self.run_iv(series, option_rows(days, SPREADS), futures_closes(days), minimum_pairs=4)
+        self.assertEqual(self.reasons(result)[days[5].isoformat()], "option_pairs_insufficient")
+        thin = option_rows(days, SPREADS)
+        for row in thin:
+            if row["strike_price"] == 19500.0 and row["call_put"] == "put":
+                row["volume"] = 0
+        result = self.run_iv(series, thin, futures_closes(days))
+        self.assertEqual(self.reasons(result)[days[5].isoformat()], "option_pairs_insufficient")
+        result = self.run_iv(series, option_rows(days, SPREADS), futures_closes(days), lookback_sessions=5)
+        self.assertEqual(self.reasons(result)[days[5].isoformat()], "lookback_history_insufficient")
+
+    def test_missing_underlying_unsolvable_legs_and_option_window(self):
+        days = weekdays(date(2026, 2, 2), 8)
+        series = flat_series(days)
+        result = self.run_iv(series, option_rows(days, SPREADS), futures_closes(days, contract="202604"))
+        self.assertEqual(self.reasons(result)[days[5].isoformat()], "option_underlying_missing")
+        broken = option_rows(days, SPREADS)
+        for row in broken:
+            if row["date"] == days[4].isoformat() and row["call_put"] == "call" and row["contract_date"] == "202603":
+                row["close"] = 1.0  # below the in-the-money call's intrinsic value or bounds
+        result = self.run_iv(series, broken, futures_closes(days))
+        self.assertGreater(result["metrics"]["iv_unsolvable_legs"], 0)
+        result = self.run_iv(series, option_rows(days, SPREADS), futures_closes(days), maximum_option_calendar_days=20)
+        self.assertEqual(self.reasons(result)[days[5].isoformat()], "option_contract_unavailable")
+
+    def test_same_day_stop_first_and_expiry_too_close(self):
+        days = weekdays(date(2026, 2, 2), 8)
+        series = flat_series(days)
+        series[5].update({"low": 19600.0, "close": 20100.0, "high": 20150.0})
+        result = self.run_iv(series, option_rows(days, SPREADS), futures_closes(days))
+        trade = result["round_trip_log"][0]
+        self.assertEqual((trade["exit_reason"], trade["exit_price"]), ("stop_loss", 19620.0))
+        result = self.run_iv(flat_series(days, expiry=2), option_rows(days, SPREADS), futures_closes(days))
+        self.assertEqual(self.reasons(result)[days[5].isoformat()], "expiry_too_close")
+
+    def test_rejects_one_sided_or_weekly_or_foreign_parameters(self):
+        days = weekdays(date(2026, 2, 2), 6)
+        for overrides in ({"directions": ["long"]}, {"option_contract": "nearest_weekly"}, {"lookback_sessions": 1}, {"z_threshold": 0}):
+            with self.assertRaises(engine.DailyEventMultidayError) as caught:
+                self.run_iv(flat_series(days), option_rows(days, SPREADS), futures_closes(days), **overrides)
+            self.assertEqual(caught.exception.code, "daily_event_parameters_invalid")
+        with self.assertRaises(engine.DailyEventMultidayError) as caught:
+            self.run_iv(flat_series(days), [], [])
+        self.assertEqual(caught.exception.code, "daily_event_option_missing")
 
 
 if __name__ == "__main__":

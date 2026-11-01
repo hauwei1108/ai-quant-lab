@@ -1461,6 +1461,85 @@ def fetch_finmind_loan_collateral_all(token: str, trading_date: date) -> list[di
     return rows
 
 
+def fetch_finmind_taiex_price_index(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch the TAIEX price index daily OHLC (not the total-return index)."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    query = urllib.parse.urlencode(
+        {
+            "dataset": "TaiwanStockPrice",
+            "data_id": "TAIEX",
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+        }
+    )
+    request = urllib.request.Request(
+        f"{FINMIND_API}?{query}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(
+            6, "finmind_http_error", "FinMind rejected the TAIEX price index request", {"http_status": exc.code}
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(6, "finmind_unavailable", "FinMind TAIEX price index data is unavailable") from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MarketSourceError(6, "finmind_invalid_response", "FinMind TAIEX price index response is not valid JSON") from exc
+    if not isinstance(payload, dict) or payload.get("status") != 200 or payload.get("msg") != "success":
+        raise MarketSourceError(4, "finmind_taiex_price_provider_error", "FinMind TAIEX price index request did not succeed")
+    rows = payload.get("data")
+    if not isinstance(rows, list) or not rows:
+        raise MarketSourceError(4, "finmind_taiex_price_empty", "FinMind returned no TAIEX price index observations")
+    result: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        try:
+            row_date = date.fromisoformat(str(row["date"]))
+            series = str(row["stock_id"])
+            values = {key: float(row[source]) for key, source in (("open", "open"), ("high", "max"), ("low", "min"), ("close", "close"))}
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise MarketSourceError(
+                4, "finmind_taiex_price_schema_mismatch", "FinMind TAIEX price index row violates its contract"
+            ) from exc
+        if (
+            series != "TAIEX"
+            or not all(math.isfinite(value) and value > 0 for value in values.values())
+            or values["low"] > min(values["open"], values["close"])
+            or values["high"] < max(values["open"], values["close"])
+        ):
+            raise MarketSourceError(
+                4, "finmind_taiex_price_invalid", "FinMind TAIEX price index row is invalid", {"date": row_date.isoformat()}
+            )
+        if not start_date <= row_date <= end_date:
+            raise MarketSourceError(
+                4, "finmind_taiex_price_date_out_of_range", "FinMind TAIEX price index date is outside the request", {"date": row_date.isoformat()}
+            )
+        day_text = row_date.isoformat()
+        if day_text in result:
+            raise MarketSourceError(
+                4, "finmind_taiex_price_duplicate", "FinMind TAIEX price index contains a duplicate date", {"date": day_text}
+            )
+        result[day_text] = {
+            "date": day_text,
+            "series": "TAIEX",
+            "scope": "taiex_price_index",
+            **values,
+            "observation_status": "complete",
+        }
+    return [result[key] for key in sorted(result)]
+
+
 def fetch_finmind_taiex_tpex_total_return(
     token: str,
     start_date: date,

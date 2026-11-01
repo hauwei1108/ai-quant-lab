@@ -579,6 +579,9 @@ FINMIND_TAIEX_TPEX_TOTAL_RETURN_ROOT = (
     / "TaiwanStockTotalReturnIndex"
     / "TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE"
 )
+FINMIND_TAIEX_PRICE_INDEX_ROOT = (
+    ROOT / "workspace" / "data" / "market" / "finmind" / "TaiwanStockPrice" / "TAIEX-PRICE-INDEX"
+)
 FINMIND_GOVERNMENT_BANK_SUPPORT_ROOT = (
     ROOT
     / "workspace"
@@ -11820,6 +11823,189 @@ def load_finmind_taiex_tpex_total_return(
             {"missing_dates": missing_required_dates},
         )
     return [selected[key] for key in sorted(selected)], evidence
+
+def load_finmind_taiex_price_index(start: date, end: date) -> tuple[dict[str, float], list[dict[str, Any]]]:
+    """Load bounded immutable TAIEX price-index closes (not total return), keyed by date."""
+
+    root = FINMIND_TAIEX_PRICE_INDEX_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "taiex_price_index_missing", "TAIEX price-index data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "taiex_price_index_index_invalid", "TAIEX price-index index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockPrice"
+        or index.get("product") != "TAIEX-PRICE-INDEX"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "taiex_price_index_index_invalid", "TAIEX price-index identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "taiex_price_index_index_invalid", "TAIEX price-index entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "TAIEX requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "TAIEX requested end")
+        if requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end, required_dates={start})
+    if not selected_snapshots:
+        raise CliError(4, "taiex_price_index_bounded_snapshot_missing", "TAIEX price-index snapshots do not cover the research window")
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockPrice",
+        "product": "TAIEX-PRICE-INDEX",
+        "provider_dataset": "TaiwanStockPrice",
+        "series": ["TAIEX"],
+        "scope": "taiex_price_index",
+        "index_type": "price_index_not_total_return",
+        "decision_usable_from": "same_day_after_close",
+        "research_only": True,
+        "qualification_eligible": False,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    closes: dict[str, float] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "taiex_price_index_missing", "TAIEX price-index files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "taiex_price_index_integrity_failed", "TAIEX price-index hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "taiex_price_index_manifest_invalid", "TAIEX price-index manifest is invalid") from exc
+        if any(manifest.get(field) != value for field, value in expected_manifest.items()) or manifest.get("sha256") != data_hash:
+            raise CliError(4, "taiex_price_index_manifest_invalid", "TAIEX price-index safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "TAIEX date")
+                close = float(row["close"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "taiex_price_index_data_invalid", "TAIEX price-index row is invalid") from exc
+            if not start <= row_day <= end:
+                continue
+            if (
+                row.get("series") != "TAIEX"
+                or row.get("scope") != "taiex_price_index"
+                or row.get("observation_status") != "complete"
+                or not math.isfinite(close)
+                or close <= 0
+            ):
+                raise CliError(4, "taiex_price_index_data_invalid", "TAIEX price-index row violates its contract")
+            key = row_day.isoformat()
+            if key in closes and closes[key] != close:
+                raise CliError(4, "taiex_price_index_data_conflict", "TAIEX price-index snapshots disagree on one date")
+            closes[key] = close
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not closes:
+        raise CliError(4, "taiex_price_index_missing", "TAIEX price-index data has no observations")
+    return closes, evidence
+
+
+def daily_event_signal_inputs(
+    *,
+    family: str,
+    product: str,
+    rows: list[dict[str, Any]],
+    config: dict[str, Any],
+    start: date,
+    end: date,
+    bounded: bool,
+    minute_source: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Build the TX-side signal inputs of the basis and option IV spread families.
+
+    The signal always comes from TX (near-month futures, TAIEX, TXO), even when
+    the executed product is TMF. ``signal_history_start_date`` may start the
+    signal inputs before the execution window so the lookback is warm; it never
+    reaches past ``end_date``.
+    """
+    signal_start = parse_day(config.get("signal_history_start_date", start.isoformat()), "signal history start")
+    if signal_start > start:
+        raise CliError(2, "config_invalid", "signal_history_start_date cannot follow start_date")
+    evidence: list[dict[str, Any]] = []
+    if product.upper() == "TX" and signal_start == start:
+        tx_rows = rows
+    else:
+        tx_rows, tx_evidence = (
+            load_bounded_market_history("TX", signal_start, end) if bounded else load_market("TX", signal_start, end)
+        )
+        evidence.extend(tx_evidence)
+    tx_days = front_series(tx_rows, "day")
+    if family == daily_event_multiday.BASIS_DEVIATION:
+        minute_days, minute_evidence = load_minute_market("TX", signal_start, end, source=minute_source)
+        evidence.extend(minute_evidence)
+        closes, index_evidence = load_finmind_taiex_price_index(signal_start, end)
+        evidence.extend(index_evidence)
+        bar_1330: dict[str, tuple[str | None, float]] = {}
+        for minute_day in minute_days:
+            for bar in minute_day["bars"]:
+                if str(bar.get("timestamp", "")).endswith("T13:30:00+08:00"):
+                    contract = bar.get("contract_date")
+                    bar_1330[minute_day["date"]] = (str(contract) if contract not in (None, "") else None, float(bar["close"]))
+        basis_inputs = []
+        for observation in tx_days:
+            day_text = str(observation["date"])
+            contract, price = bar_1330.get(day_text, (None, None))
+            basis_inputs.append({"date": day_text, "futures_contract": contract, "futures_price": price, "index_close": closes.get(day_text)})
+        return {"basis_inputs": basis_inputs}, evidence
+    option_daily, option_evidence = load_txo_option_daily(signal_start, end)
+    evidence.extend(option_evidence)
+    trading_dates = sorted({parse_day(observation["date"], "TX trading date") for observation in tx_days})
+    trading_set = set(trading_dates)
+    expiry_by_contract: dict[str, date] = {}
+    option_rows = []
+    for row in option_daily:
+        contract = str(row["contract_date"])
+        if contract_month_index(contract) is None:
+            option_rows.append({**row, "expiry_date": None})
+            continue
+        if contract not in expiry_by_contract:
+            nominal = third_wednesday(int(contract[:4]), int(contract[4:]))
+            adjusted = nominal
+            if trading_dates and nominal <= trading_dates[-1] and nominal not in trading_set:
+                later = [value for value in trading_dates if nominal < value <= nominal + timedelta(days=14)]
+                adjusted = later[0] if later else nominal
+            expiry_by_contract[contract] = adjusted
+        option_rows.append(
+            {
+                "date": row["date"],
+                "contract_date": contract,
+                "expiry_date": expiry_by_contract[contract].isoformat(),
+                "strike_price": row["strike_price"],
+                "call_put": row["call_put"],
+                "close": row.get("close"),
+                "volume": row.get("volume"),
+            }
+        )
+    futures_closes = [
+        {"date": item["date"], "contract": item["contract"], "close": item["close"]}
+        for item in contract_series(tx_rows, "day")
+        if contract_month_index(item["contract"]) is not None
+    ]
+    return {"option_rows": option_rows, "futures_closes": futures_closes}, evidence
 
 
 def load_finmind_government_bank_buy_sell_support(
@@ -24639,6 +24825,20 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *txo_put_call_evidence]
+    daily_event_inputs: dict[str, Any] = {}
+    daily_event_family = (strategy.get("parameters") or {}).get("event_family") if engine_id == daily_event_multiday.ENGINE_ID else None
+    if daily_event_family in {daily_event_multiday.BASIS_DEVIATION, daily_event_multiday.OPTION_IV_SPREAD}:
+        daily_event_inputs, daily_event_evidence = daily_event_signal_inputs(
+            family=daily_event_family,
+            product=args.data,
+            rows=rows,
+            config=config,
+            start=start,
+            end=end,
+            bounded=bounded_research_snapshot,
+            minute_source=minute_source,
+        )
+        data_evidence = [*data_evidence, *daily_event_evidence]
     if engine_id in {
         "txo-oi-strike-magnet-sideway-reversion-intraday",
         "txo-oi-center-migration-regime-continuation-intraday",
@@ -25055,6 +25255,7 @@ def command_run(args: argparse.Namespace):
                     hypothesis=strategy,
                     put_call_rows=txo_put_call_rows or [],
                     night_series=night_series,
+                    **daily_event_inputs,
                 )
             except daily_event_multiday.DailyEventMultidayError as exc:
                 raise CliError(4, exc.code, exc.message) from exc
