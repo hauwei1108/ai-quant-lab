@@ -75,3 +75,21 @@ runs_planned:
   - {idea: N1, product: TMF, config: configs/n1-tmf-transfer-baseline.yaml, cost_points_per_side: 6, minute_source: finmind-tick, condition: TX passes}
   - {idea: N1, product: TMF, config: configs/n1-tmf-transfer-stress.yaml, cost_points_per_side: 8, minute_source: finmind-tick, condition: TX passes}
 status: frozen_before_results
+outputs:
+  backtest_runs:
+    T1_tx_baseline: bt-2171a66e2bdcfa734f96
+    T1_tx_stress: bt-8b1b4c76db127f18342d
+    T1_tmf_baseline: bt-0e0aa1f496bd9435a169
+    T1_tmf_stress: bt-10a3c18001254767a962
+    N1_tx_baseline: bt-f361521006df01bb89bb
+    N1_tx_stress: bt-dd8e364540d4e48c9ab8
+    N1_tmf_baseline: bt-816e13b1b4721c717759
+    N1_tmf_stress: bt-792b6c0f156ae855d85f
+  research_host_batches: {data: rd-20261101-04, runs: rb-20261101-04}
+  conclusion:
+    T1: workspace/research/cycles/research-20261101-batch-7/conclusion-t1.yaml
+    N1: workspace/research/cycles/research-20261101-batch-7/conclusion-n1.yaml
+  results_summary:
+    T1: TX 40 筆成本後 +3994（8 點 +3834、拿掉最大一筆 +2822）過關；TMF 20 筆 +4652 過關但拿掉最大一筆只剩 +196，獲利幾乎靠 2026-04-15 一筆，13/20 停損
+    N1: TX 284 筆成本後 +2294（8 點 +1158、12 點 −1114）過關；TMF 177 筆 +5461（8 點 +4753、拿掉最大一筆 +3344）過關，三個年度與多空兩邊都為正
+  status: closed_t1_n1_passed_awaiting_owner
