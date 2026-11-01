@@ -12003,7 +12003,8 @@ def daily_event_signal_inputs(
     futures_closes = [
         {"date": item["date"], "contract": item["contract"], "close": item["close"]}
         for item in contract_series(tx_rows, "day")
-        if contract_month_index(item["contract"]) is not None
+        # A zero close is FinMind's marker for a contract month that did not trade.
+        if contract_month_index(item["contract"]) is not None and item["close"] > 0
     ]
     return {"option_rows": option_rows, "futures_closes": futures_closes}, evidence
 

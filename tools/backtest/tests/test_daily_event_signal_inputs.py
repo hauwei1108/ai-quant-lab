@@ -112,6 +112,7 @@ class SignalInputBuilderTests(unittest.TestCase):
     def test_option_inputs_carry_holiday_adjusted_monthly_expiry_and_all_contract_closes(self):
         # 2026-03-18 (third Wednesday) is absent from the TX calendar → expiry moves to 2026-03-19.
         rows = [tx_row(day, contract, 20000.0, 900) for day in ("2026-03-16", "2026-03-17", "2026-03-19") for contract in ("202603", "202604")]
+        rows.append(tx_row("2026-03-16", "202612", 0.0, 0))  # untraded far month
         options = [
             {"date": "2026-03-16", "contract_date": "202603", "strike_price": 20000.0, "call_put": "call", "close": 120.0, "volume": 5, "settlement_price": 120.0, "open_interest": 1},
             {"date": "2026-03-16", "contract_date": "202603W4", "strike_price": 20000.0, "call_put": "call", "close": 80.0, "volume": 5, "settlement_price": 80.0, "open_interest": 1},
