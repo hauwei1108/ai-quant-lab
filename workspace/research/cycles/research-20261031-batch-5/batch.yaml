@@ -1,0 +1,99 @@
+research_batch_schema_version: 1
+cycle_id: research-20261031-batch-5
+created_at: 2026-11-01T12:40:00+08:00
+owner: Research Agent
+plan: workspace/plans/2026-11-01-research-batch-5.md
+plan_approval: PR #236 merged by Owner 2026-11-01 11:28 Taipei (main aa4613b)
+engine_commit: b9a673fd83c34246822108f5c414b1688cf823a0（tx-daily-event-multiday 1.2.0，新增 family pre_holiday、night_volume_burst）
+owner_direction: 2026-10-31 Owner「除了毫秒級的策略 其他各種頻率我都想做看看」；「不要依賴 bear regime」；不重新定義 Regime；批次 5 方案 PR #236 合併即核准 H1、V1 兩個正式候選
+context:
+  path: workspace/context/research-batch-5-20261101.yaml
+  sha256: c55797ce6701002ec06925296b5ab12f8f21dbadbe593723af9c2f78dca4aab6
+execution_host: research-host i-00a653885562dc4aa（exploratory evidence only）
+objective_product: TMF
+discovery_product: TX
+evaluation_end_date: 2026-10-28
+exposure_scope:
+  signal: H1 交易日曆（下一個交易日前有平日休市）；V1 前一交易日已完成的夜盤（FinMind after_market 日資料）成交量相對過去 60 夜分位且夜盤收低於開
+  execution: 訊號後第一個日盤 open 進場近月 R1；H1 持有到復市後第 1 個交易日收盤；V1 當日收盤歸零；380 點保護停損；距到期 <3 日不進場
+  holding: H1 多日最多一口含隔夜；V1 單一日盤不隔夜
+  exit: 固定視窗結束日盤收盤歸零、停損或到期安全
+  overnight: H1 allowed；V1 none
+  regime_gate: none
+maximum_ideas: 15
+ideas_considered: 7
+maximum_formal_candidates: 2
+formal_candidates_selected: 2
+selection_completed_before_new_backtests: true
+selection_rule: H1、V1 事前選定（方案 §3）；TMF 轉移只對通過散戶門檻的 TX 方向執行
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates；交易 ≥12 過關、8–11 證據偏少、<8 線索；擋人關卡＝總損益>0、成本加倍>0、拿掉最大一筆>0；PF／MDD／bootstrap／OOS-IS Sharpe 只揭露）
+design_notes:
+  - H1 的「休市」由資料推得：兩個相鄰交易日之間有週一到週五的日曆日即視為平日休市；不另讀假日表，所以颱風假等臨時休市也算，週末不算。
+  - V1 原方案 §4.2 寫在分鐘棒 session-feature 引擎上；實作改放在 tx-daily-event-multiday 的 night_volume_burst family，用 FinMind 日資料的夜盤列（開高低收量）計算，規則與方案凍結的訊號定義相同（60 夜 90 分位、夜盤收低於開、次日日盤 open 做空、當日收盤歸零、380 點停損），不依賴夜盤分鐘棒。
+ideas:
+  - idea_id: H1
+    family_id: pre-holiday-long
+    frequency: multi_day_event
+    engine: tx-daily-event-multiday@1.2.0 family pre_holiday
+    hypothesis: workspace/research/cycles/research-20261031-batch-5/hypotheses/tx-pre-holiday-long-0.1.0.yaml
+    hypothesis_sha256: 77cf58fed67938b3b66f37875bf3de5d0fec97a4f1f2f3dbf021e12c90ab2cc6
+    transfer_hypothesis: workspace/research/cycles/research-20261031-batch-5/hypotheses/tmf-pre-holiday-long-0.1.0.yaml
+    transfer_hypothesis_sha256: 462926c86fed38f82a23a35ee0639634ae2dc2e143ce382ec5920ebd34963250
+    mechanism: 平日休市前最後一個交易日日盤 open 做多近月 R1，復市後第 1 個交易日日盤 close 歸零；380 點保護停損；只做多
+    prior_result: 未測（批次 4 I7「長假前」因事件數太少未跑；本次納入所有平日休市，事件數約 8 年 ×10～12）
+    expectation_declared_before_result: 中低
+    formal: true
+  - idea_id: V1
+    family_id: night-session-volume-burst-short
+    frequency: daily_signal_single_session
+    engine: tx-daily-event-multiday@1.2.0 family night_volume_burst
+    hypothesis: workspace/research/cycles/research-20261031-batch-5/hypotheses/tx-night-volume-burst-short-0.1.0.yaml
+    hypothesis_sha256: 9aac6e46ccbdb53056fcb35bc43c2d6df1d43e09291e1af8e55d6ebbb863409c
+    transfer_hypothesis: workspace/research/cycles/research-20261031-batch-5/hypotheses/tmf-night-volume-burst-short-0.1.0.yaml
+    transfer_hypothesis_sha256: 4cd419c9e5b5600dd9696f5c5e32056b95377722e8a4c6c2065e072d26858437
+    mechanism: 前一交易日夜盤成交量 ≥ 過去 60 夜的 90 分位且夜盤收低於開，次一日盤 open 做空近月 R1，當日 close 歸零；380 點保護停損；距到期 <3 日不進場
+    prior_result: 未測（批次 4 I3 因缺夜盤資料未跑）
+    expectation_declared_before_result: 低
+    formal: true
+  - idea_id: I3
+    family_id: dealer-trading-volume-concentration
+    status: idea_only_not_run
+    reason: 需先讀 TX-TXO-DEALER-VOLUME 欄位再定義機制；不佔本批名額
+  - idea_id: I4
+    family_id: quarter-end-msci-rebalance
+    status: idea_only_not_run
+    reason: 事件數太少（季末 32）
+  - idea_id: I5
+    family_id: day-of-week-unconditional
+    status: idea_only_not_run
+    reason: 弱先驗；不佔正式名額
+  - idea_id: I6
+    family_id: pre-settlement-week-early
+    status: idea_only_not_run
+    reason: 結算週前段機制未定義清楚；留待後批
+  - idea_id: I7
+    family_id: turn-of-month-long-tx-version
+    status: idea_only_not_run
+    reason: E1 TX 版本已有批次 4 證據（95 筆 +1292），不重跑
+formal_selection: [H1, V1]
+data_reuse:
+  prior_tx_results_seen: true（TX 日線 2017～2024 在多個週期看過；夜盤日資料未看過）
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+baseline_stop_rule: 散戶門檻任一擋人關卡失敗即停止該方向；不降低門檻、不跑鄰近分位、持有天數、視窗或停損
+configs:
+  H1_TX_DISCOVERY_BASELINE: workspace/research/cycles/research-20261031-batch-5/configs/h1-tx-discovery-baseline.yaml
+  H1_TX_DISCOVERY_STRESS: workspace/research/cycles/research-20261031-batch-5/configs/h1-tx-discovery-stress.yaml
+  H1_TMF_TRANSFER_BASELINE: workspace/research/cycles/research-20261031-batch-5/configs/h1-tmf-transfer-baseline.yaml
+  H1_TMF_TRANSFER_STRESS: workspace/research/cycles/research-20261031-batch-5/configs/h1-tmf-transfer-stress.yaml
+  V1_TX_DISCOVERY_BASELINE: workspace/research/cycles/research-20261031-batch-5/configs/v1-tx-discovery-baseline.yaml
+  V1_TX_DISCOVERY_STRESS: workspace/research/cycles/research-20261031-batch-5/configs/v1-tx-discovery-stress.yaml
+  V1_TMF_TRANSFER_BASELINE: workspace/research/cycles/research-20261031-batch-5/configs/v1-tmf-transfer-baseline.yaml
+  V1_TMF_TRANSFER_STRESS: workspace/research/cycles/research-20261031-batch-5/configs/v1-tmf-transfer-stress.yaml
+paper_effect: none
+live_effect: none
+outputs:
+  backtest_runs: {}
+  research_host_batches: {}
+  conclusion: {}
+  results_summary: {}
