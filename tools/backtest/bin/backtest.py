@@ -352,6 +352,10 @@ from tools.backtest.lib import daily_event_multiday
 SUPPORTED_STRATEGIES.append(daily_event_multiday.ENGINE_ID)
 RESEARCH_HYPOTHESIS_ENGINES.add(daily_event_multiday.ENGINE_ID)
 RESEARCH_ONLY_ENGINES.add(daily_event_multiday.ENGINE_ID)
+from tools.backtest.lib import night_us_open_intraday
+SUPPORTED_STRATEGIES.append(night_us_open_intraday.ENGINE_ID)
+RESEARCH_HYPOTHESIS_ENGINES.add(night_us_open_intraday.ENGINE_ID)
+RESEARCH_ONLY_ENGINES.add(night_us_open_intraday.ENGINE_ID)
 from tools.backtest.lib.securities_lending_fee_crowding import (
     SecuritiesLendingFeeCrowdingError,
     evaluate_securities_lending_fee_crowding_intraday,
@@ -11924,6 +11928,38 @@ def load_finmind_taiex_price_index(start: date, end: date) -> tuple[dict[str, fl
     return closes, evidence
 
 
+def night_us_open_signal_inputs(
+    *,
+    product: str,
+    config: dict[str, Any],
+    start: date,
+    end: date,
+    minute_source: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """TX night minute bars (signal), executed-product night bars and US trading dates.
+
+    ``signal_history_start_date`` may start the TX signal nights and the US
+    calendar earlier than ``start_date`` so the lookback is warm.
+    """
+    signal_start = parse_day(config.get("signal_history_start_date", start.isoformat()), "signal history start")
+    if signal_start > start:
+        raise CliError(2, "config_invalid", "signal_history_start_date cannot follow start_date")
+    evidence: list[dict[str, Any]] = []
+    signal_nights, signal_evidence = load_minute_market("TX", signal_start, end, session="night", source=minute_source)
+    evidence.extend(signal_evidence)
+    execution_nights = None
+    if product.upper() != "TX":
+        execution_nights, execution_evidence = load_minute_market(product, start, end, session="night", source=minute_source)
+        evidence.extend(execution_evidence)
+    us_rows, us_evidence = load_official_us_risk_market(signal_start, end)
+    evidence.extend(us_evidence)
+    return {
+        "signal_nights": signal_nights,
+        "execution_nights": execution_nights,
+        "us_trading_dates": [str(row["date"]) for row in us_rows],
+    }, evidence
+
+
 def daily_event_signal_inputs(
     *,
     family: str,
@@ -11935,7 +11971,7 @@ def daily_event_signal_inputs(
     bounded: bool,
     minute_source: str,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Build the TX-side signal inputs of the basis and option IV spread families.
+    """Build the TX-side signal inputs of the basis, option IV spread and channel breakout families.
 
     The signal always comes from TX (near-month futures, TAIEX, TXO), even when
     the executed product is TMF. ``signal_history_start_date`` may start the
@@ -11954,6 +11990,8 @@ def daily_event_signal_inputs(
         )
         evidence.extend(tx_evidence)
     tx_days = front_series(tx_rows, "day")
+    if family == daily_event_multiday.CHANNEL_BREAKOUT:
+        return {"channel_series": tx_days}, evidence
     if family == daily_event_multiday.BASIS_DEVIATION:
         minute_days, minute_evidence = load_minute_market("TX", signal_start, end, source=minute_source)
         evidence.extend(minute_evidence)
@@ -24828,7 +24866,7 @@ def command_run(args: argparse.Namespace):
         data_evidence = [*data_evidence, *txo_put_call_evidence]
     daily_event_inputs: dict[str, Any] = {}
     daily_event_family = (strategy.get("parameters") or {}).get("event_family") if engine_id == daily_event_multiday.ENGINE_ID else None
-    if daily_event_family in {daily_event_multiday.BASIS_DEVIATION, daily_event_multiday.OPTION_IV_SPREAD}:
+    if daily_event_family in {daily_event_multiday.BASIS_DEVIATION, daily_event_multiday.OPTION_IV_SPREAD, daily_event_multiday.CHANNEL_BREAKOUT}:
         daily_event_inputs, daily_event_evidence = daily_event_signal_inputs(
             family=daily_event_family,
             product=args.data,
@@ -24840,6 +24878,12 @@ def command_run(args: argparse.Namespace):
             minute_source=minute_source,
         )
         data_evidence = [*data_evidence, *daily_event_evidence]
+    night_us_open_inputs: dict[str, Any] = {}
+    if engine_id == night_us_open_intraday.ENGINE_ID:
+        night_us_open_inputs, night_us_open_evidence = night_us_open_signal_inputs(
+            product=args.data, config=config, start=start, end=end, minute_source=minute_source
+        )
+        data_evidence = [*data_evidence, *night_us_open_evidence]
     if engine_id in {
         "txo-oi-strike-magnet-sideway-reversion-intraday",
         "txo-oi-center-migration-regime-continuation-intraday",
@@ -25165,6 +25209,8 @@ def command_run(args: argparse.Namespace):
         engine_source_paths.append((ROOT / "tools/backtest/lib/full_session_trend_stop.py").resolve())
     if engine_id == daily_event_multiday.ENGINE_ID:
         engine_source_paths.append((ROOT / "tools/backtest/lib/daily_event_multiday.py").resolve())
+    if engine_id == night_us_open_intraday.ENGINE_ID:
+        engine_source_paths.append((ROOT / "tools/backtest/lib/night_us_open_intraday.py").resolve())
     engine_source_evidence = [
         {"type": "engine_source", "path": str(path), "sha256": file_hash(path)}
         for path in engine_source_paths
@@ -25259,6 +25305,11 @@ def command_run(args: argparse.Namespace):
                     **daily_event_inputs,
                 )
             except daily_event_multiday.DailyEventMultidayError as exc:
+                raise CliError(4, exc.code, exc.message) from exc
+        elif engine_id == night_us_open_intraday.ENGINE_ID:
+            try:
+                result = night_us_open_intraday.evaluate(config=config, hypothesis=strategy, **night_us_open_inputs)
+            except night_us_open_intraday.NightUsOpenError as exc:
                 raise CliError(4, exc.code, exc.message) from exc
         elif engine_id == "tx-trend-following":
             result = run_trend(series, config, strategy, regime_spec)

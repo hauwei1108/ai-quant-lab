@@ -725,3 +725,147 @@ class OptionIvSpreadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def channel_parameters(**overrides):
+    parameters = {
+        "event_family": "channel_breakout",
+        "direction": "long",
+        "entry_channel_sessions": 3,
+        "exit_channel_sessions": 2,
+        "maximum_holding_trading_days": 5,
+        "protective_stop_points": 380,
+        "minimum_trading_days_to_expiry": 3,
+    }
+    parameters.update(overrides)
+    return parameters
+
+
+class ChannelBreakoutTests(unittest.TestCase):
+    def run_channel(self, series, *, cfg=None, channel_series=None, **overrides):
+        return engine.evaluate(
+            day_series=series,
+            config=cfg or config(),
+            hypothesis=hypothesis(channel_parameters(**overrides)),
+            channel_series=channel_series,
+        )
+
+    def reasons(self, result):
+        return {period["date"]: period["reason"] for period in result["period_log"]}
+
+    def breakout_series(self, count=12, **kwargs):
+        days = weekdays(date(2026, 2, 2), count)
+        series = flat_series(days, **kwargs)
+        series[3].update({"close": 20060.0, "high": 20070.0})
+        return days, series
+
+    def test_close_above_the_prior_high_enters_next_open_and_channel_exit_fills_next_open(self):
+        days, series = self.breakout_series()
+        series[6].update({"close": 19940.0, "low": 19930.0})
+        series[7].update({"open": 20020.0})
+        result = self.run_channel(series)
+        self.assertEqual(result["metrics"]["round_trips"], 1)
+        trade = result["round_trip_log"][0]
+        self.assertEqual(trade["signal_date"], days[3].isoformat())
+        self.assertEqual(trade["entry_channel_high"], 20050.0)
+        self.assertEqual(trade["entry_date"], days[4].isoformat())
+        self.assertEqual(trade["exit_date"], days[7].isoformat())
+        self.assertEqual(trade["exit_reason"], "channel_exit")
+        self.assertEqual(trade["exit_price"], 20020.0)
+        self.assertEqual(trade["gross_pnl_points"], 20.0)
+        self.assertEqual(trade["holding_sessions"], 4)
+        self.assertEqual(self.reasons(result)[days[5].isoformat()], "holding")
+        self.assertEqual(result["metrics"]["breakout_signal_days"], 1)
+        self.assertEqual(result["integrity"]["overnight_exposure"], True)
+
+    def test_close_equal_to_the_channel_high_is_not_a_breakout_and_short_history_is_recorded(self):
+        days = weekdays(date(2026, 2, 2), 8)
+        series = flat_series(days)
+        series[1].update({"close": 20100.0, "high": 20100.0})
+        series[4].update({"close": 20100.0, "high": 20100.0})
+        result = self.run_channel(series)
+        reasons = self.reasons(result)
+        self.assertEqual(result["metrics"]["round_trips"], 0)
+        self.assertEqual(reasons[days[2].isoformat()], "lookback_history_insufficient")
+        self.assertEqual(reasons[days[5].isoformat()], "no_breakout")
+        self.assertEqual(result["metrics"]["events_skipped"].get("lookback_history_insufficient"), 3)
+        self.assertNotIn("no_breakout", result["metrics"]["events_skipped"])
+
+    def test_maximum_holding_exits_at_the_close_of_the_last_allowed_session(self):
+        days, series = self.breakout_series()
+        series[8].update({"close": 20030.0})
+        trade = self.run_channel(series)["round_trip_log"][0]
+        self.assertEqual(trade["exit_reason"], "max_holding_exit")
+        self.assertEqual(trade["exit_date"], days[8].isoformat())
+        self.assertEqual(trade["holding_sessions"], 5)
+        self.assertEqual(trade["gross_pnl_points"], 30.0)
+
+    def test_expiry_safety_exit_and_entry_too_close_to_expiry(self):
+        days, series = self.breakout_series()
+        for offset, row in enumerate(series):
+            row["trading_days_to_last_trading_day"] = 9 - offset if offset <= 9 else 20
+        trade = self.run_channel(series)["round_trip_log"][0]
+        self.assertEqual(trade["exit_reason"], "expiry_safety_exit")
+        self.assertEqual(trade["exit_date"], days[6].isoformat())
+        days, series = self.breakout_series()
+        series[4]["trading_days_to_last_trading_day"] = 3
+        result = self.run_channel(series)
+        self.assertEqual(result["metrics"]["round_trips"], 0)
+        self.assertEqual(self.reasons(result)[days[4].isoformat()], "expiry_too_close")
+        days, series = self.breakout_series()
+        series[4]["trading_days_to_last_trading_day"] = None
+        self.assertEqual(self.reasons(self.run_channel(series))[days[4].isoformat()], "expiry_unverified")
+
+    def test_stop_fills_at_the_stop_or_the_gapped_open_and_stop_wins_the_same_day(self):
+        days, series = self.breakout_series()
+        series[5].update({"low": 19600.0})
+        trade = self.run_channel(series)["round_trip_log"][0]
+        self.assertEqual((trade["exit_reason"], trade["exit_price"]), ("stop_loss", 19620.0))
+        days, series = self.breakout_series()
+        series[5].update({"open": 19500.0, "low": 19400.0, "close": 19500.0})
+        trade = self.run_channel(series)["round_trip_log"][0]
+        self.assertEqual((trade["exit_reason"], trade["exit_price"], trade["exit_date"]), ("stop_loss", 19500.0, days[5].isoformat()))
+        days, series = self.breakout_series()
+        series[8].update({"low": 19600.0})
+        trade = self.run_channel(series)["round_trip_log"][0]
+        self.assertEqual(trade["exit_reason"], "stop_loss")
+
+    def test_new_breakout_while_holding_is_not_counted_and_re_entry_needs_a_new_breakout(self):
+        days, series = self.breakout_series(count=18)
+        series[5].update({"close": 20080.0, "high": 20090.0})
+        series[6].update({"close": 19940.0, "low": 19930.0})
+        series[10].update({"close": 20100.0, "high": 20110.0})
+        result = self.run_channel(series)
+        trades = result["round_trip_log"]
+        self.assertEqual([trade["entry_date"] for trade in trades], [days[4].isoformat(), days[11].isoformat()])
+        self.assertEqual(self.reasons(result)[days[6].isoformat()], "holding")
+
+    def test_open_position_at_evaluation_end_is_truncated_and_excluded(self):
+        days, series = self.breakout_series()
+        result = self.run_channel(series, cfg=config(end=days[6].isoformat()))
+        self.assertEqual(result["metrics"]["round_trips"], 0)
+        self.assertEqual(result["metrics"]["truncated_round_trips"], 1)
+        self.assertEqual(result["truncated_round_trip_log"][0]["exit_reason"], "evaluation_window_truncated")
+
+    def test_separate_signal_series_drives_entry_and_exit_and_gaps_are_recorded(self):
+        days = weekdays(date(2026, 2, 2), 12)
+        execution = flat_series(days, price=21000.0)
+        signal = flat_series(days)
+        signal[3].update({"close": 20060.0, "high": 20070.0})
+        signal[6].update({"close": 19940.0, "low": 19930.0})
+        trade = self.run_channel(execution, channel_series=signal)["round_trip_log"][0]
+        self.assertEqual((trade["entry_date"], trade["exit_date"], trade["entry_price"]), (days[4].isoformat(), days[7].isoformat(), 21000.0))
+        gapped = [row for k, row in enumerate(signal) if k != 8]
+        result = self.run_channel(flat_series(days), channel_series=gapped)
+        self.assertEqual(self.reasons(result)[days[9].isoformat()], "signal_session_missing")
+
+    def test_rejects_short_extra_keys_and_regime(self):
+        series = flat_series(weekdays(date(2026, 2, 2), 8))
+        with self.assertRaises(engine.DailyEventMultidayError):
+            self.run_channel(series, direction="short")
+        with self.assertRaises(engine.DailyEventMultidayError) as caught:
+            engine.evaluate(day_series=series, config=config(), hypothesis=hypothesis({**channel_parameters(), "holding_trading_days": 3}))
+        self.assertEqual(caught.exception.code, "daily_event_parameters_invalid")
+        with self.assertRaises(engine.DailyEventMultidayError) as caught:
+            engine.evaluate(day_series=series, config=config(), hypothesis={**hypothesis(channel_parameters()), "regime_spec": {"id": "x"}})
+        self.assertEqual(caught.exception.code, "daily_event_regime_forbidden")

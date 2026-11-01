@@ -109,6 +109,16 @@ class SignalInputBuilderTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.error_code, "config_invalid")
 
+    def test_channel_inputs_are_the_tx_front_series_from_the_declared_start(self):
+        tx_rows = [tx_row("2026-02-02", "202602", 20000.0, 900), tx_row("2026-02-02", "202603", 20010.0, 100)]
+        with patch.object(BACKTEST, "load_market", return_value=(tx_rows, [{"type": "tx"}])) as market_loader:
+            inputs, evidence = BACKTEST.daily_event_signal_inputs(
+                family=ENGINE.CHANNEL_BREAKOUT, product="TMF", rows=[], config={"signal_history_start_date": "2026-02-02"}, start=date(2026, 3, 2), end=date(2026, 3, 3), bounded=False, minute_source="shioaji"
+            )
+        self.assertEqual(market_loader.call_args.args, ("TX", date(2026, 2, 2), date(2026, 3, 3)))
+        self.assertEqual([(item["date"], item["contract"], item["close"]) for item in inputs["channel_series"]], [("2026-02-02", "202602", 20000.0)])
+        self.assertEqual(evidence, [{"type": "tx"}])
+
     def test_option_inputs_carry_holiday_adjusted_monthly_expiry_and_all_contract_closes(self):
         # 2026-03-18 (third Wednesday) is absent from the TX calendar → expiry moves to 2026-03-19.
         rows = [tx_row(day, contract, 20000.0, 900) for day in ("2026-03-16", "2026-03-17", "2026-03-19") for contract in ("202603", "202604")]

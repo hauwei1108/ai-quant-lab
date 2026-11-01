@@ -1,13 +1,16 @@
 """Research-only multi-day engine for calendar and daily-report events on TX/TMF.
 
-Six frozen families share one causal execution contract: the signal is known
+Seven frozen families share one causal execution contract: the signal is known
 before the execution session opens (a trading-calendar date, a report
 published on an earlier trading day, the completed night session that
-precedes the day session, or the prior trading day's basis or option-implied
-volatility spread), the position is entered at that session's
-day-session open, held for a fixed number of trading sessions, and closed at
-the day-session close of the last session unless a protective stop is touched
-first. No Regime gate exists in this engine. Results grant no Strategy, Paper,
+precedes the day session, the prior trading day's basis or option-implied
+volatility spread, or the prior trading day's close against its price
+channel), and the position is entered at that session's day-session open.
+Six families hold for a fixed number of trading sessions and close at the
+day-session close of the last session unless a protective stop is touched
+first; ``channel_breakout`` holds a variable number of sessions (channel exit,
+expiry safety, maximum holding or stop, whichever comes first). No Regime gate
+exists in this engine. Results grant no Strategy, Paper,
 Risk, Broker or Live authority.
 """
 from __future__ import annotations
@@ -17,17 +20,21 @@ import math
 from typing import Any
 
 ENGINE_ID = "tx-daily-event-multiday"
-ENGINE_VERSION = "1.3.0"
+ENGINE_VERSION = "1.4.0"
 TURN_OF_MONTH = "turn_of_month"
 PUT_CALL_EXTREME = "put_call_oi_ratio_extreme"
 PRE_HOLIDAY = "pre_holiday"
 NIGHT_VOLUME_BURST = "night_volume_burst"
 BASIS_DEVIATION = "basis_deviation"
 OPTION_IV_SPREAD = "option_iv_spread"
-FAMILIES = {TURN_OF_MONTH, PUT_CALL_EXTREME, PRE_HOLIDAY, NIGHT_VOLUME_BURST, BASIS_DEVIATION, OPTION_IV_SPREAD}
+CHANNEL_BREAKOUT = "channel_breakout"
+FAMILIES = {TURN_OF_MONTH, PUT_CALL_EXTREME, PRE_HOLIDAY, NIGHT_VOLUME_BURST, BASIS_DEVIATION, OPTION_IV_SPREAD, CHANNEL_BREAKOUT}
 EXIT_FIXED = "fixed_window_close"
 EXIT_STOP = "stop_loss"
 EXIT_TRUNCATED = "evaluation_window_truncated"
+EXIT_CHANNEL = "channel_exit"
+EXIT_MAX_HOLDING = "max_holding_exit"
+EXIT_EXPIRY_SAFETY = "expiry_safety_exit"
 UNDECIDABLE_FLAG = "undecidable_at_data_end"
 PRE_HOLIDAY_ENTRY_DAY = "last_trading_day_before_weekday_closure"
 NIGHT_PRICE_FILTER = "close_below_open"
@@ -71,6 +78,12 @@ FAMILY_KEYS = {
         "z_threshold",
         "holding_trading_days",
     },
+    CHANNEL_BREAKOUT: {
+        "direction",
+        "entry_channel_sessions",
+        "exit_channel_sessions",
+        "maximum_holding_trading_days",
+    },
 }
 IV_LOWER = 0.01
 IV_UPPER = 3.0
@@ -84,6 +97,7 @@ NON_COUNTED_REASONS = {
     "calendar_end_unknown",
     "deviation_not_extreme",
     "spread_not_extreme",
+    "no_breakout",
 }
 
 
@@ -183,6 +197,12 @@ def validate_parameters(parameters: Any) -> dict[str, Any]:
         if threshold <= 0:
             raise DailyEventMultidayError("daily_event_parameters_invalid", "Z threshold must be positive")
         _positive_int(parameters["holding_trading_days"], "daily_event_parameters_invalid")
+    elif family == CHANNEL_BREAKOUT:
+        if parameters["direction"] != "long":
+            raise DailyEventMultidayError("daily_event_parameters_invalid", "Channel breakout family is long only")
+        _positive_int(parameters["entry_channel_sessions"], "daily_event_parameters_invalid")
+        _positive_int(parameters["exit_channel_sessions"], "daily_event_parameters_invalid")
+        _positive_int(parameters["maximum_holding_trading_days"], "daily_event_parameters_invalid")
     else:
         if parameters["direction"] != "contrarian" or parameters["ratio_field"] != "put_call_open_interest_ratio":
             raise DailyEventMultidayError("daily_event_parameters_invalid", "Put/Call family is contrarian on the open-interest ratio")
@@ -495,6 +515,126 @@ def _iv_spread_signals(
     return calendar, records, counters
 
 
+def _channel_signals(
+    channel_series: list[dict[str, Any]], parameters: dict[str, Any]
+) -> tuple[list[date], dict[date, dict[str, Any]]]:
+    """Breakout and channel-exit flags per signal date from completed day rows only.
+
+    A row's entry flag compares its close with the highest high of the
+    ``entry_channel_sessions`` rows strictly before it; its exit flag compares
+    the close with the lowest low of the ``exit_channel_sessions`` rows strictly
+    before it. Equality is not a breakout. The signal series is the TX front
+    series, also when TMF is executed, so roll jumps enter the channel as they
+    are.
+    """
+    entry_sessions = int(parameters["entry_channel_sessions"])
+    exit_sessions = int(parameters["exit_channel_sessions"])
+    calendar: list[date] = []
+    highs: list[float] = []
+    lows: list[float] = []
+    records: dict[date, dict[str, Any]] = {}
+    previous: date | None = None
+    for row in channel_series:
+        current = _day(row.get("date"))
+        if previous is not None and current <= previous:
+            raise DailyEventMultidayError("daily_event_channel_order_invalid", "Channel signal rows must be unique and increasing")
+        previous = current
+        values = {}
+        for field in ("high", "low", "close"):
+            values[field] = _finite(row.get(field), "daily_event_channel_price_invalid", f"Channel signal {field} is missing or invalid")
+            if values[field] <= 0:
+                raise DailyEventMultidayError("daily_event_channel_price_invalid", f"Channel signal {field} must be positive")
+        position = len(calendar)
+        record: dict[str, Any] = {"signal_date": current.isoformat(), "event": CHANNEL_BREAKOUT, "signal_close": values["close"]}
+        if position < entry_sessions:
+            record["status"] = "lookback_history_insufficient"
+        else:
+            channel_high = max(highs[position - entry_sessions:position])
+            record["entry_channel_high"] = channel_high
+            record["status"] = "signal_long" if values["close"] > channel_high else "no_breakout"
+        if position < exit_sessions:
+            record["exit_signal"] = None
+        else:
+            channel_low = min(lows[position - exit_sessions:position])
+            record["exit_channel_low"] = channel_low
+            record["exit_signal"] = values["close"] < channel_low
+        records[current] = record
+        calendar.append(current)
+        highs.append(values["high"])
+        lows.append(values["low"])
+    return calendar, records
+
+
+def _fill_channel_trade(rows, entry_index, last_index, records, stop_points, minimum_expiry, maximum_holding, cost, point_value, extra) -> tuple[dict[str, Any], int, bool]:
+    """Fill one long channel trip; return (trip, exit index, truncated).
+
+    Per held session the order is: a pending channel exit fills at that
+    session's open; then the protective stop (gap fills at the open after the
+    entry session); then expiry safety and maximum holding at the close; then
+    the session's own close is checked against the exit channel, which fills at
+    the next session's open. A trip still open at ``last_index`` (the last
+    evaluation session) is truncated and excluded from metrics.
+    """
+    entry_price = rows[entry_index]["open"]
+    stop_price = entry_price - stop_points
+    contract = rows[entry_index]["contract"]
+    exit_price = None
+    exit_reason = None
+    exit_at = last_index
+    pending_channel = False
+    missing_exit_flags = 0
+    for k in range(entry_index, last_index + 1):
+        row = rows[k]
+        if pending_channel:
+            exit_price, exit_reason, exit_at = row["open"], EXIT_CHANNEL, k
+            break
+        if row["contract"] != contract:
+            raise DailyEventMultidayError("daily_event_channel_roll_while_held", "Held contract changed before the expiry-safety exit")
+        if row["low"] <= stop_price:
+            gap = row["open"] <= stop_price and k > entry_index
+            exit_price, exit_reason, exit_at = (row["open"] if gap else stop_price), EXIT_STOP, k
+            break
+        expiry = row["trading_days_to_last_trading_day"]
+        if expiry is not None and expiry <= minimum_expiry:
+            exit_price, exit_reason, exit_at = row["close"], EXIT_EXPIRY_SAFETY, k
+            break
+        if k - entry_index + 1 >= maximum_holding:
+            exit_price, exit_reason, exit_at = row["close"], EXIT_MAX_HOLDING, k
+            break
+        record = records.get(row["date"])
+        flag = None if record is None else record.get("exit_signal")
+        if flag is None:
+            missing_exit_flags += 1
+        elif flag:
+            pending_channel = True
+    truncated = exit_price is None
+    if truncated:
+        exit_price, exit_reason, exit_at = rows[last_index]["close"], EXIT_TRUNCATED, last_index
+    gross = exit_price - entry_price
+    cost_points = 2.0 * cost
+    net = gross - cost_points
+    return {
+        "direction": "long",
+        "entry_date": rows[entry_index]["date"].isoformat(),
+        "entry_price": entry_price,
+        "exit_date": rows[exit_at]["date"].isoformat(),
+        "exit_price": exit_price,
+        "exit_reason": exit_reason,
+        "stop_price": stop_price,
+        "held_contract": contract,
+        "holding_sessions": exit_at - entry_index + 1,
+        "planned_exit_date": None,
+        "truncated_at_evaluation_end": truncated,
+        "missing_exit_channel_flags": missing_exit_flags,
+        "gross_pnl_points": gross,
+        "cost_points": cost_points,
+        "net_pnl_points": net,
+        "net_pnl_twd": net * point_value,
+        "winning": net > 0,
+        **extra,
+    }, exit_at, truncated
+
+
 def _weekday_closures_between(first: date, second: date) -> int:
     """Count Monday-to-Friday calendar days strictly between two trading dates."""
     closures = 0
@@ -588,6 +728,7 @@ def evaluate(
     basis_inputs: list[dict[str, Any]] | None = None,
     option_rows: list[dict[str, Any]] | None = None,
     futures_closes: list[dict[str, Any]] | None = None,
+    channel_series: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     parameters = validate_hypothesis(hypothesis)
     family = parameters["event_family"]
@@ -611,6 +752,11 @@ def evaluate(
         signal_calendar, signal_records, signal_counters = _iv_spread_signals(option_rows or [], futures_closes or [], parameters)
         if not signal_calendar:
             raise DailyEventMultidayError("daily_event_option_missing", "Option IV spread family requires futures closes and option rows")
+    elif family == CHANNEL_BREAKOUT:
+        signal_calendar, signal_records = _channel_signals(channel_series if channel_series is not None else day_series, parameters)
+        if not signal_calendar:
+            raise DailyEventMultidayError("daily_event_channel_missing", "Channel breakout family requires signal rows")
+        signal_counters = {"channel_signal_days": len(signal_calendar), "breakout_signal_days": sum(record["status"] == "signal_long" for record in signal_records.values())}
     signal_position = {value: position for position, value in enumerate(signal_calendar)}
     evaluation_start = _day(config.get("evaluation_start_date"))
     evaluation_end = _day(config.get("evaluation_end_date"))
@@ -717,7 +863,7 @@ def evaluate(
                             events_detected += 1
                             direction = "short"
                             exit_index = index + int(parameters["holding_trading_days"]) - 1
-        elif family in {BASIS_DEVIATION, OPTION_IV_SPREAD}:
+        elif family in {BASIS_DEVIATION, OPTION_IV_SPREAD, CHANNEL_BREAKOUT}:
             if index == 0:
                 reason = "signal_history_missing"
             else:
@@ -734,6 +880,16 @@ def evaluate(
                     if reason in {"signal_long", "signal_short"}:
                         if family == BASIS_DEVIATION and record["basis_futures_contract"] != row["contract"]:
                             reason = "basis_contract_mismatch"
+                        elif family == CHANNEL_BREAKOUT:
+                            expiry = row["trading_days_to_last_trading_day"]
+                            if expiry is None:
+                                reason = "expiry_unverified"
+                            elif expiry <= minimum_expiry:
+                                reason = "expiry_too_close"
+                            else:
+                                events_detected += 1
+                                direction = "long"
+                                exit_index = -1
                         else:
                             events_detected += 1
                             direction = "long" if reason == "signal_long" else "short"
@@ -770,6 +926,20 @@ def evaluate(
                             events_detected += 1
                             exit_index = index + int(parameters["holding_trading_days"]) - 1
         truncated = False
+        if direction is not None and family == CHANNEL_BREAKOUT:
+            trade, exit_at, truncated = _fill_channel_trade(
+                rows, index, evaluation_last_index, signal_records, stop_points, minimum_expiry,
+                int(parameters["maximum_holding_trading_days"]), cost, point_value,
+                {key: value for key, value in extra.items() if key != "exit_signal"},
+            )
+            (truncated_trades if truncated else trades).append(trade)
+            in_position_until = exit_at
+            held_direction = direction
+            entry = {"date": current.isoformat(), "position": direction, "reason": "entry", **{k: v for k, v in extra.items() if k != "exit_signal"}}
+            if truncated:
+                entry["truncated_at_evaluation_end"] = True
+            periods.append(entry)
+            continue
         if direction is not None:
             # The entry decision never depends on the window being complete:
             # a planned exit beyond the evaluation end is held to the last
@@ -836,6 +1006,7 @@ def evaluate(
         NIGHT_VOLUME_BURST: "completed_night_session_of_prior_trading_day_percentile_over_prior_nights_only",
         BASIS_DEVIATION: "prior_trading_day_1330_futures_minus_index_close_percentile_over_prior_deviations_only",
         OPTION_IV_SPREAD: "prior_trading_day_option_and_futures_day_close_z_over_prior_spreads_only",
+        CHANNEL_BREAKOUT: "prior_trading_day_close_against_channel_of_strictly_earlier_day_rows",
     }[family]
     return {
         "metrics": metrics,
@@ -869,5 +1040,6 @@ def evaluate(
             "Night volume burst uses the daily after-market row of the prior trading date (open, close, volume), not minute bars",
             "Basis deviation pairs the FinMind tick-derived 13:30 minute close with the TAIEX price-index close; exploratory only",
             "Option IV spread uses option day closes that carry no last-trade time; a close may be stale relative to the futures close",
+            "Channel breakout reads the TX front series across rolls, so roll price jumps enter the channel; exits are forced by the expiry-safety rule before any roll",
         ],
     }
