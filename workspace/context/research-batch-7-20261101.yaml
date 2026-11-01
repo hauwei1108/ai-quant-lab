@@ -1,0 +1,20 @@
+task_id: research-batch-7-20261101
+mode: research
+status: active
+decision: workspace/decisions/2026-10-30-research-host.md
+plan: workspace/plans/2026-11-01-research-batch-7.md
+purpose: research batch 7 - two frozen hypotheses without any Regime gate (T1 TX 55/20-day channel
+  breakout long multi-day, N1 TX night-session continuation after the US cash open); exploration only, no admission
+cycle_id: research-20261101-batch-7
+product: TMF
+signal_product: TX
+session: day_and_night
+maximum_ideas: 15
+maximum_formal_candidates: 2
+evaluation_use: exploratory_only
+evaluation_end_date: 2026-10-28
+execution_host: research-host i-00a653885562dc4aa (exploratory evidence only)
+paper: false
+risk: false
+broker: false
+live_effect: none
