@@ -1,0 +1,107 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261031-batch-5
+idea_ids: [H1]
+completed_at: 2026-11-01T12:10:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/research-batch-5-20261101.yaml
+  sha256: c55797ce6701002ec06925296b5ab12f8f21dbadbe593723af9c2f78dca4aab6
+  note: Context 檔在 PR #237，研究 Run 不等該 PR；結果只算探索證據
+execution_host: research-host i-00a653885562dc4aa（映像 aiql-research-runtime:c02d9491d68ebd1209f354f0a7311d1de70af6c0，sha256:e82e187067e9c819146d7c390d727ecf52036837bbb83734e6daf5698088761f；Engine 原始碼 daily_event_multiday.py sha256 39d7b9cf1558cc094f1143b9ad47c4885da6e8b31f13a97d8d7e3d49da8c16e5 = tx-daily-event-multiday 1.2.0 family pre_holiday）
+data_batch: rd-20261101-01（Development workspace/data/market 全量快照，622 檔，sha256 95dad3f06afdc9cdbfa7fbd840773809348ffcb5e99f8216129f58757a52e2fd）
+data_sha256:
+  TX: c7d6b4d000c0315c504447821358071f19bed58a814e567b1ffe3e255d404746（FinMind TaiwanFuturesDaily TX 2017-01-03_2026-10-28）
+regime_sha256: null（無 Regime 門）
+product_spec_sha256:
+  TX: 2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563
+run_batch: rb-20261101-01（runs.tar.gz 最終 sha256 26e9252d2b5b326d6df87944f649944525ab730d3adf6bf132e196304ce680f6，6 個 Run）
+market_source: finmind-daily（日線 OHLC 停損代理）
+evidence_ceiling: exploratory_only
+evaluation_use: exploratory_only
+evaluation_window: 2017-01-03～2024-12-31 事前凍結
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates 1.0.0）
+decision: tx_discovery_failed_no_tmf_transfer
+classification: exploratory_negative
+tmf_transfer_runs_executed: false
+tmf_transfer_reason_not_run: TX 三道擋人關卡全敗；依 selection_rule，tmf-pre-holiday-long-0.1.0 不跑、不列正式候選
+design_disclosure:
+  closure_detection: 休市由資料日曆推得（相鄰兩個交易日之間的週一～週五日曆日），不讀假日表；颱風假等臨時休市也算事件，資料缺日會被誤認休市（本次 TX 日線無缺日，69 個事件分佈 1 日 35、2 日 19、3 日 2、6 日 1、7 日 4）
+candidate_results:
+  - idea_id: H1
+    hypothesis: hypotheses/tx-pre-holiday-long-0.1.0.yaml
+    hypothesis_sha256: 77cf58fed67938b3b66f37875bf3de5d0fec97a4f1f2f3dbf021e12c90ab2cc6
+    transfer_hypothesis: hypotheses/tmf-pre-holiday-long-0.1.0.yaml
+    transfer_hypothesis_sha256: 462926c86fed38f82a23a35ee0639634ae2dc2e143ce382ec5920ebd34963250
+    direction: long
+    decision: exploratory_negative
+    retail_gates_verdict: failed
+    gate_result: {round_trips: pass（61）, net_after_cost: fail（-2417）, stress_cost_8pt: fail（-2661）, cost_doubled_12pt: fail（-3149）, net_without_largest_winner: fail（-3064）}
+    runs:
+      - name: baseline
+        run_id: bt-8598a7a84f8c85e94097
+        created_at: 2026-11-01T11:51:09+08:00
+        config: configs/h1-tx-discovery-baseline.yaml
+        config_sha256: dccc4a9ef875a9d32e375d75300179713ee3a513c4cf522919c31133c78bb7cf
+        cost_points_per_side: 6
+        artifact_sha256: 62e87917d1def60f6ee4c156d6b131a4170715116374bac764edf1546fb4e457
+        metrics:
+          round_trips: 61
+          events_detected: 69
+          events_skipped: {contract_roll_inside_window: 1, expiry_too_close: 7}
+          gross_pnl_points: -1685
+          total_cost_points: 732
+          net_pnl_points_after_cost: -2417
+          net_pnl_twd_per_contract: -483400
+          largest_winner_points: 647
+          net_without_largest_winner_points: -3064
+          largest_loser_points: -687
+          winning_trades: 35
+          win_rate: 0.574
+          profit_factor: 0.627
+          exit_reasons: {fixed_window_close: 53, stop_loss: 8}
+          stop_loss_net_points: -3903
+          net_by_entry_year: {2017: 104, 2018: -564, 2019: 388, 2020: -642, 2021: -1101, 2022: 232, 2023: -146, 2024: -688}
+          net_by_closure_weekdays: {1: -2122, 2: -743, 3: -13, 6: -60, 7: 521}
+          first_trade: 2017-01-24
+          last_trade: 2024-10-30
+          max_drawdown_points_trade_sequence: -2540
+          end_of_window_open_positions: 0
+      - name: stress
+        run_id: bt-de5b3d5e3b185ffe9643
+        created_at: 2026-11-01T11:51:49+08:00
+        config: configs/h1-tx-discovery-stress.yaml
+        config_sha256: d823a86c59fe57ad9cfd908004f66c7c90b2c49daec06855604156cf93dc13b7
+        cost_points_per_side: 8
+        artifact_sha256: 5e9e29a002809cd60a14a472750ebba61dab1944e76f4187a6e1887be782163b
+        metrics:
+          round_trips: 61
+          net_pnl_points_after_cost: -2661
+          net_pnl_twd_per_contract: -532200
+          largest_winner_points: 643
+          net_without_largest_winner_points: -3304
+          profit_factor: 0.596
+          net_by_entry_year: {2017: 88, 2018: -576, 2019: 372, 2020: -658, 2021: -1113, 2022: 216, 2023: -162, 2024: -706}
+          max_drawdown_points_trade_sequence: -2736
+integrity:
+  entry_uses_execution_session_open: true
+  future_observations_used: 0
+  signal_information_cutoff: trading_calendar_known_before_session
+  regime_gate_configured: false
+  overnight_exposure: true
+  position_after_window: 0
+  same_day_stop_and_fixed_exit_resolution: stop_first
+reading:
+  - 勝率 57% 但輸的筆數很大：8 次停損合計 −3,903 點，佔了全部虧損；毛利本身就是負的（−1,685），不是成本問題。
+  - 虧損集中在只休一個平日的事件（35 筆 −2,122），長假（6～7 日，5 筆）小賺 +461；散戶常說的「長假前做多」樣本太少（約 5 筆）不足以單獨成案，而本假說把所有平日休市一視同仁，被單日休市拖垮。
+  - 八年中五年為負，沒有穩定的年份型態；2024 兩筆 −687、−584 都是休市前跳空後直接打到停損。
+  - 此結論不授予 Paper、Risk、Broker 或 Live 任何權限。
+stop_rule_applied: 成本後 Edge 為負 → 停止本版本；不試只做長假、不改停損、不改持有天數
+next_step_if_pursued: 無正式後續。若 Owner 仍想看「只做長假（≥3 個平日）」，需另立假說進新批次，且事件數約 7 筆只能算線索
+development_trial_ledger:
+  runs_copied_into_development: true（research-import rb-20261101-01 於 2026-11-01 12:05 Taipei 完成，added_runs 6，conflicting_runs 0）
+  ledger_status: unavailable_subjects（Development 映像的 repo 尚無 batch-5 假說檔；下次 release-development 含 main ≥ c02d949 後重跑 `backtest trial-history --import-existing` 即可登錄）
+cleanup:
+  research_batches_removed: [rb-20261101-01, rd-20261101-01]
+  s3_objects_deleted: [transfers/research/data/rd-20261101-01/data.tar.gz, transfers/research/runs/rb-20261101-01/runs.tar.gz]
+paper_effect: none
+live_effect: none

@@ -1,0 +1,153 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261031-batch-5
+idea_ids: [V1]
+completed_at: 2026-11-01T12:15:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/research-batch-5-20261101.yaml
+  sha256: c55797ce6701002ec06925296b5ab12f8f21dbadbe593723af9c2f78dca4aab6
+  note: Context 檔在 PR #237，研究 Run 不等該 PR；結果只算探索證據
+execution_host: research-host i-00a653885562dc4aa（映像 aiql-research-runtime:c02d9491d68ebd1209f354f0a7311d1de70af6c0，sha256:e82e187067e9c819146d7c390d727ecf52036837bbb83734e6daf5698088761f；Engine 原始碼 daily_event_multiday.py sha256 39d7b9cf1558cc094f1143b9ad47c4885da6e8b31f13a97d8d7e3d49da8c16e5 = tx-daily-event-multiday 1.2.0 family night_volume_burst）
+data_batch: rd-20261101-01（Development workspace/data/market 全量快照，622 檔，sha256 95dad3f06afdc9cdbfa7fbd840773809348ffcb5e99f8216129f58757a52e2fd）
+data_sha256:
+  TX: c7d6b4d000c0315c504447821358071f19bed58a814e567b1ffe3e255d404746（FinMind TaiwanFuturesDaily TX 2017-01-03_2026-10-28；夜盤列取自同一檔的 after_market）
+  TMF: ee35180749052b6f（前綴）FinMind TaiwanFuturesDaily TMF 2024-07-29_2026-10-28
+regime_sha256: null（無 Regime 門）
+product_spec_sha256:
+  TX: 2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563
+  TMF: 54d346393cbb9fcc（前綴）
+run_batch: rb-20261101-01（runs.tar.gz 最終 sha256 26e9252d2b5b326d6df87944f649944525ab730d3adf6bf132e196304ce680f6，6 個 Run）
+market_source: finmind-daily（日線 OHLC 停損代理；夜盤訊號用 after_market 日資料的開、收、量，不用分鐘棒）
+evidence_ceiling: exploratory_only
+evaluation_use: exploratory_only
+evaluation_window: TX 2021-01-04～2024-12-31（2020-09-01 起暖機）；TMF 2024-07-30～2026-10-28（前 60 夜為 lookback，首筆 2024-11-08）事前凍結
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates 1.0.0）
+decision: tx_discovery_passed_thin_tmf_transfer_failed
+classification: exploratory_negative_for_tmf
+tmf_transfer_runs_executed: true
+design_disclosure:
+  implementation: 方案 §4.2 原寫在分鐘棒 session-feature 引擎；實作改為 tx-daily-event-multiday family night_volume_burst，用 FinMind 日資料夜盤列計算，規則與凍結訊號相同（60 夜 90 分位、夜盤收低於開、次日日盤 open 做空、當日收盤歸零、380 點停損）。夜盤分鐘棒已回補完成但本批未用。
+  night_contract_mismatch: 夜盤列合約與次日日盤近月不同時跳過（TX 3 次、TMF 1 次），避免跨合約比較
+candidate_results:
+  - idea_id: V1
+    hypothesis: hypotheses/tx-night-volume-burst-short-0.1.0.yaml
+    hypothesis_sha256: 9aac6e46ccbdb53056fcb35bc43c2d6df1d43e09291e1af8e55d6ebbb863409c
+    transfer_hypothesis: hypotheses/tmf-night-volume-burst-short-0.1.0.yaml
+    transfer_hypothesis_sha256: 4cd419c9e5b5600dd9696f5c5e32056b95377722e8a4c6c2065e072d26858437
+    direction: short
+    decision: tx_exploratory_positive_thin_tmf_exploratory_negative
+    retail_gates_verdict: {TX: passed, TMF: failed}
+    gate_result_tx: {round_trips: pass（62）, net_after_cost: pass（+1467）, stress_cost_8pt: pass（+1219）, cost_doubled_12pt: pass（+723）, net_without_largest_winner: pass（+141）}
+    gate_result_tmf: {round_trips: pass（42）, net_after_cost: pass（+305）, stress_cost_8pt: pass（+137）, cost_doubled_12pt: fail（-199）, net_without_largest_winner: fail（-422）}
+    runs:
+      - name: tx_baseline
+        run_id: bt-bd9ce77fc33c648a4b30
+        created_at: 2026-11-01T11:51:59+08:00
+        config: configs/v1-tx-discovery-baseline.yaml
+        config_sha256: 35e0a8b09cfb7fb22e536541d4641a94cb24be8b998917eef84bffdf9974cf0f
+        cost_points_per_side: 6
+        artifact_sha256: 2ea1187a565041e480da6111495c48a5e25a1ecf4e80d5393be8fab6ce950f6d
+        metrics:
+          round_trips: 62
+          events_detected: 71
+          events_skipped: {expiry_too_close: 9, night_contract_mismatch: 3}
+          night_sessions_available: 1056
+          gross_pnl_points: 2211
+          total_cost_points: 744
+          net_pnl_points_after_cost: 1467
+          net_pnl_twd_per_contract: 293400
+          largest_winner_points: 1326（2024-08-05）
+          net_without_largest_winner_points: 141
+          largest_loser_points: -392
+          winning_trades: 31
+          win_rate: 0.500
+          profit_factor: 1.340
+          exit_reasons: {fixed_window_close: 60, stop_loss: 2}
+          net_by_entry_year: {2021: -83, 2022: 359, 2023: 109, 2024: 1082}
+          first_trade: 2021-01-06
+          last_trade: 2024-09-10
+          max_drawdown_points_trade_sequence: -972
+          bootstrap_mean_ci_lower_points: -33.0
+          end_of_window_open_positions: 0
+      - name: tx_stress
+        run_id: bt-2a1eb05ea95abc5ea58a
+        created_at: 2026-11-01T11:52:31+08:00
+        config: configs/v1-tx-discovery-stress.yaml
+        config_sha256: ed078b49492c451e263e6cc9146c93acae4f3112cf3a46820cc5a45849622298
+        cost_points_per_side: 8
+        artifact_sha256: c0d328ed12dfe0c29594f43a80ae0004f23f896a00d244f4278d95138c3fa109
+        metrics:
+          round_trips: 62
+          net_pnl_points_after_cost: 1219
+          largest_winner_points: 1322
+          net_without_largest_winner_points: -103
+          profit_factor: 1.275
+          max_drawdown_points_trade_sequence: -984
+      - name: tmf_baseline
+        run_id: bt-502a9e9a26865ae2d470
+        created_at: 2026-11-01T11:57:48+08:00
+        config: configs/v1-tmf-transfer-baseline.yaml
+        config_sha256: fa28165c3fda326d438408fadc62eafc3bbb2a08dd2aecd2099f55c57be13d7e
+        cost_points_per_side: 6
+        artifact_sha256: cb18aeea0bd264148984bc6b7e73e3b569f719e5464dc053dc6bb5f96b7514fa
+        metrics:
+          round_trips: 42
+          events_detected: 47
+          events_skipped: {expiry_too_close: 5, lookback_history_insufficient: 60, night_contract_mismatch: 1, night_session_missing: 1}
+          night_sessions_available: 545
+          gross_pnl_points: 809
+          total_cost_points: 504
+          net_pnl_points_after_cost: 305
+          net_pnl_twd_per_contract: 3050
+          largest_winner_points: 727（2026-06-12）
+          net_without_largest_winner_points: -422
+          largest_loser_points: -392
+          winning_trades: 21
+          win_rate: 0.500
+          profit_factor: 1.054
+          exit_reasons: {fixed_window_close: 31, stop_loss: 11}
+          stop_loss_net_points: -4312
+          net_by_entry_year: {2024: -28, 2025: -49, 2026: 382}
+          first_trade: 2024-11-08
+          last_trade: 2026-07-31
+          max_drawdown_points_trade_sequence: -1280
+          bootstrap_mean_ci_lower_points: -93.0
+          end_of_window_open_positions: 0
+      - name: tmf_stress
+        run_id: bt-5f6cb5d92bb9e647e762
+        created_at: 2026-11-01T11:57:58+08:00
+        config: configs/v1-tmf-transfer-stress.yaml
+        config_sha256: b863fdba77c6087ca4c5d994ab26a85c92e99df42ef74d45ba5d6fa1f18a3b20
+        cost_points_per_side: 8
+        artifact_sha256: 61a9dee80302f780759a20a0335ab2f3b547b78421f52571424cf31225277e5f
+        metrics:
+          round_trips: 42
+          net_pnl_points_after_cost: 137
+          largest_winner_points: 723
+          net_without_largest_winner_points: -586
+          profit_factor: 1.024
+          max_drawdown_points_trade_sequence: -1312
+integrity:
+  entry_uses_execution_session_open: true
+  future_observations_used: 0
+  signal_information_cutoff: completed_night_session_of_prior_trading_day_percentile_over_prior_nights_only
+  regime_gate_configured: false
+  overnight_exposure: false
+  position_after_window: 0
+  same_day_stop_and_fixed_exit_resolution: stop_first
+reading:
+  - TX 名義上過關，但 2,211 點毛利有 1,326 點來自 2024-08-05（日股崩盤隔日台股跌停日）一筆；拿掉它只剩 +141，8 點成本版本變負（−103），bootstrap 下限為負。這是「崩盤日彩票」不是穩定邊際。
+  - TMF 轉移兩年 42 筆：11 次停損（26%）合計 −4,312 點，是 TX 停損率（3%）的八倍；TMF 夜盤爆量後日盤反彈打停損的頻率高得多，拿掉最大一筆 −422、成本加倍 −199，兩道擋人關卡失敗。
+  - TMF 事件只到 2026-07-31；2025 整年 22 筆 −49、2026 前七個月 19 筆 +382，獲利集中在 2026 三月的兩筆（+685、+542），同樣是極端波動日。
+  - 60 夜 lookback 在 TMF 只有 545 夜，lookback 消耗了前 60 夜；事件數 47 中可交易 42 筆算足夠，不是樣本問題。
+  - 此結論不授予 Paper、Risk、Broker 或 Live 任何權限。
+stop_rule_applied: TMF 擋人關卡失敗 → 停止本版本；不試其他分位、lookback、停損或持有天數；TX 過關不轉成 TX 候選（TX 每點 200 元不符一口散戶規模，方案 §3 已排除）
+next_step_if_pursued: 無正式後續。若未來重訪，先問「極端波動日隔天做空」是否值得等（每年 1～2 筆），而不是調參
+development_trial_ledger:
+  runs_copied_into_development: true（research-import rb-20261101-01 於 2026-11-01 12:05 Taipei 完成，added_runs 6，conflicting_runs 0）
+  ledger_status: unavailable_subjects（Development 映像的 repo 尚無 batch-5 假說檔；下次 release-development 含 main ≥ c02d949 後重跑 `backtest trial-history --import-existing` 即可登錄）
+cleanup:
+  research_batches_removed: [rb-20261101-01, rd-20261101-01]
+  s3_objects_deleted: [transfers/research/data/rd-20261101-01/data.tar.gz, transfers/research/runs/rb-20261101-01/runs.tar.gz]
+paper_effect: none
+live_effect: none

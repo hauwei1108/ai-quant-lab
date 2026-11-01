@@ -93,7 +93,19 @@ configs:
 paper_effect: none
 live_effect: none
 outputs:
-  backtest_runs: {}
-  research_host_batches: {}
-  conclusion: {}
-  results_summary: {}
+  backtest_runs:
+    H1_tx_baseline: bt-8598a7a84f8c85e94097
+    H1_tx_stress: bt-de5b3d5e3b185ffe9643
+    H1_tmf_transfer: not_run_gate_failed
+    V1_tx_baseline: bt-bd9ce77fc33c648a4b30
+    V1_tx_stress: bt-2a1eb05ea95abc5ea58a
+    V1_tmf_baseline: bt-502a9e9a26865ae2d470
+    V1_tmf_stress: bt-5f6cb5d92bb9e647e762
+  research_host_batches: {data: rd-20261101-01, runs: rb-20261101-01}
+  conclusion:
+    H1: workspace/research/cycles/research-20261031-batch-5/conclusion-h1.yaml
+    V1: workspace/research/cycles/research-20261031-batch-5/conclusion-v1.yaml
+  results_summary:
+    H1: TX 61 筆成本後 -2417（8 點 -2661），拿掉最大一筆 -3064，散戶門檻 failed；虧損集中單日休市事件與 8 次停損；不跑 TMF
+    V1: TX 62 筆成本後 +1467、拿掉最大一筆 +141 勉強 passed（1326 點來自 2024-08-05 一筆）；TMF 42 筆成本後 +305、拿掉最大一筆 -422、成本加倍 -199 failed；11 次停損；不進 Paper
+  status: closed_both_candidates_negative_for_tmf
