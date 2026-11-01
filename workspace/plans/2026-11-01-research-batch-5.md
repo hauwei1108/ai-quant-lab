@@ -2,7 +2,7 @@
 
 狀態：**待核准**（合併本 PR 即核准批次 5 的範圍與兩個候選；不授予任何 Strategy 升級、Paper、Risk、Broker 或 Live 權限）。
 
-來源：批次 4 結論（`workspace/research/cycles/research-20261031-batch-4/conclusion-e1.yaml`）：唯一不綁 Regime、與既有研究零重疊的多日日曆事件 E1 過了散戶門檻並於 2026-10-31 進入暫定 Paper；同批 P1（P/C 極端逆向多日）否定。批次 4 §2 跨頻率表留給批次 5 的只剩三項：夜盤爆量做空（當時缺夜盤分鐘棒）、券商成交量集中度、以及被「事件數太少（約 8）」擱置的長假前效應。本批次重新清點後，長假前效應的事件數被低估（§2），夜盤分鐘棒已部分建成；券商成交量集中度仍沒有可凍結的方向，只記 Idea。
+來源：批次 4 結論（`workspace/research/cycles/research-20261031-batch-4/conclusion-e1.yaml`）：唯一不綁 Regime、與既有研究零重疊的多日日曆事件 E1 過了散戶門檻並於 2026-10-31 進入暫定 Paper；同批 P1（P/C 極端逆向多日）否定。批次 4 §2 跨頻率表留給批次 5 的只剩三項：夜盤爆量做空（當時缺夜盤分鐘棒）、券商成交量集中度、以及被「事件數太少（約 8）」擱置的長假前效應。本批次重新清點後，長假前效應的事件數被低估（§2），夜盤分鐘棒已全部建成；券商成交量集中度仍沒有可凍結的方向，只記 Idea。
 
 ## 1. 目標與完成條件
 
@@ -12,7 +12,7 @@
 
 1. `tx-daily-event-multiday` 新增 family `pre_holiday`（§4.1）有 Golden Tests；H1 假說與 Config 在看任何結果前 commit。
 2. `tx-prior-day-session-feature-intraday` 新增前一完整**夜盤**作為特徵來源與 `volume_burst` family（§4.2）有 Golden Tests；V1 假說與 Config 在看任何結果前 commit。
-3. H1 有 TX 發現 Run（6 點、8 點各一次）；通過散戶門檻才跑 TMF 轉移一次。V1 依 §3 的資料狀況決定發現商品：TX 夜盤分鐘棒在開跑前已覆蓋 2021-01～2024-12 就用 TX 發現＋TMF 轉移；否則只跑 TMF 2024-07-30～2026-10-28 一次並標 `tmf_only_discovery`。
+3. H1、V1 各有 TX 發現 Run（6 點、8 點各一次）；通過散戶門檻才跑 TMF 轉移一次。
 4. 結論寫進 `workspace/research/cycles/research-20261031-batch-5/`，含 `owner_evaluation_standard_20261030` 分級；正式候選 ≤2。
 5. 每完成一個候選就在工作串回報一次。不碰 Paper 交易容器；研究機只跑 run-tool，結束後清批次與 S3 暫存。
 
@@ -23,7 +23,7 @@
 | 批次 4 把長假前效應記為「事件數太少（約 8）」，只數了春節等連假。期交所每年**平日休市**約 10 個區塊：2026 年 18 個排定休市日合成 9 個前夕（元旦、春節、228、清明、五一、端午、中秋、國慶、聖誕），另有颱風臨時休市 2 日。2017～2024 依此估約 70～80 個「休市前最後交易日」 | `rules/calendars/taifex-2026.json`；`research-20261031-batch-4/batch.yaml` I7 |
 | 長假前效應（pre-holiday effect）是全球股市文獻中最穩定的日曆異常之一，台股加權指數亦有研究；本 Repo 從未測過（0825 的 Bear 週五去風險化是不同機制且綁 Regime） | `workspace/research/cycles/` 全文搜尋 `holiday|長假`；`research-20260825-tx-bear-friday-de-risking` |
 | `tx-daily-event-multiday` 1.1.0 以資料本身的日盤交易日為日曆（`turn_of_month` 用「下一個交易日落在不同月份」判月末），380 點停損以日線 low／high 判定、跳空以 open 成交；視窗內換約（`contract_roll_inside_window`）或距到期不足即不進場 | `tools/backtest/CLI.md` 788～793 行 |
-| FinMind 逐筆聚合的夜盤分鐘棒：TMF 2024-07～2026-10 共 533 夜已完成（排除 14 夜）；TX 夜盤第一批正在重跑，2021 年起的回補在資料準備串排程中。完整夜盤 840 根 15:01–05:00，≤60 分鐘無成交補前收、量記 0 | `workspace/plans/2026-10-31-finmind-tick-night-minute-bars.md`；`tools/market/CLI.md` 344～352 行；資料準備串 |
+| FinMind 逐筆聚合的夜盤分鐘棒已在 Development 備齊（2026-11-01 11:11，main 3247b2f）：TX 2021-01-04～2026-10-29 共 1,395 夜（排除 16 夜，美國假日與聖誕前後）；TMF 2024-07-29～2026-10-29 共 547 夜（排除 0）。完整夜盤 840 根 15:01–05:00，≤60 分鐘無成交補前收、量記 0、列標 `filled_from_previous_close`；回測以 `--minute-source finmind-tick` 讀取，只算探索證據；`data status --session night` 的 `excluded_signal_dates` 含已補回的舊排除夜，以 `complete_day_count` 為準 | `workspace/plans/2026-10-31-finmind-tick-night-minute-bars.md`；`tools/market/CLI.md` 344～352 行；資料準備串 2026-11-01 |
 | 既有夜盤研究都用日線層級（0812 global-risk-night、0813 overnight-gap、0815 night-price-shock），沒有任何假說用夜盤**成交量**；`tx-prior-day-session-feature-intraday` 的 `volume_confirmed_return` 只讀前一完整**日盤** | `tools/backtest/lib/day_flat_features.py`；`tools/backtest/CLI.md` 442 行 |
 | 券商成交量（TX-TXO-DEALER-VOLUME 2021-04～）只有家數、總量與 HHI；0826 的集中度假說綁 Regime 且 coverage_insufficient。沒有公開文獻給出「集中度升高→哪個方向」的先驗，拿掉 Regime 也寫不出可否證的方向 | `tools/market/CLI.md` 602～604 行；`research-20260826-finmind-dealer-volume-concentration` |
 | Paper Runtime：多日 lane 同時只能有一個部位（E1 月末～次月第 3 交易日佔用）；多日 lane 持倉期間，日盤 lane 同契約做空會被 Risk 擋 | `internal/multidaypaper/book.go` 420 行；`internal/paperrisk` TMF portfolio 規則 |
@@ -35,7 +35,7 @@
 | # | 候選 | 規則 | 需要 | 判定依據 |
 | --- | --- | --- | --- | --- |
 | H1 | **休市前做多**（pre-holiday long） | 若某交易日的下一個交易日之間隔著至少 1 個**平日**（週一至週五）休市日，該日就是「休市前最後交易日」（週末不算；連假只算一次；以資料本身的日盤交易日判定，臨時休市自然成立）。當日日盤 open 做多近月 R1，持有到休市後**第 1 個交易日**日盤 close 歸零（持有 2 個 session，跨一次連假）；保護停損 380 點（日線 low 觸及、跳空以 open 成交）；視窗內換約或出場日距到期 <3 日不進場；只做多 | `tx-daily-event-multiday` 加 family `pre_holiday`；Golden Tests | TX 發現 2017-01-03～2024-12-31 一次（估 70～80 個事件）；過散戶門檻才跑 TMF 2024-07-30～2026-10-28 一次（估 20～24 個） |
-| V1 | **夜盤爆量做空**（night volume burst short） | 以前一完整夜盤（15:01–05:00，840 根）為特徵：夜盤總成交量 ≥ 過去 60 個完整夜盤成交量的第 90 百分位，**且**夜盤 close 低於夜盤 open（量大價跌）→ 次一日盤 08:46 open 做空近月 R1，380 點保護停損，13:43 歸零；夜盤不完整或歷史不足 60 夜即現金；只做空。量大價漲不做多（先驗不對稱：爆量下跌多為美股開盤後的風險事件外溢） | `tx-prior-day-session-feature-intraday` 加 `feature_session: night` 與 family `volume_burst`；Golden Tests | 依 §1 第 3 點：TX 發現 2021-01-04～2024-12-31 一次（若 TX 夜盤棒就緒）＋TMF 轉移；否則 TMF 2024-07-30～2026-10-28 一次，`tmf_only_discovery`（估 50 個爆量夜，其中約半數價跌） |
+| V1 | **夜盤爆量做空**（night volume burst short） | 以前一完整夜盤（15:01–05:00，840 根）為特徵：夜盤總成交量 ≥ 過去 60 個完整夜盤成交量的第 90 百分位，**且**夜盤 close 低於夜盤 open（量大價跌）→ 次一日盤 08:46 open 做空近月 R1，380 點保護停損，13:43 歸零；夜盤不完整或歷史不足 60 夜即現金；只做空。量大價漲不做多（先驗不對稱：爆量下跌多為美股開盤後的風險事件外溢） | `tx-prior-day-session-feature-intraday` 加 `feature_session: night` 與 family `volume_burst`；Golden Tests | TX 發現 2021-01-04～2024-12-31 一次（約 960 夜，分位 0.90 估 95 個爆量夜、其中約半數價跌）；過散戶門檻才跑 TMF 轉移 2024-07-30～2026-10-28 一次 |
 | — | 券商成交量集中度 | Idea 記錄 | 無可凍結方向 | 不佔正式名額 |
 | — | 季末／MSCI 調整日 | Idea 記錄 | 事件 32 個，且與 H1、E1 視窗重疊 | 不佔正式名額 |
 | — | 星期效應 | Idea 記錄 | 弱先驗 | 不佔正式名額 |
@@ -45,7 +45,7 @@
 事前聲明：
 
 - H1 事前預期：**中**。機制是連假前空頭回補與流動性溢酬；文獻穩定，本 Repo 未測，事件數遠超 12。弱點：與 E1 同屬「日曆做多」，多頭年集中的問題會一樣，結論必須揭露逐年損益；春節前夕若落在月末會與 E1 視窗重疊（Runtime 多日 lane 只放一個部位，先到先贏），這是執行層問題，不影響研究。
-- V1 事前預期：**低**。夜盤成交量在 2024 年後明顯放大（夜盤占比上升），分位用滾動 60 夜可部分抵消趨勢，但 TX 夜盤棒若未就緒只能在 TMF 2 年多資料上看，證據天花板低。它的價值是把台灣本土清單裡最後一個「未測且可凍結」的想法關掉。
+- V1 事前預期：**低**。夜盤成交量在 2024 年後明顯放大（夜盤占比上升），分位用滾動 60 夜可部分抵消趨勢。它的價值是把台灣本土清單裡最後一個「未測且可凍結」的想法關掉。
 - 看結果後不改分位（0.90）、回看夜數（60）、持有 session 數（H1 固定 2）、停損或方向；不試「休市前兩日」、不試 0.80、不試做多版本。
 - 兩個候選都不使用 Regime；不重新定義 Regime。
 
@@ -73,7 +73,7 @@
 
 - 任何 Strategy 升級、准入、Paper 切換、Release；Regime 定義修改；參數搜尋。
 - 券商成交量機制、結算週前段、E1 的 TX 版本。
-- 本批次不回補新資料；V1 的 TX 夜盤棒由資料準備串依既有排程完成，開跑前只查一次狀態，不等待。
+- 本批次不回補新資料；夜盤棒以 Development 現有資料為準，research-export 時一併帶到研究機。
 
 ## 6. 需要 Owner 決定
 
@@ -89,7 +89,7 @@
 ## 8. 估工
 
 - H1：Engine family 與測試約 2 小時；export＋Run＋結論約 1.5 小時。核准當天完成。
-- V1：Engine 擴充與測試約半個工作天；Run 與結論半天；若 TX 夜盤棒未就緒，TMF-only 版本同日完成。
+- V1：Engine 擴充與測試約半個工作天；Run 與結論半天。
 - 研究機費用：約 3 小時開機。
 
 ## 9. Rollback
