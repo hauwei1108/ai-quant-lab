@@ -6,11 +6,11 @@ import (
 )
 
 func monitoringBook() Book {
-	return Book{MultiDay: &Position{
+	return Book{MultiDay: []Position{{
 		PositionID: "multi-position", Lane: MultiDayLane, StrategyID: "multi", StrategyVersion: "1", ContractID: "TMF202609",
 		Side: Long, Contracts: 1, PlannedLossTWD: 4_000, OpenedAt: testNow, MaximumHoldingDays: 20,
 		EntryRegime: "Bull", RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70,
-	}}
+	}}}
 }
 
 func pollInput(now time.Time) PollInput {

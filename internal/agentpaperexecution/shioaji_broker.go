@@ -1075,11 +1075,11 @@ func numberValue(data map[string]any, key string) (float64, bool) {
 }
 
 // paperExecutionOrderSuffixes are every order identity a cycle may own. Day
-// lots carry their strategy's program slot, 1 through 7.
+// and multi-day lots carry their strategy's program slot, 1 through 9.
 var paperExecutionOrderSuffixes = func() []string {
-	suffixes := []string{"entry", "exit", "recovery-exit", "multi-day-entry", "multi-day-exit"}
-	for slot := 1; slot <= multidaypaper.MaximumDayPositions; slot++ {
-		suffixes = append(suffixes, fmt.Sprintf("day-entry-%d", slot), fmt.Sprintf("day-exit-%d", slot), fmt.Sprintf("recovery-exit-%d", slot))
+	suffixes := []string{"entry", "exit", "recovery-exit"}
+	for slot := 1; slot <= multidaypaper.MaximumProgramStrategies; slot++ {
+		suffixes = append(suffixes, fmt.Sprintf("day-entry-%d", slot), fmt.Sprintf("day-exit-%d", slot), fmt.Sprintf("recovery-exit-%d", slot), fmt.Sprintf("multi-day-entry-%d", slot), fmt.Sprintf("multi-day-exit-%d", slot))
 	}
 	return suffixes
 }()

@@ -26,7 +26,7 @@ func hedgedBook() Book {
 		RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70,
 		HedgeOfPositionID: multi.PositionID, JointBacktestEvidenceID: "joint-backtest",
 	}
-	return Book{Day: []Position{day}, MultiDay: multi}
+	return Book{Day: []Position{day}, MultiDay: []Position{*multi}}
 }
 
 func TestHeldRegimeUsesFrozenStrategySpecificRule(t *testing.T) {
@@ -47,7 +47,7 @@ func TestHeldRegimeUsesFrozenStrategySpecificRule(t *testing.T) {
 }
 
 func TestWeekendHoldRequiresFrozenStressAndVerifiedAggregateRisk(t *testing.T) {
-	book := Book{MultiDay: advancedMulti()}
+	book := Book{MultiDay: []Position{*advancedMulti()}}
 	account := snapshot(1_000_000, map[string]int{"TMF202609": 1})
 	decision := GateWeekendHold(book, account, testNow)
 	if !decision.Allowed || decision.WeekendStressLossTWD != 6_000 {
@@ -58,14 +58,14 @@ func TestWeekendHoldRequiresFrozenStressAndVerifiedAggregateRisk(t *testing.T) {
 	if decision.Allowed {
 		t.Fatal("weekend stress above 5% aggregate limit must fail")
 	}
-	book.MultiDay.WeekendStressEvidenceID = ""
+	book.MultiDay[0].WeekendStressEvidenceID = ""
 	if GateWeekendHold(book, snapshot(1_000_000, map[string]int{"TMF202609": 1}), testNow).Allowed {
 		t.Fatal("missing frozen weekend evidence must fail")
 	}
 }
 
 func TestRollUnknownEvidenceMeansCloseOnlyAndKnownEvidenceCanRoll(t *testing.T) {
-	book := Book{MultiDay: advancedMulti()}
+	book := Book{MultiDay: []Position{*advancedMulti()}}
 	account := snapshot(1_000_000, map[string]int{"TMF202609": 1})
 	unknown := PlanRoll(book, account, RollInput{Now: testNow, NewContractID: "TMF202610"})
 	if unknown.Action != "close_old_without_opening_new" || len(unknown.Reasons) == 0 {
@@ -81,7 +81,7 @@ func TestRollUnknownEvidenceMeansCloseOnlyAndKnownEvidenceCanRoll(t *testing.T) 
 	after := snapshot(1_000_000, map[string]int{"TMF202610": 1})
 	after.SnapshotID = "snapshot-after-roll"
 	updated, err := RecordConfirmedRoll(book, approved, after)
-	if err != nil || updated.MultiDay.ContractID != "TMF202610" || updated.MultiDay.RollCount != 1 {
+	if err != nil || updated.MultiDay[0].ContractID != "TMF202610" || updated.MultiDay[0].RollCount != 1 {
 		t.Fatalf("recorded roll = %+v, %v", updated, err)
 	}
 }
@@ -99,7 +99,7 @@ func TestRollCannotRunWhileDayLaneIsOpen(t *testing.T) {
 }
 
 func TestOppositeDayLaneRequiresJointBacktestEvidence(t *testing.T) {
-	book := Book{MultiDay: advancedMulti()}
+	book := Book{MultiDay: []Position{*advancedMulti()}}
 	account := snapshot(1_000_000, map[string]int{"TMF202609": 1})
 	day := request(DayLane, Short, 3_000)
 	if GateNewRisk(book, account, day).Allowed {
@@ -140,7 +140,7 @@ func TestHedgeRestoreWaitsUntilNightOpenAndCannotChangeDirectionOrSize(t *testin
 	input.Now = time.Date(2026, 8, 31, 15, 0, 0, 0, testNow.Location())
 	input.CurrentAccountSnapshot.CapturedAt = input.Now
 	plan := ReviewCrossHorizonHedge(book, input)
-	if !plan.Allowed || plan.OrderSide != Long || plan.OrderContracts != 1 || len(plan.ExpectedBook.Day) != 0 || plan.ExpectedBook.MultiDay == nil {
+	if !plan.Allowed || plan.OrderSide != Long || plan.OrderContracts != 1 || len(plan.ExpectedBook.Day) != 0 || len(plan.ExpectedBook.MultiDay) == 0 {
 		t.Fatalf("restore plan = %+v", plan)
 	}
 	input.StopTriggered = true

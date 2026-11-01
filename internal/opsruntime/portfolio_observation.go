@@ -162,7 +162,7 @@ func (s *Store) ObservePortfolioSession(ctx context.Context, q PortfolioSessionQ
 	}
 	e.LedgerObserved, e.LedgerRevision, e.PendingOrder = sources.FoundLedger, sources.Latest.Revision, sources.Latest.Pending != nil
 	e.SessionLaneFlat = sources.FoundLedger && len(sources.Latest.State.Book().Day) == 0 && !e.PendingOrder
-	e.MultiDayHeld = sources.Latest.State.Book().MultiDay != nil
+	e.MultiDayHeld = len(sources.Latest.State.Book().MultiDay) > 0
 	for _, held := range sources.Latest.State.Positions {
 		e.PortfolioGrossContracts += held.Risk.Contracts
 	}

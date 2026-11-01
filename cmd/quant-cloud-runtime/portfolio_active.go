@@ -278,9 +278,13 @@ func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, pro
 	if err != nil {
 		return nil, notSubmitted("open_request_invalid", err)
 	}
+	clientOrderID, err := portfolioEntryOrderID(program, cycleID, strategy)
+	if err != nil {
+		return nil, notSubmitted("open_request_invalid", err)
+	}
 	// Every failure from here on may follow a Broker order call and stays
 	// unknown to the Host.
-	result, err := runtime.Open(ctx, agentpaperexecution.PortfolioOpenCommand{ClientOrderID: portfolioEntryOrderID(cycleID, strategy.Lane), TradingDate: signal.TradingDate, Calendar: &calendar, Risk: request})
+	result, err := runtime.Open(ctx, agentpaperexecution.PortfolioOpenCommand{ClientOrderID: clientOrderID, TradingDate: signal.TradingDate, Calendar: &calendar, Risk: request})
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +367,7 @@ func reconcilePortfolioWithBroker(ctx context.Context, config portfolioActiveCon
 	if err != nil {
 		return nil, err
 	}
-	return activePortfolioOutput(program, agentpaperexecution.PortfolioRuntimeResult{State: "reconciled", Revision: ledger.Revision, DayLaneFlat: len(ledger.State.Book().Day) == 0, MultiDayHeld: ledger.State.Book().MultiDay != nil, PendingOrder: ledger.Pending != nil, LiveEffect: "none"}, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate}), nil
+	return activePortfolioOutput(program, agentpaperexecution.PortfolioRuntimeResult{State: "reconciled", Revision: ledger.Revision, DayLaneFlat: len(ledger.State.Book().Day) == 0, MultiDayHeld: len(ledger.State.Book().MultiDay) > 0, PendingOrder: ledger.Pending != nil, LiveEffect: "none"}, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate}), nil
 }
 
 func pollPortfolioRisk(ctx context.Context, config portfolioActiveConfig) (map[string]any, error) {
@@ -436,7 +440,7 @@ func closePortfolioDayWithBroker(ctx context.Context, config portfolioActiveConf
 		}
 		dayLots = portfolioDayClosePositions(ledger)
 		if len(dayLots) == 0 {
-			return activePortfolioOutput(program, agentpaperexecution.PortfolioRuntimeResult{State: "day_lane_flat", Revision: ledger.Revision, DayLaneFlat: true, MultiDayHeld: ledger.State.Book().MultiDay != nil, PendingOrder: ledger.Pending != nil, LiveEffect: "none"}, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate, "session": session, "close_reason": config.CloseReason}), nil
+			return activePortfolioOutput(program, agentpaperexecution.PortfolioRuntimeResult{State: "day_lane_flat", Revision: ledger.Revision, DayLaneFlat: true, MultiDayHeld: len(ledger.State.Book().MultiDay) > 0, PendingOrder: ledger.Pending != nil, LiveEffect: "none"}, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate, "session": session, "close_reason": config.CloseReason}), nil
 		}
 	}
 	closes, err := portfolioCloses(program, cycleID, session, dayLots)
@@ -559,7 +563,7 @@ func portfolioStatus(ctx context.Context, config portfolioActiveConfig) (map[str
 		return map[string]any{"status": "not_initialized", "release_id": program.OperationalReleaseID, "program_sha256": program.SHA256(), "strategy_count": len(program.StrategyContexts), "simulation": true, "live_effect": "none"}, nil
 	}
 	book := ledger.State.Book()
-	return map[string]any{"status": "observed", "release_id": program.OperationalReleaseID, "program_sha256": program.SHA256(), "strategy_count": len(program.StrategyContexts), "revision": ledger.Revision, "day_lane_flat": len(book.Day) == 0, "day_lots": len(book.Day), "multi_day_held": book.MultiDay != nil, "pending_order": ledger.Pending != nil, "ledger": ledger.State, "simulation": true, "live_effect": "none"}, nil
+	return map[string]any{"status": "observed", "release_id": program.OperationalReleaseID, "program_sha256": program.SHA256(), "strategy_count": len(program.StrategyContexts), "revision": ledger.Revision, "day_lane_flat": len(book.Day) == 0, "day_lots": len(book.Day), "multi_day_held": len(book.MultiDay) > 0, "pending_order": ledger.Pending != nil, "ledger": ledger.State, "simulation": true, "live_effect": "none"}, nil
 }
 
 func loadActivePortfolioConfig(config portfolioActiveConfig) (agentpaperexecution.PortfolioProgramContext, error) {
@@ -695,27 +699,32 @@ func portfolioCycleID(tradingDate string) (string, error) {
 	return "agent-paper-" + day.Format("20060102"), nil
 }
 
-// portfolioEntryOrderID names the single-lot night and multi-day entries.
-// Day-session day lots use their program slot instead.
-func portfolioEntryOrderID(cycleID string, lane multidaypaper.Lane) string {
-	if lane == multidaypaper.MultiDayLane {
-		return cycleID + "-multi-day-entry"
+// portfolioEntryOrderID names the single-lot night entry and each multi-day
+// strategy's entry by its program slot. Day-session day lots use their own
+// slot identities elsewhere.
+func portfolioEntryOrderID(program agentpaperexecution.PortfolioProgramContext, cycleID string, strategy agentpaperexecution.PortfolioRuntimeContext) (string, error) {
+	if strategy.Lane != multidaypaper.MultiDayLane {
+		return cycleID + "-entry", nil
 	}
-	return cycleID + "-entry"
+	slot, ok := program.Slot(strategy.StrategyID, strategy.StrategyVersion)
+	if !ok {
+		return "", fmt.Errorf("multi-day strategy is absent from the active program")
+	}
+	return agentpaperexecution.PortfolioMultiDayEntryID(cycleID, slot), nil
 }
 
 // portfolioExitOrderID names a lot's own exit. A day-session day lot exits
 // under its strategy's program slot so several lots never share an identity.
 func portfolioExitOrderID(program agentpaperexecution.PortfolioProgramContext, cycleID string, held multidaypaper.Position, session multidaypaper.Session) (string, error) {
-	switch {
-	case held.Lane == multidaypaper.MultiDayLane:
-		return cycleID + "-multi-day-exit", nil
-	case session == multidaypaper.NightSession:
+	if held.Lane != multidaypaper.MultiDayLane && session == multidaypaper.NightSession {
 		return cycleID + "-exit", nil
 	}
 	slot, ok := program.Slot(held.StrategyID, held.StrategyVersion)
 	if !ok {
-		return "", fmt.Errorf("held day-lane strategy is absent from the active program")
+		return "", fmt.Errorf("held strategy is absent from the active program")
+	}
+	if held.Lane == multidaypaper.MultiDayLane {
+		return agentpaperexecution.PortfolioMultiDayExitID(cycleID, slot), nil
 	}
 	return agentpaperexecution.PortfolioDayExitID(cycleID, slot), nil
 }

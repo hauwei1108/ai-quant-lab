@@ -738,7 +738,7 @@ func validPortfolioSessionClose(input PortfolioSessionClose) bool {
 func runtimeResult(state string, ledger opsruntime.PortfolioLedger, aged bool) PortfolioRuntimeResult {
 	book := ledger.State.Book()
 	return PortfolioRuntimeResult{
-		State: state, Revision: ledger.Revision, DayLots: len(book.Day), DayLaneFlat: len(book.Day) == 0, MultiDayHeld: book.MultiDay != nil,
+		State: state, Revision: ledger.Revision, DayLots: len(book.Day), DayLaneFlat: len(book.Day) == 0, MultiDayHeld: len(book.MultiDay) > 0,
 		PendingOrder: ledger.Pending != nil, TradingDayAged: aged, LiveEffect: "none",
 	}
 }

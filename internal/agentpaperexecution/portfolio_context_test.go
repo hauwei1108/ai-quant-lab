@@ -70,7 +70,7 @@ func TestVersionedPortfolioContextBuildsOnlyBoundedNoOrderRehearsal(t *testing.T
 	}
 	runtime, _ := NewPortfolioRuntime(caller)
 	calendar := loadAgentCalendar(t)
-	result, err := runtime.RehearseOpen(context.Background(), PortfolioOpenCommand{ClientOrderID: "agent-paper-20260923-multi-day-entry", TradingDate: signal.TradingDate, Calendar: &calendar, Risk: request})
+	result, err := runtime.RehearseOpen(context.Background(), PortfolioOpenCommand{ClientOrderID: "agent-paper-20260923-multi-day-entry-1", TradingDate: signal.TradingDate, Calendar: &calendar, Risk: request})
 	if err != nil || result.State != "prepared_no_submit" || result.PendingOrder || broker.submitted || len(store.ledger.State.Positions) != 0 {
 		t.Fatalf("result=%+v broker=%+v ledger=%+v err=%v", result, broker, store.ledger, err)
 	}

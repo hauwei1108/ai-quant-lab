@@ -46,7 +46,7 @@ func manualCloseBothLanesFixture(t *testing.T) *lifecycleFixture {
 	f.cli(t, "open", 0)
 	writeCommandJSON(t, f.config.SignalPath, agentpaperexecution.PortfolioSignal{SchemaVersion: 1, StrategyID: strategy.StrategyID, StrategyVersion: strategy.StrategyVersion, TradingDate: f.config.TradingDate, ContractID: "TMF202610", Side: agentpaperexecution.Buy, ObservedAt: f.at.Add(-time.Minute), Regime: "Sideway", RegimeConfidence: .8, Simulation: true, LiveEffect: "none"})
 	f.cli(t, "open", 0)
-	if f.submissions() != 2 || len(f.ledger(t).State.Book().Day) == 0 || f.ledger(t).State.Book().MultiDay == nil {
+	if f.submissions() != 2 || len(f.ledger(t).State.Book().Day) == 0 || len(f.ledger(t).State.Book().MultiDay) == 0 {
 		t.Fatal("both lanes were not opened through actual CLI")
 	}
 	return f
@@ -101,7 +101,7 @@ func manualCloseAllCLIReduceOnly(t *testing.T) {
 			if scenario == "after_day_close" {
 				f.config.CloseReason = "safety_flatten"
 				f.cli(t, "close-day", 0)
-				if f.ledger(t).State.Book().MultiDay == nil || f.submissions() != 3 {
+				if len(f.ledger(t).State.Book().MultiDay) == 0 || f.submissions() != 3 {
 					t.Fatal("ordinary close-day changed MultiDay contract")
 				}
 			}

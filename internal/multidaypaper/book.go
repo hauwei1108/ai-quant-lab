@@ -1,6 +1,7 @@
 // Package multidaypaper defines the Paper portfolio's pure ledger and
 // deterministic risk calculations: one short-horizon day lane that may hold one
-// lot per independent strategy, and one disabled multi-day lane. It has no
+// lot per independent strategy, and one multi-day lane that may hold one lot per
+// multi-day strategy. It has no
 // scheduler, broker, Risk authorization, Paper activation, or Live capability.
 package multidaypaper
 
@@ -14,21 +15,28 @@ import (
 const (
 	AbsoluteAggregateLossCapTWD int64 = 12_000
 	IntradayLossCapTWD          int64 = 4_000
-	// AggregateEquityDivisor turns verified equity into the Context-bound
-	// aggregate planned-loss limit: 6.25 percent (Owner Decision
-	// workspace/decisions/2026-10-31-paper-aggregate-planned-loss-cap-20000.md,
-	// model capital 320,000 → 20,000). The historical multi-day rule below
-	// keeps its own five percent.
-	AggregateEquityDivisor    int64 = 16
-	MaximumHoldingTradingDays       = 20
+	// AggregateEquityBasisPoints turns verified equity into the Context-bound
+	// aggregate planned-loss limit: 11.25 percent (Owner Decision
+	// workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md,
+	// model capital 320,000 → 36,000). The Context's own absolute cap still
+	// bounds it. The historical multi-day rule below keeps its own five percent.
+	AggregateEquityBasisPoints int64 = 1125
+	MaximumHoldingTradingDays        = 20
 	// MaximumDayPositions bounds the day lane by the roster's upper size. The
 	// Context's own contract limit is enforced by the gate, never raised here.
 	MaximumDayPositions = 7
+	// MaximumMultiDayPositions bounds the multi-day lane: one lot per
+	// multi-day strategy, at most three strategies (Owner Decision
+	// 2026-11-01). The Context's own limit is enforced by the gate.
+	MaximumMultiDayPositions = 3
+	// MaximumProgramStrategies bounds one Portfolio program. Each strategy's
+	// 1-based program slot names its own order identities with one digit.
+	MaximumProgramStrategies = 9
 	// MaximumObservedContracts is the structural ceiling an account read may
-	// report: every day lot on one side plus the multi-day lot. Reading never
+	// report: every day lot and every multi-day lot on one side. Reading never
 	// grants risk; Risk still applies the Context's own account limit, and a
 	// read beyond the ledger's net fails reconciliation.
-	MaximumObservedContracts = MaximumDayPositions + 1
+	MaximumObservedContracts = MaximumDayPositions + MaximumMultiDayPositions
 	RiskPollInterval         = 60 * time.Second
 	// VerifiedSnapshotHeartbeat bounds how long an unchanged verified account
 	// may go without a new append-only snapshot event. Every risk poll still
@@ -61,21 +69,25 @@ const (
 // Context. Zero values keep the historical single-lot limits so a request that
 // never states them cannot widen the account.
 type PortfolioLimits struct {
-	MaximumDayContracts     int   `json:"maximum_day_contracts,omitempty"`
-	MaximumAccountContracts int   `json:"maximum_account_contracts,omitempty"`
-	MaximumPlannedLossTWD   int64 `json:"maximum_planned_loss_twd,omitempty"`
+	MaximumDayContracts      int   `json:"maximum_day_contracts,omitempty"`
+	MaximumMultiDayContracts int   `json:"maximum_multi_day_contracts,omitempty"`
+	MaximumAccountContracts  int   `json:"maximum_account_contracts,omitempty"`
+	MaximumPlannedLossTWD    int64 `json:"maximum_planned_loss_twd,omitempty"`
 }
 
 // Normalized returns the effective limits: unstated values keep the historical
-// single day lot.
+// single day lot and the single multi-day lot.
 func (l PortfolioLimits) Normalized() PortfolioLimits { return l.normalized() }
 
 func (l PortfolioLimits) normalized() PortfolioLimits {
 	if l.MaximumDayContracts == 0 {
 		l.MaximumDayContracts = 1
 	}
+	if l.MaximumMultiDayContracts == 0 {
+		l.MaximumMultiDayContracts = 1
+	}
 	if l.MaximumAccountContracts == 0 {
-		l.MaximumAccountContracts = l.MaximumDayContracts + 1
+		l.MaximumAccountContracts = l.MaximumDayContracts + l.MaximumMultiDayContracts
 	}
 	if l.MaximumPlannedLossTWD == 0 {
 		l.MaximumPlannedLossTWD = AbsoluteAggregateLossCapTWD
@@ -84,12 +96,12 @@ func (l PortfolioLimits) normalized() PortfolioLimits {
 }
 
 // Validate bounds the limits themselves: at most one lot per roster strategy
-// in the day lane, one more for the multi-day lane, and a planned-loss cap no
-// larger than 4,000 per account contract (every day lot plus the multi-day
-// lot; Owner Decision 2026-10-31).
+// in the day lane, one lot per multi-day strategy in the multi-day lane, an
+// account limit equal to their sum, and a planned-loss cap no larger than
+// 4,000 per account contract (Owner Decisions 2026-10-31 and 2026-11-01).
 func (l PortfolioLimits) Validate() error {
 	limits := l.normalized()
-	if limits.MaximumDayContracts < 1 || limits.MaximumDayContracts > MaximumDayPositions || limits.MaximumAccountContracts != limits.MaximumDayContracts+1 || limits.MaximumPlannedLossTWD <= 0 || limits.MaximumPlannedLossTWD > int64(limits.MaximumAccountContracts)*IntradayLossCapTWD && limits.MaximumPlannedLossTWD > AbsoluteAggregateLossCapTWD {
+	if limits.MaximumDayContracts < 1 || limits.MaximumDayContracts > MaximumDayPositions || limits.MaximumMultiDayContracts < 1 || limits.MaximumMultiDayContracts > MaximumMultiDayPositions || limits.MaximumAccountContracts != limits.MaximumDayContracts+limits.MaximumMultiDayContracts || limits.MaximumPlannedLossTWD <= 0 || limits.MaximumPlannedLossTWD > int64(limits.MaximumAccountContracts)*IntradayLossCapTWD && limits.MaximumPlannedLossTWD > AbsoluteAggregateLossCapTWD {
 		return errors.New("portfolio limits are invalid")
 	}
 	return nil
@@ -131,10 +143,11 @@ func (p Position) Exposure() int {
 }
 
 // Book is the account's strategy ownership. The day lane holds one lot per
-// independent strategy; the Broker only ever sees their net.
+// independent strategy and the multi-day lane one lot per multi-day strategy;
+// the Broker only ever sees their net.
 type Book struct {
 	Day      []Position
-	MultiDay *Position
+	MultiDay []Position
 }
 
 type AccountSnapshot struct {
@@ -198,20 +211,20 @@ type GateResult struct {
 // AggregateLossLimitTWD keeps the historical multi-day aggregate rule: five
 // percent of verified equity, capped at the absolute 12,000.
 func AggregateLossLimitTWD(snapshot AccountSnapshot) (int64, bool) {
-	return aggregateLossLimit(snapshot, AbsoluteAggregateLossCapTWD, 20)
+	return aggregateLossLimit(snapshot, AbsoluteAggregateLossCapTWD, 500)
 }
 
 // AggregateLossLimitWithinTWD applies the Context's own absolute cap and the
-// Decision's equity fraction (6.25 percent) instead of the historical rule.
+// Decision's equity fraction (11.25 percent) instead of the historical rule.
 func AggregateLossLimitWithinTWD(snapshot AccountSnapshot, limits PortfolioLimits) (int64, bool) {
-	return aggregateLossLimit(snapshot, limits.normalized().MaximumPlannedLossTWD, AggregateEquityDivisor)
+	return aggregateLossLimit(snapshot, limits.normalized().MaximumPlannedLossTWD, AggregateEquityBasisPoints)
 }
 
-func aggregateLossLimit(snapshot AccountSnapshot, absoluteCap, equityDivisor int64) (int64, bool) {
-	if !snapshot.EquityVerified || snapshot.VerifiedEquityTWD <= 0 || absoluteCap <= 0 || equityDivisor <= 0 {
+func aggregateLossLimit(snapshot AccountSnapshot, absoluteCap, equityBasisPoints int64) (int64, bool) {
+	if !snapshot.EquityVerified || snapshot.VerifiedEquityTWD <= 0 || absoluteCap <= 0 || equityBasisPoints <= 0 {
 		return 0, false
 	}
-	limit := snapshot.VerifiedEquityTWD / equityDivisor
+	limit := snapshot.VerifiedEquityTWD * equityBasisPoints / 10_000
 	if limit > absoluteCap {
 		limit = absoluteCap
 	}
@@ -221,13 +234,12 @@ func aggregateLossLimit(snapshot AccountSnapshot, absoluteCap, equityDivisor int
 	return limit, true
 }
 
-// Positions lists the day lots in their recorded order, then the multi-day lot.
+// Positions lists the day lots in their recorded order, then the multi-day
+// lots in theirs.
 func (book Book) Positions() []Position {
-	positions := make([]Position, 0, len(book.Day)+1)
+	positions := make([]Position, 0, len(book.Day)+len(book.MultiDay))
 	positions = append(positions, book.Day...)
-	if book.MultiDay != nil {
-		positions = append(positions, *book.MultiDay)
-	}
+	positions = append(positions, book.MultiDay...)
 	return positions
 }
 
@@ -235,6 +247,16 @@ func (book Book) Positions() []Position {
 func (book Book) Position(positionID string) (Position, bool) {
 	for _, position := range book.Positions() {
 		if position.PositionID == positionID {
+			return position, true
+		}
+	}
+	return Position{}, false
+}
+
+// MultiDayPositionFor finds the multi-day lot a strategy version owns.
+func (book Book) MultiDayPositionFor(strategyID, strategyVersion string) (Position, bool) {
+	for _, position := range book.MultiDay {
+		if position.StrategyID == strategyID && position.StrategyVersion == strategyVersion {
 			return position, true
 		}
 	}
@@ -270,7 +292,7 @@ func (book Book) NetByContract() map[string]int {
 	return net
 }
 
-// DayNetByContract is the day lane's own net; the multi-day lot is excluded.
+// DayNetByContract is the day lane's own net; multi-day lots are excluded.
 func (book Book) DayNetByContract() map[string]int {
 	net := map[string]int{}
 	for _, position := range book.Day {
@@ -287,14 +309,25 @@ func (book Book) Validate() error {
 	if len(book.Day) > MaximumDayPositions {
 		return errors.New("day lane exceeds the roster bound")
 	}
+	if len(book.MultiDay) > MaximumMultiDayPositions {
+		return errors.New("multi-day lane exceeds its bound")
+	}
 	seen := map[string]bool{}
 	strategies := map[string]bool{}
+	multiDayStrategies := map[string]bool{}
+	for _, position := range book.MultiDay {
+		if position.Lane != MultiDayLane {
+			return errors.New("multi-day position is stored in the wrong lane")
+		}
+		key := position.StrategyID + "@" + position.StrategyVersion
+		if multiDayStrategies[key] {
+			return errors.New("strategy holds two multi-day lots")
+		}
+		multiDayStrategies[key] = true
+	}
 	for _, position := range positions {
 		if position.Lane != DayLane && position.Lane != MultiDayLane {
 			return errors.New("position lane is invalid")
-		}
-		if position.Lane == MultiDayLane && (book.MultiDay == nil || book.MultiDay.PositionID != position.PositionID) {
-			return errors.New("multi-day position is stored in the wrong lane")
 		}
 		if position.PositionID == "" || position.StrategyID == "" || position.StrategyVersion == "" || position.ContractID == "" {
 			return errors.New("position identity is incomplete")
@@ -417,8 +450,11 @@ func requestReasons(book Book, request OpenRequest, limits PortfolioLimits) []st
 	if request.Lane != DayLane && request.Lane != MultiDayLane {
 		addReason("lane_invalid")
 	}
-	if request.Lane == MultiDayLane && book.MultiDay != nil {
+	if _, held := book.MultiDayPositionFor(request.StrategyID, request.StrategyVersion); held && request.Lane == MultiDayLane {
 		addReason("lane_already_occupied")
+	}
+	if request.Lane == MultiDayLane && len(book.MultiDay) >= limits.MaximumMultiDayContracts {
+		addReason("multi_day_lane_full")
 	}
 	if request.Lane == DayLane && len(book.Day) >= limits.MaximumDayContracts {
 		addReason("day_lane_full")
@@ -591,8 +627,7 @@ func (book Book) withPosition(position Position) Book {
 	if position.Lane == DayLane {
 		updated.Day = append(updated.Day, position)
 	} else {
-		copied := position
-		updated.MultiDay = &copied
+		updated.MultiDay = append(append([]Position(nil), book.MultiDay...), position)
 	}
 	return updated
 }
@@ -626,12 +661,17 @@ func RecordVirtualOpen(book Book, account AccountSnapshot, requests []OpenReques
 	return updated, updated.Validate()
 }
 
+// oppositeDayHedge finds a held multi-day lot that a day request would net
+// against on the same contract.
 func oppositeDayHedge(book Book, request OpenRequest) *Position {
-	if request.Lane != DayLane || book.MultiDay == nil || request.ContractID != book.MultiDay.ContractID {
+	if request.Lane != DayLane {
 		return nil
 	}
-	if (request.Side == Long && book.MultiDay.Side == Short) || (request.Side == Short && book.MultiDay.Side == Long) {
-		return book.MultiDay
+	for index := range book.MultiDay {
+		held := &book.MultiDay[index]
+		if request.ContractID == held.ContractID && request.Side != held.Side {
+			return held
+		}
 	}
 	return nil
 }
@@ -698,29 +738,28 @@ func (book Book) without(positionIDs []string) (Book, []Position) {
 		}
 		updated.Day = append(updated.Day, position)
 	}
-	if book.MultiDay != nil {
-		if wanted[book.MultiDay.PositionID] {
-			removed = append(removed, *book.MultiDay)
-		} else {
-			copied := *book.MultiDay
-			updated.MultiDay = &copied
+	for _, position := range book.MultiDay {
+		if wanted[position.PositionID] {
+			removed = append(removed, position)
+			continue
 		}
+		updated.MultiDay = append(updated.MultiDay, position)
 	}
 	return updated, removed
 }
 
-// AdvanceTradingDay increments the multi-day clock after one complete trading
-// day. It identifies the lot that must exit but does not place an order.
+// AdvanceTradingDay increments every multi-day clock after one complete
+// trading day. It identifies the lots that must exit but places no order.
 func AdvanceTradingDay(book Book) (Book, []string, error) {
 	if err := book.Validate(); err != nil {
 		return book, nil, err
 	}
 	updated := book
+	updated.MultiDay = nil
 	exit := []string{}
-	if book.MultiDay != nil {
-		position := *book.MultiDay
+	for _, position := range book.MultiDay {
 		position.HoldingTradingDays++
-		updated.MultiDay = &position
+		updated.MultiDay = append(updated.MultiDay, position)
 		if position.HoldingTradingDays >= position.MaximumHoldingDays {
 			exit = append(exit, position.PositionID)
 		}

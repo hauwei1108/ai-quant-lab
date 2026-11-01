@@ -86,7 +86,7 @@ func (l Ledger) Book() Book {
 		if position.Lane == DayLane {
 			book.Day = append(book.Day, position)
 		} else if position.Lane == MultiDayLane {
-			book.MultiDay = &position
+			book.MultiDay = append(book.MultiDay, position)
 		}
 	}
 	return book

@@ -14,8 +14,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
 
-// turnOfMonthStrategyID is the only multi-day lane strategy with a Runtime
-// signal generator. Its frozen rule (strategies/library/tmf-turn-of-month-long,
+// turnOfMonthStrategyID names E1, the month-end multi-day strategy. Its frozen rule (strategies/library/tmf-turn-of-month-long,
 // workspace/research/cycles/research-20261031-batch-4/e1-paper-contract-0.1.0.yaml)
 // needs no price data: the exchange calendar names the last trading date of a
 // month, the lot is long, and the front-month contract must keep at least
@@ -51,7 +50,7 @@ func monthEndSignal(ctx context.Context, config portfolioActiveConfig) (map[stri
 	if err != nil || config.TradingDate == "" {
 		return nil, activePortfolioError(err)
 	}
-	strategy, err := multiDayStrategyOf(program)
+	strategy, err := turnOfMonthStrategyOf(program)
 	if err != nil {
 		return nil, err
 	}
@@ -80,8 +79,16 @@ func monthEndSignal(ctx context.Context, config portfolioActiveConfig) (map[stri
 	if found && ledger.Pending != nil {
 		return cash("pending_order")
 	}
-	if found && ledger.State.Book().MultiDay != nil {
-		return cash("multi_day_lane_occupied")
+	if found {
+		book := ledger.State.Book()
+		// E1 holds at most its own one lot; the lane's other strategies
+		// may hold theirs, but a full lane takes no further lot.
+		if _, held := book.MultiDayPositionFor(strategy.StrategyID, strategy.StrategyVersion); held {
+			return cash("multi_day_lane_occupied")
+		}
+		if len(book.MultiDay) >= program.Limits().Normalized().MaximumMultiDayContracts {
+			return cash("multi_day_lane_full")
+		}
 	}
 	accepted, found, err := store.AcceptedDailyDecision(ctx, config.TradingDate, agentpaper.PhasePremarket)
 	if err != nil {
@@ -99,22 +106,37 @@ func monthEndSignal(ctx context.Context, config portfolioActiveConfig) (map[stri
 	return monthEndOutput(result)
 }
 
-// multiDayStrategyOf finds the program's single multi-day lane strategy and
-// refuses any strategy the Runtime has no frozen generator for.
-func multiDayStrategyOf(program agentpaperexecution.PortfolioProgramContext) (agentpaperexecution.PortfolioRuntimeContext, error) {
+// multiDaySignalGenerators names every multi-day lane strategy the Runtime
+// has a frozen signal generator for. A program binding any other multi-day
+// strategy is refused before a signal is derived.
+var multiDaySignalGenerators = map[string]func(agentpaperexecution.PortfolioRuntimeContext) error{
+	turnOfMonthStrategyID: turnOfMonthGenerator,
+}
+
+// turnOfMonthStrategyOf finds the program's E1 strategy among its multi-day
+// lane strategies, after every multi-day strategy is checked against its own
+// frozen generator.
+func turnOfMonthStrategyOf(program agentpaperexecution.PortfolioProgramContext) (agentpaperexecution.PortfolioRuntimeContext, error) {
 	var found []agentpaperexecution.PortfolioRuntimeContext
 	for key := range program.StrategyKeys() {
 		id, version, _ := splitStrategyKey(key)
 		strategy, ok := program.Strategy(id, version)
-		if ok && strategy.Lane == multidaypaper.MultiDayLane {
+		if !ok || strategy.Lane != multidaypaper.MultiDayLane {
+			continue
+		}
+		generator, known := multiDaySignalGenerators[strategy.StrategyID]
+		if !known {
+			return agentpaperexecution.PortfolioRuntimeContext{}, fmt.Errorf("multi-day lane strategy %s@%s has no Runtime signal generator", strategy.StrategyID, strategy.StrategyVersion)
+		}
+		if err := generator(strategy); err != nil {
+			return agentpaperexecution.PortfolioRuntimeContext{}, err
+		}
+		if strategy.StrategyID == turnOfMonthStrategyID {
 			found = append(found, strategy)
 		}
 	}
 	if len(found) != 1 {
-		return agentpaperexecution.PortfolioRuntimeContext{}, fmt.Errorf("the active program binds %d multi-day lane strategies, want exactly 1", len(found))
-	}
-	if err := turnOfMonthGenerator(found[0]); err != nil {
-		return agentpaperexecution.PortfolioRuntimeContext{}, err
+		return agentpaperexecution.PortfolioRuntimeContext{}, fmt.Errorf("the active program binds %d turn-of-month strategies, want exactly 1", len(found))
 	}
 	return found[0], nil
 }

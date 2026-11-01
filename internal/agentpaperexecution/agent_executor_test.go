@@ -307,12 +307,12 @@ func TestAgentExecutorUsesOneRecoveryExitAfterVerifiedCancelledPrimaryExit(t *te
 
 func TestAgentExecutorClientOrderIDsAllowOnlyOneBoundedRecoveryExit(t *testing.T) {
 	cycleID := "agent-paper-20260903"
-	for _, id := range []string{cycleID + "-entry", cycleID + "-exit", cycleID + "-recovery-exit", cycleID + "-day-entry-1", cycleID + "-day-exit-7", cycleID + "-recovery-exit-2", cycleID + "-multi-day-entry", cycleID + "-multi-day-exit"} {
+	for _, id := range []string{cycleID + "-entry", cycleID + "-exit", cycleID + "-recovery-exit", cycleID + "-day-entry-1", cycleID + "-day-exit-7", cycleID + "-recovery-exit-9", cycleID + "-multi-day-entry-1", cycleID + "-multi-day-exit-3"} {
 		if !validClientOrderID(id, cycleID) {
 			t.Fatalf("expected allowed client order id %s", id)
 		}
 	}
-	for _, id := range []string{cycleID + "-recovery-entry", cycleID + "-day-entry", cycleID + "-day-entry-8", cycleID + "-recovery-exit-0", cycleID + "-multi-entry", cycleID + "-multi-day-exit-2", "agent-paper-20260904-recovery-exit"} {
+	for _, id := range []string{cycleID + "-recovery-entry", cycleID + "-day-entry", cycleID + "-day-entry-10", cycleID + "-recovery-exit-0", cycleID + "-multi-entry", cycleID + "-multi-day-entry", cycleID + "-multi-day-exit", cycleID + "-multi-day-exit-0", "agent-paper-20260904-recovery-exit"} {
 		if validClientOrderID(id, cycleID) {
 			t.Fatalf("unexpected allowed client order id %s", id)
 		}

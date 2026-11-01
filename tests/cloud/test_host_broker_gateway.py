@@ -60,7 +60,7 @@ class HostBrokerGatewayTest(unittest.TestCase):
 
     def test_safety_context_allows_close_and_recovery_close_but_never_open(self) -> None:
         context = "/opt/aiql/workspace/automation/agent-paper-safety-aaaaaaaaaaaaaaaaaaaaaaaa.json"
-        for suffix, expected in (("exit", 0), ("recovery-exit", 0), ("day-exit-3", 0), ("recovery-exit-3", 0), ("multi-day-exit", 0), ("entry", 2), ("day-entry-3", 2), ("multi-day-entry", 2)):
+        for suffix, expected in (("exit", 0), ("recovery-exit", 0), ("day-exit-3", 0), ("recovery-exit-3", 0), ("multi-day-exit-2", 0), ("multi-day-exit", 2), ("entry", 2), ("day-entry-3", 2), ("multi-day-entry-2", 2)):
             client_order_id = f"agent-paper-20260907-{suffix}"
             response = self.gateway.execute({"schema_version":1, "tool":"broker", "arguments":["execution-submit", "--context", context, "--authorization", f"/opt/aiql/workspace/execution/authorizations/{client_order_id}.json", "--client-order-id", client_order_id, "--confirm-simulation", "--format", "json"]})
             self.assertEqual(response["exit_code"], expected, response)

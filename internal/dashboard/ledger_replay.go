@@ -241,7 +241,7 @@ func replayValidIntent(state multidaypaper.Ledger, intent opsruntime.PortfolioOr
 		if intent.Lane == multidaypaper.DayLane {
 			return len(state.Book().Day) > 0
 		}
-		return intent.Lane == multidaypaper.MultiDayLane && state.Book().MultiDay != nil
+		return intent.Lane == multidaypaper.MultiDayLane && len(state.Book().MultiDay) > 0
 	}
 	return false
 }

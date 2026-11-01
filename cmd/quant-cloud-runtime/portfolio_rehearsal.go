@@ -97,7 +97,7 @@ func rehearsePortfolioOpenWithBroker(ctx context.Context, config portfolioRehear
 	}
 	clientOrderID := agentpaperexecution.PortfolioDayEntryID(cycleID, 1)
 	if contextValue.Lane == multidaypaper.MultiDayLane {
-		clientOrderID = cycleID + "-multi-day-entry"
+		clientOrderID = agentpaperexecution.PortfolioMultiDayEntryID(cycleID, 1)
 	}
 	result, err := runtime.RehearseOpen(ctx, agentpaperexecution.PortfolioOpenCommand{ClientOrderID: clientOrderID, TradingDate: signal.TradingDate, Calendar: &calendar, Risk: request})
 	if err != nil {

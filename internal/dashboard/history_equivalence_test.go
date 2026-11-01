@@ -910,10 +910,10 @@ func fuzzLedgerStep(rng *rand.Rand, w *ledgerWriter, cycleID, date string, at ti
 		}
 		if lane == multidaypaper.DayLane && book.Day != nil {
 			lane = multidaypaper.MultiDayLane
-		} else if lane == multidaypaper.MultiDayLane && book.MultiDay != nil {
+		} else if lane == multidaypaper.MultiDayLane && len(book.MultiDay) > 0 {
 			lane = multidaypaper.DayLane
 		}
-		if lane == multidaypaper.DayLane && book.Day != nil || lane == multidaypaper.MultiDayLane && book.MultiDay != nil {
+		if lane == multidaypaper.DayLane && book.Day != nil || lane == multidaypaper.MultiDayLane && len(book.MultiDay) > 0 {
 			add(w.snapshot(cycleID, at, 0))
 			return
 		}

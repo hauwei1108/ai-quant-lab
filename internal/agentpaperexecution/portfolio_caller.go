@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
@@ -293,12 +294,15 @@ func (c *PortfolioCaller) closeClientOrderID(ctx context.Context, primary string
 		return "", ErrInvalidRequest
 	}
 	expected, recovery := c.config.CycleID+"-exit", c.config.CycleID+"-recovery-exit"
-	if held.Lane == multidaypaper.MultiDayLane {
-		expected = c.config.CycleID + "-multi-day-exit"
-	} else if request.Risk.Order.Session != "night" {
-		// Each day lot exits under its strategy's own slot in the program, so
-		// one strategy's recovery never consumes another's identity.
-		slot, valid := portfolioDaySlot(c.config.CycleID, primary, "-day-exit-")
+	if held.Lane == multidaypaper.MultiDayLane || request.Risk.Order.Session != "night" {
+		// Each day and multi-day lot exits under its strategy's own slot in
+		// the program, so one strategy's recovery never consumes another's
+		// identity.
+		marker := "-day-exit-"
+		if held.Lane == multidaypaper.MultiDayLane {
+			marker = "-multi-day-exit-"
+		}
+		slot, valid := portfolioSlot(c.config.CycleID, primary, marker)
 		if !valid {
 			return "", ErrBrokerStateUnknown
 		}
@@ -659,15 +663,26 @@ func portfolioAuthorizedOrder(cycleID, clientOrderID string, evaluated Portfolio
 	return order, nil
 }
 
-// portfolioDaySlot extracts the program slot (1..7) from a day-lane client
-// order id of the form <cycle><marker><slot>.
-func portfolioDaySlot(cycleID, clientOrderID, marker string) (string, bool) {
+// portfolioSlot extracts the one-digit program slot from a day or multi-day
+// lane client order id of the form <cycle><marker><slot>.
+func portfolioSlot(cycleID, clientOrderID, marker string) (string, bool) {
 	prefix := cycleID + marker
 	if len(clientOrderID) != len(prefix)+1 || clientOrderID[:len(prefix)] != prefix {
 		return "", false
 	}
 	slot := clientOrderID[len(prefix):]
-	return slot, slot >= "1" && slot <= "7"
+	return slot, slot >= "1" && slot <= strconv.Itoa(multidaypaper.MaximumProgramStrategies)
+}
+
+// PortfolioMultiDayEntryID and PortfolioMultiDayExitID name one multi-day
+// strategy's orders by its slot in the active program, so several multi-day
+// lots opened or closed in one cycle never share an identity.
+func PortfolioMultiDayEntryID(cycleID string, slot int) string {
+	return fmt.Sprintf("%s-multi-day-entry-%d", cycleID, slot)
+}
+
+func PortfolioMultiDayExitID(cycleID string, slot int) string {
+	return fmt.Sprintf("%s-multi-day-exit-%d", cycleID, slot)
 }
 
 // PortfolioDayEntryID and PortfolioDayExitID name one strategy's day-lane

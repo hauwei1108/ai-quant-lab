@@ -71,7 +71,7 @@ func portfolioFlatProof(ctx context.Context, db string) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"status": "observed", "ledger_initialized": found, "ledger_revision": ledger.Revision, "day_lane_flat": !found || len(ledger.State.Book().Day) == 0, "multi_day_held": found && ledger.State.Book().MultiDay != nil, "pending_order": found && ledger.Pending != nil, "transaction_authority": false, "simulation": true, "live_effect": "none"}, nil
+	return map[string]any{"status": "observed", "ledger_initialized": found, "ledger_revision": ledger.Revision, "day_lane_flat": !found || len(ledger.State.Book().Day) == 0, "multi_day_held": found && len(ledger.State.Book().MultiDay) > 0, "pending_order": found && ledger.Pending != nil, "transaction_authority": false, "simulation": true, "live_effect": "none"}, nil
 }
 
 func closePortfolioAllWithBroker(ctx context.Context, config portfolioActiveConfig, newBroker portfolioBrokerFactory) (output map[string]any, resultErr error) {
