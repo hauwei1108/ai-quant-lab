@@ -72,10 +72,11 @@ AGENT_PAPER_OBSERVATION_CONTEXT = re.compile(r"^/opt/aiql/workspace/automation/a
 AGENT_PAPER_VALIDATION_CONTEXT = (
     "/opt/aiql/workspace/automation/agent-paper-candidate-validation-context.yaml"
 )
-# A close order id names its effect by suffix; day lots carry their slot.
-AGENT_PAPER_CLOSE_SUFFIX = re.compile(r"-(exit|recovery-exit|multi-day-exit|day-exit-[1-7]|recovery-exit-[1-7])$")
+# A close order id names its effect by suffix; day and multi-day lots carry
+# their program slot, 1 through 9.
+AGENT_PAPER_CLOSE_SUFFIX = re.compile(r"-(exit|recovery-exit|multi-day-exit-[1-9]|day-exit-[1-9]|recovery-exit-[1-9])$")
 AGENT_PAPER_ORDER_ID = re.compile(
-    r"^(agent-paper-[0-9]{8}|agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24})-(entry|exit|recovery-exit|day-entry-[1-7]|day-exit-[1-7]|recovery-exit-[1-7]|multi-day-entry|multi-day-exit)$"
+    r"^(agent-paper-[0-9]{8}|agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24})-(entry|exit|recovery-exit|day-entry-[1-9]|day-exit-[1-9]|recovery-exit-[1-9]|multi-day-entry-[1-9]|multi-day-exit-[1-9])$"
 )
 
 

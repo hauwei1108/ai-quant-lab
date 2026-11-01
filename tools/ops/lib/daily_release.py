@@ -15,13 +15,13 @@ DAILY_BINDINGS = {
 }
 BINDINGS = {
     **DAILY_BINDINGS,
-    "portfolio_policy": "rules/tmf-multi-day-paper-1.2.0.yaml",
-    # 2026-10-29: one day lot per roster strategy, 4 day contracts, 5 account
-    # contracts. 2026-10-31: the multi-day lot counts in the aggregate planned
-    # loss (20,000, 6.25 percent of verified equity); it is the program's
-    # limits Decision because it states every current account limit.
+    "portfolio_policy": "rules/tmf-multi-day-paper-1.3.0.yaml",
+    # 2026-10-29: one day lot per roster strategy. 2026-11-01: the caps grow
+    # with the admitted strategies (this Release: 4 day, 2 multi-day, 6
+    # account contracts, 24,000 at most 11.25 percent of verified equity); it
+    # is the program's limits Decision because it states every account limit.
     "contract_cap_decision": "workspace/decisions/2026-10-29-independent-strategy-contract-cap.md",
-    "limits_decision": "workspace/decisions/2026-10-31-paper-aggregate-planned-loss-cap-20000.md",
+    "limits_decision": "workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md",
     # 2026-10-31: the multi-day lane alone may declare a buffered overnight
     # stress up to the aggregate cap (20,000); the day lane keeps 15,000.
     "overnight_stress_decision": "workspace/decisions/2026-10-31-multi-day-lane-overnight-stress-cap-20000.md",
@@ -40,18 +40,20 @@ NIGHT_STRATEGY = ("tmf-day-price-shock-night-reversal", "0.2.0")
 # here; this table only names them and the Regimes their book may record.
 MULTI_DAY_STRATEGIES = {
     ("tmf-turn-of-month-long", "0.1.0"): {"held_regimes": ["Bull", "Bear", "Sideway"]},
+    ("tmf-channel-breakout-long", "0.1.0"): {"held_regimes": ["Bull", "Bear", "Sideway"]},
 }
 # The Owner's Decisions: one day lot per roster strategy plus one multi-day
-# lot, the account holds only their net, every Broker order is one contract,
-# and the aggregate planned loss is min(verified equity x 6.25%, 20,000).
-PORTFOLIO_LIMITS = {"maximum_day_contracts": 4, "maximum_account_contracts": 5, "maximum_total_planned_loss_twd": 20000}
+# lot per multi-day strategy, the account holds only their net, every Broker
+# order is one contract, and the aggregate planned loss is
+# min(verified equity x 11.25%, 4,000 per account contract).
+PORTFOLIO_LIMITS = {"maximum_day_contracts": 4, "maximum_multi_day_contracts": 2, "maximum_account_contracts": 6, "maximum_total_planned_loss_twd": 24000}
 PORTFOLIO_AUTHORITY = {
-    "simulation": True, "live_effect": "none", "maximum_total_contracts": 5,
+    "simulation": True, "live_effect": "none", "maximum_total_contracts": 6,
     "day_lane_maximum_contracts": 4, "day_lane_maximum_contracts_per_strategy": 1, "day_lane_maximum_planned_loss_twd": 4000,
     "day_lane_maximum_total_planned_loss_twd": 16000, "maximum_contracts_per_order": 1,
-    "multi_day_lane_maximum_contracts": 1, "multi_day_lane_maximum_planned_loss_twd": 6000,
-    "multi_day_lane_overnight_stress_cap_twd": 20000, "multi_day_lane_entry": "runtime_month_end_signal_before_day_entry",
-    "aggregate_planned_loss_policy": "min(verified_equity_twd*0.0625,20000)", "maximum_switches_per_day": 0,
+    "multi_day_lane_maximum_contracts": 2, "multi_day_lane_maximum_contracts_per_strategy": 1, "multi_day_lane_maximum_planned_loss_twd": 6000,
+    "multi_day_lane_overnight_stress_cap_twd": 20000, "multi_day_lane_entry": "runtime_frozen_generators_before_day_entry",
+    "aggregate_planned_loss_policy": "min(verified_equity_twd*0.1125,24000)", "maximum_switches_per_day": 0,
 }
 
 

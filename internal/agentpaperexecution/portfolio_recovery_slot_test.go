@@ -27,7 +27,7 @@ func TestBrokerRecoverySlotIsOneAttemptPerIdentity(t *testing.T) {
 		session, suffix, recovery string
 	}{
 		{multidaypaper.DayLane, "day", "-day-exit-3", "-recovery-exit-3"}, {multidaypaper.DayLane, "night", "-exit", "-recovery-exit"},
-		{multidaypaper.MultiDayLane, "day", "-multi-day-exit", "-recovery-exit"}, {multidaypaper.MultiDayLane, "night", "-multi-day-exit", "-recovery-exit"},
+		{multidaypaper.MultiDayLane, "day", "-multi-day-exit-2", "-recovery-exit-2"}, {multidaypaper.MultiDayLane, "night", "-multi-day-exit-1", "-recovery-exit-1"},
 	} {
 		t.Run(string(test.lane)+"_"+test.session, func(t *testing.T) {
 			primary := cycle + test.suffix
@@ -37,7 +37,7 @@ func TestBrokerRecoverySlotIsOneAttemptPerIdentity(t *testing.T) {
 			if test.lane == multidaypaper.DayLane {
 				book.Day = []multidaypaper.Position{held}
 			} else {
-				book.MultiDay = &held
+				book.MultiDay = []multidaypaper.Position{held}
 			}
 			for _, occupied := range []bool{false, true} {
 				b := &recoverySlotBroker{known: map[string]bool{primary: true, recovery: occupied}}
@@ -56,7 +56,7 @@ func TestBrokerRecoverySlotIsOneAttemptPerIdentity(t *testing.T) {
 				// A colliding primary from another lane/session cannot grant recovery.
 				wrong := cycle + "-exit"
 				if wrong == primary {
-					wrong = cycle + "-multi-day-exit"
+					wrong = cycle + "-multi-day-exit-1"
 				}
 				b.known[wrong] = true
 				b.verified = 0
@@ -79,8 +79,8 @@ func TestDayLotRecoveryNeverConsumesAnotherStrategysSlot(t *testing.T) {
 	if id, err := c.closeClientOrderID(context.Background(), cycle+"-day-exit-2", request, book); err != nil || id != cycle+"-recovery-exit-2" {
 		t.Fatalf("slot 2 recovery = %q err=%v", id, err)
 	}
-	b.known[cycle+"-day-exit-8"] = true
-	if _, err := c.closeClientOrderID(context.Background(), cycle+"-day-exit-8", request, book); err == nil {
+	b.known[cycle+"-day-exit-10"] = true
+	if _, err := c.closeClientOrderID(context.Background(), cycle+"-day-exit-10", request, book); err == nil {
 		t.Fatal("an identity outside the program slots granted recovery")
 	}
 }

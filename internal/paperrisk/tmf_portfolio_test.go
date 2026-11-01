@@ -19,7 +19,7 @@ func portfolioRequest() TMFPortfolioRequest {
 	base.Order.CostsTWD, base.Order.PlannedLossTWD, base.MaximumPlannedLossTWD = 160, 3960, 4000
 	held := multidaypaper.Position{PositionID: "multi-position", Lane: multidaypaper.MultiDayLane, StrategyID: "multi", StrategyVersion: "1", ContractID: "TMF202610", Side: multidaypaper.Long, Contracts: 1, PlannedLossTWD: 6000, OpenedAt: base.EvaluatedAt, MaximumHoldingDays: 20, EntryRegime: "Bull", RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.7}
 	opening := multidaypaper.OpenRequest{PositionID: "day-position", Lane: multidaypaper.DayLane, StrategyID: "day", StrategyVersion: "1", ContractID: "TMF202610", Side: multidaypaper.Long, Contracts: 1, PlannedLossTWD: 3960, OpenedAt: base.EvaluatedAt, MaximumHoldingDays: 1, EntryRegime: "Bull", RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.7}
-	return TMFPortfolioRequest{Risk: base, Book: multidaypaper.Book{MultiDay: &held}, Account: multidaypaper.AccountSnapshot{SnapshotID: "verified-account", CapturedAt: base.Snapshot.AsOf, VerifiedEquityTWD: 320000, EquityVerified: true, Reconciled: true, NetByContract: map[string]int{"TMF202610": 1}}, Opening: opening}
+	return TMFPortfolioRequest{Risk: base, Book: multidaypaper.Book{MultiDay: []multidaypaper.Position{held}}, Account: multidaypaper.AccountSnapshot{SnapshotID: "verified-account", CapturedAt: base.Snapshot.AsOf, VerifiedEquityTWD: 320000, EquityVerified: true, Reconciled: true, NetByContract: map[string]int{"TMF202610": 1}}, Opening: opening}
 }
 
 func TestPortfolioRiskAddsSecondLotOnlyWithWholeAccountProof(t *testing.T) {
@@ -76,7 +76,7 @@ func TestPortfolioCannotEnableOppositeNettingWithResearchMetadata(t *testing.T) 
 	request := portfolioRequest()
 	request.Opening.Side, request.Risk.Order.Side = multidaypaper.Short, OrderSideSell
 	request.Risk.Order.ProtectiveStopTWD = 45380
-	request.Opening.HedgeOfPositionID = request.Book.MultiDay.PositionID
+	request.Opening.HedgeOfPositionID = request.Book.MultiDay[0].PositionID
 	request.Opening.JointBacktestPassed = true
 	request.Opening.JointBacktestEvidenceID = "joint-research"
 	denied, _ := EvaluateTMFPortfolio(context.Background(), request)
@@ -236,7 +236,7 @@ func TestOffsetExitIsExplicitDayOnlyAndCheckedLikeNewExposure(t *testing.T) {
 	}
 	multi := dayLot("b", multidaypaper.Short, at)
 	multi.Lane, multi.MaximumHoldingDays = multidaypaper.MultiDayLane, 5
-	if denied, _ := EvaluateTMFPortfolio(context.Background(), exit(multidaypaper.Book{Day: []multidaypaper.Position{dayLot("a", multidaypaper.Long, at)}, MultiDay: &multi})); denied.Allowed() {
+	if denied, _ := EvaluateTMFPortfolio(context.Background(), exit(multidaypaper.Book{Day: []multidaypaper.Position{dayLot("a", multidaypaper.Long, at)}, MultiDay: []multidaypaper.Position{multi}})); denied.Allowed() {
 		t.Fatal("a multi-day lot left by an account-increasing order")
 	}
 	opening := fourLotRequest("c", multidaypaper.Long, pair)

@@ -391,10 +391,17 @@ func (b *ShioajiBroker) Cancel(ctx context.Context, clientOrderID string) (Order
 }
 
 func (b *ShioajiBroker) KnownOrder(clientOrderID string) bool {
-	if !validClientOrderID(clientOrderID, b.cycleID) {
+	return KnownPaperOrder(b.workspaceRoot, b.cycleID, clientOrderID)
+}
+
+// KnownPaperOrder reports whether the Broker Tool has a durable request for
+// clientOrderID in cycleID: the same evidence KnownOrder reads, for callers
+// that only need to know an identity is spent and must not open a Broker.
+func KnownPaperOrder(workspaceRoot, cycleID, clientOrderID string) bool {
+	if !validClientOrderID(clientOrderID, cycleID) {
 		return false
 	}
-	path := filepath.Join(b.workspaceRoot, "broker", "executions", clientOrderID, "request.json")
+	path := filepath.Join(workspaceRoot, "broker", "executions", clientOrderID, "request.json")
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular()
 }
@@ -1075,11 +1082,11 @@ func numberValue(data map[string]any, key string) (float64, bool) {
 }
 
 // paperExecutionOrderSuffixes are every order identity a cycle may own. Day
-// lots carry their strategy's program slot, 1 through 7.
+// and multi-day lots carry their strategy's program slot, 1 through 9.
 var paperExecutionOrderSuffixes = func() []string {
-	suffixes := []string{"entry", "exit", "recovery-exit", "multi-day-entry", "multi-day-exit"}
-	for slot := 1; slot <= multidaypaper.MaximumDayPositions; slot++ {
-		suffixes = append(suffixes, fmt.Sprintf("day-entry-%d", slot), fmt.Sprintf("day-exit-%d", slot), fmt.Sprintf("recovery-exit-%d", slot))
+	suffixes := []string{"entry", "exit", "recovery-exit"}
+	for slot := 1; slot <= multidaypaper.MaximumProgramStrategies; slot++ {
+		suffixes = append(suffixes, fmt.Sprintf("day-entry-%d", slot), fmt.Sprintf("day-exit-%d", slot), fmt.Sprintf("recovery-exit-%d", slot), fmt.Sprintf("multi-day-entry-%d", slot), fmt.Sprintf("multi-day-exit-%d", slot))
 	}
 	return suffixes
 }()

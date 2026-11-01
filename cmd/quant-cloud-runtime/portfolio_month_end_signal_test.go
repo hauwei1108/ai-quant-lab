@@ -74,7 +74,7 @@ func (f *lifecycleFixture) multiDayHeld(t *testing.T) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return found && value.State.Book().MultiDay != nil
+	return found && len(value.State.Book().MultiDay) > 0
 }
 
 func (f *lifecycleFixture) signal(t *testing.T, tradingDate, contract string, side agentpaperexecution.Side) {
@@ -141,7 +141,7 @@ func TestMonthEndSignalReDerivesEveryEntryConditionBeforeAnswering(t *testing.T)
 			t.Fatalf("eligible month end did not signal: %v err=%v", result, err)
 		}
 		f.open(t, false)
-		if f.submissions() != 1 || f.ledger(t).State.Book().MultiDay == nil {
+		if f.submissions() != 1 || len(f.ledger(t).State.Book().MultiDay) == 0 {
 			t.Fatal("E1 lot was not opened through the real open path")
 		}
 		monthEndCash(t, f, "multi_day_lane_occupied")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -14,8 +15,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
 
-// turnOfMonthStrategyID is the only multi-day lane strategy with a Runtime
-// signal generator. Its frozen rule (strategies/library/tmf-turn-of-month-long,
+// turnOfMonthStrategyID names E1, the month-end multi-day strategy. Its frozen rule (strategies/library/tmf-turn-of-month-long,
 // workspace/research/cycles/research-20261031-batch-4/e1-paper-contract-0.1.0.yaml)
 // needs no price data: the exchange calendar names the last trading date of a
 // month, the lot is long, and the front-month contract must keep at least
@@ -24,6 +24,19 @@ import (
 const (
 	turnOfMonthStrategyID        = "tmf-turn-of-month-long"
 	turnOfMonthMinimumExpiryDays = 3
+)
+
+// channelBreakoutStrategyID names T1 (strategies/library/tmf-channel-breakout-long,
+// workspace/research/cycles/research-20261101-batch-7/t1-paper-contract-0.1.0.yaml):
+// long at the day-session open after the TX front series closes above its
+// prior 55-session high. It never enters with channelBreakoutMinimumExpiryDays
+// or fewer trading days left to the front contract's last trading day, and its
+// holding clock is the earlier of 20 trading days and the expiry-safety day,
+// the session whose distance to expiry first reaches the minimum.
+const (
+	channelBreakoutStrategyID         = "tmf-channel-breakout-long"
+	channelBreakoutMinimumExpiryDays  = 3
+	channelBreakoutMaximumHoldingDays = 20
 )
 
 // monthEndSignalResult is the deterministic answer the Host turns into a
@@ -40,6 +53,7 @@ type monthEndSignalResult struct {
 	Regime               string  `json:"regime,omitempty"`
 	RegimeConfidence     float64 `json:"regime_confidence,omitempty"`
 	TradingDaysToExpiry  int     `json:"trading_days_to_expiry,omitempty"`
+	MaximumHoldingDays   int     `json:"maximum_holding_trading_days,omitempty"`
 	BrokerOrderCreated   bool    `json:"broker_order_created"`
 	TransactionAuthority bool    `json:"transaction_authority"`
 	Simulation           bool    `json:"simulation"`
@@ -51,70 +65,147 @@ func monthEndSignal(ctx context.Context, config portfolioActiveConfig) (map[stri
 	if err != nil || config.TradingDate == "" {
 		return nil, activePortfolioError(err)
 	}
-	strategy, err := multiDayStrategyOf(program)
+	strategy, err := multiDayStrategyOf(program, turnOfMonthStrategyID)
 	if err != nil {
 		return nil, err
 	}
 	result := monthEndSignalResult{Status: "cash", StrategyID: strategy.StrategyID, StrategyVersion: strategy.StrategyVersion, TradingDate: config.TradingDate, Simulation: true, LiveEffect: "none"}
-	cash := func(reason string) (map[string]any, error) {
-		result.Reason = reason
-		return monthEndOutput(result)
-	}
 	contractID, toExpiry, reason, err := turnOfMonthEntry(config.RepositoryRoot, config.TradingDate, config.Now(), strategy)
 	if err != nil {
 		return nil, err
 	}
 	if reason != "" {
-		return cash(reason)
+		result.Reason = reason
+		return monthEndOutput(result)
 	}
 	result.ContractID, result.TradingDaysToExpiry = contractID, toExpiry
-	store, err := opsruntime.OpenReadOnly(ctx, config.DBPath)
+	if err = multiDayEntryReady(ctx, config, program, strategy, &result); err != nil {
+		return nil, err
+	}
+	if result.Status == "ready" {
+		result.Status, result.Side = "signal", string(agentpaperexecution.Buy)
+	}
+	return monthEndOutput(result)
+}
+
+// channelBreakoutReady answers whether T1 may take a lot today: every entry
+// condition the Runtime can derive itself (current day session, front-month
+// contract and its expiry, the strategy's own lot, the lane's room, a pending
+// order and the accepted premarket Regime). The breakout itself comes from the
+// frozen research rule the Host runs next; "ready" is never an order.
+func channelBreakoutReady(ctx context.Context, config portfolioActiveConfig) (map[string]any, error) {
+	program, err := loadActivePortfolioConfig(config)
+	if err != nil || config.TradingDate == "" {
+		return nil, activePortfolioError(err)
+	}
+	strategy, err := multiDayStrategyOf(program, channelBreakoutStrategyID)
 	if err != nil {
 		return nil, err
+	}
+	result := monthEndSignalResult{Status: "cash", StrategyID: strategy.StrategyID, StrategyVersion: strategy.StrategyVersion, TradingDate: config.TradingDate, Simulation: true, LiveEffect: "none"}
+	contractID, toExpiry, holding, reason, err := channelBreakoutEntry(config.RepositoryRoot, config.TradingDate, config.Now(), strategy)
+	if err != nil {
+		return nil, err
+	}
+	if reason != "" {
+		result.Reason = reason
+		return monthEndOutput(result)
+	}
+	result.ContractID, result.TradingDaysToExpiry, result.MaximumHoldingDays = contractID, toExpiry, holding
+	if err = multiDayEntryReady(ctx, config, program, strategy, &result); err != nil {
+		return nil, err
+	}
+	return monthEndOutput(result)
+}
+
+// multiDayEntryReady applies the book and Regime conditions every multi-day
+// entry shares. It leaves result as "ready" or as cash with one bounded reason.
+func multiDayEntryReady(ctx context.Context, config portfolioActiveConfig, program agentpaperexecution.PortfolioProgramContext, strategy agentpaperexecution.PortfolioRuntimeContext, result *monthEndSignalResult) error {
+	store, err := opsruntime.OpenReadOnly(ctx, config.DBPath)
+	if err != nil {
+		return err
 	}
 	defer store.Close()
 	ledger, found, err := store.PortfolioLedger(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if found && ledger.Pending != nil {
-		return cash("pending_order")
+		result.Reason = "pending_order"
+		return nil
 	}
-	if found && ledger.State.Book().MultiDay != nil {
-		return cash("multi_day_lane_occupied")
+	if found {
+		book := ledger.State.Book()
+		// Each multi-day strategy holds at most its own one lot; the lane's
+		// other strategies may hold theirs, but a full lane takes no more.
+		if _, held := book.MultiDayPositionFor(strategy.StrategyID, strategy.StrategyVersion); held {
+			result.Reason = "multi_day_lane_occupied"
+			return nil
+		}
+		if len(book.MultiDay) >= program.Limits().Normalized().MaximumMultiDayContracts {
+			result.Reason = "multi_day_lane_full"
+			return nil
+		}
+	}
+	cycleID, err := portfolioCycleID(config.TradingDate)
+	if err != nil {
+		return err
+	}
+	workspace := filepath.Join(config.RepositoryRoot, "workspace")
+	if multiDayExitIdentityUsed(func(id string) bool { return agentpaperexecution.KnownPaperOrder(workspace, cycleID, id) }, program, cycleID, strategy) {
+		result.Reason = "exit_identity_used_this_cycle"
+		return nil
 	}
 	accepted, found, err := store.AcceptedDailyDecision(ctx, config.TradingDate, agentpaper.PhasePremarket)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var proposal agentpaper.DailyProposal
 	if !found || len(accepted.ProposalBytes) == 0 || json.Unmarshal(accepted.ProposalBytes, &proposal) != nil || proposal.TradingDate != config.TradingDate || proposal.Regime == nil {
-		return cash("regime_unavailable")
+		result.Reason = "regime_unavailable"
+		return nil
 	}
 	regime := proposal.Regime
 	if !slices.Contains(strategy.HeldRegimes, regime.Direction) || regime.Confidence < strategy.RegimeThreshold || regime.Confidence > 1 {
-		return cash("regime_not_eligible")
+		result.Reason = "regime_not_eligible"
+		return nil
 	}
-	result.Status, result.Side, result.Regime, result.RegimeConfidence = "signal", string(agentpaperexecution.Buy), regime.Direction, regime.Confidence
-	return monthEndOutput(result)
+	result.Status, result.Reason, result.Regime, result.RegimeConfidence = "ready", "", regime.Direction, regime.Confidence
+	return nil
 }
 
-// multiDayStrategyOf finds the program's single multi-day lane strategy and
-// refuses any strategy the Runtime has no frozen generator for.
-func multiDayStrategyOf(program agentpaperexecution.PortfolioProgramContext) (agentpaperexecution.PortfolioRuntimeContext, error) {
+// multiDaySignalGenerators names every multi-day lane strategy the Runtime
+// has a frozen signal generator for. A program binding any other multi-day
+// strategy is refused before a signal is derived.
+var multiDaySignalGenerators = map[string]func(agentpaperexecution.PortfolioRuntimeContext) error{
+	turnOfMonthStrategyID:     turnOfMonthGenerator,
+	channelBreakoutStrategyID: channelBreakoutGenerator,
+}
+
+// multiDayStrategyOf finds one named strategy among the program's multi-day
+// lane strategies, after every multi-day strategy is checked against its own
+// frozen generator.
+func multiDayStrategyOf(program agentpaperexecution.PortfolioProgramContext, strategyID string) (agentpaperexecution.PortfolioRuntimeContext, error) {
 	var found []agentpaperexecution.PortfolioRuntimeContext
 	for key := range program.StrategyKeys() {
 		id, version, _ := splitStrategyKey(key)
 		strategy, ok := program.Strategy(id, version)
-		if ok && strategy.Lane == multidaypaper.MultiDayLane {
+		if !ok || strategy.Lane != multidaypaper.MultiDayLane {
+			continue
+		}
+		generator, known := multiDaySignalGenerators[strategy.StrategyID]
+		if !known {
+			return agentpaperexecution.PortfolioRuntimeContext{}, fmt.Errorf("multi-day lane strategy %s@%s has no Runtime signal generator", strategy.StrategyID, strategy.StrategyVersion)
+		}
+		if err := generator(strategy); err != nil {
+			return agentpaperexecution.PortfolioRuntimeContext{}, err
+		}
+		if strategy.StrategyID == strategyID {
 			found = append(found, strategy)
 		}
 	}
 	if len(found) != 1 {
-		return agentpaperexecution.PortfolioRuntimeContext{}, fmt.Errorf("the active program binds %d multi-day lane strategies, want exactly 1", len(found))
-	}
-	if err := turnOfMonthGenerator(found[0]); err != nil {
-		return agentpaperexecution.PortfolioRuntimeContext{}, err
+		return agentpaperexecution.PortfolioRuntimeContext{}, fmt.Errorf("the active program binds %d %s strategies, want exactly 1", len(found), strategyID)
 	}
 	return found[0], nil
 }
@@ -127,6 +218,44 @@ func turnOfMonthGenerator(strategy agentpaperexecution.PortfolioRuntimeContext) 
 		return fmt.Errorf("multi-day lane strategy %s@%s has no Runtime signal generator", strategy.StrategyID, strategy.StrategyVersion)
 	}
 	return nil
+}
+
+// channelBreakoutGenerator refuses a T1 Context whose lane, session, Regime
+// policy, roll or holding window differ from the frozen rule.
+func channelBreakoutGenerator(strategy agentpaperexecution.PortfolioRuntimeContext) error {
+	if strategy.Lane != multidaypaper.MultiDayLane || strategy.StrategyID != channelBreakoutStrategyID || strategy.ExecutionSession != multidaypaper.DaySession || strategy.RegimePolicy != multidaypaper.IgnoreRegimeAfterEntry || strategy.RollAllowed || strategy.MaximumHoldingDays != channelBreakoutMaximumHoldingDays {
+		return fmt.Errorf("multi-day lane strategy %s@%s has no Runtime signal generator", strategy.StrategyID, strategy.StrategyVersion)
+	}
+	return nil
+}
+
+// channelBreakoutEntry re-derives T1's calendar and contract conditions from
+// the exchange calendar alone. The holding clock ages at each day-session end
+// and the lot closes at the next open-session poll, so a clock of k closes at
+// the night open of the (k-1)-th session after entry, the Paper proxy for that
+// session's close: k = 20 is the twentieth session counting the entry day, and
+// k = toExpiry-2 is the session with channelBreakoutMinimumExpiryDays left.
+func channelBreakoutEntry(repositoryRoot, tradingDate string, now time.Time, strategy agentpaperexecution.PortfolioRuntimeContext) (contractID string, toExpiry, holding int, reason string, err error) {
+	calendar, err := loadPortfolioCalendar(repositoryRoot, tradingDate)
+	if err != nil {
+		return "", 0, 0, "", fmt.Errorf("portfolio calendar unavailable: %w", err)
+	}
+	day, err := time.ParseInLocation(time.DateOnly, tradingDate, portfolioTaipei())
+	if err != nil {
+		return "", 0, 0, "", err
+	}
+	if exchangeDay, dateErr := calendar.ExchangeTradingDateAt(now.In(portfolioTaipei()), string(multidaypaper.DaySession)); dateErr != nil || exchangeDay.Format(time.DateOnly) != tradingDate {
+		return "", 0, 0, "trading_date_not_current_day_session", nil
+	}
+	contractID, toExpiry, err = turnOfMonthContract(repositoryRoot, day, 1)
+	if err != nil {
+		return "", 0, 0, "expiry_unverified", nil
+	}
+	if toExpiry <= channelBreakoutMinimumExpiryDays {
+		return "", 0, 0, "expiry_too_close", nil
+	}
+	holding = min(strategy.MaximumHoldingDays, toExpiry-channelBreakoutMinimumExpiryDays+1)
+	return contractID, toExpiry, holding, "", nil
 }
 
 // turnOfMonthEntry re-derives the calendar half of E1's entry rule from the

@@ -119,7 +119,7 @@ func newManualCloseFixture(t *testing.T, lanes ...multidaypaper.Lane) (*Portfoli
 			request.Risk.Context.TaskID = "portfolio-task"
 			request.Risk.Proposal.TaskID = "portfolio-task"
 		}
-		return PortfolioLaneClose{ClientOrderID: "agent-paper-20261013-" + map[multidaypaper.Lane]string{multidaypaper.DayLane: "day-exit-1", multidaypaper.MultiDayLane: "multi-day-exit"}[held.Lane], Risk: request}, nil
+		return PortfolioLaneClose{ClientOrderID: "agent-paper-20261013-" + map[multidaypaper.Lane]string{multidaypaper.DayLane: "day-exit-1", multidaypaper.MultiDayLane: "multi-day-exit-1"}[held.Lane], Risk: request}, nil
 	}}
 	return runtime, store, broker, input
 }
@@ -186,7 +186,7 @@ func TestPortfolioManualCloseRejectsUnknownForeignAndOpeningRequests(t *testing.
 				}
 			}
 			result, err := r.CloseAll(context.Background(), input)
-			if err == nil || !result.MultiDayHeld || broker.submissions != 0 || broker.cancels != 0 || store.ledger.State.Book().MultiDay == nil {
+			if err == nil || !result.MultiDayHeld || broker.submissions != 0 || broker.cancels != 0 || len(store.ledger.State.Book().MultiDay) == 0 {
 				t.Fatal("unknown/foreign ownership changed", scenario, err)
 			}
 		})

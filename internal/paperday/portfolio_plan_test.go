@@ -16,7 +16,6 @@ func TestPortfolioScheduleNeverReplaysAnExpiredEntry(t *testing.T) {
 	}
 	for _, tc := range []struct{ at, kind, session, day string }{
 		{"2026-10-16T08:15:00+08:00", "signal", "day", "2026-10-16"},
-		{"2026-10-16T08:47:00+08:00", "open", "day", "2026-10-16"},
 		{"2026-10-16T08:48:00+08:00", "poll-risk", "day", "2026-10-16"},
 		{"2026-10-16T12:38:00+08:00", "poll-risk", "day", "2026-10-16"},
 		{"2026-10-16T13:43:00+08:00", "close", "day", "2026-10-16"},
@@ -37,22 +36,27 @@ func TestPortfolioScheduleNeverReplaysAnExpiredEntry(t *testing.T) {
 			}
 		})
 	}
-	// The last trading date of a month adds the multi-day entry before the
-	// day entry in the same minute, and only in that minute.
+	// Every trading date's entry minute runs T1's multi-day entry before the
+	// day entry; the last trading date of a month adds E1's entry first.
+	entry, _ := time.Parse(time.RFC3339, "2026-10-16T08:47:00+08:00")
+	work, err := p.PortfolioWork(calendar, entry)
+	if err != nil || len(work) != 2 || work[0].Kind != ChannelBreakoutOpenKind || work[1].Kind != "open" || work[0].Session != "day" || work[0].TradingDate != "2026-10-16" || !work[0].ScheduledAt.Equal(work[1].ScheduledAt) || !work[0].DeadlineAt.Equal(work[1].DeadlineAt) || work[0].Independent {
+		t.Fatalf("entry work=%+v err=%v", work, err)
+	}
 	monthEnd, _ := time.Parse(time.RFC3339, "2026-11-30T08:47:00+08:00")
-	work, err := p.PortfolioWork(calendar, monthEnd)
-	if err != nil || len(work) != 2 || work[0].Kind != MultiDayOpenKind || work[1].Kind != "open" || work[0].Session != "day" || work[0].TradingDate != "2026-11-30" || !work[0].ScheduledAt.Equal(work[1].ScheduledAt) || !work[0].DeadlineAt.Equal(work[1].DeadlineAt) || work[0].Independent {
+	work, err = p.PortfolioWork(calendar, monthEnd)
+	if err != nil || len(work) != 3 || work[0].Kind != MultiDayOpenKind || work[1].Kind != ChannelBreakoutOpenKind || work[2].Kind != "open" || work[0].Session != "day" || work[0].TradingDate != "2026-11-30" || !work[0].ScheduledAt.Equal(work[2].ScheduledAt) || !work[0].DeadlineAt.Equal(work[2].DeadlineAt) || work[0].Independent {
 		t.Fatalf("month-end work=%+v err=%v", work, err)
 	}
 	for _, stamp := range []string{"2026-11-30T08:48:00+08:00", "2026-11-27T08:47:00+08:00", "2026-12-30T08:47:00+08:00"} {
 		at, _ := time.Parse(time.RFC3339, stamp)
 		work, err := p.PortfolioWork(calendar, at)
-		if err != nil || len(work) != 1 || work[0].Kind == MultiDayOpenKind {
+		if err != nil || len(work) == 0 || work[0].Kind == MultiDayOpenKind {
 			t.Fatalf("multi-day entry outside the month-end entry minute: %s %+v %v", stamp, work, err)
 		}
 	}
 	yearEnd, _ := time.Parse(time.RFC3339, "2026-12-31T08:47:00+08:00")
-	if work, err := p.PortfolioWork(calendar, yearEnd); err != nil || len(work) != 2 || work[0].Kind != MultiDayOpenKind {
+	if work, err := p.PortfolioWork(calendar, yearEnd); err != nil || len(work) != 3 || work[0].Kind != MultiDayOpenKind {
 		t.Fatalf("December month end needs no next-year calendar: %+v %v", work, err)
 	}
 	for _, stamp := range []string{"2026-10-17T05:00:00+08:00", "2026-10-17T08:47:00+08:00", "2026-10-18T15:00:00+08:00"} {

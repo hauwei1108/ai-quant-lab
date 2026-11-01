@@ -126,7 +126,7 @@ FILE_EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
 REMOVED_ASK_PATHS = (
     "/CLAUDE.md", "/.claude/settings*.json", "/.claude/hooks/**", "/.claude/agents/**", "/.claude/managed/**",
     "/rules/experimental-paper-entry.md", "/rules/experimental-paper-fast-path.md",
-    "/rules/tmf-multi-day-paper-1.2.0.yaml", "/rules/*risk-policy*", "/rules/paper-broker-policy*",
+    "/rules/tmf-multi-day-paper-1.3.0.yaml", "/rules/*risk-policy*", "/rules/paper-broker-policy*",
     "/rules/security.md", "/rules/decision-change-control.md", "/.claude/rules/trading-safety-code.md",
     "/.claude/rules/paper-runtime.md", "/workspace/context/**", "/workspace/releases/**", "/.github/workflows/**",
 )

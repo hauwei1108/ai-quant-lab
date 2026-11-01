@@ -63,11 +63,11 @@ func GateWeekendHold(book Book, snapshot AccountSnapshot, now time.Time) Weekend
 	if book.Day != nil {
 		add("day_lane_must_be_flat_before_weekend")
 	}
-	if book.MultiDay == nil {
+	if len(book.MultiDay) == 0 {
 		add("multi_day_lane_flat")
-	} else {
-		position := book.MultiDay
-		decision.WeekendStressLossTWD = position.WeekendStressLossTWD
+	}
+	for _, position := range book.MultiDay {
+		decision.WeekendStressLossTWD += position.WeekendStressLossTWD
 		if !position.WeekendHoldingAllowed || position.WeekendStressEvidenceID == "" || position.WeekendStressLossTWD < position.PlannedLossTWD {
 			add("weekend_not_predeclared_and_stress_tested")
 		}
@@ -119,12 +119,12 @@ func PlanRoll(book Book, snapshot AccountSnapshot, input RollInput) RollPlan {
 	if err := book.Validate(); err != nil {
 		add("book_invalid")
 	}
-	if book.MultiDay == nil {
-		add("multi_day_lane_flat")
+	position, sole := soleMultiDay(book)
+	if !sole {
+		add("multi_day_lane_not_single_lot")
 		sort.Strings(plan.Reasons)
 		return plan
 	}
-	position := book.MultiDay
 	plan.OldContractID = position.ContractID
 	plan.NewContractID = input.NewContractID
 	plan.PositionID = position.PositionID
@@ -162,7 +162,7 @@ func PlanRoll(book Book, snapshot AccountSnapshot, input RollInput) RollPlan {
 		rolled := *position
 		rolled.ContractID = input.NewContractID
 		rolled.RollCount++
-		updated.MultiDay = &rolled
+		updated.MultiDay = []Position{rolled}
 		plan.Action = "roll_close_old_then_open_new"
 		plan.ExpectedNetAfterByContract = updated.NetByContract()
 	}
@@ -171,14 +171,15 @@ func PlanRoll(book Book, snapshot AccountSnapshot, input RollInput) RollPlan {
 }
 
 func RecordConfirmedRoll(book Book, plan RollPlan, after AccountSnapshot) (Book, error) {
-	if plan.Action != "roll_close_old_then_open_new" || book.MultiDay == nil || book.MultiDay.PositionID != plan.PositionID {
+	held, sole := soleMultiDay(book)
+	if plan.Action != "roll_close_old_then_open_new" || !sole || held.PositionID != plan.PositionID {
 		return book, errors.New("confirmed roll requires an approved plan for the held position")
 	}
 	updated := book
-	rolled := *book.MultiDay
+	rolled := *held
 	rolled.ContractID = plan.NewContractID
 	rolled.RollCount++
-	updated.MultiDay = &rolled
+	updated.MultiDay = []Position{rolled}
 	if after.SnapshotID == "" || after.SnapshotID == plan.SourceSnapshotID || after.CapturedAt.IsZero() || !after.Reconciled || !equalNet(plan.ExpectedNetAfterByContract, after.NetByContract) {
 		return book, errors.New("confirmed roll does not reconcile to expected broker position")
 	}
@@ -221,12 +222,13 @@ func ReviewCrossHorizonHedge(book Book, input HedgeReviewInput) HedgeReviewPlan 
 		add("book_invalid")
 	}
 	var hedge *Position
+	held, sole := soleMultiDay(book)
 	for index := range book.Day {
-		if book.MultiDay != nil && book.Day[index].HedgeOfPositionID == book.MultiDay.PositionID {
+		if sole && book.Day[index].HedgeOfPositionID == held.PositionID {
 			hedge = &book.Day[index]
 		}
 	}
-	if len(book.Day) != 1 || hedge == nil || hedge.JointBacktestEvidenceID == "" || hedge.ContractID != book.MultiDay.ContractID || hedge.Side == book.MultiDay.Side {
+	if len(book.Day) != 1 || hedge == nil || hedge.JointBacktestEvidenceID == "" || hedge.ContractID != held.ContractID || hedge.Side == held.Side {
 		add("jointly_tested_cross_horizon_pair_missing")
 	}
 	if !input.CompleteDayData {
@@ -250,23 +252,23 @@ func ReviewCrossHorizonHedge(book Book, input HedgeReviewInput) HedgeReviewPlan 
 		if input.StopTriggered {
 			add("protective_stop_triggered")
 		}
-		if book.MultiDay != nil {
-			if book.MultiDay.HoldingTradingDays >= book.MultiDay.MaximumHoldingDays {
+		if sole {
+			if held.HoldingTradingDays >= held.MaximumHoldingDays {
 				add("holding_limit_reached")
 			}
-			regime := EvaluateHeldRegime(*book.MultiDay, input.Regime)
+			regime := EvaluateHeldRegime(*held, input.Regime)
 			if regime.Action != "hold" {
 				add("held_regime_rule_not_passed")
 			}
 		}
 		limit, known := AggregateLossLimitTWD(input.CurrentAccountSnapshot)
-		if !known || (book.MultiDay != nil && book.MultiDay.PlannedLossTWD > limit) {
+		if !known || (sole && held.PlannedLossTWD > limit) {
 			add("aggregate_risk_failed_or_unknown")
 		}
-		if book.MultiDay != nil {
-			plan.OrderSide = book.MultiDay.Side
+		if sole {
+			plan.OrderSide = held.Side
 			plan.OrderContracts = 1
-			plan.ExpectedBook = Book{MultiDay: clonePosition(book.MultiDay)}
+			plan.ExpectedBook = Book{MultiDay: []Position{*clonePosition(held)}}
 			plan.ExpectedNetAfterByContract = plan.ExpectedBook.NetByContract()
 		}
 	} else {
@@ -283,6 +285,17 @@ func atOrAfterTaipeiNightOpen(value time.Time) bool {
 	}
 	_, offset := value.Zone()
 	return offset == 8*60*60 && value.Hour()*60+value.Minute() >= 15*60
+}
+
+// soleMultiDay returns the multi-day lot when the lane holds exactly one. The
+// weekend-independent roll and hedge plans were validated for a single lot
+// only; with more lots they refuse rather than guess which lot is meant.
+func soleMultiDay(book Book) (*Position, bool) {
+	if len(book.MultiDay) != 1 {
+		return nil, false
+	}
+	held := book.MultiDay[0]
+	return &held, true
 }
 
 func clonePosition(source *Position) *Position {

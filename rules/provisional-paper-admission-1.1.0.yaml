@@ -5,7 +5,7 @@ decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.
 scope: {product: TMF, simulation: true, live_effect: none}
 # Lanes a frozen candidate may declare (default day). The multi-day lane
 # follows workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
-# items 8-11 and rules/tmf-multi-day-paper-1.2.0.yaml `holding`.
+# items 8-11 and rules/tmf-multi-day-paper-1.3.0.yaml `holding`.
 lanes:
   day:
     entry_session: day

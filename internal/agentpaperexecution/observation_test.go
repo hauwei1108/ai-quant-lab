@@ -200,8 +200,8 @@ func TestBrokerSnapshotPreservesTwoContractAccountNetForPortfolioReconciliation(
 	if err != nil || summary.Position != 2 || summary.TotalContracts != 2 || len(summary.NetByContract) != 2 || summary.Contract != "" {
 		t.Fatalf("cross-contract two-lane summary=%+v err=%v", summary, err)
 	}
-	if _, err = simulationTMFAccount([]simulationPosition{{Code: "TMF202609", Direction: "Buy", Quantity: 9, Price: 1_000, LastPrice: 1_005}}); err == nil {
-		t.Fatal("account snapshot accepted more than every day lot plus the multi-day lot")
+	if _, err = simulationTMFAccount([]simulationPosition{{Code: "TMF202609", Direction: "Buy", Quantity: 11, Price: 1_000, LastPrice: 1_005}}); err == nil {
+		t.Fatal("account snapshot accepted more than every day lot plus every multi-day lot")
 	}
 	if summary, err := simulationTMFAccount([]simulationPosition{{Code: "TMF202609", Direction: "Sell", Quantity: 5, Price: 1_000, LastPrice: 1_005}}); err != nil || summary.Position != -5 || summary.TotalContracts != 5 {
 		t.Fatalf("four day lots plus a multi-day lot were unreadable: %+v %v", summary, err)

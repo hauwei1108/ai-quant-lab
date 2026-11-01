@@ -639,7 +639,7 @@ class BrokerCliTest(unittest.TestCase):
             request={"client_order_id":client_id,"task_id":"broker-test","mode":"simulation","authorization_path":str(authorization_path),"authorization_id":authorization["authorization_id"],"authorization_sha256":hashlib.sha256(authorization_path.read_bytes()).hexdigest(),"order":authorization["order"]}
             request_sha=broker_cli.write_json_artifact(request_path,request)
             broker_cli.append_execution_event(execution_dir,request_sha,[],[],event_type="submitted",state="submitted")
-            lane_client_id=cycle+"-multi-day-exit"
+            lane_client_id=cycle+"-multi-day-exit-1"
             lane_execution_dir,lane_request_path=broker_cli.execution_paths(str(normal),lane_client_id)
             lane_request={**request,"client_order_id":lane_client_id}
             lane_request_sha=broker_cli.write_json_artifact(lane_request_path,lane_request)

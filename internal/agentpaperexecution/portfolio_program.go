@@ -33,6 +33,7 @@ type PortfolioProgramContext struct {
 	// The account limits come only from the Owner's versioned Decision, bound
 	// by its SHA-256; the Runtime refuses a program whose file differs.
 	MaximumDayContracts        int                  `json:"maximum_day_contracts"`
+	MaximumMultiDayContracts   int                  `json:"maximum_multi_day_contracts,omitempty"`
 	MaximumAccountContracts    int                  `json:"maximum_account_contracts"`
 	MaximumTotalPlannedLossTWD int64                `json:"maximum_total_planned_loss_twd"`
 	LimitsDecision             PortfolioEvidenceRef `json:"limits_decision"`
@@ -51,7 +52,7 @@ func (c PortfolioProgramContext) SHA256() string { return c.sha256 }
 
 // Limits are the Decision-bound account limits every Risk request carries.
 func (c PortfolioProgramContext) Limits() multidaypaper.PortfolioLimits {
-	return multidaypaper.PortfolioLimits{MaximumDayContracts: c.MaximumDayContracts, MaximumAccountContracts: c.MaximumAccountContracts, MaximumPlannedLossTWD: c.MaximumTotalPlannedLossTWD}
+	return multidaypaper.PortfolioLimits{MaximumDayContracts: c.MaximumDayContracts, MaximumMultiDayContracts: c.MaximumMultiDayContracts, MaximumAccountContracts: c.MaximumAccountContracts, MaximumPlannedLossTWD: c.MaximumTotalPlannedLossTWD}
 }
 
 // Slot is a strategy's 1-based position in the program. It names that
@@ -109,7 +110,7 @@ func loadPortfolioProgramContext(path, repositoryRoot, runningImageDigest string
 		return PortfolioProgramContext{}, ErrInvalidRequest
 	}
 	var value PortfolioProgramContext
-	if decodeStrictPortfolioJSON(raw, &value) != nil || value.SchemaVersion != 1 || value.ContextID != "tmf-portfolio-program" || value.Version != "1.1.0" || value.Limits().Validate() != nil || value.MaximumDayContracts == 0 || value.MaximumAccountContracts == 0 || value.MaximumTotalPlannedLossTWD == 0 || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || !portfolioIdentifierPattern.MatchString(value.TaskID) || !portfolioIdentifierPattern.MatchString(value.OperationalReleaseID) || !portfolioImagePattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest || now.IsZero() || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || now.Before(value.NotBefore) || !riskReducingOnly && !now.Before(value.ExpiresAt) || !value.NotBefore.Before(value.ExpiresAt) || len(value.StrategyContexts) == 0 || len(value.StrategyContexts) > 7 || !value.Simulation || !value.BrokerOrders || value.AutomationInitialState != "ACTIVE" || value.LiveEffect != "none" {
+	if decodeStrictPortfolioJSON(raw, &value) != nil || value.SchemaVersion != 1 || value.ContextID != "tmf-portfolio-program" || value.Version != "1.1.0" || value.Limits().Validate() != nil || value.MaximumDayContracts == 0 || value.MaximumAccountContracts == 0 || value.MaximumTotalPlannedLossTWD == 0 || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || !portfolioIdentifierPattern.MatchString(value.TaskID) || !portfolioIdentifierPattern.MatchString(value.OperationalReleaseID) || !portfolioImagePattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest || now.IsZero() || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || now.Before(value.NotBefore) || !riskReducingOnly && !now.Before(value.ExpiresAt) || !value.NotBefore.Before(value.ExpiresAt) || len(value.StrategyContexts) == 0 || len(value.StrategyContexts) > multidaypaper.MaximumProgramStrategies || !value.Simulation || !value.BrokerOrders || value.AutomationInitialState != "ACTIVE" || value.LiveEffect != "none" {
 		return PortfolioProgramContext{}, ErrInvalidRequest
 	}
 	decisionPath := filepath.ToSlash(filepath.Clean(value.LimitsDecision.Path))

@@ -1,0 +1,62 @@
+paper_signal_contract_schema_version: 3
+strategy_id: tmf-channel-breakout-long
+version: 0.1.0
+status: frozen
+product: TMF
+session: day
+lane: multi_day
+hypothesis: When the TX day-session close breaks strictly above the highest high of the prior 55 trading
+  days, TX keeps trending up; a TMF long entered at the next day-session open and held to the earlier of
+  20 sessions, the expiry-safety day or the protective stop earns a positive net result after cost.
+direction: Long only. One TMF contract.
+regime: No Regime gate. The Market Agent regime at entry is recorded with confidence at least 0.60 for
+  the multi-day lane book and ignored after entry (regime_policy ignore_after_entry).
+signal:
+  event_family: channel_breakout
+  entry_channel_sessions: 55
+  data_cutoff: completed TX day-session rows before the entry date; the previous trading date must be the
+    last row
+entry: Day-session open (first open-session poll) of the trading date after the breakout close; 3 or fewer
+  trading days to the front contract's last trading day, an unverified expiry, a held T1 lot, a full
+  multi-day lane, a pending order or missing evidence maps to cash.
+exit: Protective stop at 380 TMF points polled every 60 seconds in day and night sessions; otherwise the
+  holding clock of min(20, trading days to expiry - 2), aged at each day-session end, expires and the
+  position closes at the next open-session poll, which is the night-session open of the twentieth session
+  (counting the entry date) or of the session with 3 trading days left to expiry. The backtest used that
+  session's day close as its proxy. The study's channel exit (close below the prior 20-session low, next
+  open) is not run in Paper; it fired on 0 of 20 TMF and 1 of 40 TX trades.
+holding:
+  maximum_trading_days: 20
+  weekend_holding: true
+  weekend_stress_loss_twd: 17130
+  overnight_stress_twd: 17130
+  regime_policy: ignore_after_entry
+  roll_allowed: false
+cost: Baseline 6 points per side and stress 8 points per side.
+risk:
+  maximum_contracts: 1
+  protective_stop_points: 380
+  stress_cost_buffer_twd: 160
+  maximum_planned_loss_twd: 3960
+  absolute_paper_cap_twd: 4000
+  regime_confidence_threshold: 0.6
+  simulation: true
+  live_effect: none
+exit_schedule:
+  holding_clock: day_session_end_ages_clock
+  exit_at: next_open_session_poll_after_clock_expiry
+  protective_stop_poll_seconds: 60
+execution_hypothesis_reference:
+  path: workspace/research/cycles/research-20261101-batch-7/hypotheses/tmf-channel-breakout-long-0.1.0.yaml
+  sha256: 433b5312ff7eb23f6872e1cbc799e784a7a48f8e981f99f4c03a096c0258b1ba
+parameter_search: forbidden
+missing_or_conflicting_evidence_effect: cash
+paper_effect: none_until_operational_release
+qualification_authority: false
+live_effect: none
+market_evidence_roots:
+- workspace/data/market/finmind/TaiwanFuturesDaily/TMF
+- workspace/data/market/finmind/TaiwanFuturesDaily/TX
+source_hypothesis: workspace/research/cycles/research-20261101-batch-7/hypotheses/tmf-channel-breakout-long-0.1.0.yaml
+scope_decision: workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md
+plan: workspace/plans/2026-11-01-paper-add-t1-b1-n1-s1.md

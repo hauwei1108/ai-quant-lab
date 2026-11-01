@@ -38,7 +38,7 @@ func TestLedgerUsesEachStrategyFillInsteadOfBrokerAverage(t *testing.T) {
 	}
 	after := snapshot(200000, map[string]int{"TMF202610": 1})
 	closed, err := ledger.WithConfirmedClose(ledgerClose(DayLane, after, 1200, "end_of_day"))
-	if err != nil || len(closed.Book().Day) != 0 || closed.Book().MultiDay == nil || closed.RealizedPNLTWD != 1840 || closed.Positions[0].EntryPricePoints != 1100 {
+	if err != nil || len(closed.Book().Day) != 0 || len(closed.Book().MultiDay) == 0 || closed.RealizedPNLTWD != 1840 || closed.Positions[0].EntryPricePoints != 1100 {
 		t.Fatalf("day flatten changed the multi-day lot: %+v %v", closed, err)
 	}
 	if len(ledger.Positions) != 2 || ledger.RealizedPNLTWD != 0 {

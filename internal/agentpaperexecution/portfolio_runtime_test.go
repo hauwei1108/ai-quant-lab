@@ -45,7 +45,7 @@ func TestPortfolioRuntimeDayClosePreservesAndAgesMultiDayLane(t *testing.T) {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
 	book := store.ledger.State.Book()
-	if len(book.Day) > 0 || book.MultiDay == nil || book.MultiDay.PositionID != "multi-position" || book.MultiDay.HoldingTradingDays != 4 || store.ledger.Revision != 11 {
+	if len(book.Day) > 0 || len(book.MultiDay) == 0 || book.MultiDay[0].PositionID != "multi-position" || book.MultiDay[0].HoldingTradingDays != 4 || store.ledger.Revision != 11 {
 		t.Fatalf("day close changed the wrong lane: ledger=%+v", store.ledger)
 	}
 }
@@ -68,7 +68,7 @@ func TestPortfolioRuntimeNightCloseUsesExchangeDateAndDoesNotAgeMultiDayLane(t *
 	}
 	runtime, _ := NewPortfolioRuntime(caller)
 	result, err := runtime.EndSession(context.Background(), PortfolioSessionClose{Session: multidaypaper.NightSession, TradingDate: "2026-09-21", ClosedAt: closedAt, Calendar: &calendar})
-	if err != nil || result.State != "session_closed" || !result.DayLaneFlat || !result.MultiDayHeld || result.TradingDayAged || store.ledger.State.Book().MultiDay.HoldingTradingDays != 3 || store.ledger.Revision != 5 {
+	if err != nil || result.State != "session_closed" || !result.DayLaneFlat || !result.MultiDayHeld || result.TradingDayAged || store.ledger.State.Book().MultiDay[0].HoldingTradingDays != 3 || store.ledger.Revision != 5 {
 		t.Fatalf("night close=%+v ledger=%+v err=%v", result, store.ledger, err)
 	}
 	invalid := closedAt.Add(-time.Minute)
@@ -96,7 +96,7 @@ func TestPortfolioRuntimeLateDayCloseKeepsMarketBoundaryAndRealEventTime(t *test
 	input := PortfolioSessionClose{Session: multidaypaper.DaySession, TradingDate: "2026-09-23", ClosedAt: at, Calendar: &calendar}
 	for attempt := 0; attempt < 2; attempt++ {
 		result, err := runtime.EndSession(context.Background(), input)
-		if err != nil || result.State != "session_closed" || !result.MultiDayHeld || store.ledger.State.Book().MultiDay.HoldingTradingDays != 4 || result.TradingDayAged != (attempt == 0) {
+		if err != nil || result.State != "session_closed" || !result.MultiDayHeld || store.ledger.State.Book().MultiDay[0].HoldingTradingDays != 4 || result.TradingDayAged != (attempt == 0) {
 			t.Fatalf("late/repeated close: %+v %v", result, err)
 		}
 		if !store.lastUpdate.SessionClosedAt.Equal(marketClose) || !store.lastUpdate.At.Equal(at) {
@@ -145,7 +145,7 @@ func TestPortfolioRuntimeProtectivePollClosesOnlyTriggeredLane(t *testing.T) {
 		t.Fatalf("poll=%+v err=%v", result, err)
 	}
 	book := store.ledger.State.Book()
-	if len(book.Day) > 0 || book.MultiDay == nil || book.MultiDay.PositionID != "multi-position" || store.ledger.Revision != 11 {
+	if len(book.Day) > 0 || len(book.MultiDay) == 0 || book.MultiDay[0].PositionID != "multi-position" || store.ledger.Revision != 11 {
 		t.Fatalf("protective stop changed the wrong lane: %+v", store.ledger)
 	}
 }
