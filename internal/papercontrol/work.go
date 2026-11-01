@@ -208,7 +208,7 @@ func (c *Controller) openMultiDay(ctx context.Context, work paperday.PortfolioWo
 	}
 	if answer["status"] == "cash" {
 		reason := recoveryString(answer, "reason")
-		if !recoveryHas([]string{"trading_date_not_current_day_session", "not_last_trading_date_of_month", "expiry_unverified", "expiry_too_close", "pending_order", "multi_day_lane_occupied", "multi_day_lane_full", "regime_unavailable", "regime_not_eligible"}, reason) {
+		if !recoveryHas([]string{"trading_date_not_current_day_session", "not_last_trading_date_of_month", "expiry_unverified", "expiry_too_close", "pending_order", "multi_day_lane_occupied", "multi_day_lane_full", "exit_identity_used_this_cycle", "regime_unavailable", "regime_not_eligible"}, reason) {
 			reason = "month_end_signal_invalid"
 		}
 		return signalCash(reason)
@@ -278,7 +278,7 @@ func (c *Controller) openChannelBreakout(ctx context.Context, work paperday.Port
 	}
 	if answer["status"] == "cash" {
 		reason := recoveryString(answer, "reason")
-		if !recoveryHas([]string{"trading_date_not_current_day_session", "expiry_unverified", "expiry_too_close", "pending_order", "multi_day_lane_occupied", "multi_day_lane_full", "regime_unavailable", "regime_not_eligible"}, reason) {
+		if !recoveryHas([]string{"trading_date_not_current_day_session", "expiry_unverified", "expiry_too_close", "pending_order", "multi_day_lane_occupied", "multi_day_lane_full", "exit_identity_used_this_cycle", "regime_unavailable", "regime_not_eligible"}, reason) {
 			reason = "channel_breakout_ready_invalid"
 		}
 		return signalCash(reason)

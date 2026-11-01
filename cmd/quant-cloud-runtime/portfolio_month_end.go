@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -145,6 +146,15 @@ func multiDayEntryReady(ctx context.Context, config portfolioActiveConfig, progr
 			result.Reason = "multi_day_lane_full"
 			return nil
 		}
+	}
+	cycleID, err := portfolioCycleID(config.TradingDate)
+	if err != nil {
+		return err
+	}
+	workspace := filepath.Join(config.RepositoryRoot, "workspace")
+	if multiDayExitIdentityUsed(func(id string) bool { return agentpaperexecution.KnownPaperOrder(workspace, cycleID, id) }, program, cycleID, strategy) {
+		result.Reason = "exit_identity_used_this_cycle"
+		return nil
 	}
 	accepted, found, err := store.AcceptedDailyDecision(ctx, config.TradingDate, agentpaper.PhasePremarket)
 	if err != nil {

@@ -391,10 +391,17 @@ func (b *ShioajiBroker) Cancel(ctx context.Context, clientOrderID string) (Order
 }
 
 func (b *ShioajiBroker) KnownOrder(clientOrderID string) bool {
-	if !validClientOrderID(clientOrderID, b.cycleID) {
+	return KnownPaperOrder(b.workspaceRoot, b.cycleID, clientOrderID)
+}
+
+// KnownPaperOrder reports whether the Broker Tool has a durable request for
+// clientOrderID in cycleID: the same evidence KnownOrder reads, for callers
+// that only need to know an identity is spent and must not open a Broker.
+func KnownPaperOrder(workspaceRoot, cycleID, clientOrderID string) bool {
+	if !validClientOrderID(clientOrderID, cycleID) {
 		return false
 	}
-	path := filepath.Join(b.workspaceRoot, "broker", "executions", clientOrderID, "request.json")
+	path := filepath.Join(workspaceRoot, "broker", "executions", clientOrderID, "request.json")
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular()
 }

@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -120,6 +122,31 @@ func TestOpenRefusesAChannelBreakoutSignalThatContradictsTheFrozenRule(t *testin
 	t.Run("expiry_too_close", func(t *testing.T) {
 		refuse(t, channelBreakoutFixture(t, "2026-10-16", "202610"), "expiry_too_close")
 	})
+	// A lot that left at this exchange date's night open used the slot's
+	// exit identity (T1 holds slot 2 in this program); a new lot today would
+	// share it, so T1 waits a day.
+	for _, used := range []string{"multi-day-exit-2", "recovery-exit-2"} {
+		t.Run("exit_identity_used_"+used, func(t *testing.T) {
+			f := channelBreakoutFixture(t, "2026-10-13", "202610")
+			f.acceptRegime(t, "Bear", .8)
+			request := filepath.Join(f.root, "workspace", "broker", "executions", "agent-paper-20261013-"+used, "request.json")
+			if err := os.MkdirAll(filepath.Dir(request), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(request, []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			channelReadyCash(t, f, "exit_identity_used_this_cycle")
+			_, err := openPortfolioWithBroker(context.Background(), f.config, f.factory)
+			var notSubmitted *portfolioNotSubmittedError
+			if !errors.As(err, &notSubmitted) || notSubmitted.code != "multi_day_entry_not_eligible" || notSubmitted.err.Error() != "exit_identity_used_this_cycle" {
+				t.Fatalf("want exit_identity_used_this_cycle, got %v", err)
+			}
+			if f.submissions() != 0 || f.multiDayHeld(t) {
+				t.Fatal("re-entry under a used exit identity reached the Broker")
+			}
+		})
+	}
 }
 
 func TestChannelBreakoutGeneratorRefusesARollingContext(t *testing.T) {

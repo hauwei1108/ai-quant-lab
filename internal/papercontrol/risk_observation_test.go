@@ -51,6 +51,12 @@ func TestTickRiskRejectionIsKnownAndKeepsExactReason(t *testing.T) {
 			if err != nil || opens != 1 || last < 0 || out.Steps[last].Status != "rejected" || out.Steps[last].Reason != "daily_new_risk_blocked" {
 				t.Fatal("known denial became unknown or lost reason", out, err)
 			}
+			// Every earlier step is a multi-day entry that stayed cash.
+			for _, step := range out.Steps[:last] {
+				if step.Status != "multi_day_signal_cash" {
+					t.Fatal("an earlier entry step did not stay cash", out)
+				}
+			}
 			if recoveryExists(c.runtimeCommandPath()) || recoveryExists(c.recovery.gate) {
 				t.Fatal("verified zero-order denial left unknown-operation Gate")
 			}

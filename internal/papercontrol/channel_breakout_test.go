@@ -101,12 +101,12 @@ func TestChannelBreakoutTickRunsTheFrozenRuleOnlyAfterTheRuntimeIsReady(t *testi
 }
 
 func TestChannelBreakoutCashOrFailureIsThisStrategysOwnCashDay(t *testing.T) {
-	for _, scenario := range []string{"multi_day_lane_full", "expiry_too_close", "unknown_reason", "invalid_ready", "no_breakout", "signal_failed", "signal_invalid", "other_strategy"} {
+	for _, scenario := range []string{"multi_day_lane_full", "expiry_too_close", "exit_identity_used_this_cycle", "unknown_reason", "invalid_ready", "no_breakout", "signal_failed", "signal_invalid", "other_strategy"} {
 		t.Run(scenario, func(t *testing.T) {
 			p := newChannelFixture(t)
 			want, runs := scenario, 1
 			switch scenario {
-			case "multi_day_lane_full", "expiry_too_close":
+			case "multi_day_lane_full", "expiry_too_close", "exit_identity_used_this_cycle":
 				p.ready = map[string]any{"status": "cash", "reason": scenario, "strategy_id": channelBreakoutStrategyID, "strategy_version": "0.1.0", "trading_date": "2026-11-27", "broker_order_created": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
 				runs = 0
 			case "unknown_reason":

@@ -309,6 +309,9 @@ func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, pro
 	if err != nil {
 		return nil, notSubmitted("open_request_invalid", err)
 	}
+	if strategy.Lane == multidaypaper.MultiDayLane && !broker.KnownOrder(clientOrderID) && multiDayExitIdentityUsed(broker.KnownOrder, program, cycleID, strategy) {
+		return nil, notSubmitted("multi_day_entry_not_eligible", fmt.Errorf("exit_identity_used_this_cycle"))
+	}
 	// Every failure from here on may follow a Broker order call and stays
 	// unknown to the Host.
 	result, err := runtime.Open(ctx, agentpaperexecution.PortfolioOpenCommand{ClientOrderID: clientOrderID, TradingDate: signal.TradingDate, Calendar: &calendar, Risk: request})
@@ -738,6 +741,19 @@ func portfolioEntryOrderID(program agentpaperexecution.PortfolioProgramContext, 
 		return "", fmt.Errorf("multi-day strategy is absent from the active program")
 	}
 	return agentpaperexecution.PortfolioMultiDayEntryID(cycleID, slot), nil
+}
+
+// multiDayExitIdentityUsed reports whether this multi-day strategy already
+// sent an exit (or its recovery) in the cycle. A multi-day lot exits under its
+// slot's identity for the cycle, so a new lot opened after that exit would
+// share it and its stop or close could only end in recovery; the strategy
+// waits for the next exchange date instead.
+func multiDayExitIdentityUsed(known func(string) bool, program agentpaperexecution.PortfolioProgramContext, cycleID string, strategy agentpaperexecution.PortfolioRuntimeContext) bool {
+	slot, ok := program.Slot(strategy.StrategyID, strategy.StrategyVersion)
+	if !ok {
+		return true
+	}
+	return known(agentpaperexecution.PortfolioMultiDayExitID(cycleID, slot)) || known(fmt.Sprintf("%s-recovery-exit-%d", cycleID, slot))
 }
 
 // portfolioExitOrderID names a lot's own exit. A day-session day lot exits
