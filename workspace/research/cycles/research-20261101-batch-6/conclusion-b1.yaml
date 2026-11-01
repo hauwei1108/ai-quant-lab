@@ -200,3 +200,7 @@ interpretation:
 next_step: 由 Owner 決定是否列入暫定准入備選或走 Paper 准入（E1 先例：進 Paper 前在 Development 以正式資料重跑，並另寫准入方案）。不改任何凍結參數、不試做空、不試 13:45 版本。
 paper_effect: none
 live_effect: none
+owner_decision:
+  at: 2026-11-01T16:39:22+08:00
+  choice: 先列備選，不上 Paper（決策卡）
+  effect: B1 列為暫定准入備選，不寫准入文件、不改 multi-day lane；之後若要上 Paper 另提方案

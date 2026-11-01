@@ -102,4 +102,4 @@ outputs:
   results_summary:
     B1: TX 40 筆成本後 +1273（8 點 +1113、拿掉最大一筆 +713）過關；TMF 29 筆 +2897（拿掉最大一筆 +1120）過關，但 2024～2025 合計 −1038、獲利集中 2026；11 次停損；bootstrap 下限負
     B2: TX 62 筆成本後 −1596，多 −1096、空 −500，失敗；不跑 TMF
-  status: closed_b1_passed_awaiting_owner_b2_negative
+  status: closed_b1_backup_not_paper_b2_negative
