@@ -379,6 +379,26 @@ class HostBrokerGatewayTest(unittest.TestCase):
             denied = self.gateway.execute({"schema_version": 1, "tool": "broker", "arguments": invalid})
             self.assertEqual(denied["exit_code"], 2)
 
+    def test_night_probe_takes_only_its_own_context_its_own_id_and_the_gate(self) -> None:
+        context = "/opt/aiql/workspace/automation/agent-paper-night-probe-" + "b" * 24 + ".json"
+        probe = ["simulation-night-probe", "--context", context, "--client-order-id", "night-probe-202611022031", "--confirm-simulation", "--format", "json"]
+        self.assertEqual(self.gateway.execute({"schema_version": 1, "tool": "broker", "arguments": probe})["exit_code"], 0)
+        self.assertEqual(self.calls[-1][1][0], "simulation-night-probe")
+        before = len(self.calls)
+        for invalid in (
+            [*probe[:5], "--format", "json"],
+            [*probe[:4], "agent-paper-20261102-entry", *probe[5:]],
+            [*probe[:2], "/opt/aiql/workspace/automation/agent-paper-safety-" + "a" * 24 + ".json", *probe[3:]],
+            [*probe[:2], "/opt/aiql/workspace/automation/agent-paper-broker-context.json", *probe[3:]],
+            [*probe, "--confirm-taiwan-ip"],
+            [*probe, "--contract", "TXFR1"],
+        ):
+            denied = self.gateway.execute({"schema_version": 1, "tool": "broker", "arguments": invalid})
+            self.assertEqual(denied["exit_code"], 2, invalid)
+        self.gate.write_text("safety in progress", encoding="utf-8")
+        self.assertEqual(self.gateway.execute({"schema_version": 1, "tool": "broker", "arguments": probe})["exit_code"], 2)
+        self.assertEqual(len(self.calls), before)
+
     def test_snapshot_uses_the_active_daily_paper_cycle(self) -> None:
         context = "/opt/aiql/workspace/automation/agent-paper-broker-context.json"
         accepted = self.gateway.execute(

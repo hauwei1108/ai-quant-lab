@@ -2091,6 +2091,7 @@ tools:
       - simulation-profit-loss
       - simulation-instrument
       - simulation-recovery-order
+      - simulation-night-probe
       - simulation-test-futures-order
       - paper-settle
       - paper-monitor-stops

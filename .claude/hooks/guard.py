@@ -188,6 +188,7 @@ BROKER_SUBCOMMANDS = {
     "simulation-recovery-order": G0,  # confirm-and-cancel of an exact replay order
     "simulation-instrument": PASS,  # read-only reference query
     "simulation-test-futures-order": DENY,
+    "simulation-night-probe": DENY,  # one night IOC order; only the Host action night-probe runs it
 }
 
 RISK_SUBCOMMANDS = {
@@ -352,7 +353,7 @@ SECRET_TEXT_RES = (
 )
 INLINE_SDK_RE = re.compile(
     r"\bimport\s+shio" r"aji\b|\bfrom\s+shio" r"aji\b|\bshio" r"aji\s*\(|\.(?:place|cancel|update)_order\s*\("
-    r"|\bcommand_(?:execution_submit|simulation_test_futures_order|authorize_execution)\b"
+    r"|\bcommand_(?:execution_submit|simulation_test_futures_order|simulation_night_probe|authorize_execution)\b"
 )
 INLINE_WRITE_RE = re.compile(
     r"open\s*\([^)]*['\"][wax]b?\+?['\"]|write_text|write_bytes|\.write\s*\(|json\.dump\s*\(|shutil\.|"

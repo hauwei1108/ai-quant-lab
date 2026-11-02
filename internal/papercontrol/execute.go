@@ -68,6 +68,10 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(1) {
 			return c.ReplayEntry(ctx, values[0])
 		}
+	case "night-probe":
+		if count(0) {
+			return c.NightProbe(ctx)
+		}
 	case "recovery-order":
 		if count(1) {
 			return c.RecoveryOrder(ctx, values[0])

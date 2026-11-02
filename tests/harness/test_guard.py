@@ -337,6 +337,8 @@ class G1BrokerRiskTests(GuardCase):
             ("deny", shell('python -c "im' 'port shio' 'aji as sj; sj.Shio' 'aji()"')),
             ("deny", shell("python - <<'EOF'\nfrom shio" "aji import Shio" "aji\nEOF")),
             ("deny", shell('python -c "x.' 'place' '_order(c, o)"')),
+            ("deny", shell('python -c "from tools.broker.bin import broker as b; b.command_simulation_' 'night_probe(a)"')),
+            ("deny", shell("broker.cmd simulation-night-probe --context x --client-order-id night-probe-202611022031 --confirm-simulation")),
             ("ask", shell("broker.cmd paper-settle --context x --client-order-id c --market-evidence m")),
             ("none", shell("broker.cmd simulation-instrument --context x --contract TMFR1")),
             ("none", shell("risk.cmd evaluate --proposal p --context c")),

@@ -56,6 +56,7 @@ SIMULATION_TEST_COMMANDS = (
     "simulation-instrument",
     "simulation-recovery-order",
     "simulation-test-futures-order",
+    "simulation-night-probe",
 )
 AUTHORIZED_EXECUTION_COMMANDS = (
     "execution-evidence",
@@ -4224,6 +4225,173 @@ def command_simulation_recovery_order(
     )
 
 
+NIGHT_PROBE_ORDER_ID = re.compile(r"night-probe-[0-9]{12}")
+
+
+def validate_night_probe_window(current: datetime | None = None) -> datetime:
+    """The probe answers one question: does the simulation service take a
+    TAIFEX night-session order after the documented 08:00-20:00 test-report
+    hours? It runs only on a weekday night between 20:00 and 04:30 Taipei,
+    clear of the night open (15:00) and the night flatten (04:50)."""
+    checked = (current or datetime.now(TAIPEI)).astimezone(TAIPEI)
+    evening = checked.weekday() < 5 and checked.hour >= 20
+    early = 1 <= checked.weekday() <= 5 and (checked.hour < 4 or (checked.hour == 4 and checked.minute < 30))
+    if not evening and not early:
+        raise CliError(
+            4,
+            "night_probe_window_closed",
+            "夜間測試只在平日夜盤 20:00 至 04:30 執行",
+            {"checked_at": checked.isoformat()},
+        )
+    return checked
+
+
+NIGHT_PROBE_CONTEXT = re.compile(r"agent-paper-night-probe-[a-f0-9]{24}\.json")
+NIGHT_PROBE_TERMINAL = {"cancelled", "rejected", "filled"}
+# The market must trade at least this far above limit-down, so a buy at
+# limit-down cannot meet a resting seller.
+NIGHT_PROBE_MINIMUM_DISTANCE = 0.02
+
+
+def night_probe_unresolved(directory: Path) -> list[str]:
+    """Earlier probes whose outcome is not a verified terminal state."""
+    unresolved = []
+    for path in sorted(directory.glob("night-probe-*.json")) if directory.is_dir() else []:
+        record = read_simulation_artifact(path) or {}
+        if record.get("state") != "completed" or (record.get("result") or {}).get("state") not in NIGHT_PROBE_TERMINAL:
+            unresolved.append(path.stem)
+    return unresolved
+
+
+def command_simulation_night_probe(
+    args: argparse.Namespace,
+) -> tuple[dict[str, Any], int]:
+    """Send one TMF buy at the limit-down price as IOC to the simulation
+    service at night, only while the account is flat with no open order and
+    the market trades well above limit-down: it cannot fill and cannot rest.
+    A non-terminal answer is cancelled and verified; anything unverified is
+    an unknown outcome that blocks every later probe. It is never resent."""
+    context_data, evidence = validate_context(args.context, required=True)
+    require_simulation_context(context_data)
+    if (not NIGHT_PROBE_CONTEXT.fullmatch(Path(args.context).name) or context_data.get("status") != "active"
+            or context_data.get("task_id") != "agent-paper-night-probe" or context_data.get("trading") is not True
+            or context_data.get("risk_reducing_only") is True or context_data.get("rehearsal_only") is True):
+        raise CliError(5, "night_probe_context_forbidden", "夜間測試只能使用自己的有效模擬 Context")
+    if not NIGHT_PROBE_ORDER_ID.fullmatch(args.client_order_id):
+        raise CliError(2, "night_probe_order_id_invalid", "夜間測試委託編號必須是 night-probe-YYYYMMDDHHMM")
+    if not args.confirm_simulation:
+        raise CliError(2, "simulation_confirmation_required", "送出夜間測試委託前必須指定 --confirm-simulation")
+    checked_at = validate_night_probe_window()
+    if args.client_order_id != "night-probe-" + checked_at.strftime("%Y%m%d%H%M"):
+        raise CliError(2, "night_probe_order_id_invalid", "夜間測試委託編號必須是當下這一分鐘")
+    artifact_path = simulation_audit_path(args.context, args.client_order_id)
+    if artifact_path.exists():
+        raise CliError(7, "night_probe_exists", "相同編號的夜間測試已有紀錄，禁止重送")
+    unresolved = night_probe_unresolved(artifact_path.parent)
+    if unresolved:
+        raise CliError(7, "night_probe_unresolved", "先前的夜間測試結果不明，禁止再送", {"unresolved": unresolved})
+    request_view = {
+        "context_mode": "simulation",
+        "environment": "simulation",
+        "simulation": True,
+        "production_accessed": False,
+        "contract": "TMFR1",
+        "action": "Buy",
+        "quantity": 1,
+        "price_policy": "contract_limit_down",
+        "price_type": "LMT",
+        "order_type": "IOC",
+        "octype": "Auto",
+        "client_order_id": args.client_order_id,
+        "checked_at": checked_at.isoformat(),
+    }
+    reservation = {"schema_version": 1, "state": "initiated", "tool_run_id": uuid.uuid4().hex, "created_at": now_iso(), "request": request_view, "result": None}
+    order_sent = False
+    try:
+        with simulation_session(fetch_contract=True) as (api, sj, accounts, version):
+            account = default_futures_account(api, accounts)
+            contract = api.Contracts.Futures["TMFR1"]
+            if contract is None:
+                raise CliError(4, "simulation_contract_unavailable", "模擬環境找不到 TMFR1")
+            limit_down = plain_value(getattr(contract, "limit_down", None))
+            if not isinstance(limit_down, (int, float)) or isinstance(limit_down, bool) or not math.isfinite(limit_down) or limit_down <= 0:
+                raise CliError(4, "simulation_limit_down_unavailable", "模擬期貨合約缺少有效跌停價")
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                # Preconditions read before any order: flat account, no open
+                # order, and a last price well above limit-down.
+                api.update_status(account=account, timeout=5000)
+                trades = futures_trades(list(api.list_trades() or []))
+                positions = list(api.list_positions(account=account, timeout=5000) or [])
+                snapshots = list(api.snapshots([contract]) or [])
+            statuses = [str(simulation_order_status(trade).get("status") or "").replace("_", "").lower() for trade in trades]
+            if positions or any(value not in {"filled", "cancelled", "canceled", "failed", "rejected"} for value in statuses):
+                raise CliError(5, "night_probe_account_not_flat", "模擬帳戶有部位或未完成委託，不送夜間測試")
+            last = plain_value(getattr(snapshots[0], "close", None)) if len(snapshots) == 1 else None
+            if not isinstance(last, (int, float)) or isinstance(last, bool) or not math.isfinite(last) or last < limit_down * (1 + NIGHT_PROBE_MINIMUM_DISTANCE):
+                raise CliError(5, "night_probe_market_near_limit_down", "最新價不明或太接近跌停價，不送夜間測試")
+            write_json_artifact(artifact_path, reservation)
+            order = sj.FuturesOrder(
+                action=sj.Action.Buy,
+                price=limit_down,
+                quantity=1,
+                price_type=sj.FuturesPriceType.LMT,
+                order_type=sj.OrderType.IOC,
+                octype=sj.FuturesOCType.Auto,
+                account=account,
+                custom_field=hashlib.sha256(args.client_order_id.encode("utf-8")).hexdigest()[:6].upper(),
+            )
+            order_sent = True
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                trade = api.place_order(contract=contract, order=order, timeout=30000)
+                api.update_status(trade=trade, timeout=5000)
+            status = simulation_order_status(trade)
+            first_status = {key: status.get(key) for key in ("status", "status_code", "order_quantity", "deal_quantity", "cancel_quantity")}
+            accepted = simulation_order_accepted(status)
+            state = safe_execution_state(status)
+            cancel_sent = state == "submitted"
+            if cancel_sent:
+                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                    api.cancel_order(trade, timeout=5000)
+                    api.update_status(trade=trade, timeout=5000)
+                status = simulation_order_status(trade)
+                state = safe_execution_state(status)
+            if state not in NIGHT_PROBE_TERMINAL:
+                raise CliError(7, "night_probe_state_unknown", "夜間測試委託未確認終態")
+            result = {
+                **request_view,
+                "order_sent": True,
+                "order_resent": False,
+                "shioaji_version": version,
+                "price": limit_down,
+                "first_status": first_status,
+                "state": state,
+                "cancel_sent": cancel_sent,
+                "accepted_by_simulation": accepted,
+                "filled": state == "filled",
+            }
+        artifact_sha256 = write_json_artifact(artifact_path, {**reservation, "state": "completed", "completed_at": now_iso(), "result": result})
+    except Exception as exc:
+        code, message = (exc.error_code, exc.message) if isinstance(exc, CliError) else classify_broker_exception(exc)
+        if not order_sent:
+            # Nothing reached the Broker; no audit, a later minute may retry.
+            if isinstance(exc, CliError):
+                raise
+            raise CliError(6, code, message, {"order_sent": False}) from exc
+        artifact_sha256 = write_json_artifact(artifact_path, {**reservation, "state": "failed_or_unknown", "completed_at": now_iso(), "safe_error": {"code": code, "message": message}})
+        raise CliError(7, "night_probe_state_unknown", "夜間測試委託已送出但結果不明，需人工確認模擬帳戶", {"cause": code, "simulation": True, "production_accessed": False, "order_retry_allowed": False, "audit_artifact": str(artifact_path), "audit_sha256": artifact_sha256}) from exc
+    if result["filled"]:
+        raise CliError(7, "night_probe_filled", "夜間測試委託意外成交，模擬帳戶出現 Paper 以外的部位", {"audit_artifact": str(artifact_path), "audit_sha256": artifact_sha256})
+    return (
+        make_envelope(
+            "simulation-night-probe",
+            data=result,
+            evidence=evidence + [{"type": "simulation_test_audit", "path": str(artifact_path), "sha256": artifact_sha256}],
+        ),
+        0,
+    )
+
+
 def command_simulation_capabilities(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     context_data, evidence = validate_context(args.context, required=True)
     require_simulation_context(context_data)
@@ -4737,6 +4905,18 @@ def build_parser() -> argparse.ArgumentParser:
     simulation_recovery_order.set_defaults(
         handler=command_simulation_recovery_order,
         command_label="simulation-recovery-order",
+    )
+
+    simulation_night_probe = commands.add_parser(
+        "simulation-night-probe",
+        help="夜盤送一口 TMF 跌停價 IOC 模擬買單，只確認模擬環境夜間是否收單",
+    )
+    add_common_options(simulation_night_probe, context_required=True)
+    simulation_night_probe.add_argument("--client-order-id", required=True)
+    simulation_night_probe.add_argument("--confirm-simulation", action="store_true")
+    simulation_night_probe.set_defaults(
+        handler=command_simulation_night_probe,
+        command_label="simulation-night-probe",
     )
 
     simulation_instrument = commands.add_parser(

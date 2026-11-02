@@ -198,7 +198,7 @@ class CommandCoverageTests(unittest.TestCase):
         self.assertFalse(sorted(set(argparse_subcommands(path)) - set(names)), "%s AST and parser disagree" % label)
 
     def test_broker_subcommands(self):
-        self.check_cli(REPO / "tools" / "broker" / "bin" / "broker.py", self.guard.BROKER_SUBCOMMANDS, "broker subcommands", 27)
+        self.check_cli(REPO / "tools" / "broker" / "bin" / "broker.py", self.guard.BROKER_SUBCOMMANDS, "broker subcommands", 28)
 
     def test_risk_subcommands(self):
         self.check_cli(REPO / "tools" / "risk" / "bin" / "risk.py", self.guard.RISK_SUBCOMMANDS, "risk subcommands")
@@ -280,6 +280,7 @@ class CommandCoverageTests(unittest.TestCase):
         broker = self.guard.BROKER_SUBCOMMANDS
         self.assertEqual(broker["execution-submit"], "DENY")
         self.assertEqual(broker["simulation-test-futures-order"], "DENY")
+        self.assertEqual(broker["simulation-night-probe"], "DENY")
         self.assertEqual(broker["simulation-recovery-order"], "G0")
         self.assertEqual(broker["simulation-instrument"], "PASS")
         self.assertEqual(broker["paper-aggregate-snapshots"], "G0")
