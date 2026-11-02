@@ -128,7 +128,7 @@ func TestChannelBreakoutTickRunsTheFrozenRuleOnlyAfterTheRuntimeIsReady(t *testi
 }
 
 func TestChannelBreakoutCashOrFailureIsThisStrategysOwnCashDay(t *testing.T) {
-	for _, scenario := range []string{"multi_day_lane_full", "expiry_too_close", "exit_identity_used_this_cycle", "unknown_reason", "invalid_ready", "no_breakout", "signal_failed", "signal_invalid", "other_strategy"} {
+	for _, scenario := range []string{"multi_day_lane_full", "expiry_too_close", "exit_identity_used_this_cycle", "unknown_reason", "invalid_ready", "no_breakout", "previous_completed_session_missing", "flat_unknown_reason", "signal_failed", "signal_invalid", "other_strategy"} {
 		t.Run(scenario, func(t *testing.T) {
 			p := newChannelFixture(t)
 			want, runs := scenario, 1
@@ -146,7 +146,12 @@ func TestChannelBreakoutCashOrFailureIsThisStrategysOwnCashDay(t *testing.T) {
 				p.ready["strategy_id"] = "tmf-turn-of-month-long"
 				want, runs = "channel_breakout_ready_invalid", 0
 			case "no_breakout":
-				p.signal["raw_signal"] = "flat"
+				p.signal["raw_signal"], p.signal["decision_reason"] = "flat", "no_breakout"
+			case "previous_completed_session_missing":
+				p.signal["raw_signal"], p.signal["decision_reason"] = "flat", scenario
+			case "flat_unknown_reason":
+				p.signal["raw_signal"], p.signal["decision_reason"] = "flat", "PRIVATE_SECRET"
+				want = "channel_breakout_signal_invalid"
 			case "signal_failed":
 				p.signalExit = 1
 				want = "channel_breakout_signal_failed"
@@ -186,14 +191,14 @@ func TestBasisDeviationTickRunsB1AfterT1AndPublishesItsOwnSignal(t *testing.T) {
 }
 
 func TestBasisDeviationCashIsB1sOwnCashDay(t *testing.T) {
-	for _, scenario := range []string{"deviation_not_extreme", "basis_contract_mismatch", "missing_basis_contract", "expiry_too_close"} {
+	for _, scenario := range []string{"deviation_not_extreme", "basis_input_missing", "lookback_history_insufficient", "basis_contract_mismatch", "missing_basis_contract", "expiry_too_close"} {
 		t.Run(scenario, func(t *testing.T) {
 			p := newMultiDayRuleFixture(t, basisDeviationRule)
 			p.signal = map[string]any{"as_of": "2026-11-27", "raw_signal": "long", "decision_reason": "basis_deviation_extreme", "signal_date": "2026-11-26", "basis_futures_contract": "202612"}
 			want, runs := scenario, 1
 			switch scenario {
-			case "deviation_not_extreme":
-				p.signal["raw_signal"] = "flat"
+			case "deviation_not_extreme", "basis_input_missing", "lookback_history_insufficient":
+				p.signal["raw_signal"], p.signal["decision_reason"] = "flat", scenario
 			case "basis_contract_mismatch":
 				p.signal["basis_futures_contract"] = "202701"
 			case "missing_basis_contract":

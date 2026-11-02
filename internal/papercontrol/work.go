@@ -257,6 +257,10 @@ var (
 	basisDeviationRule  = multiDayRule{strategyID: "tmf-basis-deviation-long", readyAction: "basis-deviation-ready", config: containerWorkspace + "/research/cycles/research-20261101-batch-6/b1-paper-signal-0.1.0.yaml", signalSuffix: "basis-deviation", event: "portfolio.basis_deviation_signal", reasonPrefix: "basis_deviation", flatReason: "deviation_not_extreme", basisContract: true}
 )
 
+// multiDayFlatEvidenceReasons are the Signal Runtime's bounded flat answers
+// for missing or insufficient evidence, carried as the cash reason.
+var multiDayFlatEvidenceReasons = []string{"previous_completed_session_missing", "lookback_history_insufficient", "basis_input_missing", "basis_contract_mismatch"}
+
 // multiDayReadyKeys is the exact shape of the Runtime's readiness answer the
 // Host carries into a Portfolio signal file.
 var multiDayReadyKeys = []string{"strategy_id", "strategy_version", "trading_date", "contract_id", "regime", "regime_confidence"}
@@ -315,7 +319,13 @@ func (c *Controller) openMultiDayRule(ctx context.Context, work paperday.Portfol
 	}
 	switch signal["raw_signal"] {
 	case "flat":
-		return signalCash(rule.flatReason)
+		// The frozen rule's own no-entry reason, or missing evidence named
+		// as such, so a data outage is never recorded as a quiet market.
+		reason := recoveryString(signal, "decision_reason")
+		if reason != rule.flatReason && !recoveryHas(multiDayFlatEvidenceReasons, reason) {
+			reason = rule.reasonPrefix + "_signal_invalid"
+		}
+		return signalCash(reason)
 	case "long":
 	default:
 		return signalCash(rule.reasonPrefix + "_signal_invalid")
