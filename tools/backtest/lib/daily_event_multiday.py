@@ -603,6 +603,48 @@ def channel_breakout_signal(
     return result
 
 
+def basis_deviation_signal(
+    basis_inputs: list[dict[str, Any]], parameters: dict[str, Any], as_of: date, previous_trading_date: date
+) -> dict[str, Any]:
+    """Prospective basis-deviation entry for ``as_of`` from completed TX sessions only.
+
+    The same rule as the study: the previous trading date's 13:30 near-month
+    futures price minus the TAIEX close, compared with the mean of the prior
+    ``baseline_sessions`` bases of the same contract, must rank at or below
+    ``deviation_percentile`` among the prior ``lookback_signals`` deviations.
+    The basis contract is returned so the caller can require it to be the
+    executed front month (the study skips a mismatch). Expiry and holding are
+    decided by the Paper Runtime. No order, Risk or Paper authority.
+    """
+    validated = validate_parameters(parameters)
+    if validated.get("event_family") != BASIS_DEVIATION or validated.get("direction") != "long":
+        raise DailyEventMultidayError("daily_event_basis_signal_unsupported", "Only the long basis deviation has a prospective signal")
+    result: dict[str, Any] = {
+        "as_of": as_of.isoformat(),
+        "raw_signal": "flat",
+        "effective_session": "day",
+        "decision_reason": "signal_not_triggered",
+        "uses_execution_day_close": False,
+        "end_of_day_flat": False,
+    }
+    prior = [item for item in basis_inputs if _day(item.get("date")) < as_of]
+    if not prior or _day(prior[-1].get("date")) != previous_trading_date:
+        return {**result, "decision_reason": "previous_completed_session_missing"}
+    _, records, _ = _basis_signals(prior, validated)
+    record = records[previous_trading_date]
+    result.update(
+        decision_reason=record["status"],
+        signal_date=record["signal_date"],
+        basis_futures_contract=record.get("basis_futures_contract"),
+        basis_points=record.get("basis_points"),
+        basis_deviation_points=record.get("basis_deviation_points"),
+        percentile_rank=record.get("percentile_rank"),
+    )
+    if record["status"] == "signal_long":
+        result["raw_signal"] = "long"
+    return result
+
+
 def _fill_channel_trade(rows, entry_index, last_index, records, stop_points, minimum_expiry, maximum_holding, cost, point_value, extra) -> tuple[dict[str, Any], int, bool]:
     """Fill one long channel trip; return (trip, exit index, truncated).
 

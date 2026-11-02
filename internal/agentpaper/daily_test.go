@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -187,6 +188,41 @@ func TestDailyRosterCannotRepriceTheFrozenExecutionContract(t *testing.T) {
 		_ = os.WriteFile(path, contextRaw, 0o640)
 		if _, _, err := LoadExecutionContext(path, root, image, taipeiTime(t, "2026-08-14T08:20:00+08:00")); err == nil {
 			t.Fatal("roster repriced the frozen strategy even after rebinding the roster hash")
+		}
+	}
+}
+
+func TestDailyRosterMultiDayRootsJoinTheDailyInputOnlyFromTheSupportedScope(t *testing.T) {
+	root, path, image, value, profiles := dailyFixture(t)
+	now := taipeiTime(t, "2026-08-14T08:20:00+08:00")
+	bind := func(roots []string) (ExecutionContext, error) {
+		t.Helper()
+		raw, _ := json.Marshal(DailyRoster{SchemaVersion: 1, Strategies: profiles, MultiDayMarketRoots: roots})
+		_ = os.WriteFile(filepath.Join(root, filepath.FromSlash(value.RosterReference.Path)), raw, 0o640)
+		value.RosterReference.SHA256 = digest(raw)
+		contextRaw, _ := json.Marshal(value)
+		_ = os.WriteFile(path, contextRaw, 0o640)
+		execution, _, err := LoadExecutionContext(path, root, image, now)
+		return execution, err
+	}
+	basis := []string{"workspace/data/market/finmind/FuturesKbars1mFromTick/TX", "workspace/data/market/finmind/TaiwanStockPrice/TAIEX-PRICE-INDEX"}
+	execution, err := bind(basis)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{basis[0], "workspace/data/market/finmind/TaiwanFuturesDaily/TMF", basis[1]}
+	if got := execution.MarketEvidenceRoots(); !slices.Equal(got, want) {
+		t.Fatalf("daily roots %v want %v", got, want)
+	}
+	if selected, err := execution.ForDecision(Decision{Action: ActionEnter, Strategy: profiles[0].Strategy}); err != nil || !slices.Equal(selected.MarketEvidenceRoots(), want) {
+		t.Fatalf("selected roots %v err=%v", selected.MarketEvidenceRoots(), err)
+	}
+	for name, roots := range map[string][]string{
+		"unsupported": {"workspace/data/market/finmind/TaiwanStockPrice/OTHER"},
+		"duplicate":   {basis[0], basis[0]},
+	} {
+		if _, err := bind(roots); err == nil {
+			t.Fatal("roster accepted multi-day roots:", name)
 		}
 	}
 }

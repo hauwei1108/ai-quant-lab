@@ -39,6 +39,18 @@ const (
 	channelBreakoutMaximumHoldingDays = 20
 )
 
+// basisDeviationStrategyID names B1 (strategies/library/tmf-basis-deviation-long,
+// workspace/research/cycles/research-20261101-batch-6/b1-paper-contract-0.1.0.yaml):
+// long at the day-session open after the TX 13:30 near-month price minus the
+// TAIEX close falls into the lowest decile of its deviations, held three
+// sessions. Like E1 the front contract must keep basisDeviationMinimumExpiryDays
+// trading days to its last trading day after the holding window.
+const (
+	basisDeviationStrategyID         = "tmf-basis-deviation-long"
+	basisDeviationMinimumExpiryDays  = 3
+	basisDeviationMaximumHoldingDays = 3
+)
+
 // monthEndSignalResult is the deterministic answer the Host turns into a
 // Portfolio signal file. A cash answer carries one bounded reason; neither
 // answer is an order, a Risk authorization or an account change.
@@ -118,6 +130,34 @@ func channelBreakoutReady(ctx context.Context, config portfolioActiveConfig) (ma
 	return monthEndOutput(result)
 }
 
+// basisDeviationReady answers whether B1 may take a lot today, with the same
+// Runtime-derived conditions as T1; the basis deviation itself comes from the
+// frozen research rule the Host runs next. "ready" is never an order.
+func basisDeviationReady(ctx context.Context, config portfolioActiveConfig) (map[string]any, error) {
+	program, err := loadActivePortfolioConfig(config)
+	if err != nil || config.TradingDate == "" {
+		return nil, activePortfolioError(err)
+	}
+	strategy, err := multiDayStrategyOf(program, basisDeviationStrategyID)
+	if err != nil {
+		return nil, err
+	}
+	result := monthEndSignalResult{Status: "cash", StrategyID: strategy.StrategyID, StrategyVersion: strategy.StrategyVersion, TradingDate: config.TradingDate, Simulation: true, LiveEffect: "none"}
+	contractID, toExpiry, reason, err := basisDeviationEntry(config.RepositoryRoot, config.TradingDate, config.Now(), strategy)
+	if err != nil {
+		return nil, err
+	}
+	if reason != "" {
+		result.Reason = reason
+		return monthEndOutput(result)
+	}
+	result.ContractID, result.TradingDaysToExpiry, result.MaximumHoldingDays = contractID, toExpiry, strategy.MaximumHoldingDays
+	if err = multiDayEntryReady(ctx, config, program, strategy, &result); err != nil {
+		return nil, err
+	}
+	return monthEndOutput(result)
+}
+
 // multiDayEntryReady applies the book and Regime conditions every multi-day
 // entry shares. It leaves result as "ready" or as cash with one bounded reason.
 func multiDayEntryReady(ctx context.Context, config portfolioActiveConfig, program agentpaperexecution.PortfolioProgramContext, strategy agentpaperexecution.PortfolioRuntimeContext, result *monthEndSignalResult) error {
@@ -180,6 +220,7 @@ func multiDayEntryReady(ctx context.Context, config portfolioActiveConfig, progr
 var multiDaySignalGenerators = map[string]func(agentpaperexecution.PortfolioRuntimeContext) error{
 	turnOfMonthStrategyID:     turnOfMonthGenerator,
 	channelBreakoutStrategyID: channelBreakoutGenerator,
+	basisDeviationStrategyID:  basisDeviationGenerator,
 }
 
 // multiDayStrategyOf finds one named strategy among the program's multi-day
@@ -227,6 +268,43 @@ func channelBreakoutGenerator(strategy agentpaperexecution.PortfolioRuntimeConte
 		return fmt.Errorf("multi-day lane strategy %s@%s has no Runtime signal generator", strategy.StrategyID, strategy.StrategyVersion)
 	}
 	return nil
+}
+
+// basisDeviationGenerator refuses a B1 Context whose lane, session, Regime
+// policy, roll or holding window differ from the frozen rule.
+func basisDeviationGenerator(strategy agentpaperexecution.PortfolioRuntimeContext) error {
+	if strategy.Lane != multidaypaper.MultiDayLane || strategy.StrategyID != basisDeviationStrategyID || strategy.ExecutionSession != multidaypaper.DaySession || strategy.RegimePolicy != multidaypaper.IgnoreRegimeAfterEntry || strategy.RollAllowed || strategy.MaximumHoldingDays != basisDeviationMaximumHoldingDays {
+		return fmt.Errorf("multi-day lane strategy %s@%s has no Runtime signal generator", strategy.StrategyID, strategy.StrategyVersion)
+	}
+	return nil
+}
+
+// basisDeviationEntry re-derives B1's calendar and contract conditions from
+// the exchange calendar alone, as E1 does without the month end: the current
+// day session, and a front contract that keeps basisDeviationMinimumExpiryDays
+// after the three-session window (the study's expiry_too_close and
+// contract_roll_inside_window skips). The holding clock of 3 closes the lot at
+// the night open of the third session, the Paper proxy for its day close.
+func basisDeviationEntry(repositoryRoot, tradingDate string, now time.Time, strategy agentpaperexecution.PortfolioRuntimeContext) (contractID string, toExpiry int, reason string, err error) {
+	calendar, err := loadPortfolioCalendar(repositoryRoot, tradingDate)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("portfolio calendar unavailable: %w", err)
+	}
+	day, err := time.ParseInLocation(time.DateOnly, tradingDate, portfolioTaipei())
+	if err != nil {
+		return "", 0, "", err
+	}
+	if exchangeDay, dateErr := calendar.ExchangeTradingDateAt(now.In(portfolioTaipei()), string(multidaypaper.DaySession)); dateErr != nil || exchangeDay.Format(time.DateOnly) != tradingDate {
+		return "", 0, "trading_date_not_current_day_session", nil
+	}
+	contractID, toExpiry, err = turnOfMonthContract(repositoryRoot, day, strategy.MaximumHoldingDays)
+	if err != nil {
+		return "", 0, "expiry_unverified", nil
+	}
+	if toExpiry-strategy.MaximumHoldingDays < basisDeviationMinimumExpiryDays {
+		return "", 0, "expiry_too_close", nil
+	}
+	return contractID, toExpiry, "", nil
 }
 
 // channelBreakoutEntry re-derives T1's calendar and contract conditions from

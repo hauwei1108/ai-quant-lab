@@ -1,0 +1,29 @@
+{
+  "strategy_id": "tmf-basis-deviation-long",
+  "version": "0.1.0",
+  "stage": "provisional_paper",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-11-02T09:22:03.948952+08:00",
+      "evidence": "4b29d45ed4ccc516e2799ded5fcd36e7cdaa84695203321531d3d78a7533f561"
+    },
+    {
+      "from": "idea",
+      "to": "provisional_paper",
+      "at": "2026-11-02T09:22:04.098245+08:00",
+      "event": "provisional_paper_admitted",
+      "evidence": "0f28db923d4c8530cad0795f97a4a671c1beb901bc0c18772681e49cc2d9ab54"
+    }
+  ],
+  "portfolio_evaluation_eligible": true,
+  "portfolio_eligible": true,
+  "qualification_authority": false,
+  "provisional_paper_admission": {
+    "path": "workspace/validation/provisional-paper/tmf-basis-deviation-long-0.1.0.json",
+    "sha256": "0f28db923d4c8530cad0795f97a4a671c1beb901bc0c18772681e49cc2d9ab54"
+  },
+  "paper_activated": false,
+  "live_eligible": false
+}

@@ -1,0 +1,41 @@
+paper_signal_config_schema_version: 1
+strategy_id: tmf-basis-deviation-long
+version: 0.1.0
+status: frozen
+engine_id: tx-daily-event-multiday
+product: TMF
+contract: TMFR1
+session: day
+lane: multi_day
+cost_points_per_side: 6
+point_value_twd: 10
+event_family: basis_deviation
+direction: long
+basis_price_time: "13:30"
+baseline_sessions: 5
+lookback_signals: 60
+deviation_percentile: 0.1
+holding_trading_days: 3
+protective_stop_points: 380
+minimum_trading_days_to_expiry: 3
+# The backtest Signal Runtime reads TX daily rows, the FinMind tick-derived TX
+# 13:30 minute bar and the TAIEX close from signal_data_start_date up to the
+# day before as_of; the 60-signal percentile over 5-session baselines needs
+# far fewer than the roughly 200 sessions this start provides.
+start_date: '2026-10-01'
+end_date: '2026-10-28'
+signal_data_start_date: '2026-01-02'
+signal: On the previous trading date, the TX front-month 13:30 minute close minus the TAIEX close, less
+  the mean of that basis over the prior 5 same-contract sessions, is at or below the 10th percentile of
+  the latest 60 such deviations
+entry: day-session open (08:47 entry minute) of the next trading date, one TMF contract, long only; the
+  basis contract must be the Runtime's front month, and fewer than 3 trading days left to its last trading
+  day after the three-session window maps to cash
+exit: protective stop at 380 points polled every 60 seconds; otherwise the holding clock of 3 ages at each
+  day-session end and the position closes at the next open-session poll, the night-session open of the
+  third session counting the entry date. The study exits at that session's day close.
+parameter_search: forbidden
+source_hypothesis:
+  path: workspace/research/cycles/research-20261101-batch-6/hypotheses/tmf-basis-deviation-long-0.1.0.yaml
+  sha256: 6de94287235c72b740cc40d1e084c17b3258c8d88411b96c4f220c4f593cc1e5
+live_effect: none

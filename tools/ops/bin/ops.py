@@ -8505,7 +8505,7 @@ def command_paper_daily_prepare(args):
         replay=json.loads(replayed.stdout)
         if replay.get("status")!="passed" or replay.get("orders_submitted")!=0 or replay.get("canonical_decision_changed") is not False:
             raise CliError(5,"daily_real_tool_rehearsal_invalid","Isolated replay did not prove its required result")
-    result={"portfolio_candidate_schema_version":2,"release_id":release_id,"image_digest":args.image_digest,"starts_on":starts.isoformat(),"context_reference":envelope["context_reference"],"portfolio_program_reference":envelope["portfolio_program_reference"],"portfolio_program":envelope["portfolio_program"],"strategy_context_references":envelope["strategy_context_references"],"manifest_path":envelope["manifest_path"],"entry_path":envelope["entry_path"],"artifacts":references,"roster":observed["roster"],"rejected":observed["rejected"],"paper_changed":False,"live_effect":"none"}
+    result={"portfolio_candidate_schema_version":2,"release_id":release_id,"image_digest":args.image_digest,"starts_on":starts.isoformat(),"context_reference":envelope["context_reference"],"portfolio_program_reference":envelope["portfolio_program_reference"],"portfolio_program":envelope["portfolio_program"],"strategy_context_references":envelope["strategy_context_references"],"manifest_path":envelope["manifest_path"],"entry_path":envelope["entry_path"],"artifacts":references,"roster":envelope["roster"],"rejected":observed["rejected"],"paper_changed":False,"live_effect":"none"}
     result["selection_rehearsal"] = replay
     common_publish_immutable_bytes(output,(canonical(result)+"\n").encode("utf-8"))
     return result

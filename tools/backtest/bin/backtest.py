@@ -24444,15 +24444,16 @@ def command_signal(args: argparse.Namespace):
     elif engine_id == daily_event_multiday.ENGINE_ID:
         parameters = strategy.get("parameters", {})
         if (
-            parameters.get("event_family") != daily_event_multiday.CHANNEL_BREAKOUT
+            parameters.get("event_family") not in (daily_event_multiday.CHANNEL_BREAKOUT, daily_event_multiday.BASIS_DEVIATION)
             or config.get("engine_id") != engine_id
             or config.get("status") != "frozen"
             or config.get("product") != "TMF"
             or config.get("session") != "day"
             or any(config.get(key) != value for key, value in parameters.items())
         ):
-            raise CliError(3, "signal_strategy_unsupported", "Daily-event Signal Runtime 只支援凍結的通道突破做多")
-        tx_rows, tx_evidence = load_market("TX", parse_day(config["signal_data_start_date"], "TX signal start"), as_of)
+            raise CliError(3, "signal_strategy_unsupported", "Daily-event Signal Runtime 只支援凍結的通道突破與期現價差做多")
+        signal_start = parse_day(config["signal_data_start_date"], "TX signal start")
+        tx_rows, tx_evidence = load_market("TX", signal_start, as_of)
         previous = as_of - timedelta(days=1)
         calendars = {as_of.year: official_calendar}
         while True:
@@ -24464,7 +24465,19 @@ def command_signal(args: argparse.Namespace):
                 break
             previous -= timedelta(days=1)
         try:
-            signal = daily_event_multiday.channel_breakout_signal(front_series(tx_rows, "day"), parameters, as_of, previous)
+            if parameters["event_family"] == daily_event_multiday.BASIS_DEVIATION:
+                # Only sessions before as_of are read: the 13:30 bar and the
+                # TAIEX close of the previous trading date are complete.
+                completed = [row for row in tx_rows if parse_day(row["date"], "TX date") < as_of]
+                basis, basis_evidence = daily_event_signal_inputs(
+                    family=daily_event_multiday.BASIS_DEVIATION, product="TMF", rows=completed,
+                    config={"signal_history_start_date": signal_start.isoformat()},
+                    start=signal_start, end=previous, bounded=False, minute_source="finmind-tick",
+                )
+                tx_evidence = [*tx_evidence, *basis_evidence]
+                signal = daily_event_multiday.basis_deviation_signal(basis["basis_inputs"], parameters, as_of, previous)
+            else:
+                signal = daily_event_multiday.channel_breakout_signal(front_series(tx_rows, "day"), parameters, as_of, previous)
         except daily_event_multiday.DailyEventMultidayError as exc:
             raise CliError(4, exc.code, exc.message) from exc
         if not official_calendar_is_trading_day(as_of, official_calendar):

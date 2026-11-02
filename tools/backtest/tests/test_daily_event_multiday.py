@@ -901,3 +901,34 @@ class ChannelBreakoutProspectiveSignalTests(unittest.TestCase):
         days, rows = self.series()
         with self.assertRaises(engine.DailyEventMultidayError):
             engine.channel_breakout_signal(rows, {**channel_parameters(), "direction": "short"}, days[5], days[4])
+
+
+class BasisDeviationProspectiveSignalTests(unittest.TestCase):
+    """The Paper signal applies the study's basis rule to completed sessions only."""
+
+    def test_lowest_decile_on_the_previous_date_is_long_with_its_contract(self):
+        days = weekdays(date(2026, 2, 2), 8)
+        inputs = basis_inputs(days, BASES[:8])
+        signal = engine.basis_deviation_signal(inputs, basis_parameters(), days[7], days[6])
+        self.assertEqual((signal["raw_signal"], signal["decision_reason"], signal["signal_date"]), ("long", "signal_long", days[6].isoformat()))
+        self.assertEqual((signal["basis_futures_contract"], signal["basis_points"], signal["basis_deviation_points"], signal["percentile_rank"]), ("202603", 10.0, -40.0, 0.0))
+        self.assertFalse(signal["end_of_day_flat"])
+        # The as-of session itself never changes the answer.
+        inputs[7].update({"futures_price": 1.0})
+        self.assertEqual(engine.basis_deviation_signal(inputs, basis_parameters(), days[7], days[6])["raw_signal"], "long")
+
+    def test_ordinary_short_or_missing_history_is_flat(self):
+        days = weekdays(date(2026, 2, 2), 9)
+        inputs = basis_inputs(days, BASES[:9])
+        self.assertEqual(engine.basis_deviation_signal(inputs, basis_parameters(), days[8], days[7])["raw_signal"], "flat")
+        self.assertEqual(engine.basis_deviation_signal(inputs, basis_parameters(), days[2], days[1])["decision_reason"], "lookback_history_insufficient")
+        missing = engine.basis_deviation_signal(inputs[:6], basis_parameters(), days[7], days[6])
+        self.assertEqual((missing["raw_signal"], missing["decision_reason"]), ("flat", "previous_completed_session_missing"))
+        gap = basis_inputs(days, BASES[:9])
+        gap[6]["index_close"] = None
+        self.assertEqual(engine.basis_deviation_signal(gap, basis_parameters(), days[7], days[6])["decision_reason"], "basis_input_missing")
+
+    def test_other_families_have_no_basis_signal(self):
+        days = weekdays(date(2026, 2, 2), 8)
+        with self.assertRaises(engine.DailyEventMultidayError):
+            engine.basis_deviation_signal(basis_inputs(days, BASES[:8]), channel_parameters(), days[7], days[6])

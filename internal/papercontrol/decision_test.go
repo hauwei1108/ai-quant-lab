@@ -249,8 +249,8 @@ func (f *decisionFixture) run(ctx context.Context, command Command) (CommandResu
 		f.canonical[phase] = true
 		return recoveryTestObject(map[string]any{"status": "accepted", "receipt": paperday.DecisionReceipt{TradingDate: f.started.TradingDate, Phase: agentpaper.Phase(phase), OperationalReleaseID: f.started.ReleaseID, Simulation: true, LiveEffect: "none"}, "live_effect": "none"}), nil
 	}
-	if decisionCommand(command.Args, "paper-portfolio") == "channel-breakout-ready" {
-		return recoveryTestObject(channelBreakoutCashAnswer(decisionArg(command.Args, "--trading-date"))), nil
+	if answer, ok := multiDayRuleReadyFixture(decisionCommand(command.Args, "paper-portfolio"), decisionArg(command.Args, "--trading-date")); ok {
+		return recoveryTestObject(answer), nil
 	}
 	f.t.Fatal("unexpected command", command.Args)
 	return CommandResult{}, nil
