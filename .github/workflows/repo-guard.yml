@@ -76,7 +76,7 @@ jobs:
           # with strace over go test ./...). A Decision still counts as an input
           # while another tracked file names it as data (a quoted string or a
           # YAML value, as Contexts and Policies bind it), not in a comment.
-          inert=(docs workspace/plans workspace/releases workspace/logs workspace/tool-gaps workspace/decisions workspace/README.md .claude README.md CONTEXT.md CLAUDE.md .github/workflows/dashboard-check.yml .github/workflows/paper-switch-check.yml .github/workflows/paper-validation.yml .github/workflows/threads-research.yml)
+          inert=(docs workspace/plans workspace/releases workspace/logs workspace/tool-gaps workspace/decisions workspace/README.md .claude README.md CONTEXT.md CLAUDE.md .github/workflows/dashboard-check.yml .github/workflows/paper-switch-check.yml .github/workflows/paper-validation.yml)
           excludes=("${inert[@]/#/:(exclude)}")
           go=false
           if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]] || [[ "$BASE" =~ ^0{40}$ ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then

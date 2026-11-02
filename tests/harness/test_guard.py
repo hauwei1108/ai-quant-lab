@@ -542,7 +542,6 @@ class G6GithubTests(GuardCase):
             ("ask", shell("gh workflow run cloud-deploy.yml -f component=paper -f image_digest=x")),
             ("ask", shell("gh workflow run cloud-runtime.yml")),
             ("ask", shell("gh workflow run paper-release.yml")),
-            ("ask", shell("gh workflow run threads-research.yml")),
             ("ask", shell("gh workflow enable paper-release.yml")),
             ("ask", shell("gh run rerun 123")),
             ("ask", shell("gh pr merge 12 --squash")),

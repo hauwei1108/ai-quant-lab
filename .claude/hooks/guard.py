@@ -249,7 +249,6 @@ WORKFLOWS = {
     "paper-validation.yml": ASK,
     "repo-guard.yml": PASS,
     "runtime-security-probe.yml": ASK,
-    "threads-research.yml": ASK,
 }
 
 G0_BROKER = frozenset(k for k, v in BROKER_SUBCOMMANDS.items() if v == G0)

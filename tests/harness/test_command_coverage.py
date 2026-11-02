@@ -301,7 +301,7 @@ class CommandCoverageTests(unittest.TestCase):
         for name in ("dashboard-check.yml", "paper-switch-check.yml", "repo-guard.yml"):
             self.assertEqual(workflows[name], "PASS", name)
         for name in ("cloud-deploy.yml", "paper-release.yml", "dashboard-release.yml", "paper-validation.yml",
-                     "runtime-security-probe.yml", "threads-research.yml", "infrastructure-change-set.yml"):
+                     "runtime-security-probe.yml", "infrastructure-change-set.yml"):
             self.assertEqual(workflows[name], "ASK", name)
 
     def test_g0_repository_matches_the_harness_text(self):

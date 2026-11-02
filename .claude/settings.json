@@ -288,8 +288,6 @@
       "PowerShell(gh workflow run paper-validation*)",
       "Bash(gh workflow run runtime-security-probe*)",
       "PowerShell(gh workflow run runtime-security-probe*)",
-      "Bash(gh workflow run threads-research*)",
-      "PowerShell(gh workflow run threads-research*)",
       "Bash(gh workflow run cloud-operations.yml *action=runtime-complete-recovery*)",
       "PowerShell(gh workflow run cloud-operations.yml *action=runtime-complete-recovery*)",
       "Bash(gh workflow run cloud-operations.yml *action=sync-data*)",
