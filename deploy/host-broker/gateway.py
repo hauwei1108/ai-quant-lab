@@ -38,6 +38,7 @@ ALLOWED_COMMANDS = {
         "simulation-snapshot",
         "simulation-profit-loss",
         "simulation-recovery-order",
+        "simulation-night-probe",
         "execution-submit",
         "execution-cancel",
         "execution-status",
@@ -120,6 +121,10 @@ class Gateway:
             # Risk reduction and read-only reconciliation deliberately bypass it.
             if tool == "broker" and arguments[0] == "execution-submit":
                 self._require_submission_admission(translated)
+            if tool == "broker" and arguments[0] == "simulation-night-probe":
+                # The probe is a buy that cannot fill, still never while the
+                # recovery Gate blocks new exposure.
+                self._require_entry_admission()
             if self._runner is not None:
                 exit_code, stdout, stderr = self._runner(tool, translated)
             else:
@@ -227,6 +232,13 @@ class Gateway:
                 raise ProtocolError("only JSON output is allowed")
         if tool == "broker" and arguments[0] in AGENT_PAPER_COMMANDS:
             self._validate_agent_paper_command(arguments)
+        if tool == "broker" and arguments[0] == "simulation-night-probe":
+            options = self._options(arguments[1:])
+            if (set(options) != {"--context", "--client-order-id", "--confirm-simulation", "--format"}
+                    or not re.fullmatch(r"/opt/aiql/workspace/automation/agent-paper-night-probe-[a-f0-9]{24}\.json", options["--context"] or "")
+                    or options["--confirm-simulation"] is not None
+                    or not re.fullmatch(r"night-probe-[0-9]{12}", options["--client-order-id"] or "")):
+                raise ProtocolError("night probe accepts only its own context and order id")
         return tool, list(arguments)
 
     def _validate_agent_paper_command(self, arguments: list[str]) -> None:

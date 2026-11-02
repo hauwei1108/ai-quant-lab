@@ -253,7 +253,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
                                    "import-release", "import-dashboard", "install-control", "upgrade-paired", "upgrade-paired-recover",
                                    "release-development", "logs", "stop", "install", "recover-stale-context",
                                    "recovery-order", "select-strategy", "prepare-input", "rehearse",
-                                   "portfolio-rehearse", "replay-entry"])
+                                   "portfolio-rehearse", "replay-entry", "night-probe"])
         # SSM compiles allowedPattern as a Go regexp, which rejects repeat counts over 1000.
         self.assertIn('allowedPattern: "^[A-Za-z0-9_.:/=-]*$"', template)
         self.assertIsNone(re.search(r"allowedPattern: [^\n]*\{\d*,?\d{4,}\}", template))
@@ -271,7 +271,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("exec /usr/local/bin/aiql-agent-deploy", template)
         # 2026-10-30 widening: every remaining Owner host action except the never-list below. Each one
         # keeps its own Go checks (see the decision for the ones without a pause or lock); `logs` takes `<environment>:<lines>`.
-        self.assertIn("  install|recover-stale-context) test -z \"$argument\"", template)
+        # 2026-11-02 (issue #245): one Broker night probe, an IOC buy at limit-down that cannot fill.
+        self.assertIn("  install|recover-stale-context|night-probe) test -z \"$argument\"", template)
         self.assertIn("  release-development|stop|recovery-order|select-strategy|prepare-input|rehearse|portfolio-rehearse|replay-entry) test -n \"$argument\"", template)
         self.assertIn('exec /usr/local/bin/aiql-agent-paper logs "${argument%%:*}" "${argument#*:}"', template)
         deploy = (ROOT / "deploy/host/aiql-agent-deploy").read_text(encoding="utf-8")

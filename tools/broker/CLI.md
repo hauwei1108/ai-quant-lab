@@ -191,6 +191,16 @@ broker simulation-test-futures-order --context <task_context> --contract TXFR1 -
 - 找不到、對應不唯一或取消後仍是活動狀態時 fail closed。
 - 輸出不含帳號、券商委託 ID 或 `custom_field`，不得用於日常進場或 Live。
 
+### `broker simulation-night-probe`
+
+- 只回答一個問題：永豐模擬環境在 20:00 後的夜盤收不收期貨委託（issue #245）。官方文件的 08:00–20:00 是「測試報告服務」時間，沒說模擬環境夜間不收單。
+- 送一張 TMFR1 一口買單，價格設在跌停價，委託條件 IOC：正常市場不會成交，也不會留下掛單，不建立部位。
+- 只在平日夜盤 20:00–04:30（台北）執行，避開夜盤開盤與 04:50 歸零。只接受主機動作自己寫的 `agent-paper-night-probe-<24 hex>.json` 測試 Context（`task_id: agent-paper-night-probe`），委託編號必須是當下這一分鐘的 `night-probe-YYYYMMDDHHMM`。
+- 送單前先確認模擬帳戶沒有部位、沒有未完成委託，且最新價離跌停至少 2%；任一不符就拒絕，不送單也不留稽核。
+- 送出後查一次狀態；若仍是委託中就送取消並再確認。結果不是取消、退回或成交時回報狀態不明（exit 7），稽核記為未解決，之後的探測一律拒絕，直到人工確認。
+- 同一編號已有稽核紀錄就拒絕，絕不重送；結果只回報是否被模擬環境接受、是否成交與最終狀態。
+- 本機 guard 拒絕直接呼叫；只由主機動作 `night-probe` 經 Broker gateway 執行，主機動作同時持有 Paper 的 runtime 與安全鎖；Recovery Gate 存在時拒絕。
+
 ### `broker simulation-test-futures-order`
 
 - 專門用於永豐期貨 API 簽署測試，不是一般策略交易命令。
