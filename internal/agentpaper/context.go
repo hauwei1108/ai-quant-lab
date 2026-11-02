@@ -24,10 +24,11 @@ type EvidenceReference struct {
 // ExecutionContext is the small seam consumed by all Paper Runtime phases.
 // Callers only receive exact identity and validation behavior.
 type ExecutionContext struct {
-	daily      *DailyRuntimeContext
-	strategies []DailyStrategy
-	selected   *DailyStrategy
-	rehearsal  bool
+	daily         *DailyRuntimeContext
+	strategies    []DailyStrategy
+	multiDayRoots []string
+	selected      *DailyStrategy
+	rehearsal     bool
 }
 
 // ExecutionProfileKind is the caller-visible meaning of an already-validated
@@ -189,6 +190,8 @@ func validMarketEvidenceRoots(roots []string) bool {
 		"workspace/data/market/finmind/TaiwanSecuritiesLendingFeeCrowding/TAIWAN-SECURITIES-LENDING-FEE-CROWDING":       true,
 		"workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL":                                       true,
 		"workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN":                       true,
+		"workspace/data/market/finmind/FuturesKbars1mFromTick/TX":                                                       true,
+		"workspace/data/market/finmind/TaiwanStockPrice/TAIEX-PRICE-INDEX":                                              true,
 	}
 	seen := map[string]bool{}
 	for _, root := range roots {

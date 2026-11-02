@@ -1,0 +1,154 @@
+registration:
+  registered_at: '2026-11-02T09:22:03.944299+08:00'
+  source_path: /home/claude/ai-quant-lab/workspace/research/cycles/research-20261101-batch-6/b1-strategy-candidate-0.1.0.yaml
+  source_sha256: 4b29d45ed4ccc516e2799ded5fcd36e7cdaa84695203321531d3d78a7533f561
+candidate:
+  candidate_schema_version: 4
+  strategy_id: tmf-basis-deviation-long
+  version: 0.1.0
+  stage: idea
+  created_at: '2026-11-02T09:20:00+08:00'
+  owner: Research Agent
+  engine_id: tx-daily-event-multiday
+  strategy_role: return_seeking
+  hypothesis: When the TX near-month 13:30 price minus the TAIEX close falls into
+    the lowest decile of its deviation from the prior five same-contract sessions
+    (futures suddenly cheap against spot), TMF rises from the next day-session open
+    over three sessions as futures converge back.
+  falsifiable_claim: The frozen basis-deviation rule stays positive on authentic TMF
+    after 16 points of round-trip stress cost and without its largest winner, with
+    at least 12 complete round trips.
+  market:
+    product: TMF
+    contract: TMFR1
+    session: day
+    lane: multi_day
+    frequency: daily_signal_multi_day
+  rules:
+    signal: On the previous trading date the TX front-month 13:30 minute close (FinMind
+      tick-derived) minus the TAIEX close, less its mean over the prior 5 same-contract
+      sessions, is at or below the 10th percentile of the latest 60 such deviations.
+    direction: Long only.
+    regime: None. The Market Agent regime at entry is recorded for the multi-day lane
+      book with confidence at least 0.60 and ignored after entry.
+    entry: One TMF contract at the day-session open of the trading date after the
+      signal date; a basis contract other than the front month, fewer than 3 trading
+      days to expiry after the three-session window, an unverified expiry, a held
+      B1 position, a full multi-day lane or missing evidence maps to cash.
+    exit: Protective stop at 380 TMF points polled every 60 seconds across day and
+      night sessions; otherwise the holding clock of 3 expires and the position closes
+      at the next open-session poll.
+    missing_stale_or_mismatched_evidence: cash
+    unsafe_expiry: cash when fewer than 3 trading days remain to the contract's last
+      trading day after the three-session window
+  parameters:
+    event_family: basis_deviation
+    direction: long
+    basis_price_time: '13:30'
+    baseline_sessions: 5
+    lookback_signals: 60
+    deviation_percentile: 0.1
+    holding_trading_days: 3
+    protective_stop_points: 380
+    minimum_trading_days_to_expiry: 3
+  parameter_constraints:
+  - protective_stop_points > 0
+  - minimum_trading_days_to_expiry >= 1
+  - maximum_contracts == 1
+  - entry at the day-session open of the event day; exit at the day-session close
+    of the last planned holding day or at the protective stop
+  - contract roll inside the planned window or unverified expiry maps to cash
+  - basis contract must equal the executed front month
+  - no add-on and no re-entry while a position is held
+  - market regime is recorded only and never gates entry
+  - event_family == basis_deviation and direction == long
+  - baseline_sessions == 5, lookback_signals == 60 and deviation_percentile == 0.1
+  - holding_trading_days == 3
+  - protective_stop_points == 380
+  multi_day:
+    maximum_holding_trading_days: 3
+    weekend_holding: true
+    weekend_stress_loss_twd: 17130
+    overnight_stress_twd: 17130
+    regime_policy: ignore_after_entry
+    roll_allowed: false
+  regime_spec:
+    id: tmf-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tmf-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Bull
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+    - direction: Bear
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+    - direction: Sideway
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+    prohibited:
+      direction:
+      - uncertain
+      volatility:
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: none
+    minimum_live_market_agent_confidence: 0.6
+  product_spec:
+    id: taifex-tmf-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tmf-1.0.0.json
+  cost_assumption:
+    points_per_side: 6
+    stress_points_per_side: 8
+  failure_conditions:
+  - Stress-cost net PnL or net PnL without the largest winner is not positive.
+  - A position is held longer than 3 trading days or into the last 3 trading days
+    before expiry, more than one contract is held, or a roll happens.
+  - Signal Runtime uses anything other than completed TX day rows, the tick-derived
+    13:30 bar, the TAIEX close, the official trading calendar and the frozen parameters.
+  - A single closed-session gap loss beyond the declared 17,130 TWD stress, or the
+    Decision's return-to-research rules, ends the observation.
+  research_lineage:
+    family_id: spot-futures-basis-deviation-long
+    cycle_id: research-20261101-batch-6
+    hypothesis_fingerprint: 6de94287235c72b740cc40d1e084c17b3258c8d88411b96c4f220c4f593cc1e5
+    prior_result_access: full_library_seen
+    evaluation_use: prospective_required
+    trial_declared_before_backtest: true
+    hypothesis_id: tmf-basis-deviation-long
+  trial_governance:
+    ideas_considered: 2
+    formal_candidates_selected: 1
+    formal_candidate_rank: 1
+    family_trial_number: 1
+    selection_basis: Batch 6 declared B1 and B2; B1 passed every retail blocking gate
+      on TX discovery (40 trips) and on the TMF transfer (29 trips); B2 failed. Exactly
+      one baseline and one stress run per product, no search. Owner 2026-11-01 21:35
+      asked for every gate-passing strategy to go to Paper.
+    data_reuse_disclosure: TX daily and minute data 2021-2024 had been seen in earlier
+      cycles but never with the spot-futures basis; the TAIEX price index was new
+      in this batch. The TMF transfer reuses a known effect and is not independent
+      Qualification. Bounded prospective Paper observation remains required.
+  development_evidence:
+    path: workspace/research/cycles/research-20261101-batch-6/development-evidence-b1.yaml
+    sha256: 439b698d343533057188c0345997106c1645994cc2bfd3801a3b132664ba8ada
+  provisional_paper_admission:
+    path: workspace/validation/provisional-paper/tmf-basis-deviation-long-0.1.0.json
+    sha256: 0f28db923d4c8530cad0795f97a4a671c1beb901bc0c18772681e49cc2d9ab54
+  qualification_authority: false
+  live_effect: none

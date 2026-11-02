@@ -130,7 +130,7 @@ func (p *monthEndFixture) tick() (Outcome, error) {
 func TestMonthEndTickOpensTheMultiDayLaneBeforeTheDayLane(t *testing.T) {
 	p := newMonthEndFixture(t)
 	out, err := p.tick()
-	if err != nil || len(out.Steps) != 3 || out.Steps[0].Kind != paperday.MultiDayOpenKind || out.Steps[0].Status != "filled" || out.Steps[1].Kind != paperday.ChannelBreakoutOpenKind || out.Steps[1].Status != "multi_day_signal_cash" || out.Steps[2].Kind != "open" || out.Steps[2].Status != "opened" {
+	if err != nil || len(out.Steps) != 4 || out.Steps[0].Kind != paperday.MultiDayOpenKind || out.Steps[0].Status != "filled" || out.Steps[1].Kind != paperday.ChannelBreakoutOpenKind || out.Steps[1].Status != "multi_day_signal_cash" || out.Steps[2].Kind != paperday.BasisDeviationOpenKind || out.Steps[2].Status != "multi_day_signal_cash" || out.Steps[3].Kind != "open" || out.Steps[3].Status != "opened" {
 		t.Fatalf("out=%+v err=%v", out, err)
 	}
 	if p.signalCalls != 1 || p.multiDayOpens != 1 || p.ensure != 1 || p.dayOpens != 1 {
@@ -173,7 +173,7 @@ func TestMonthEndSignalCashOrFailureIsThisLanesOwnCashDay(t *testing.T) {
 				want = "month_end_signal_invalid"
 			}
 			out, err := p.tick()
-			if err != nil || len(out.Steps) != 3 || out.Steps[0].Status != "multi_day_signal_cash" || out.Steps[0].Reason != want || out.Steps[2].Kind != "open" || out.Steps[2].Status != "opened" {
+			if err != nil || len(out.Steps) != 4 || out.Steps[0].Status != "multi_day_signal_cash" || out.Steps[0].Reason != want || out.Steps[3].Kind != "open" || out.Steps[3].Status != "opened" {
 				t.Fatalf("out=%+v err=%v", out, err)
 			}
 			if p.multiDayOpens != 0 || p.dayOpens != 1 || p.published != nil {
@@ -199,7 +199,7 @@ func TestMonthEndEntryIsNotDueOnAnOrdinaryDay(t *testing.T) {
 	p := newMonthEndFixture(t)
 	p.f.now = time.Date(2026, 11, 27, 8, 47, 0, 0, paperday.Taipei())
 	out, err := p.tick()
-	if err != nil || len(out.Steps) != 2 || out.Steps[0].Kind != paperday.ChannelBreakoutOpenKind || out.Steps[1].Kind != "open" || p.signalCalls != 0 || p.multiDayOpens != 0 {
+	if err != nil || len(out.Steps) != 3 || out.Steps[0].Kind != paperday.ChannelBreakoutOpenKind || out.Steps[1].Kind != paperday.BasisDeviationOpenKind || out.Steps[2].Kind != "open" || p.signalCalls != 0 || p.multiDayOpens != 0 {
 		t.Fatalf("out=%+v err=%v signal=%d", out, err, p.signalCalls)
 	}
 }

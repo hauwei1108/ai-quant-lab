@@ -1,0 +1,70 @@
+paper_signal_contract_schema_version: 3
+strategy_id: tmf-basis-deviation-long
+version: 0.1.0
+status: frozen
+product: TMF
+session: day
+lane: multi_day
+hypothesis: When the TX near-month 13:30 price minus the TAIEX close falls into the lowest decile of its
+  deviation from the prior five same-contract sessions (futures suddenly cheap against spot), TMF rises
+  from the next day-session open over three sessions as futures converge back; long only, protective stop,
+  no Regime gate.
+direction: Long only. One TMF contract.
+regime: No Regime gate. The Market Agent regime at entry is recorded with confidence at least 0.60 for
+  the multi-day lane book and ignored after entry (regime_policy ignore_after_entry).
+signal:
+  event_family: basis_deviation
+  basis_price_time: '13:30'
+  baseline_sessions: 5
+  lookback_signals: 60
+  deviation_percentile: 0.1
+  data_cutoff: completed TX day sessions, their FinMind tick-derived 13:30 minute close and the TAIEX close
+    before the entry date; the previous trading date must be the last basis row
+entry: Day-session open (first open-session poll) of the trading date after the signal date; a basis
+  contract other than the Runtime's front month, fewer than 3 trading days to the front contract's last
+  trading day after the three-session window, an unverified expiry, a held B1 lot, a full multi-day lane,
+  a pending order or missing evidence maps to cash.
+exit: Protective stop at 380 TMF points polled every 60 seconds in day and night sessions; otherwise the
+  holding clock of 3, aged at each day-session end, expires and the position closes at the next
+  open-session poll, the night-session open of the third session counting the entry date. The backtest
+  used that session's day close as its proxy.
+holding:
+  maximum_trading_days: 3
+  weekend_holding: true
+  weekend_stress_loss_twd: 17130
+  overnight_stress_twd: 17130
+  regime_policy: ignore_after_entry
+  roll_allowed: false
+cost: Baseline 6 points per side and stress 8 points per side.
+risk:
+  maximum_contracts: 1
+  protective_stop_points: 380
+  stress_cost_buffer_twd: 160
+  maximum_planned_loss_twd: 3960
+  absolute_paper_cap_twd: 4000
+  regime_confidence_threshold: 0.6
+  simulation: true
+  live_effect: none
+exit_schedule:
+  holding_clock: day_session_end_ages_clock
+  exit_at: next_open_session_poll_after_clock_expiry
+  protective_stop_poll_seconds: 60
+execution_hypothesis_reference:
+  path: workspace/research/cycles/research-20261101-batch-6/hypotheses/tmf-basis-deviation-long-0.1.0.yaml
+  sha256: 6de94287235c72b740cc40d1e084c17b3258c8d88411b96c4f220c4f593cc1e5
+parameter_search: forbidden
+missing_or_conflicting_evidence_effect: cash
+paper_effect: none_until_operational_release
+qualification_authority: false
+live_effect: none
+market_evidence_roots:
+- workspace/data/market/finmind/TaiwanFuturesDaily/TMF
+- workspace/data/market/finmind/TaiwanFuturesDaily/TX
+- workspace/data/market/finmind/FuturesKbars1mFromTick/TX
+- workspace/data/market/finmind/TaiwanStockPrice/TAIEX-PRICE-INDEX
+data_source_disclosure: The 13:30 TX bar is derived from FinMind TaiwanFuturesTick and the TAIEX close is
+  FinMind TaiwanStockPrice, both research_only datasets; Paper uses the same sources as the study, seeded
+  from Development and refreshed for TX's completed date each premarket. A missing row maps to cash.
+source_hypothesis: workspace/research/cycles/research-20261101-batch-6/hypotheses/tmf-basis-deviation-long-0.1.0.yaml
+scope_decision: workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md
+plan: workspace/plans/2026-11-01-paper-add-t1-b1-n1-s1.md

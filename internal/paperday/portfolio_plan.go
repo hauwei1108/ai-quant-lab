@@ -34,6 +34,10 @@ const MultiDayOpenKind = "open-multi-day"
 // the day lots, and like "open" never replayed later.
 const ChannelBreakoutOpenKind = "open-channel-breakout"
 
+// BasisDeviationOpenKind is B1's multi-day lane entry work, due in the same
+// minute right after T1's and before the day lots, never replayed later.
+const BasisDeviationOpenKind = "open-basis-deviation"
+
 // PortfolioCalendarDate is the physical session date whose calendar year a
 // Portfolio tick needs: 00:00-04:59 belongs to the previous day's night.
 func PortfolioCalendarDate(now time.Time) time.Time {
@@ -95,6 +99,7 @@ func (p Plan) PortfolioWork(calendar tradingcalendar.Calendar, now time.Time) ([
 				add(MultiDayOpenKind, "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
 			}
 			add(ChannelBreakoutOpenKind, "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
+			add(BasisDeviationOpenKind, "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
 			add("open", "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
 		case minute.After(entry) && minute.Before(primary):
 			add("poll-risk", "day", day, minute, minute.Add(time.Minute), false, "")

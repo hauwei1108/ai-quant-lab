@@ -252,6 +252,24 @@ func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, pro
 			return nil, notSubmitted("multi_day_entry_not_eligible", fmt.Errorf("%s", reason))
 		}
 	}
+	if strategy.Lane == multidaypaper.MultiDayLane && strategy.StrategyID == basisDeviationStrategyID {
+		// The Host ran the frozen basis rule; the Runtime re-derives the
+		// long-only side, the front contract and its expiry before any Broker
+		// or Risk call.
+		if err := basisDeviationGenerator(strategy); err != nil {
+			return nil, notSubmitted("multi_day_entry_not_eligible", err)
+		}
+		contractID, _, reason, err := basisDeviationEntry(config.RepositoryRoot, signal.TradingDate, config.Now(), strategy)
+		if err != nil {
+			return nil, notSubmitted("multi_day_entry_not_eligible", err)
+		}
+		if reason != "" || signal.Side != agentpaperexecution.Buy || signal.ContractID != contractID {
+			if reason == "" {
+				reason = "signal_contradicts_frozen_rule"
+			}
+			return nil, notSubmitted("multi_day_entry_not_eligible", fmt.Errorf("%s", reason))
+		}
+	}
 	holding := 0
 	if strategy.Lane == multidaypaper.MultiDayLane && strategy.StrategyID == channelBreakoutStrategyID {
 		// The Host ran the frozen breakout rule; the Runtime re-derives the

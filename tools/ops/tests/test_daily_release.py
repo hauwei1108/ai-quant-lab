@@ -61,6 +61,7 @@ class DailyReleaseTests(unittest.TestCase):
             signal_path = "workspace/research/cycles/research-20260812-foreign-positioning-global/configs/qualification-cost10-20260815.yaml"
             e1 = "workspace/research/cycles/research-20261031-batch-4/"
             t1 = "workspace/research/cycles/research-20261101-batch-7/"
+            b1 = "workspace/research/cycles/research-20261101-batch-6/"
             extra = [
                 f"strategies/library/{strategy_id}/{version}.yaml", f"strategies/state/{strategy_id}/{version}.json", signal_path,
                 "strategies/library/tmf-day-price-shock-night-reversal/0.2.0.yaml",
@@ -72,6 +73,9 @@ class DailyReleaseTests(unittest.TestCase):
                 "strategies/library/tmf-channel-breakout-long/0.1.0.yaml", "strategies/state/tmf-channel-breakout-long/0.1.0.json",
                 "workspace/validation/provisional-paper/tmf-channel-breakout-long-0.1.0.json",
                 t1 + "t1-paper-contract-0.1.0.yaml", t1 + "t1-paper-signal-0.1.0.yaml", t1 + "development-evidence-t1.yaml",
+                "strategies/library/tmf-basis-deviation-long/0.1.0.yaml", "strategies/state/tmf-basis-deviation-long/0.1.0.json",
+                "workspace/validation/provisional-paper/tmf-basis-deviation-long-0.1.0.json",
+                b1 + "b1-paper-contract-0.1.0.yaml", b1 + "b1-paper-signal-0.1.0.yaml", b1 + "development-evidence-b1.yaml",
             ]
             for path in [*BINDINGS.values(), *extra, "rules/calendars/taifex-2026.json"]:
                 target = root / path
@@ -101,18 +105,18 @@ class DailyReleaseTests(unittest.TestCase):
                 _, entry, _ = OPS.validate_experimental_paper_entry(envelope["entry_path"], expected_release_id="daily-test")
                 self.assertEqual(entry["experimental_paper_entry_schema_version"], 4)
                 self.assertEqual(entry["strategy"]["selection_mode"], "daily_roster_plus_night_signal")
-                self.assertEqual(entry["authority"]["maximum_total_contracts"], 6)
-                self.assertEqual(entry["authority"]["multi_day_lane_maximum_contracts"], 2)
+                self.assertEqual(entry["authority"]["maximum_total_contracts"], 7)
+                self.assertEqual(entry["authority"]["multi_day_lane_maximum_contracts"], 3)
                 self.assertEqual(entry["authority"]["day_lane_maximum_contracts"], 4)
                 self.assertEqual(entry["authority"]["maximum_contracts_per_order"], 1)
                 self.assertFalse(entry["performance_eligible"])
             self.assertEqual({binding["name"] for binding in envelope["manifest"]["bindings"]}, set(BINDINGS))
             self.assertEqual(envelope["manifest"]["control_plane"], {"kind": "portfolio_paper"})
-            self.assertEqual(len(envelope["portfolio_program"]["strategy_contexts"]), 4)
-            self.assertEqual(envelope["portfolio_program"]["maximum_multi_day_contracts"], 2)
-            self.assertEqual(envelope["portfolio_program"]["maximum_account_contracts"], 6)
+            self.assertEqual(len(envelope["portfolio_program"]["strategy_contexts"]), 5)
+            self.assertEqual(envelope["portfolio_program"]["maximum_multi_day_contracts"], 3)
+            self.assertEqual(envelope["portfolio_program"]["maximum_account_contracts"], 7)
             self.assertEqual(envelope["portfolio_program"]["exact_image_digest"], "sha256:" + "a" * 64)
-            self.assertEqual(envelope["portfolio_program"]["maximum_total_planned_loss_twd"], 24000)
+            self.assertEqual(envelope["portfolio_program"]["maximum_total_planned_loss_twd"], 28000)
             self.assertEqual(envelope["portfolio_program"]["limits_decision"]["path"], "workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md")
             # The multi-day lane Context repeats only the frozen admission's
             # numbers (E1 turn-of-month: 380-point stop, 3,960 planned, 4
@@ -127,7 +131,19 @@ class DailyReleaseTests(unittest.TestCase):
             channel = json.loads(artifacts["workspace/automation/runtime-control/contexts/daily-test-tmf-channel-breakout-long-0.1.0.json"])
             self.assertEqual({key: channel[key] for key in ("lane", "planned_loss_twd", "stop_distance_points", "maximum_holding_trading_days", "overnight_stress_twd", "regime_confidence_threshold", "roll_allowed")},
                              {"lane": "multi_day", "planned_loss_twd": 3960, "stop_distance_points": 380.0, "maximum_holding_trading_days": 20, "overnight_stress_twd": 17130.0, "regime_confidence_threshold": 0.6, "roll_allowed": False})
-            self.assertEqual(entry["authority"]["aggregate_planned_loss_policy"], "min(verified_equity_twd*0.1125,24000)")
+            self.assertEqual(entry["authority"]["aggregate_planned_loss_policy"], "min(verified_equity_twd*0.1125,28000)")
+            # B1's Context holds the fixed three-session clock; its basis
+            # inputs, which no day strategy reads, join the daily roster so the
+            # Host refreshes and fingerprints them with the daily input.
+            basis = json.loads(artifacts["workspace/automation/runtime-control/contexts/daily-test-tmf-basis-deviation-long-0.1.0.json"])
+            self.assertEqual({key: basis[key] for key in ("lane", "planned_loss_twd", "stop_distance_points", "maximum_holding_trading_days", "overnight_stress_twd", "roll_allowed")},
+                             {"lane": "multi_day", "planned_loss_twd": 3960, "stop_distance_points": 380.0, "maximum_holding_trading_days": 3, "overnight_stress_twd": 17130.0, "roll_allowed": False})
+            published_roster = json.loads(artifacts["workspace/automation/runtime-control/rosters/daily-test.json"])
+            self.assertEqual(published_roster["multi_day_market_roots"], [
+                "workspace/data/market/finmind/FuturesKbars1mFromTick/TX", "workspace/data/market/finmind/TaiwanFuturesDaily/TX",
+                "workspace/data/market/finmind/TaiwanStockPrice/TAIEX-PRICE-INDEX"])
+            self.assertEqual(envelope["roster"], published_roster)
+            self.assertEqual(envelope["runtime_context"]["roster_reference"]["sha256"], hashlib.sha256(artifacts["workspace/automation/runtime-control/rosters/daily-test.json"]).hexdigest())
             # A drifted admission (here: a tampered contract byte) stops the release.
             tampered = root / e1 / "e1-paper-contract-0.1.0.yaml"
             tampered.write_text(tampered.read_text(encoding="utf-8").replace("protective_stop_points: 380", "protective_stop_points: 300"), encoding="utf-8")

@@ -26,10 +26,12 @@ const (
 	marketRootTWSE        = "workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN"
 	marketRootGovernment  = "workspace/data/market/finmind/TaiwanStockGovernmentBankBuySellSupport/TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT"
 	marketRootLending     = "workspace/data/market/finmind/TaiwanSecuritiesLendingFeeCrowding/TAIWAN-SECURITIES-LENDING-FEE-CROWDING"
+	marketRootTXTick      = "workspace/data/market/finmind/FuturesKbars1mFromTick/TX"
+	marketRootTAIEX       = "workspace/data/market/finmind/TaiwanStockPrice/TAIEX-PRICE-INDEX"
 	marketCommandTimeout  = 10 * time.Minute
 )
 
-var marketRootAllowlist = []string{marketRootTMF, marketRootTX, marketRootTXInstitute, marketRootTWSE, marketRootGovernment, marketRootLending}
+var marketRootAllowlist = []string{marketRootTMF, marketRootTX, marketRootTXInstitute, marketRootTWSE, marketRootGovernment, marketRootLending, marketRootTXTick, marketRootTAIEX}
 
 // marketRoots is one Context's frozen data roots with the subset the Host
 // could actually provide and the subset that failed.
@@ -182,7 +184,7 @@ func marketCLI(args ...string) []string {
 }
 
 func marketAuxiliary(root string) bool {
-	return root == marketRootGovernment || root == marketRootLending
+	return root == marketRootGovernment || root == marketRootLending || root == marketRootTXTick || root == marketRootTAIEX
 }
 
 // syncMarketRoots refreshes the frozen roots through the Market CLI, primary
@@ -246,6 +248,22 @@ func (c *Controller) syncMarketRoot(ctx context.Context, root, endDate string, d
 		return c.syncGovernmentBank(ctx, endDate, diag)
 	case marketRootLending:
 		return c.syncSecuritiesLending(ctx, endDate, diag)
+	case marketRootTXTick:
+		// B1's 13:30 TX bar: the study's FinMind tick minute bars, one
+		// completed TX date per sync; the history is seeded from Development.
+		completed, err := c.completedTXDate(ctx, endDate, diag)
+		if err != nil {
+			return err
+		}
+		_, err = c.marketCommand(ctx, diag, "sync", "TX", completed, completed, marketCLI("data", "sync", "--source", "finmind", "--dataset", "futures-kbars-from-tick", "--product", "TX", "--start", completed, "--end", completed)...)
+		return err
+	case marketRootTAIEX:
+		completed, err := c.completedTXDate(ctx, endDate, diag)
+		if err != nil {
+			return err
+		}
+		_, err = c.marketCommand(ctx, diag, "sync", "TAIEX-PRICE-INDEX", completed, completed, marketCLI("data", "sync", "--source", "finmind", "--dataset", "taiex-price-index", "--product", "TAIEX-PRICE-INDEX", "--start", completed, "--end", completed)...)
+		return err
 	}
 	return fail("paper_market_root_invalid")
 }
@@ -253,11 +271,22 @@ func (c *Controller) syncMarketRoot(ctx context.Context, root, endDate string, d
 // syncGovernmentBank refreshes the government bank facts for the completed TX
 // date only, never for a date TX itself has not finished.
 func (c *Controller) syncGovernmentBank(ctx context.Context, endDate string, diag marketDiagnostics) error {
+	completed, err := c.completedTXDate(ctx, endDate, diag)
+	if err != nil {
+		return err
+	}
+	_, err = c.marketCommand(ctx, diag, "sync", "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT", completed, completed, marketCLI("data", "sync", "--source", "finmind", "--dataset", "government-bank-buy-sell-support", "--product", "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT", "--start", completed, "--end", completed)...)
+	return err
+}
+
+// completedTXDate is TX's last completed day session from the refreshed TX
+// root, never later than endDate; auxiliary roots sync that date only.
+func (c *Controller) completedTXDate(ctx context.Context, endDate string, diag marketDiagnostics) (string, error) {
 	invalid := recoveryCanonical(recoveryObject{"error": recoveryObject{"code": "market_summary_date_invalid"}})
 	raw, err := c.marketCommand(ctx, diag, "summary", "TX", endDate, endDate, marketCLI("summary", "--product", "TX", "--session", "day")...)
 	if err != nil {
 		c.recordMarketStage(ctx, diag, "summary", "TX", endDate, endDate, "failed", 1, invalid)
-		return err
+		return "", err
 	}
 	var summary recoveryObject
 	completed := ""
@@ -266,10 +295,9 @@ func (c *Controller) syncGovernmentBank(ctx context.Context, endDate string, dia
 	}
 	if !recoveryDate.MatchString(completed) || completed > endDate {
 		c.recordMarketStage(ctx, diag, "summary", "TX", endDate, endDate, "failed", 1, invalid)
-		return fail("paper_market_summary_date_invalid")
+		return "", fail("paper_market_summary_date_invalid")
 	}
-	_, err = c.marketCommand(ctx, diag, "sync", "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT", completed, completed, marketCLI("data", "sync", "--source", "finmind", "--dataset", "government-bank-buy-sell-support", "--product", "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT", "--start", completed, "--end", completed)...)
-	return err
+	return completed, nil
 }
 
 // syncSecuritiesLending extends the securities lending store from its verified

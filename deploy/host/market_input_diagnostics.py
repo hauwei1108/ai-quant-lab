@@ -28,7 +28,7 @@ CONTAINER_NAME = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 PRODUCTS = {
     "TX", "TMF", "TX-INSTITUTIONAL", "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
     "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT", "TAIWAN-SECURITIES-LENDING-ALL",
-    "TAIWAN-SECURITIES-LENDING-FEE-CROWDING", "market-bundle",
+    "TAIWAN-SECURITIES-LENDING-FEE-CROWDING", "TAIEX-PRICE-INDEX", "market-bundle",
 }
 STAGES = {"sync", "summary", "status", "projection", "archive", "capture", "validation"}
 ERROR_CODES = {

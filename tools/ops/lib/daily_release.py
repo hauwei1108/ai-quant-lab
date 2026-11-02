@@ -15,10 +15,10 @@ DAILY_BINDINGS = {
 }
 BINDINGS = {
     **DAILY_BINDINGS,
-    "portfolio_policy": "rules/tmf-multi-day-paper-1.3.0.yaml",
+    "portfolio_policy": "rules/tmf-multi-day-paper-1.4.0.yaml",
     # 2026-10-29: one day lot per roster strategy. 2026-11-01: the caps grow
-    # with the admitted strategies (this Release: 4 day, 2 multi-day, 6
-    # account contracts, 24,000 at most 11.25 percent of verified equity); it
+    # with the admitted strategies (this Release: 4 day, 3 multi-day, 7
+    # account contracts, 28,000 at most 11.25 percent of verified equity); it
     # is the program's limits Decision because it states every account limit.
     "contract_cap_decision": "workspace/decisions/2026-10-29-independent-strategy-contract-cap.md",
     "limits_decision": "workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md",
@@ -41,19 +41,20 @@ NIGHT_STRATEGY = ("tmf-day-price-shock-night-reversal", "0.2.0")
 MULTI_DAY_STRATEGIES = {
     ("tmf-turn-of-month-long", "0.1.0"): {"held_regimes": ["Bull", "Bear", "Sideway"]},
     ("tmf-channel-breakout-long", "0.1.0"): {"held_regimes": ["Bull", "Bear", "Sideway"]},
+    ("tmf-basis-deviation-long", "0.1.0"): {"held_regimes": ["Bull", "Bear", "Sideway"]},
 }
 # The Owner's Decisions: one day lot per roster strategy plus one multi-day
 # lot per multi-day strategy, the account holds only their net, every Broker
 # order is one contract, and the aggregate planned loss is
 # min(verified equity x 11.25%, 4,000 per account contract).
-PORTFOLIO_LIMITS = {"maximum_day_contracts": 4, "maximum_multi_day_contracts": 2, "maximum_account_contracts": 6, "maximum_total_planned_loss_twd": 24000}
+PORTFOLIO_LIMITS = {"maximum_day_contracts": 4, "maximum_multi_day_contracts": 3, "maximum_account_contracts": 7, "maximum_total_planned_loss_twd": 28000}
 PORTFOLIO_AUTHORITY = {
-    "simulation": True, "live_effect": "none", "maximum_total_contracts": 6,
+    "simulation": True, "live_effect": "none", "maximum_total_contracts": 7,
     "day_lane_maximum_contracts": 4, "day_lane_maximum_contracts_per_strategy": 1, "day_lane_maximum_planned_loss_twd": 4000,
     "day_lane_maximum_total_planned_loss_twd": 16000, "maximum_contracts_per_order": 1,
-    "multi_day_lane_maximum_contracts": 2, "multi_day_lane_maximum_contracts_per_strategy": 1, "multi_day_lane_maximum_planned_loss_twd": 6000,
+    "multi_day_lane_maximum_contracts": 3, "multi_day_lane_maximum_contracts_per_strategy": 1, "multi_day_lane_maximum_planned_loss_twd": 6000,
     "multi_day_lane_overnight_stress_cap_twd": 20000, "multi_day_lane_entry": "runtime_frozen_generators_before_day_entry",
-    "aggregate_planned_loss_policy": "min(verified_equity_twd*0.1125,24000)", "maximum_switches_per_day": 0,
+    "aggregate_planned_loss_policy": "min(verified_equity_twd*0.1125,28000)", "maximum_switches_per_day": 0,
 }
 
 
@@ -72,13 +73,24 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
         return {"path": path, "sha256": hashlib.sha256(raw).hexdigest()}
 
     refs = {name: {"path": path, "sha256": hashlib.sha256((root / path).read_bytes()).hexdigest()} for name, path in BINDINGS.items()}
-    roster_ref = publish("workspace/automation/runtime-control/rosters/" + release_id + ".json", roster)
-    context = {"daily_context_schema_version": 1, "context_id": "paper-daily-selection", "task_id": "paper-daily-selection", "mode": "paper", "status": "active", "product": "TMF", "execution_session": "day", "maximum_total_contracts": 1, "maximum_planned_loss_twd": 4000, "not_before": original["not_before"], "expires_at": original["expires_at"], "operational_release_id": release_id, "exact_image_digest": image, "decision_sha256": refs["human_decision"]["sha256"], "roster_reference": roster_ref, "plan_reference": refs["day_plan"], "simulation": True, "live_effect": "none"}
-    context_ref = publish("workspace/automation/runtime-control/contexts/" + release_id + ".json", context)
 
     def repository_ref(path):
         raw = (root / path).read_bytes()
         return {"path": path, "sha256": hashlib.sha256(raw).hexdigest()}
+
+    # Each multi-day Context is built from its frozen admission first: the
+    # roots its contract reads that no day strategy reads (B1's basis inputs)
+    # join the daily input, so the Host refreshes and fingerprints them.
+    multi_day = [(strategy_id, version, multi_day_context(root, release_id, strategy_id, version, declaration, refs, repository_ref))
+                 for (strategy_id, version), declaration in MULTI_DAY_STRATEGIES.items()]
+    day_roots = {item for profile in roster["strategies"] for item in profile.get("market_roots", [])}
+    extra_roots = sorted({item for strategy_id, version, _ in multi_day for item in multi_day_market_roots(root, strategy_id, version)} - day_roots)
+    roster = {key: value for key, value in roster.items() if key != "multi_day_market_roots"}
+    if extra_roots:
+        roster["multi_day_market_roots"] = extra_roots
+    roster_ref = publish("workspace/automation/runtime-control/rosters/" + release_id + ".json", roster)
+    context = {"daily_context_schema_version": 1, "context_id": "paper-daily-selection", "task_id": "paper-daily-selection", "mode": "paper", "status": "active", "product": "TMF", "execution_session": "day", "maximum_total_contracts": 1, "maximum_planned_loss_twd": 4000, "not_before": original["not_before"], "expires_at": original["expires_at"], "operational_release_id": release_id, "exact_image_digest": image, "decision_sha256": refs["human_decision"]["sha256"], "roster_reference": roster_ref, "plan_reference": refs["day_plan"], "simulation": True, "live_effect": "none"}
+    context_ref = publish("workspace/automation/runtime-control/contexts/" + release_id + ".json", context)
 
     strategy_context_refs = []
     for profile in roster["strategies"]:
@@ -111,8 +123,8 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
         safe_id = strategy_id.replace("_", "-")
         strategy_context_refs.append(publish(f"workspace/automation/runtime-control/contexts/{release_id}-{safe_id}-{version}.json", active))
 
-    for (strategy_id, version), declaration in MULTI_DAY_STRATEGIES.items():
-        strategy_context_refs.append(publish(f"workspace/automation/runtime-control/contexts/{release_id}-{strategy_id}-{version}.json", multi_day_context(root, release_id, strategy_id, version, declaration, refs, repository_ref)))
+    for strategy_id, version, multi_day_value in multi_day:
+        strategy_context_refs.append(publish(f"workspace/automation/runtime-control/contexts/{release_id}-{strategy_id}-{version}.json", multi_day_value))
 
     night_id, night_version = NIGHT_STRATEGY
     night_state = repository_ref(f"strategies/state/{night_id}/{night_version}.json")
@@ -144,7 +156,19 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
     manifest_ref = publish("workspace/automation/runtime-control/releases/" + release_id + ".yaml", manifest)
     entry = {"experimental_paper_entry_schema_version": 4, "entry_id": "portfolio-" + release_id, "starts_on": starts_on, "authorized_at": at.isoformat(), "expires_at": original["expires_at"], "release": {"release_id": release_id, "manifest_path": manifest_ref["path"], "manifest_sha256": manifest_ref["sha256"]}, "strategy": {"selection_mode": "daily_roster_plus_night_signal", "roster_reference": roster_ref, "portfolio_program_reference": program_ref}, "authority": dict(PORTFOLIO_AUTHORITY), "safety_boundaries": {name: True for name in ("live_and_real_funds_disabled", "hard_contract_and_loss_limits_enforced", "stop_flatten_and_reconcile_available", "active_context_and_portfolio_verified", "sqlite_and_runtime_logs_traceable", "core_safety_tests_passed")}, "operation": {"signal_time": "08:15", "continuous_agent_market_redecision": False, "aws_protective_poll_seconds": 60, "day_primary_flat_time": "13:43", "day_independent_safety_time": "13:44", "night_primary_flat_time": "04:50", "night_independent_safety_time": "04:55"}, "performance_eligible": False, "daily_operation": {"duration": "until_human_pause_or_safety_failure", "cash_only_day_counts_as_completion": True, "cash_only_day_execution_path_verified": False, "safe_day_keeps_future_schedules_active": True, "minor_transport_failure_retries_next_trading_day": True, "safety_failure_pauses_future_schedules": True}, "references": refs}
     entry_ref = publish("workspace/automation/runtime-control/experimental-paper-entries/" + release_id + ".json", entry)
-    return artifacts, {"control_schema_version": 3, "purpose": "activate", "release_id": release_id, "runtime_context": context, "portfolio_program": program, "entry_path": entry_ref["path"], "entry": entry, "manifest_path": manifest_ref["path"], "manifest": manifest, "context_reference": context_ref, "portfolio_program_reference": program_ref, "strategy_context_references": strategy_context_refs}
+    return artifacts, {"control_schema_version": 3, "purpose": "activate", "release_id": release_id, "runtime_context": context, "portfolio_program": program, "entry_path": entry_ref["path"], "entry": entry, "manifest_path": manifest_ref["path"], "manifest": manifest, "context_reference": context_ref, "portfolio_program_reference": program_ref, "strategy_context_references": strategy_context_refs, "roster": roster}
+
+
+def multi_day_market_roots(root: Path, strategy_id: str, version: str) -> list:
+    """The market roots a multi-day strategy's frozen contract declares; read
+    only after multi_day_context verified the admission's frozen bytes."""
+    import yaml
+    admission = json.loads((root / f"workspace/validation/provisional-paper/{strategy_id}-{version}.json").read_bytes())
+    contract_path = (admission.get("assessment") or {}).get("data_contract_reference", {}).get("path")
+    roots = yaml.safe_load((root / contract_path).read_text(encoding="utf-8")).get("market_evidence_roots")
+    if not isinstance(roots, list) or not roots or any(not isinstance(item, str) or not item.startswith("workspace/data/market/") for item in roots):
+        raise ValueError("multi-day contract market roots are invalid")
+    return roots
 
 
 def multi_day_context(root: Path, release_id: str, strategy_id: str, version: str, declaration: dict, refs: dict, repository_ref):

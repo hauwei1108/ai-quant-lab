@@ -13,12 +13,19 @@ from contextlib import ExitStack
 AUXILIARY_ROOTS = (
     "finmind/TaiwanStockGovernmentBankBuySellSupport/TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT",
     "finmind/TaiwanSecuritiesLendingFeeCrowding/TAIWAN-SECURITIES-LENDING-FEE-CROWDING",
+    "finmind/FuturesKbars1mFromTick/TX",
+    "finmind/TaiwanStockPrice/TAIEX-PRICE-INDEX",
 )
+
+def roster_market_roots(roster):
+    """Every root a daily input reads: the day strategies' and the multi-day
+    lane strategies' roots no day strategy reads."""
+    return ({root for strategy in roster["strategies"] for root in strategy.get("market_roots", [])}
+            | set(roster.get("multi_day_market_roots", [])))
 
 def seed_market_inputs(metadata, source, target):
     """Seed only missing auxiliary caches; never replace an existing Paper dataset."""
-    roots = {root for strategy in metadata["roster"]["strategies"]
-             for root in strategy.get("market_roots", [])}
+    roots = roster_market_roots(metadata["roster"])
     selected = [name for name in AUXILIARY_ROOTS
                 if "workspace/data/market/" + name in roots]
     paths = [*selected]
@@ -117,7 +124,7 @@ def active_market_roots(host_root):
         if hashlib.sha256(raw).hexdigest() != ref["sha256"]:
             raise ValueError("active roster binding differs")
         roster = json.loads(raw)
-        return {root for strategy in roster["strategies"] for root in strategy["market_roots"]}
+        return roster_market_roots(roster)
     if context.get("context_schema_version") == 3:
         return {"workspace/data/market/finmind/TaiwanFuturesDaily/TMF",
                 "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL"}
@@ -144,8 +151,7 @@ def seed_prepared_market(release, host_root=Path("/srv/aiql"), lock_root=Path("/
     metadata = json.loads((host_root / "daily-candidates" / release / "prepared.json").read_bytes())
     if metadata.get("release_id") != release:
         raise ValueError("prepared daily release differs")
-    roots = {root for strategy in metadata["roster"]["strategies"]
-             for root in strategy.get("market_roots", [])}
+    roots = roster_market_roots(metadata["roster"])
     needed = [name for name in AUXILIARY_ROOTS if "workspace/data/market/" + name in roots]
     if not needed:
         return {"seeded_datasets": 0, "seeded_bytes": 0, "orders_submitted": 0, "live_effect": "none"}

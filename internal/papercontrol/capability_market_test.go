@@ -257,3 +257,45 @@ func TestArchiveMarketRootsFingerprintsTheAvailableRootsAndRefusesSymlinks(t *te
 		t.Fatalf("sum=%s err=%v", sum, err)
 	}
 }
+
+func TestSyncMarketRootsRefreshesB1BasisInputsForTXsCompletedDateOnly(t *testing.T) {
+	f, c := capabilityHost(t)
+	b1 := marketRoots{roots: []string{marketRootTAIEX, marketRootTXTick, marketRootTX, marketRootTMF}}
+	var trace []string
+	marketFake(f, map[string]int{}, &trace)
+	diag := marketDiagnostics{phase: "premarket", day: "2026-10-23", sourceMode: "current"}
+	synced, err := c.syncMarketRoots(context.Background(), b1, "2026-10-22", "candidate-isolated", diag)
+	if err != nil || len(synced.failed) != 0 || strings.Join(synced.available, ",") != marketRootTX+","+marketRootTMF+","+marketRootTAIEX+","+marketRootTXTick {
+		t.Fatalf("synced=%v err=%v", synced, err)
+	}
+	want := []string{
+		"data ensure --dataset futures-daily --product TX --start 2021-01-04 --end 2026-10-22",
+		"data ensure --dataset futures-daily --product TMF --start 2024-07-29 --end 2026-10-22",
+		"summary --product TX --session day",
+		"data sync --source finmind --dataset taiex-price-index --product TAIEX-PRICE-INDEX --start 2026-10-22 --end 2026-10-22",
+		"summary --product TX --session day",
+		"data sync --source finmind --dataset futures-kbars-from-tick --product TX --start 2026-10-22 --end 2026-10-22",
+	}
+	if len(trace) != len(want) {
+		t.Fatalf("trace=%v", trace)
+	}
+	for i, call := range trace {
+		if !strings.HasSuffix(call, " "+want[i]) {
+			t.Fatalf("call %d: %s", i, call)
+		}
+	}
+	// A failed TAIEX sync isolates that root alone; a failed TX skips both
+	// basis inputs, which depend on TX's completed date.
+	trace = nil
+	marketFake(f, map[string]int{"TAIEX-PRICE-INDEX": 1}, &trace)
+	synced, err = c.syncMarketRoots(context.Background(), b1, "2026-10-22", "candidate-isolated", diag)
+	if err != nil || strings.Join(synced.failed, ",") != marketRootTAIEX || len(synced.available) != 3 {
+		t.Fatalf("synced=%v err=%v", synced, err)
+	}
+	trace = nil
+	marketFake(f, map[string]int{"TX": 1}, &trace)
+	synced, err = c.syncMarketRoots(context.Background(), b1, "2026-10-22", "candidate-isolated", diag)
+	if err != nil || strings.Join(synced.failed, ",") != marketRootTX+","+marketRootTAIEX+","+marketRootTXTick || strings.Join(synced.available, ",") != marketRootTMF || len(trace) != 2 {
+		t.Fatalf("synced=%v err=%v trace=%v", synced, err, trace)
+	}
+}

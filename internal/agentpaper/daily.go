@@ -67,6 +67,11 @@ type DailyStrategy struct {
 type DailyRoster struct {
 	SchemaVersion int             `json:"paper_roster_schema_version"`
 	Strategies    []DailyStrategy `json:"strategies"`
+	// MultiDayMarketRoots are the frozen roots of the Release's multi-day lane
+	// strategies that no day strategy reads (B1's basis inputs). The Host
+	// refreshes and fingerprints them with the daily input; no day strategy's
+	// availability depends on them.
+	MultiDayMarketRoots []string `json:"multi_day_market_roots,omitempty"`
 }
 
 type DailyCandidate struct {
@@ -331,7 +336,7 @@ func loadDailyContext(path, root, image string, now time.Time, controlOnly bool)
 		return ExecutionContext{}, "", err
 	}
 	var roster DailyRoster
-	if decodeDailyJSON(rosterRaw, &roster) != nil || roster.SchemaVersion != 1 || len(roster.Strategies) == 0 || len(roster.Strategies) > 16 {
+	if decodeDailyJSON(rosterRaw, &roster) != nil || roster.SchemaVersion != 1 || len(roster.Strategies) == 0 || len(roster.Strategies) > 16 || roster.MultiDayMarketRoots != nil && !validMarketEvidenceRoots(roster.MultiDayMarketRoots) {
 		return ExecutionContext{}, "", ErrSessionInvalid
 	}
 	seen := map[string]bool{}
@@ -351,7 +356,7 @@ func loadDailyContext(path, root, image string, now time.Time, controlOnly bool)
 		}
 		seen[key] = true
 	}
-	return ExecutionContext{daily: &value, strategies: roster.Strategies, rehearsal: controlOnly}, digest(raw), nil
+	return ExecutionContext{daily: &value, strategies: roster.Strategies, multiDayRoots: roster.MultiDayMarketRoots, rehearsal: controlOnly}, digest(raw), nil
 }
 
 func (c ExecutionContext) IsDailySelection() bool { return c.daily != nil }
@@ -405,6 +410,9 @@ func (c ExecutionContext) dailyRoots() []string {
 		for _, root := range profile.MarketRoots {
 			seen[root] = true
 		}
+	}
+	for _, root := range c.multiDayRoots {
+		seen[root] = true
 	}
 	result := make([]string, 0, len(seen))
 	for root := range seen {

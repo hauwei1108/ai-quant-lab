@@ -1,0 +1,137 @@
+development_evidence_schema_version: 1
+evidence_id: tmf-basis-deviation-long-development-20261102
+created_at: '2026-11-02T09:10:00+08:00'
+record_type: manually_curated_research_summary_of_development_tool_output
+environment: development
+host: ai-quant-lab-paper-host (ap-east-2) Development container, operated by the Agent through the aiql-agent-paper run-tool whitelist
+repository_commit: 4e1dadfe048992545dffd6cbad513f37be268c48
+runtime_image: sha256:c9ad82603c8128464973dde6769afb237b796e97706f3e68fa15711bc6380c16 (built from main 4e1dadf, the image Paper release paper-aws-20261102-t1-4e1dadfe runs; Development on the same image 2026-11-02)
+development_release:
+  command: aiql-agent-paper release-development (SSM document ai-quant-lab-agent-paper-ops)
+  status: deployed
+  protected_paper_state_unchanged: true
+engine_sources:
+  backtest.py_sha256: 9f68171cfde0004ea88d8a32f0cb0783ea4f26448016a47f25f452512b9cec49
+  daily_event_multiday.py_sha256: 59d5927e542ca46ed1e7c960aee1bfea07a846f60fdb5ac3e4951f5d00459c0d
+  product_spec: rules/product-specs/tmf-1.0.0.json
+  product_spec_sha256: 54d346393cbb9fcc6a1f0820346f3ffaf815acdcef41202c117608b842e14e03
+frozen_subject:
+  hypothesis: workspace/research/cycles/research-20261101-batch-6/hypotheses/tmf-basis-deviation-long-0.1.0.yaml
+  hypothesis_sha256: 6de94287235c72b740cc40d1e084c17b3258c8d88411b96c4f220c4f593cc1e5
+  hypothesis_id: tmf-basis-deviation-long
+  version: 0.1.0
+  product: TMF
+  engine_id: tx-daily-event-multiday
+  evaluation_period:
+    start: '2024-07-30'
+    end: '2026-10-28'
+data_preparation:
+  rule: FinMind TaiwanFuturesDaily TMF rows for execution; TX daily rows, the FinMind tick-derived TX 1-minute day bars (FuturesKbars1mFromTick, --minute-source finmind-tick) and the FinMind TAIEX price index close from signal_history_start_date 2024-03-01 for the signal; every snapshot present in Development is merged as the engine loads it
+  per_snapshot_hashes: not_recorded
+baseline:
+  config: workspace/research/cycles/research-20261101-batch-6/configs/b1-tmf-transfer-baseline.yaml
+  run_status: completed
+  exit_code: 0
+  run_id: bt-58121d479be420cba63a
+  timestamp: '2026-11-02T09:01:25+08:00'
+  artifact_path: workspace/backtests/runs/bt-58121d479be420cba63a.json
+  artifact_location: Development container, not exported
+  artifact_sha256: 75d33e5df8b934a5464c648ab8076850c6fb04533c3262d76c2b5c02237d2574
+  cost_points_per_side: 6
+  metrics:
+    round_trips: 29
+    long_round_trips: 29
+    short_round_trips: 0
+    gross_pnl_points: 3245
+    total_cost_points: 348
+    net_pnl_points: 2897
+    total_pnl_twd_per_contract: 28970
+    largest_winner_pnl_points: 1777
+    net_without_largest_winner_points: 1120
+    winning_trades: 15
+    win_rate: 0.517
+    exit_reasons:
+      stop_loss: 11
+      fixed_window_close: 18
+    events_detected: 37
+    events_skipped: {basis_contract_mismatch: 138, expiry_too_close: 4, contract_roll_inside_window: 4, basis_input_missing: 9}
+    basis_signal_days: 646
+    valid_deviations: 475
+    holding_observations: 73
+    cash_observations: 472
+    truncated_round_trips: 0
+    end_of_window_open_positions: 0
+  note: same metrics as the batch-6 research run recorded in conclusion-b1.yaml
+stress:
+  config: workspace/research/cycles/research-20261101-batch-6/configs/b1-tmf-transfer-stress.yaml
+  run_status: completed
+  exit_code: 0
+  run_id: bt-093a074a7e7822379096
+  timestamp: '2026-11-02T09:02:23+08:00'
+  artifact_path: workspace/backtests/runs/bt-093a074a7e7822379096.json
+  artifact_location: Development container, not exported
+  artifact_sha256: dff4119a3c56ac0792764b061fc80f8039043bb3b3170734640195c8150407b8
+  cost_points_per_side: 8
+  metrics:
+    round_trips: 29
+    gross_pnl_points: 3245
+    total_cost_points: 464
+    net_pnl_points: 2781
+    total_pnl_twd_per_contract: 27810
+    largest_winner_pnl_points: 1773
+    net_without_largest_winner_points: 1008
+    winning_trades: 15
+    truncated_round_trips: 0
+    end_of_window_open_positions: 0
+bias_check:
+  command: backtest bias-check --run bt-58121d479be420cba63a
+  bias_check_id: bc-04abdaafcb361aea2dc2
+  timestamp: '2026-11-02T09:03:44+08:00'
+  artifact_path: workspace/validation/bias-checks/bc-04abdaafcb361aea2dc2.json
+  artifact_location: Development container, not exported
+  artifact_sha256: 244255eeb47d411bcd3eb286fbe4affcc524193fb408c8c011477336d3c47be8
+  decision: passed
+  lifecycle_effect: none
+retail_gates:
+  command: backtest retail-gates --run bt-58121d479be420cba63a --stress-run bt-093a074a7e7822379096
+  gates_version: retail-gates-1.0.0
+  verdict: passed
+  timestamp: '2026-11-02T09:04:02+08:00'
+  round_trips: 29
+  blocking:
+    round_trips: {actual: 29, limit: '>= 12', status: passed}
+    net_pnl: {actual: 2897, status: passed}
+    stress_cost_net_pnl: {actual: 2781, status: passed}
+    net_without_largest_winner: {actual: 1120, status: passed}
+  disclosure:
+    profit_factor: {actual: 1.3558, status: passed}
+    max_drawdown: {points: 2838, twd_per_contract: 28380, planned_losses_at_4000_twd: 7.095, status: disclosed}
+    bootstrap_mean_ci_lower: {actual: -217.31, status: failed}
+    sharpe_ratio_to_in_sample: {actual: null, status: not_observed}
+    out_of_sample_sharpe_per_exit_day: 0.1132
+admission_gates:
+  stress_net_positive: passed (2781 > 0)
+  stress_net_without_largest_winner_positive: passed (1008 > 0)
+  end_of_window_open_positions_zero: passed (0)
+  one_position_at_a_time: engine_contract
+  result: passed
+integrity:
+  data_integrity_passed: true
+  basis: both runs completed with status ok; the engine skips any day whose basis input is missing, whose basis contract differs from the executed contract, or whose expiry is unverified or too close
+  parameter_search: forbidden
+  parameters_changed_after_results: false
+  trials_declared_before_backtest: baseline and stress only (hypothesis frozen 2026-11-01 16:30, batch-6 plan)
+  formal_qualification_granted: false
+  paper_activated: false
+  risk_approved: false
+  broker_authorized: false
+  live_effect: none
+limitations:
+- The 13:30 bar and the TAIEX close are research_only FinMind datasets (tick-derived minute bars and the price index); Paper reads the same sources. A late or missing provider row maps that day to cash.
+- 138 signal days were skipped because the basis contract differed from the executed TMF contract (mostly the days around each expiry); Paper applies the same skip by comparing with the Runtime's front month.
+- 11 of 29 TMF trades hit the 380-point stop; bootstrap 5 percent lower bound is negative.
+- Daily OHLC stop evaluation is a conservative proxy; the intrabar path is unknown.
+- The backtest exits at the day-session close of the third held session; the Paper multi-day lane exits at the next open-session poll after its holding clock expires, the night-session open of that same session.
+- Largest historical gap loss is 1,713 points (17,130 TWD, 2025-04-07 tariff gap), above the 3,960 TWD planned loss; a closed-session gap can exceed the planned loss.
+- Run artifacts remain in the Development container and were not exported; this record carries their SHA-256 and the tool's summary metrics only.
+live_effect: none
