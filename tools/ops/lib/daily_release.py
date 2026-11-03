@@ -15,10 +15,10 @@ DAILY_BINDINGS = {
 }
 BINDINGS = {
     **DAILY_BINDINGS,
-    "portfolio_policy": "rules/tmf-multi-day-paper-1.4.0.yaml",
+    "portfolio_policy": "rules/tmf-multi-day-paper-1.5.0.yaml",
     # 2026-10-29: one day lot per roster strategy. 2026-11-01: the caps grow
-    # with the admitted strategies (this Release: 4 day, 3 multi-day, 7
-    # account contracts, 28,000 at most 11.25 percent of verified equity); it
+    # with the admitted strategies (this Release: 2 day, 3 multi-day, 5
+    # account contracts, 20,000 at most 11.25 percent of verified equity); it
     # is the program's limits Decision because it states every account limit.
     "contract_cap_decision": "workspace/decisions/2026-10-29-independent-strategy-contract-cap.md",
     "limits_decision": "workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md",
@@ -31,8 +31,6 @@ BINDINGS = {
 DAILY_REGIMES = {
     "tmf-foreign-options-agreement-only": ["Bull", "Bear", "Sideway"],
     "tmf-sector-relative-sideway-reversal-provisional": ["Sideway"],
-    "tmf-government-bank-support-sideway-rebound-provisional": ["Sideway"],
-    "tmf-securities-lending-fee-sideway-rebound-provisional": ["Sideway"],
 }
 NIGHT_STRATEGY = ("tmf-day-price-shock-night-reversal", "0.2.0")
 # The multi-day lane's admitted strategies. Every number in their Contexts is
@@ -47,14 +45,14 @@ MULTI_DAY_STRATEGIES = {
 # lot per multi-day strategy, the account holds only their net, every Broker
 # order is one contract, and the aggregate planned loss is
 # min(verified equity x 11.25%, 4,000 per account contract).
-PORTFOLIO_LIMITS = {"maximum_day_contracts": 4, "maximum_multi_day_contracts": 3, "maximum_account_contracts": 7, "maximum_total_planned_loss_twd": 28000}
+PORTFOLIO_LIMITS = {"maximum_day_contracts": 2, "maximum_multi_day_contracts": 3, "maximum_account_contracts": 5, "maximum_total_planned_loss_twd": 20000}
 PORTFOLIO_AUTHORITY = {
-    "simulation": True, "live_effect": "none", "maximum_total_contracts": 7,
-    "day_lane_maximum_contracts": 4, "day_lane_maximum_contracts_per_strategy": 1, "day_lane_maximum_planned_loss_twd": 4000,
-    "day_lane_maximum_total_planned_loss_twd": 16000, "maximum_contracts_per_order": 1,
+    "simulation": True, "live_effect": "none", "maximum_total_contracts": 5,
+    "day_lane_maximum_contracts": 2, "day_lane_maximum_contracts_per_strategy": 1, "day_lane_maximum_planned_loss_twd": 4000,
+    "day_lane_maximum_total_planned_loss_twd": 8000, "maximum_contracts_per_order": 1,
     "multi_day_lane_maximum_contracts": 3, "multi_day_lane_maximum_contracts_per_strategy": 1, "multi_day_lane_maximum_planned_loss_twd": 6000,
     "multi_day_lane_overnight_stress_cap_twd": 20000, "multi_day_lane_entry": "runtime_frozen_generators_before_day_entry",
-    "aggregate_planned_loss_policy": "min(verified_equity_twd*0.1125,28000)", "maximum_switches_per_day": 0,
+    "aggregate_planned_loss_policy": "min(verified_equity_twd*0.1125,20000)", "maximum_switches_per_day": 0,
 }
 
 

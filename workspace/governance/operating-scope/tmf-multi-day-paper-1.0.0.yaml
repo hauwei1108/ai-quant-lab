@@ -17,11 +17,11 @@ authority:
   # one day lot per roster strategy, the account holds only their net.
   # workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md:
   # one lot per multi-day strategy, 11.25 percent of verified equity, cap
-  # 4,000 per account contract (this Release 28,000).
-  maximum_day_contracts: 4
+  # 4,000 per account contract (this Release 20,000).
+  maximum_day_contracts: 2
   maximum_multi_day_contracts: 3
-  maximum_account_contracts: 7
-  aggregate_planned_loss: min_verified_equity_11_25_percent_and_twd_28000
+  maximum_account_contracts: 5
+  aggregate_planned_loss: min_verified_equity_11_25_percent_and_twd_20000
   automatic_activation: false
   human_live_approval_required: true
 out_of_scope: [current_fixed_daily_paper_change, automatic_live, real_funds, unbounded_agent_direction_or_size, risk_override, broker_bypass]

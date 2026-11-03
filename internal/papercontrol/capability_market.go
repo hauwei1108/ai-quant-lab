@@ -249,14 +249,11 @@ func (c *Controller) syncMarketRoot(ctx context.Context, root, endDate string, d
 	case marketRootLending:
 		return c.syncSecuritiesLending(ctx, endDate, diag)
 	case marketRootTXTick:
-		// B1's 13:30 TX bar: the study's FinMind tick minute bars, one
-		// completed TX date per sync; the history is seeded from Development.
-		completed, err := c.completedTXDate(ctx, endDate, diag)
-		if err != nil {
-			return err
-		}
-		_, err = c.marketCommand(ctx, diag, "sync", "TX", completed, completed, marketCLI("data", "sync", "--source", "finmind", "--dataset", "futures-kbars-from-tick", "--product", "TX", "--start", completed, "--end", completed)...)
-		return err
+		// B1's 13:30 TX bar history through 2026-10-30: FinMind's paid tick
+		// minute bars, seeded from Development and frozen since the sponsor
+		// ended (2026-11-03). Later dates come from the Host's own Shioaji
+		// capture after each day close (capability_basis.go), so nothing syncs.
+		return nil
 	case marketRootTAIEX:
 		completed, err := c.completedTXDate(ctx, endDate, diag)
 		if err != nil {

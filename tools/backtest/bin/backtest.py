@@ -11970,8 +11970,13 @@ def daily_event_signal_inputs(
     end: date,
     bounded: bool,
     minute_source: str,
+    operational_basis_evidence: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Build the TX-side signal inputs of the basis, option IV spread and channel breakout families.
+
+    ``operational_basis_evidence`` is for the prospective Paper signal only: a
+    date the minute history lacks takes its 13:30 near-month price from the
+    Paper Host's operational Shioaji session evidence (``tx-basis-<date>.json``).
 
     The signal always comes from TX (near-month futures, TAIEX, TXO), even when
     the executed product is TMF. ``signal_history_start_date`` may start the
@@ -12003,6 +12008,11 @@ def daily_event_signal_inputs(
                 if str(bar.get("timestamp", "")).endswith("T13:30:00+08:00"):
                     contract = bar.get("contract_date")
                     bar_1330[minute_day["date"]] = (str(contract) if contract not in (None, "") else None, float(bar["close"]))
+        if operational_basis_evidence:
+            operational, operational_evidence = load_operational_basis_1330(signal_start, end)
+            for day_text, value in operational.items():
+                bar_1330.setdefault(day_text, value)
+            evidence.extend(operational_evidence)
         basis_inputs = []
         for observation in tx_days:
             day_text = str(observation["date"])
@@ -12582,6 +12592,59 @@ def load_minute_market(
         }
         for day_text in sorted(selected_days)
     ], evidence
+
+
+OPERATIONAL_BASIS_EVIDENCE = re.compile(r"^tx-basis-(\d{4}-\d{2}-\d{2})\.json$")
+
+
+def load_operational_basis_1330(start: date, end: date) -> tuple[dict[str, tuple[str, float]], list[dict[str, Any]]]:
+    """Read B1's TX 13:30 near-month closes from operational session evidence.
+
+    Each ``tx-basis-<date>.json`` is the Paper Host's completed-day Shioaji
+    capture of the near and next TX contracts. Session evidence labels each bar
+    by its starting minute (08:45-13:44), while the minute history labels it by
+    its ending minute (08:46-13:45) as Shioaji delivers it, so the history's
+    13:30 bar is the evidence's 13:29 bar of the provider's bar-end timestamps.
+    A file that fails validation, a rehearsal or a missing 13:29 bar leaves that
+    date without a price, which the rule records as missing basis input.
+    """
+    prices: dict[str, tuple[str, float]] = {}
+    evidence: list[dict[str, Any]] = []
+    if not SESSION_EVIDENCE_ROOT.is_dir():
+        return prices, evidence
+    for path in sorted(SESSION_EVIDENCE_ROOT.iterdir()):
+        match = OPERATIONAL_BASIS_EVIDENCE.fullmatch(path.name)
+        if not match or not path.is_file():
+            continue
+        day = parse_day(match.group(1), "basis evidence date")
+        if not start <= day <= end:
+            continue
+        try:
+            envelope, resolved, digest = load_operational_session_evidence(str(path), product="TX", as_of=day)
+        except CliError:
+            continue
+        data = envelope["data"]
+        near = data["contracts"][0]
+        month = str(near.get("delivery_month", ""))
+        if data.get("historical_rehearsal") is not False or not re.fullmatch(r"\d{6}", month):
+            continue
+        normalizations = near.get("timestamp_normalizations")
+        if not isinstance(normalizations, list) or len(normalizations) != 1 or not isinstance(normalizations[0], str):
+            continue
+        # Session evidence labels bars by their start; the minute history's
+        # end-labelled 13:30 bar ([13:29, 13:30)) is the evidence's 13:29 bar
+        # in either timestamp normalization.
+        minute = 29
+        label = datetime.combine(day, datetime.min.time(), tzinfo=TAIPEI).replace(hour=13, minute=minute).isoformat()
+        bar = next((item for item in near["bars"] if item.get("timestamp") == label), None)
+        if bar is None or bar.get("timestamp_normalization") != normalizations[0]:
+            continue
+        close = bar.get("close")
+        if isinstance(close, bool) or not isinstance(close, (int, float)) or not math.isfinite(close) or close <= 0:
+            continue
+        prices[day.isoformat()] = (month, float(close))
+        evidence.append({"type": "operational_basis_session_evidence", "path": str(resolved), "sha256": digest, "date": day.isoformat()})
+    return prices, evidence
 
 
 def load_operational_session_evidence(
@@ -24473,6 +24536,7 @@ def command_signal(args: argparse.Namespace):
                     family=daily_event_multiday.BASIS_DEVIATION, product="TMF", rows=completed,
                     config={"signal_history_start_date": signal_start.isoformat()},
                     start=signal_start, end=previous, bounded=False, minute_source="finmind-tick",
+                    operational_basis_evidence=True,
                 )
                 tx_evidence = [*tx_evidence, *basis_evidence]
                 signal = daily_event_multiday.basis_deviation_signal(basis["basis_inputs"], parameters, as_of, previous)

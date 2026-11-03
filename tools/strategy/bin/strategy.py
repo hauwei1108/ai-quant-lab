@@ -2604,8 +2604,11 @@ def command_recommend_live(args: argparse.Namespace):
 def command_deactivate_experimental(args: argparse.Namespace):
     get_registered(args.id, args.version)
     state = load_state(args.id, args.version)
-    if state.get("stage") != "experimental_paper":
-        raise CliError(5, "experimental_stage_invalid", "只有Experimental Paper策略可停用或退役")
+    # A provisional Paper strategy leaves the roster the same way: its
+    # admission stays on record, only the stage stops the daily roster.
+    source_stage = state.get("stage")
+    if source_stage not in ("experimental_paper", "provisional_paper"):
+        raise CliError(5, "experimental_stage_invalid", "只有Experimental或Provisional Paper策略可停用或退役")
     if args.to not in ("suspended", "retired") or len(args.reason.strip()) < 8:
         raise CliError(2, "experimental_deactivation_invalid", "目標或Agent理由無效")
     new_state = {
@@ -2616,10 +2619,10 @@ def command_deactivate_experimental(args: argparse.Namespace):
     }
     new_state.setdefault("history", []).append(
         {
-            "from": "experimental_paper",
+            "from": source_stage,
             "to": args.to,
             "at": now(),
-            "event": f"experimental_paper_{args.to}",
+            "event": f"{source_stage}_{args.to}",
             "reason": args.reason.strip(),
         }
     )

@@ -257,6 +257,18 @@ class ProvisionalLifecycleTests(unittest.TestCase):
             with self.assertRaises(STRATEGY.CliError) as caught:STRATEGY.command_admit_provisional(self.args)
             self.assertEqual(caught.exception.error_code,"provisional_validation_rejected")
 
+    def test_admitted_provisional_strategy_can_be_suspended_out_of_the_roster(self):
+        STRATEGY.command_admit_provisional(self.args)
+        payload,code=STRATEGY.command_deactivate_experimental(Namespace(id="candidate-a",version="0.1.0",to="suspended",reason="資料來源停訂，無法產生訊號。",dry_run=False))
+        self.assertEqual(code,0);self.assertEqual(payload["data"]["stage"],"suspended")
+        value=json.loads((self.root/self.state_path).read_bytes())
+        self.assertEqual(value["stage"],"suspended");self.assertFalse(value["portfolio_eligible"]);self.assertFalse(value["live_eligible"])
+        self.assertEqual(value["history"][-1]["from"],"provisional_paper");self.assertEqual(value["history"][-1]["event"],"provisional_paper_suspended")
+        self.assertEqual(value["provisional_paper_admission"],self.admission)
+        with self.assertRaises(STRATEGY.CliError) as caught:
+            STRATEGY.command_deactivate_experimental(Namespace(id="candidate-a",version="0.1.0",to="retired",reason="資料來源停訂，無法產生訊號。",dry_run=False))
+        self.assertEqual(caught.exception.error_code,"experimental_stage_invalid")
+
     def test_other_lifecycle_writers_cannot_interleave_admission(self):
         def attempt(function):
             try:function(self.args)

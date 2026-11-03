@@ -38,6 +38,16 @@ const ChannelBreakoutOpenKind = "open-channel-breakout"
 // minute right after T1's and before the day lots, never replayed later.
 const BasisDeviationOpenKind = "open-basis-deviation"
 
+// BasisEvidenceKind captures B1's own TX 13:30 price after the day session
+// closed: the completed session's Shioaji minute bars, read only, for the next
+// trading date's basis. It never opens or closes a lot; a failure only leaves
+// that date without a basis.
+const BasisEvidenceKind = "capture-basis-evidence"
+
+// BasisEvidenceDelay is how long after the day close the capture is due, so
+// the provider has the whole session.
+const BasisEvidenceDelay = 15 * time.Minute
+
 // PortfolioCalendarDate is the physical session date whose calendar year a
 // Portfolio tick needs: 00:00-04:59 belongs to the previous day's night.
 func PortfolioCalendarDate(now time.Time) time.Time {
@@ -109,6 +119,11 @@ func (p Plan) PortfolioWork(calendar tradingcalendar.Calendar, now time.Time) ([
 			add("close", "day", day, secondary, window.CloseAt, false, "safety_flatten")
 		case !minute.Before(window.CloseAt):
 			add("finalize", "day", day, window.CloseAt, window.CloseAt.Add(75*time.Minute), false, "")
+			// B1's basis capture is market data only; it runs after the
+			// finalize so it never delays a Reconcile-bearing retry.
+			if capture := window.CloseAt.Add(BasisEvidenceDelay); minute.Equal(capture) {
+				add(BasisEvidenceKind, "day", day, capture, capture.Add(PortfolioTickTimeout), false, "")
+			}
 		}
 		return work, nil
 	}
