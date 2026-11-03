@@ -36,10 +36,23 @@ func TestPortfolioScheduleNeverReplaysAnExpiredEntry(t *testing.T) {
 			}
 		})
 	}
+	// Fifteen minutes after the day close B1's basis capture runs once, after
+	// the day's finalize; the minutes around it stay finalize only.
+	capture, _ := time.Parse(time.RFC3339, "2026-10-16T14:00:00+08:00")
+	work, err := p.PortfolioWork(calendar, capture)
+	if err != nil || len(work) != 2 || work[0].Kind != "finalize" || work[1].Kind != BasisEvidenceKind || work[1].Session != "day" || work[1].TradingDate != "2026-10-16" || !work[1].ScheduledAt.Equal(capture) || !work[1].DeadlineAt.Equal(capture.Add(PortfolioTickTimeout)) || work[1].Independent {
+		t.Fatalf("basis capture work=%+v err=%v", work, err)
+	}
+	for _, stamp := range []string{"2026-10-16T13:59:00+08:00", "2026-10-16T14:01:00+08:00"} {
+		at, _ := time.Parse(time.RFC3339, stamp)
+		if work, err := p.PortfolioWork(calendar, at); err != nil || len(work) != 1 || work[0].Kind != "finalize" {
+			t.Fatalf("basis capture outside its minute: %s %+v %v", stamp, work, err)
+		}
+	}
 	// Every trading date's entry minute runs T1's then B1's multi-day entry
 	// before the day entry; the last trading date of a month adds E1's entry first.
 	entry, _ := time.Parse(time.RFC3339, "2026-10-16T08:47:00+08:00")
-	work, err := p.PortfolioWork(calendar, entry)
+	work, err = p.PortfolioWork(calendar, entry)
 	if err != nil || len(work) != 3 || work[0].Kind != ChannelBreakoutOpenKind || work[1].Kind != BasisDeviationOpenKind || work[2].Kind != "open" || work[0].Session != "day" || work[0].TradingDate != "2026-10-16" || !work[0].ScheduledAt.Equal(work[2].ScheduledAt) || !work[0].DeadlineAt.Equal(work[2].DeadlineAt) || !work[1].ScheduledAt.Equal(work[2].ScheduledAt) || work[0].Independent {
 		t.Fatalf("entry work=%+v err=%v", work, err)
 	}

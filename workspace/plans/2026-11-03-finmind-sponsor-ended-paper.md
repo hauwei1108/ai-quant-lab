@@ -6,7 +6,7 @@ Owner 指示：2026-11-03 15:01「那不用 成本太高了」（不續訂 FinMi
 
 ## 目標
 
-Paper 換到新 Release：公股銀行、借券費率兩個策略下架，B1 的 TX 13:30 價改由永豐（Shioaji）取得。完成條件：`status` 顯示 5 個策略（E1、T1、B1、類股相對強弱、夜盤價格衝擊）、0 部位、計時器正常；之後第一個交易日 08:47 B1 跑完訊號，理由不是「資料缺」（`basis_input_missing`／`previous_completed_session_missing`）。
+Paper 換到新 Release：公股銀行、借券費率兩個策略下架，B1 的 TX 13:30 價改由永豐（Shioaji）取得。完成條件：`status` 顯示 5 個策略（E1、T1、B1、類股相對強弱、夜盤價格衝擊）、0 部位、計時器正常；換版後約 6 個交易日起 08:47 B1 跑完訊號，理由不是「資料缺」（`basis_input_missing`／`previous_completed_session_missing`）。
 
 ## 現況（已查證）
 
@@ -20,10 +20,10 @@ Paper 換到新 Release：公股銀行、借券費率兩個策略下架，B1 的
 
 1. **下架兩個策略**：從 Paper roster（`workspace/context/paper-aws-host-20261027-roster.json` 與新 Release 的 Context）移除 `tmf-government-bank-support-sideway-rebound-provisional`、`tmf-securities-lending-fee-sideway-rebound-provisional`；策略狀態改成退出 Paper（理由：資料來源停訂，不是績效）；主機不再同步這兩個 FinMind 資料根。上限照「隨策略數放大」的決定（`workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md`）各減 1 口與 4,000。
 2. **B1 改用永豐 13:30 價**：
-   - 每個交易日收盤後（13:45 以後、15:00 夜盤前的既有收盤工作），主機用 `market session-evidence --product TX` 取當天完整日盤 K 棒，只留下近月 13:30 那根，寫進 B1 專用的小資料根。
+   - 每個交易日 14:00（收盤後 15 分鐘，排在日盤 finalize 之前），主機用 `market session-evidence --product TX` 取當天完整日盤近月與次月 K 棒，存成 `workspace/data/market/session-evidence/tx-basis-<日期>.json`；近月到期日不抓（規則本來就跳過）。抓失敗只讓那天缺價差，不影響其他工作。
    - B1 訊號讀價差歷史時：10/30（含）以前沿用已凍結的 FinMind 逐筆歷史，之後讀永豐。證據裡兩段來源都列出來。
    - 停用每日盤前的 FinMind 逐筆同步。加權指數收盤（免費）照舊。
-3. **補 11/2 到換版日的缺口**：B1 要連續 60 個價差，缺一天就會一直判資料缺。用 `session-evidence` 的 7 天演練旗標補，所以換版要在 11/9 前完成；若來不及，B1 會空手到湊滿為止，或改請 Owner 用 Shioaji 歷史 K 棒補。
+3. **11/2 到換版日的缺口不補**（實作時查證更正）：B1 的規則只看前 5 個同合約交易日的價差，缺的日子只讓之後 5 個交易日判資料缺；換版後第一次抓到資料起約 6 個交易日 B1 就恢復，不需要補資料，也沒有換版期限。
 4. **Release PR**：程式、Context、上限一起走一個 PR（交易／Paper 路徑），合併後在盤外換版（`upgrade-paired`），換版前問 Owner。
 
 ## 不做
@@ -36,11 +36,11 @@ Paper 換到新 Release：公股銀行、借券費率兩個策略下架，B1 的
 
 - Go：`go test ./internal/papercontrol/...`；Python：B1 訊號在「FinMind 到 10/30＋永豐之後」的混合歷史下，與純 FinMind 在 10/28 以前的結果相同（同一批 29 筆 TMF 交易）。
 - 改到 Paper 控制，回報前跑 `safety-reviewer`。
-- 換版後：`status` 5 個策略；隔天 08:47 B1 有訊號理由且不是資料缺；兩個下架策略不再出現在盤前候選。
+- 換版後：`status` 5 個策略；第一個交易日 14:00 有 `tx-basis-<日期>.json`；約 6 個交易日後 08:47 B1 有訊號理由且不是資料缺；兩個下架策略不再出現在盤前候選。
 
 ## 估工
 
-程式與測試約 1 天；建置、換版約半天。最慢 11/9 前要換版（受 7 天補資料限制）。
+程式與測試約 1 天；建置、換版約半天。沒有換版期限。
 
 ## 回退
 

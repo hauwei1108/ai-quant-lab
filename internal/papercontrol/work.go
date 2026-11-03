@@ -45,6 +45,8 @@ func (c *Controller) runWork(ctx context.Context, work paperday.PortfolioWork, b
 		return c.openMultiDayRule(ctx, work, b, channelBreakoutRule)
 	case paperday.BasisDeviationOpenKind:
 		return c.openMultiDayRule(ctx, work, b, basisDeviationRule)
+	case paperday.BasisEvidenceKind:
+		return c.captureBasisEvidence(ctx, work), nil
 	case "poll-risk":
 		_, err := c.recovery.runtime(ctx, "poll-risk", args...)
 		return step, err

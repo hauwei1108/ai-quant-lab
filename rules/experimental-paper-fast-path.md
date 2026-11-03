@@ -36,7 +36,7 @@
 只有全部符合下列條件，才是本快速通道所稱的「Paper 策略名單」，不是無限制讓 Agent 任選策略：
 
 1. 名單內每個策略必須具有版本凍結、身分相符的 AWS Development 研究准入與可執行的 Signal／Entry／Exit／成本／風險契約，或可驗證的既有 Paper 觀察。依 2026-09-15 Owner 決定，尚未完成 Paper 成交不阻止首次納入；不得虛構過往成交，也不把首次准入當成 Qualification 或 Live 資格。
-2. 名單內的日盤策略只交易 TMF 日盤。每個策略最多一口、各自最大計畫損失 TWD 4,000；帳戶日盤總口數依 `workspace/decisions/2026-10-29-independent-strategy-contract-cap.md`（4 口），帳戶口數與總計畫損失依 `workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md` 跟著准入策略數放大（本版日盤 4 口加 multi-day lane 3 口共 7 口、TWD 28,000，仍受已驗證權益 11.25% 截斷）。帳戶只持各策略的淨部位，每張委託 1 口；日盤 lot 每日收盤前歸零、Simulation only 與 Live 關閉。multi-day lane 每個策略最多一口、依 `rules/tmf-multi-day-paper-1.4.0.yaml` 與該策略凍結契約持有，進場由 Runtime 的固定產生器在日盤進場分鐘先於日盤 lot 執行（E1 月末、T1 與 B1 每個交易日）。
+2. 名單內的日盤策略只交易 TMF 日盤。每個策略最多一口、各自最大計畫損失 TWD 4,000；帳戶日盤總口數依 `workspace/decisions/2026-10-29-independent-strategy-contract-cap.md`（4 口），帳戶口數與總計畫損失依 `workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md` 跟著准入策略數放大（本版日盤 2 口加 multi-day lane 3 口共 5 口、TWD 20,000，仍受已驗證權益 11.25% 截斷）。帳戶只持各策略的淨部位，每張委託 1 口；日盤 lot 每日收盤前歸零、Simulation only 與 Live 關閉。multi-day lane 每個策略最多一口、依 `rules/tmf-multi-day-paper-1.5.0.yaml` 與該策略凍結契約持有，進場由 Runtime 的固定產生器在日盤進場分鐘先於日盤 lot 執行（E1 月末、T1 與 B1 每個交易日）。
 3. Runtime 約在 08:15 以固定規則只使用上一個已完成交易日及當時已知資料判斷 Regime；不得使用當日尚未發生的資料。
 4. 每個交易日開盤前，程式依名單內每個策略自己的凍結規則與當日 Regime 判斷該策略要不要交易及方向；每個策略各自記帳、各自停損。盤中不得新增部位或改變方向，只能維持或降低風險至歸零。
 5. 單一策略不符條件、不在名單內、評估無效或不能證明符合 Regime 時，只有該策略當日空手；全部策略空手時當日 cash，不得發布 Paper 委託；下一個交易日照常再試。

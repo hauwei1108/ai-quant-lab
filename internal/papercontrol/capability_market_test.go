@@ -258,7 +258,7 @@ func TestArchiveMarketRootsFingerprintsTheAvailableRootsAndRefusesSymlinks(t *te
 	}
 }
 
-func TestSyncMarketRootsRefreshesB1BasisInputsForTXsCompletedDateOnly(t *testing.T) {
+func TestSyncMarketRootsRefreshesTAIEXForTXsCompletedDateAndKeepsTheTickHistoryFrozen(t *testing.T) {
 	f, c := capabilityHost(t)
 	b1 := marketRoots{roots: []string{marketRootTAIEX, marketRootTXTick, marketRootTX, marketRootTMF}}
 	var trace []string
@@ -273,9 +273,9 @@ func TestSyncMarketRootsRefreshesB1BasisInputsForTXsCompletedDateOnly(t *testing
 		"data ensure --dataset futures-daily --product TMF --start 2024-07-29 --end 2026-10-22",
 		"summary --product TX --session day",
 		"data sync --source finmind --dataset taiex-price-index --product TAIEX-PRICE-INDEX --start 2026-10-22 --end 2026-10-22",
-		"summary --product TX --session day",
-		"data sync --source finmind --dataset futures-kbars-from-tick --product TX --start 2026-10-22 --end 2026-10-22",
 	}
+	// The FinMind tick root is frozen history: B1's later 13:30 bars come from
+	// the Host's own Shioaji capture, so nothing reaches FinMind's paid tick.
 	if len(trace) != len(want) {
 		t.Fatalf("trace=%v", trace)
 	}

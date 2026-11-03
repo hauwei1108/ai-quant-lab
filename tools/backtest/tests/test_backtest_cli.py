@@ -402,6 +402,53 @@ def refresh_operational_session_hashes(envelope: dict, *, refresh_aggregates: bo
     ).hexdigest()
 
 
+def operational_basis_envelope(trading_date: date, normalization: str = "taipei_wall_clock_epoch_repaired_bar_end", rehearsal: bool = False) -> dict:
+    envelope = operational_session_envelope(trading_date)
+    data = envelope["data"]
+    data["product"] = "TX"
+    data["historical_rehearsal"] = rehearsal
+    for contract, (code, month) in zip(data["contracts"], (("TXFK6", "202611"), ("TXFL6", "202612"))):
+        contract.update(code=code, delivery_month=month, canonical_contract=f"TXF{month}", timestamp_normalizations=[normalization])
+        for bar in contract["bars"]:
+            bar["timestamp_normalization"] = normalization
+    refresh_operational_session_hashes(envelope)
+    return envelope
+
+
+class OperationalBasisEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        original = BACKTEST.SESSION_EVIDENCE_ROOT
+        BACKTEST.SESSION_EVIDENCE_ROOT = self.root
+        self.addCleanup(setattr, BACKTEST, "SESSION_EVIDENCE_ROOT", original)
+
+    def write(self, name: str, envelope: dict) -> None:
+        (self.root / name).write_text(json.dumps(envelope), encoding="utf-8")
+
+    def test_the_start_labelled_1329_bar_is_the_minute_history_1330_price(self):
+        # Evidence bars are start-labelled in either normalization: the
+        # history's end-labelled 13:30 bar is the 13:29 slot (index 284).
+        self.write("tx-basis-2026-11-04.json", operational_basis_envelope(date(2026, 11, 4)))
+        self.write("tx-basis-2026-11-05.json", operational_basis_envelope(date(2026, 11, 5), normalization="taipei_wall_clock_epoch_repaired"))
+        prices, evidence = BACKTEST.load_operational_basis_1330(date(2026, 11, 1), date(2026, 11, 30))
+        self.assertEqual(prices, {"2026-11-04": ("202611", 22000.0 + 2.84 + 1), "2026-11-05": ("202611", 22000.0 + 2.84 + 1)})
+        self.assertEqual([item["date"] for item in evidence], ["2026-11-04", "2026-11-05"])
+        self.assertTrue(all(item["type"] == "operational_basis_session_evidence" and len(item["sha256"]) == 64 for item in evidence))
+
+    def test_rehearsal_invalid_or_out_of_window_evidence_leaves_the_date_without_a_price(self):
+        self.write("tx-basis-2026-11-04.json", operational_basis_envelope(date(2026, 11, 4), rehearsal=True))
+        tampered = operational_basis_envelope(date(2026, 11, 5))
+        tampered["data"]["contracts"][0]["bars"][284]["close"] = 1.0
+        self.write("tx-basis-2026-11-05.json", tampered)
+        self.write("tx-basis-2026-11-06.json", operational_basis_envelope(date(2026, 11, 7)))
+        self.write("tx-basis-2026-12-01.json", operational_basis_envelope(date(2026, 12, 1)))
+        self.write("tmf-2026-11-09-release.json", operational_basis_envelope(date(2026, 11, 9)))
+        prices, evidence = BACKTEST.load_operational_basis_1330(date(2026, 11, 1), date(2026, 11, 30))
+        self.assertEqual((prices, evidence), ({}, []))
+
+
 class ProspectiveSignalWindowTests(unittest.TestCase):
     def setUp(self):
         self.originals = {

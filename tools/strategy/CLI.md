@@ -86,7 +86,7 @@ Qualification 必須包含 `no_lookahead_or_recursive_bias: true` 閘門，以�
 - `paper`接受`experimental_paper`以上且`portfolio_eligible=true`的策略；`live`仍只接受`live`，Experimental Paper不能藉Signal Runtime取得Live權限。
 - `show`若策略以Mandate 2.0 Qualification進入Experimental Paper，會另外輸出`lifecycle_interpretation`與警告，區分原始Candidate的歷史資料限制、目前Paper授權及沒有Live效果；不修改不可變Candidate。
 - Experimental Paper Qualification必須引用SHA-256相符的Context、Mandate、基準與現實成本Backtest及`account_limits_passed`帳戶壓力測試；Tool驗證證據，策略是否值得啟用仍由Agent判斷。
-- Agent可用`deactivate-experimental`自主暫停或退役策略；理由寫入歷史，不能覆寫既有Qualification。
+- Agent可用`deactivate-experimental`自主暫停或退役Experimental或Provisional Paper策略；理由寫入歷史，不能覆寫既有Qualification。
 - Validation Agent與Portfolio Agent只有在`report live-readiness`輸出已驗證、六領域Evidence全數綁定SHA-256且決策為`recommend_first_live`時，才可用`recommend-live`把策略標為`live_eligible`。這只建立首次Live建議，不會入金、開啟Live Context或送出券商委託；第一次Live仍須人類明確批准。
 - Signal Artifact 保存於 `workspace/signals/<as-of>/<signal_id>.json`，相同證據與規則冪等，不同內容不得覆寫。
 - `--session-evidence`只允許Paper／Live營運訊號；Research會拒絕。現行只批准

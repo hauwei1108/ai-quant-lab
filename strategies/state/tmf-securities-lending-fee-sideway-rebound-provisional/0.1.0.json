@@ -1,7 +1,7 @@
 {
   "strategy_id": "tmf-securities-lending-fee-sideway-rebound-provisional",
   "version": "0.1.0",
-  "stage": "provisional_paper",
+  "stage": "suspended",
   "history": [
     {
       "from": null,
@@ -15,10 +15,17 @@
       "at": "2026-09-22T23:39:47.661249+08:00",
       "event": "provisional_paper_admitted",
       "evidence": "f07b76f6422e4cdcaf6aa9b20068e19b2d46b02a4281f4b648902bf77ed06e01"
+    },
+    {
+      "from": "provisional_paper",
+      "to": "suspended",
+      "at": "2026-11-03T16:55:13.643488+08:00",
+      "event": "provisional_paper_suspended",
+      "reason": "FinMind sponsor 2026-11-03 停訂（Owner：成本太高），付費資料集回 HTTP 400，無法產生訊號；方案 workspace/plans/2026-11-03-finmind-sponsor-ended-paper.md。"
     }
   ],
   "portfolio_evaluation_eligible": true,
-  "portfolio_eligible": true,
+  "portfolio_eligible": false,
   "qualification_authority": false,
   "provisional_paper_admission": {
     "path": "workspace/validation/provisional-paper/tmf-securities-lending-fee-sideway-rebound-provisional-0.1.0.json",
