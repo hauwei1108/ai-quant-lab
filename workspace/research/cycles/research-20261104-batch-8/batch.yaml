@@ -1,0 +1,72 @@
+research_batch_schema_version: 1
+cycle_id: research-20261104-batch-8
+created_at: 2026-11-04T12:00:00+08:00
+owner: Research Agent
+plan: workspace/plans/2026-11-04-research-batch-8.md
+plan_approval: PR #251 merged by Owner 2026-11-04 11:18 Taipei (main 5cb7cb8)
+engine: tx-day-session-short-intraday 1.0.0（新研究 Engine；commit 見 Engine PR）
+owner_direction: 2026-11-04 Owner 依 Threads 討論選「日夜盤拆解」並排進研究批次；D1、D2 角色 hedge 由 Owner 決定，看結果後不得更改
+context:
+  path: workspace/context/research-batch-8-20261104.yaml
+  sha256: 721b16b18ec9a09451f79166bc098a34d5a7d685e54ec2ec6972d97969575fdf
+execution_host: research-host i-00a653885562dc4aa（exploratory evidence only）
+objective_product: TMF
+discovery_product: TX
+evaluation_end_date: 2026-10-28
+s0:
+  path: workspace/research/cycles/research-20261104-batch-8/s0-return-decomposition.yaml
+  sha256: 95f8d750f9fa0d455bb7b62cae34a80862f66b09867c5cc1c48ab080524f875f
+  verdict: holds（4/4 年日盤段低於非日盤段；main a56d07d，在任何 D1、D2 Run 之前寫入）
+exposure_scope:
+  signal: D1 前一完整日 TX 日盤 close 相對 20 日均線、09:00 close 相對當日開盤；D2 13:15 close 相對前一完整日 close 的 −1%
+  execution: D1 09:01 open 做空；D2 13:16 open 做空
+  holding: 單一日盤，1 口
+  exit: D1 13:40 close（結算日 13:25）；D2 13:40 close；380 點停損
+  overnight: none
+  regime_gate: none
+maximum_ideas: 15
+ideas_considered: 3
+maximum_formal_candidates: 2
+formal_candidates_selected: 2
+selection_completed_before_new_backtests: true
+selection_rule: S0 成立才跑 D1、D2；TMF 轉移只對通過散戶門檻的 TX 假說執行，訊號仍用 TX
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates；交易 ≥12 過關、8–11 證據偏少、<8 線索；擋人關卡＝總損益>0、成本加倍>0、拿掉最大一筆>0；PF／MDD／bootstrap／OOS-IS Sharpe 只揭露）
+design_notes:
+  - 分鐘棒以結束時間標記；「09:00 進場」＝09:00 那根 close 確認訊號、09:01 那根 open 成交；「13:15 價格」＝13:15 那根 close、13:16 open 進場；「13:40 出場」＝13:40 那根 close。
+  - D1 的 20 日均線用 TX 日線 front series（成交量最大契約），換月價差照實進入均線（與 T1 相同）；D2 要求前一日日線契約與當日 13:15 訊號棒契約相同，否則跳過。
+  - D2 的「當日 D1 無持倉」＝同日 D1 條件成立且 D1 部位到 13:15 那根仍未停損就不進場。
+  - TX 發現 Config 以 signal_history_start_date 2020-12-01、TMF 轉移以 2024-06-01 暖機日線；分鐘棒只從 start_date 讀。
+ideas:
+  - idea_id: S0
+    kind: descriptive
+    formal: false
+  - idea_id: D1
+    family_id: day-session-opening-weakness-short
+    hypothesis: workspace/research/cycles/research-20261104-batch-8/hypotheses/tx-day-session-opening-weakness-short-0.1.0.yaml
+    hypothesis_sha256: 24f5c2eead3d2b598fd846192a13baf0b8a22b8676ed109568e049daf5bd99c8
+    transfer_hypothesis: workspace/research/cycles/research-20261104-batch-8/hypotheses/tmf-day-session-opening-weakness-short-0.1.0.yaml
+    transfer_hypothesis_sha256: 9a62b38d7f7c1b5286e8aae9c205fde824f61e2170cf579df15d2684ffc96e48
+    strategy_role: hedge
+    prior_result: 相近但不同的早盤延續（0813，1 筆）、開盤區間突破（批次 3）都已否定；本規則未測
+    expectation_declared_before_result: 低到中
+    formal: true
+  - idea_id: D2
+    family_id: day-session-late-drop-short
+    hypothesis: workspace/research/cycles/research-20261104-batch-8/hypotheses/tx-day-session-late-drop-short-0.1.0.yaml
+    hypothesis_sha256: c4f40771acd0fe7677ff4f6c517bccacb11f7b06cc9056e5482f23c472204aed
+    transfer_hypothesis: workspace/research/cycles/research-20261104-batch-8/hypotheses/tmf-day-session-late-drop-short-0.1.0.yaml
+    transfer_hypothesis_sha256: e1f77c4f71e86945144ddecb83ded15f803227cd6f30ab2f503ff6b0cea1f689
+    strategy_role: hedge
+    prior_result: 未測
+    expectation_declared_before_result: 低
+    formal: true
+runs_planned:
+  - {idea: D1, product: TX, config: configs/d1-tx-discovery-baseline.yaml, cost_points_per_side: 6, minute_source: finmind-tick}
+  - {idea: D1, product: TX, config: configs/d1-tx-discovery-stress.yaml, cost_points_per_side: 8, minute_source: finmind-tick}
+  - {idea: D1, product: TMF, config: configs/d1-tmf-transfer-baseline.yaml, cost_points_per_side: 6, minute_source: finmind-tick, condition: TX passes}
+  - {idea: D1, product: TMF, config: configs/d1-tmf-transfer-stress.yaml, cost_points_per_side: 8, minute_source: finmind-tick, condition: TX passes}
+  - {idea: D2, product: TX, config: configs/d2-tx-discovery-baseline.yaml, cost_points_per_side: 6, minute_source: finmind-tick}
+  - {idea: D2, product: TX, config: configs/d2-tx-discovery-stress.yaml, cost_points_per_side: 8, minute_source: finmind-tick}
+  - {idea: D2, product: TMF, config: configs/d2-tmf-transfer-baseline.yaml, cost_points_per_side: 6, minute_source: finmind-tick, condition: TX passes}
+  - {idea: D2, product: TMF, config: configs/d2-tmf-transfer-stress.yaml, cost_points_per_side: 8, minute_source: finmind-tick, condition: TX passes}
+status: frozen_before_results

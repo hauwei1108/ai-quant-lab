@@ -811,6 +811,17 @@ Artifact `result.round_trip_log` 每筆含 `entry_date`、`exit_date`、`exit_re
 - 同一根 K 棒同時碰到停損與停利時保守採停損優先；持倉後若跳空越過保護價，以該 K 棒 open 成交，不假設能成交在較佳的保護價。
 - Artifact 明示資訊截止、進出時間、方向別損益、退出原因、無未來參考與零隔夜曝險；此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
 
+### `tx-day-session-short-intraday`（1.0.0，研究批次 8 D1／D2）
+
+`tools/backtest/lib/day_session_short_intraday.py`，只接受凍結 Research Hypothesis（`RESEARCH_ONLY_ENGINES`），帶 `regime_spec` 或 `regime_eligibility` 即拒絕（`day_short_regime_forbidden`）。兩條規則都只做空、1 口、不留倉；`parameters` 必須**剛好**含該規則的凍結欄位，否則 `day_short_parameters_invalid`。
+
+- 輸入：TX 日盤分鐘棒（`load_minute_market`，`--minute-source`；批次 8 用 `finmind-tick`），執行商品不是 TX 時另讀該商品日盤分鐘棒；TX 日線 front series（當日日盤成交量最大的契約），可用 `signal_history_start_date` 提前載入日線暖機，分鐘棒只從 `start_date` 讀。結算日＝每月第三個週三，休市順延到同月下一個交易日（日曆取 TX 日線日期）。
+- 時點：分鐘棒以結束時間標記，日盤開盤價＝08:46 那根 open；「09:00 價格」＝09:00 那根 close；進場一律在訊號棒的下一根 open，出場在 `exit_time` 那根 close。
+- `opening_weakness_short`（D1）：`rule`、`direction: short`、`ma_sessions`、`observation_minutes`、`exit_time`、`settlement_exit_time`（不晚於 13:30）、`protective_stop_points`。前一完整日 close ＜ 最近 `ma_sessions` 個日 close 的平均（含前一日、不含當日），且 08:45＋`observation_minutes` 那根 close ＜ 當日開盤價（相等不算）才進場；結算日改在 `settlement_exit_time` 出場。原因：`prior_close_not_below_ma`、`opening_not_weak` 只記 `period_log`；`lookback_history_insufficient`、`signal_bar_missing`、`signal_contract_changed` 計入 `events_skipped`。
+- `late_drop_short`（D2）：`rule`、`direction: short`、`signal_time`、`drop_fraction`（0 < d < 1）、`exit_time`、`protective_stop_points`、`exclude_opening_weakness: {ma_sessions, observation_minutes, protective_stop_points}`。結算日固定現金（`settlement_day`）；`signal_time` 那根 close ≤ 前一完整日 close ×（1 − `drop_fraction`）才進場，未達為 `drop_not_reached`；前一日日線契約與當日訊號棒契約不同為 `prior_close_contract_mismatch`。同日 D1 條件成立且 D1 部位到 `signal_time` 那根仍未停損時不進場（`opening_weakness_position_open`，`metrics.opening_weakness_exclusion_days`）。
+- 執行：停損價＝進場價＋`protective_stop_points`，逐根以 high 判定；進場棒碰到以停損價成交，之後的棒 open 已越過以 open 成交。執行商品當日缺為 `execution_day_missing`，進場到出場棒不完整為 `execution_bar_missing`，執行契約與 TX 訊號契約不同為 `execution_contract_mismatch`；持有中契約改變硬失敗（`day_short_roll_while_held`）。
+- Artifact：`round_trip_log` 每筆含 `entry_timestamp`、`exit_timestamp`、`settlement_day`、`prior_close`、訊號欄位（D1 `prior_close_ma`、`session_open`、`observation_close`；D2 `drop_threshold`、`signal_close`）、`signal_contract`、`held_contract` 與 `net_pnl_points`，可直接交給 `backtest retail-gates`；`metrics.net_pnl_points_by_year`、`metrics.settlement_days_in_calendar`；`integrity.overnight_exposure` 為 false。FinMind 逐筆聚合的分鐘棒只能是探索證據。Engine 不進 Agent Signal 與 Go Runtime 交易路徑。
+
 `tx-prior-day-price-shock-intraday-reversal` Engine 使用相同的明確 near 契約、到期安全與日內執行鏈，但訊號不使用期限結構斜率：
 
 - 訊號日價格方向固定為該日明確 near 契約的 `close / open - 1`；正報酬衝擊映射為次日日盤空單，負報酬衝擊映射為次日日盤多單，零報酬維持現金。
