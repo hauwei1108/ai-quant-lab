@@ -70,3 +70,22 @@ runs_planned:
   - {idea: D2, product: TMF, config: configs/d2-tmf-transfer-baseline.yaml, cost_points_per_side: 6, minute_source: finmind-tick, condition: TX passes}
   - {idea: D2, product: TMF, config: configs/d2-tmf-transfer-stress.yaml, cost_points_per_side: 8, minute_source: finmind-tick, condition: TX passes}
 status: frozen_before_results
+outputs:
+  execution_host: Claude 雲端 session，main 8d5c63e（研究機 sync-data disk_space_low，issue #223）
+  data_batch: rd-20261104-08（sha256 733992719f933d1bfc8ac5ad21955ddef6d7822f9ebee779b564e5dcc5b6c3d8）
+  backtest_runs:
+    D1_tx_baseline: bt-3e45d6a5d8ce957a33ab
+    D1_tx_stress: bt-7b219bf5622a326ca242
+    D1_tmf_baseline: bt-169dfe986d56abbcb032
+    D1_tmf_stress: bt-1be5b38c94cef5e4f1ec
+    D2_tx_baseline: bt-9a92cfa631a1cc63b66f
+    D2_tx_stress: bt-1efa1e8f39d5ee1463fc
+  conclusion:
+    S0: workspace/research/cycles/research-20261104-batch-8/s0-return-decomposition.yaml
+    D1: workspace/research/cycles/research-20261104-batch-8/conclusion-d1.yaml
+    D2: workspace/research/cycles/research-20261104-batch-8/conclusion-d2.yaml
+  results_summary:
+    S0: 成立，4/4 年日盤段低於非日盤段（四年日盤 −1125、非日盤 +8722 點）
+    D1: TX 167 筆 +1756（8 點 +1088、拿掉最大一筆 +747）過關，但 12 點成本 −248；TMF 71 筆 +4890（8 點 +4606、拿掉最大一筆 +3384）過關，三年皆正、下跌月 +4202、與 E1/B1/T1 相關 −0.03
+    D2: TX 73 筆 −621 失敗，不跑 TMF
+  status: closed_d1_passed_d2_failed

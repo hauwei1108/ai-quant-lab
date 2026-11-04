@@ -1,0 +1,62 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261104-batch-8
+completed_at: '2026-11-04T12:40:00+08:00'
+owner: Research Agent
+context:
+  path: workspace/context/research-batch-8-20261104.yaml
+  sha256: 721b16b18ec9a09451f79166bc098a34d5a7d685e54ec2ec6972d97969575fdf
+execution_host: 同 conclusion-d1.yaml（Claude 雲端 session，main 8d5c63e；研究機 disk_space_low，issue #223）
+engine_commit: 8d5c63e（tx-day-session-short-intraday 1.0.0，PR #252）
+data_batch: rd-20261104-08（sha256 733992719f933d1bfc8ac5ad21955ddef6d7822f9ebee779b564e5dcc5b6c3d8）
+evidence_ceiling: exploratory_only
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates 1.0.0）
+strategy_role: hedge（Owner 2026-11-04 事前決定）
+idea_ids:
+- D2
+decision: tx_discovery_failed
+classification: rejected_retail_blocking_gates_failed
+tmf_transfer_runs_executed: false
+candidate_results:
+- idea_id: D2
+  hypothesis: hypotheses/tx-day-session-late-drop-short-0.1.0.yaml
+  hypothesis_sha256: c4f40771acd0fe7677ff4f6c517bccacb11f7b06cc9056e5482f23c472204aed
+  direction: short
+  retail_gates_verdict:
+    TX: failed
+  gate_result_tx:
+    round_trips: pass（73）
+    net_after_cost: fail（−621）
+    stress_cost_8pt: fail（−913）
+    net_without_largest_winner: fail（−760）
+    cost_doubled_12pt_disclosure: −1497（毛利 255 − 24×73）
+  disclosure:
+    tx_profit_factor: 0.558
+    tx_max_drawdown_points: 792
+    tx_bootstrap_mean_ci_lower_points: -18.01
+    opening_weakness_exclusion_days: 37
+    prior_close_contract_mismatch_skips: 32（日線 front 已換到次月、分鐘 R1 仍是到期月的那幾天）
+  runs:
+  - name: tx_baseline
+    config: configs/d2-tx-discovery-baseline.yaml
+    run_id: bt-9a92cfa631a1cc63b66f
+    artifact_sha256: b46715e523a28e6f859a8167d1686b9837bf1785d7d201a892c877575ff446dd
+    cost_points_per_side: 6.0
+    round_trips: 73
+    gross_pnl_points: 255.0
+    net_pnl_points_after_cost: -621.0
+    win_rate: 0.288
+    exit_reasons: {fixed_time_close: 73}
+    net_by_entry_year: {'2021': -348, '2022': -180, '2023': -164, '2024': 71}
+  - name: tx_stress
+    config: configs/d2-tx-discovery-stress.yaml
+    run_id: bt-1efa1e8f39d5ee1463fc
+    artifact_sha256: 4bb40b800d2aa7bbb9a9032d36404167d113c1f31bac5e2a9aad71e7299d1e43
+    cost_points_per_side: 8.0
+    round_trips: 73
+    gross_pnl_points: 255.0
+    net_pnl_points_after_cost: -913.0
+interpretation:
+- 73 筆毛利只有 255 點（每筆約 3.5 點），遠低於 12 點來回成本；跌 1% 後最後 25 分鐘沒有可交易的續跌。與方案事前寫的失效原因相同。
+- 依方案不跑 TMF 轉移、不調參。
+paper_effect: none
+live_effect: none
