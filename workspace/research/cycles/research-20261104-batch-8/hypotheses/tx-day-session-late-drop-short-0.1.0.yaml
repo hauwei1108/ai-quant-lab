@@ -1,0 +1,66 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-day-session-late-drop-short
+version: 0.1.0
+status: frozen
+mode: research
+created_at: '2026-11-04T12:00:00+08:00'
+owner: Research Agent
+cycle_id: research-20261104-batch-8
+idea_id: D2
+plan: workspace/plans/2026-11-04-research-batch-8.md
+family_id: day-session-late-drop-short
+strategy_role: hedge
+strategy_role_decided_by: Owner 2026-11-04（方案 §6；看結果後不得更改）
+engine_id: tx-day-session-short-intraday
+minimum_engine_version: 1.0.0
+hypothesis: When the TX price at 13:15 is at or below the prior complete day-session close minus 1%, on a non-settlement day without an open opening-weakness short, short one contract from 13:16 to the 13:40 close; protective stop, no Regime gate.
+market:
+  product: TX
+  contract: TXFR1
+  session: day
+  frequency: minute_signal_single_day_session
+product_spec:
+  id: taifex-tx-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tx-1.0.0.json
+regime_gate: none
+parameters:
+  rule: late_drop_short
+  direction: short
+  signal_time: "13:15"
+  drop_fraction: 0.01
+  exit_time: "13:40"
+  protective_stop_points: 380
+  exclude_opening_weakness:
+    ma_sessions: 20
+    observation_minutes: 15
+    protective_stop_points: 380
+execution:
+  entry: open_of_the_13_16_bar
+  exit: close_of_the_13_40_bar
+  skipped: monthly_settlement_day_or_opening_weakness_short_still_open_at_13_15
+  stop: protective_points_on_minute_highs_entry_bar_fills_at_stop_later_gap_fills_at_bar_open
+  contract: signal_and_execution_day_contract_must_match
+  maximum_contracts: 1
+  overnight: none
+bar_convention: minute bars are stamped at their end (first day bar 08:46), so the session open is the open of the bar stamped 08:46, "09:00 price" is the close of the bar stamped 09:00, "13:15 price" is the close of the bar stamped 13:15, entries fill at the open of the next bar (09:01 / 13:16) and exits at the close of the bar stamped 13:40 (13:25 on the settlement day)
+signal_source: FinMind tick-derived TX day minute bars (--minute-source finmind-tick) and the TX daily front series (highest day-session volume contract)
+public_source_disclosure: 規則取自 Threads true.liu.92 與第三方整理 minitotoro/mxf_project；本版加 380 點停損、1 口，不是公開版本的重現；公開績效未驗證，不當證據
+survival_gate_declared_before_result:
+  standard: owner_evaluation_standard_20261030（backtest retail-gates）
+  round_trips: '>= 12 pass; 8-11 證據偏少; < 8 線索'
+  net_pnl_points_after_cost: '> 0'
+  net_pnl_points_with_cost_doubled: '> 0'
+  net_pnl_points_without_largest_winner: '> 0'
+disclosed_not_blocking: [net_pnl_by_year, net_pnl_in_down_index_months, daily_mark_to_market_correlation_with_e1_b1_t1]
+expectation_declared_before_result: 低。持有只有 25 分鐘，毛利不足以覆蓋 12 點成本的機率高，樣本可能少
+data_reuse_disclosure: 公開規則是看過 2020–2026 走勢才整理的，所有歷史分段都不算乾淨樣本外；只有凍結後的前向資料才算；S0（同批次）已先看過 2021–2024 日盤段與非日盤段的累積點數
+transfer: TMF version runs only if this TX hypothesis passes every retail blocking gate
+parameter_search: forbidden
+evaluation_use: exploratory_only
+prospective_evidence_required: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

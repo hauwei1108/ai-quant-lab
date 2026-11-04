@@ -356,6 +356,10 @@ from tools.backtest.lib import night_us_open_intraday
 SUPPORTED_STRATEGIES.append(night_us_open_intraday.ENGINE_ID)
 RESEARCH_HYPOTHESIS_ENGINES.add(night_us_open_intraday.ENGINE_ID)
 RESEARCH_ONLY_ENGINES.add(night_us_open_intraday.ENGINE_ID)
+from tools.backtest.lib import day_session_short_intraday
+SUPPORTED_STRATEGIES.append(day_session_short_intraday.ENGINE_ID)
+RESEARCH_HYPOTHESIS_ENGINES.add(day_session_short_intraday.ENGINE_ID)
+RESEARCH_ONLY_ENGINES.add(day_session_short_intraday.ENGINE_ID)
 from tools.backtest.lib.securities_lending_fee_crowding import (
     SecuritiesLendingFeeCrowdingError,
     evaluate_securities_lending_fee_crowding_intraday,
@@ -11957,6 +11961,41 @@ def night_us_open_signal_inputs(
         "signal_nights": signal_nights,
         "execution_nights": execution_nights,
         "us_trading_dates": [str(row["date"]) for row in us_rows],
+    }, evidence
+
+
+def day_session_short_signal_inputs(
+    *,
+    product: str,
+    config: dict[str, Any],
+    start: date,
+    end: date,
+    bounded: bool,
+    minute_source: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """TX day minute bars (signal), executed-product day bars and the TX daily front series.
+
+    ``signal_history_start_date`` starts only the TX daily series earlier so the
+    moving average is warm; minute bars are read from ``start_date``.
+    """
+    signal_start = parse_day(config.get("signal_history_start_date", start.isoformat()), "signal history start")
+    if signal_start > start:
+        raise CliError(2, "config_invalid", "signal_history_start_date cannot follow start_date")
+    evidence: list[dict[str, Any]] = []
+    tx_rows, tx_evidence = (
+        load_bounded_market_history("TX", signal_start, end) if bounded else load_market("TX", signal_start, end)
+    )
+    evidence.extend(tx_evidence)
+    signal_days, signal_evidence = load_minute_market("TX", start, end, source=minute_source)
+    evidence.extend(signal_evidence)
+    execution_days = None
+    if product.upper() != "TX":
+        execution_days, execution_evidence = load_minute_market(product, start, end, source=minute_source)
+        evidence.extend(execution_evidence)
+    return {
+        "signal_days": signal_days,
+        "execution_days": execution_days,
+        "daily_series": front_series(tx_rows, "day"),
     }, evidence
 
 
@@ -24991,6 +25030,17 @@ def command_run(args: argparse.Namespace):
             product=args.data, config=config, start=start, end=end, minute_source=minute_source
         )
         data_evidence = [*data_evidence, *night_us_open_evidence]
+    day_session_short_inputs: dict[str, Any] = {}
+    if engine_id == day_session_short_intraday.ENGINE_ID:
+        day_session_short_inputs, day_session_short_evidence = day_session_short_signal_inputs(
+            product=args.data,
+            config=config,
+            start=start,
+            end=end,
+            bounded=bounded_research_snapshot,
+            minute_source=minute_source,
+        )
+        data_evidence = [*data_evidence, *day_session_short_evidence]
     if engine_id in {
         "txo-oi-strike-magnet-sideway-reversion-intraday",
         "txo-oi-center-migration-regime-continuation-intraday",
@@ -25318,6 +25368,8 @@ def command_run(args: argparse.Namespace):
         engine_source_paths.append((ROOT / "tools/backtest/lib/daily_event_multiday.py").resolve())
     if engine_id == night_us_open_intraday.ENGINE_ID:
         engine_source_paths.append((ROOT / "tools/backtest/lib/night_us_open_intraday.py").resolve())
+    if engine_id == day_session_short_intraday.ENGINE_ID:
+        engine_source_paths.append((ROOT / "tools/backtest/lib/day_session_short_intraday.py").resolve())
     engine_source_evidence = [
         {"type": "engine_source", "path": str(path), "sha256": file_hash(path)}
         for path in engine_source_paths
@@ -25417,6 +25469,11 @@ def command_run(args: argparse.Namespace):
             try:
                 result = night_us_open_intraday.evaluate(config=config, hypothesis=strategy, **night_us_open_inputs)
             except night_us_open_intraday.NightUsOpenError as exc:
+                raise CliError(4, exc.code, exc.message) from exc
+        elif engine_id == day_session_short_intraday.ENGINE_ID:
+            try:
+                result = day_session_short_intraday.evaluate(config=config, hypothesis=strategy, **day_session_short_inputs)
+            except day_session_short_intraday.DaySessionShortError as exc:
                 raise CliError(4, exc.code, exc.message) from exc
         elif engine_id == "tx-trend-following":
             result = run_trend(series, config, strategy, regime_spec)
