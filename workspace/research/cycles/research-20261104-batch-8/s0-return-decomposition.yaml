@@ -1,0 +1,60 @@
+s0_schema_version: 1
+cycle_id: research-20261104-batch-8
+plan: workspace/plans/2026-11-04-research-batch-8.md
+plan_approval: PR #251 merged by Owner 2026-11-04 11:18 Taipei
+written_at: 2026-11-04T11:35:00+08:00
+written_before_d1_d2_results: true
+kind: descriptive_statistic_not_strategy
+grants: none
+data:
+  dataset: market/finmind/TaiwanFuturesDaily/TX/2020-12-01_2026-10-28.5b006691810f4f6fa50db80ae730b9c6.jsonl
+  sha256: bcda7948edd73b089fe1b29b1ea22b1fdd8f6bb6eae0b8eeb885e214df3e4004
+  source: Development workspace/data/market 匯出 transfers/research/data/finmind-compare3-20261030
+period: 2021-01-04..2024-12-31
+method:
+  front_contract: 每日日盤（trading_session=position）成交量最大的 outright 合約，同 backtest.py front_series
+  day_segment: 當日日盤 close − 當日日盤 open（同一合約）
+  non_day_segment: 當日日盤 open − 前一交易日日盤 close（同一合約；含夜盤與隔夜跳空）
+  roll_day_rule: 當日近月合約與前一交易日不同就整日剔除（兩段都不算）
+  cost: none（點數，未扣成本）
+decision_rule: 4 個年度中至少 3 年，日盤段累積點數低於非日盤段
+results:
+  - year: 2021
+    days: 232
+    roll_days_excluded: 12
+    day_segment_points: 272
+    non_day_segment_points: 3478
+    day_up_ratio: 0.509
+    non_day_up_ratio: 0.578
+    day_lower: true
+  - year: 2022
+    days: 234
+    roll_days_excluded: 12
+    day_segment_points: -3018
+    non_day_segment_points: -966
+    day_up_ratio: 0.509
+    non_day_up_ratio: 0.526
+    day_lower: true
+  - year: 2023
+    days: 227
+    roll_days_excluded: 12
+    day_segment_points: 853
+    non_day_segment_points: 2550
+    day_up_ratio: 0.542
+    non_day_up_ratio: 0.537
+    day_lower: true
+  - year: 2024
+    days: 230
+    roll_days_excluded: 12
+    day_segment_points: 768
+    non_day_segment_points: 3660
+    day_up_ratio: 0.526
+    non_day_up_ratio: 0.539
+    day_lower: true
+total:
+  days: 923
+  day_segment_points: -1125
+  non_day_segment_points: 8722
+years_day_lower: 4
+verdict: holds
+interpretation: 4 年都是日盤段較低；四年合計日盤段 −1,125 點、非日盤段 +8,722 點。只表示 TX 漲幅集中在日盤以外，不授予任何交易結論；依方案進行 D1、D2。
