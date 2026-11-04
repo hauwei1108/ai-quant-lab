@@ -13,7 +13,7 @@ import (
 )
 
 // openingFixture drives the 09:01 tick on 2026-11-27, an ordinary trading
-// date: D1's own entry runs before the minute's poll. The Runtime, the Host
+// date: the minute's poll runs first, then D1's own entry. The Runtime, the Host
 // Broker gateway's read-only market data and the Signal Runtime are fixtures
 // at the command boundary.
 type openingFixture struct {
@@ -125,13 +125,13 @@ func (p *openingFixture) windowPath() string {
 	return filepath.Join(p.c.paperRoot(), "workspace", "data", "market", "realtime", "tx-opening-window-2026-11-27.json")
 }
 
-func TestOpeningWeaknessTickShortsInItsEntryMinuteBeforeThePoll(t *testing.T) {
+func TestOpeningWeaknessTickShortsInItsEntryMinuteAfterThePoll(t *testing.T) {
 	p := newOpeningFixture(t)
 	out, err := p.tick()
-	if err != nil || len(out.Steps) != 2 || out.Steps[0].Kind != paperday.OpeningWeaknessOpenKind || out.Steps[0].Status != "filled" || out.Steps[1].Kind != "poll-risk" {
+	if err != nil || len(out.Steps) != 2 || out.Steps[0].Kind != "poll-risk" || out.Steps[1].Kind != paperday.OpeningWeaknessOpenKind || out.Steps[1].Status != "filled" {
 		t.Fatalf("out=%+v err=%v", out, err)
 	}
-	if strings.Join(p.callOrder, ",") != "ready,contracts,window,signal,open,poll" {
+	if strings.Join(p.callOrder, ",") != "poll,ready,contracts,window,signal,open" {
 		t.Fatalf("call order %v", p.callOrder)
 	}
 	// The window is the TX contract of the Runtime's TMF month, read through
@@ -161,11 +161,21 @@ func TestOpeningWeaknessCashDaysNeverOpenAndNeverStopThePoll(t *testing.T) {
 		arrange      func(*openingFixture)
 		signal, open bool
 	}{
-		{"runtime_cash", "day_lane_full", func(p *openingFixture) { p.ready = map[string]any{"status": "cash", "reason": "day_lane_full", "strategy_id": openingWeaknessStrategyID, "strategy_version": "0.1.0", "trading_date": "2026-11-27", "broker_order_created": false, "transaction_authority": false, "simulation": true, "live_effect": "none"} }, false, false},
-		{"opposite_held", "opposite_position_held", func(p *openingFixture) { p.ready = map[string]any{"status": "cash", "reason": "opposite_position_held", "strategy_id": openingWeaknessStrategyID, "strategy_version": "0.1.0", "trading_date": "2026-11-27", "broker_order_created": false, "transaction_authority": false, "simulation": true, "live_effect": "none"} }, false, false},
-		{"flat_rule", "opening_not_weak", func(p *openingFixture) { p.signal["raw_signal"], p.signal["decision_reason"] = "flat", "opening_not_weak" }, true, false},
-		{"missing_history", "previous_completed_session_missing", func(p *openingFixture) { p.signal["raw_signal"], p.signal["decision_reason"] = "flat", "previous_completed_session_missing" }, true, false},
-		{"unknown_flat", "opening_weakness_signal_invalid", func(p *openingFixture) { p.signal["raw_signal"], p.signal["decision_reason"] = "flat", "PRIVATE_reason" }, true, false},
+		{"runtime_cash", "day_lane_full", func(p *openingFixture) {
+			p.ready = map[string]any{"status": "cash", "reason": "day_lane_full", "strategy_id": openingWeaknessStrategyID, "strategy_version": "0.1.0", "trading_date": "2026-11-27", "broker_order_created": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
+		}, false, false},
+		{"opposite_held", "opposite_position_held", func(p *openingFixture) {
+			p.ready = map[string]any{"status": "cash", "reason": "opposite_position_held", "strategy_id": openingWeaknessStrategyID, "strategy_version": "0.1.0", "trading_date": "2026-11-27", "broker_order_created": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
+		}, false, false},
+		{"flat_rule", "opening_not_weak", func(p *openingFixture) {
+			p.signal["raw_signal"], p.signal["decision_reason"] = "flat", "opening_not_weak"
+		}, true, false},
+		{"missing_history", "previous_completed_session_missing", func(p *openingFixture) {
+			p.signal["raw_signal"], p.signal["decision_reason"] = "flat", "previous_completed_session_missing"
+		}, true, false},
+		{"unknown_flat", "opening_weakness_signal_invalid", func(p *openingFixture) {
+			p.signal["raw_signal"], p.signal["decision_reason"] = "flat", "PRIVATE_reason"
+		}, true, false},
 		{"long_answer", "opening_weakness_signal_invalid", func(p *openingFixture) { p.signal["raw_signal"] = "long" }, true, false},
 		{"other_contract", "opening_weakness_signal_invalid", func(p *openingFixture) { p.signal["signal_contract"] = "TXF202701" }, true, false},
 		{"signal_failed", "opening_weakness_signal_failed", func(p *openingFixture) { p.signalExit = 4 }, true, false},
@@ -177,10 +187,10 @@ func TestOpeningWeaknessCashDaysNeverOpenAndNeverStopThePoll(t *testing.T) {
 			p := newOpeningFixture(t)
 			tc.arrange(p)
 			out, err := p.tick()
-			if err != nil || len(out.Steps) < 1 || out.Steps[0].Kind != paperday.OpeningWeaknessOpenKind || out.Steps[0].Status != "opening_weakness_cash" || out.Steps[0].Reason != tc.reason {
+			if err != nil || len(out.Steps) != 2 || out.Steps[0].Kind != "poll-risk" || out.Steps[1].Kind != paperday.OpeningWeaknessOpenKind || out.Steps[1].Status != "opening_weakness_cash" || out.Steps[1].Reason != tc.reason {
 				t.Fatalf("out=%+v err=%v", out, err)
 			}
-			if (p.signalRuns != 0) != tc.signal || (p.d1Opens != 0) != tc.open || p.polls == 0 && !strings.HasPrefix(tc.name, "late") {
+			if (p.signalRuns != 0) != tc.signal || (p.d1Opens != 0) != tc.open || p.polls != 1 {
 				t.Fatalf("signal=%d open=%d poll=%d order=%v", p.signalRuns, p.d1Opens, p.polls, p.callOrder)
 			}
 			if tc.name == "window_unavailable" {

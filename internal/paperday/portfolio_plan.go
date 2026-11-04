@@ -145,19 +145,16 @@ func (p Plan) PortfolioWork(calendar tradingcalendar.Calendar, now time.Time) ([
 			add(BasisDeviationOpenKind, "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
 			add("open", "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
 		case minute.After(entry) && minute.Before(primary):
-			// D1's entry runs before the minute's poll so its 09:01 window is
-			// not spent on the poll. Its exit runs after the poll, so the
-			// protective stops are checked first and a failed exit never
-			// skips them.
+			// The minute's poll runs first, so a slow or failed D1 entry never
+			// delays or skips the protective stops. D1's exit also runs after
+			// the poll. An unresolvable D1 exit time schedules no D1 close and
+			// leaves the lot to the 13:43 safety flatten instead of failing the
+			// whole minute, which would also drop the poll.
+			add("poll-risk", "day", day, minute, minute.Add(time.Minute), false, "")
 			if d1Entry := OpeningWeaknessEntry.On(now, Taipei()); minute.Equal(d1Entry) {
 				add(OpeningWeaknessOpenKind, "day", day, d1Entry, d1Entry.Add(PortfolioTickTimeout), false, "")
 			}
-			add("poll-risk", "day", day, minute, minute.Add(time.Minute), false, "")
-			d1Exit, err := OpeningWeaknessExitAt(calendar, now)
-			if err != nil {
-				return nil, err
-			}
-			if !minute.Before(d1Exit) {
+			if d1Exit, err := OpeningWeaknessExitAt(calendar, now); err == nil && !minute.Before(d1Exit) {
 				add(OpeningWeaknessCloseKind, "day", day, minute, minute.Add(time.Minute), false, "strategy_exit")
 			}
 		case minute.Equal(primary):

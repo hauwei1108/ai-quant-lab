@@ -141,7 +141,7 @@ func TestPortfolioOpeningWeaknessScheduleIsItsOwn(t *testing.T) {
 		return work
 	}
 	entry := kinds("2026-10-16T09:01:00+08:00")
-	if len(entry) != 2 || entry[0].Kind != OpeningWeaknessOpenKind || entry[1].Kind != "poll-risk" || entry[0].Session != "day" || entry[0].TradingDate != "2026-10-16" || !entry[0].DeadlineAt.Equal(entry[0].ScheduledAt.Add(PortfolioTickTimeout)) || entry[0].Independent {
+	if len(entry) != 2 || entry[0].Kind != "poll-risk" || entry[1].Kind != OpeningWeaknessOpenKind || entry[1].Session != "day" || entry[1].TradingDate != "2026-10-16" || !entry[1].DeadlineAt.Equal(entry[1].ScheduledAt.Add(PortfolioTickTimeout)) || entry[1].Independent {
 		t.Fatalf("09:01 work=%+v", entry)
 	}
 	for _, stamp := range []string{"2026-10-16T09:00:00+08:00", "2026-10-16T09:02:00+08:00", "2026-10-16T13:39:00+08:00", "2026-10-21T13:24:00+08:00"} {
@@ -162,7 +162,7 @@ func TestPortfolioOpeningWeaknessScheduleIsItsOwn(t *testing.T) {
 	for _, tc := range []struct {
 		day        string
 		settlement bool
-	}{{"2026-10-21", true}, {"2026-10-20", false}, {"2026-11-18", true}, {"2026-12-16", true}, {"2026-10-22", false}} {
+	}{{"2026-10-21", true}, {"2026-10-20", false}, {"2026-11-18", true}, {"2026-12-16", true}, {"2026-10-22", false}, {"2026-02-23", true}, {"2026-02-24", false}, {"2026-02-11", false}} {
 		day, _ := time.ParseInLocation(time.DateOnly, tc.day, Taipei())
 		exit, err := OpeningWeaknessExitAt(calendar, day)
 		want := 13*60 + 40
