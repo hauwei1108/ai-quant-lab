@@ -130,6 +130,10 @@ func openDailyPortfolioWithBroker(ctx context.Context, config portfolioActiveCon
 		if !ok || !slotted || strategy.Lane != multidaypaper.DayLane || strategy.ExecutionSession != multidaypaper.DaySession {
 			return nil, notSubmitted("selection_strategy_absent", fmt.Errorf("a selected daily strategy is absent from the active portfolio program"))
 		}
+		if dayGeneratorStrategy(strategy.StrategyID) {
+			// A frozen generator's lot opens only through its own entry.
+			return nil, notSubmitted("selection_strategy_absent", fmt.Errorf("a selected daily strategy is opened only by its own frozen generator"))
+		}
 		signal, signalErr := agentpaperexecution.PortfolioSignalFromDailyLeg("sqlite://agent-paper/"+decision.CycleID+"/premarket", decisionSHA, strategy, decision, leg, input, proposal)
 		if signalErr != nil {
 			return nil, notSubmitted("signal_invalid", signalErr)
@@ -227,6 +231,13 @@ func executePortfolioDayOpen(ctx context.Context, config portfolioActiveConfig, 
 }
 
 func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, program agentpaperexecution.PortfolioProgramContext, strategy agentpaperexecution.PortfolioRuntimeContext, signal agentpaperexecution.PortfolioSignal, newBroker portfolioBrokerFactory) (map[string]any, error) {
+	if strategy.StrategyID == openingWeaknessStrategyID {
+		// The Host ran D1's frozen rule; the Runtime re-derives its minute,
+		// front contract and short-only side before any Broker or Risk call.
+		if err := verifyOpeningWeaknessSignal(config, strategy, signal); err != nil {
+			return nil, err
+		}
+	}
 	if strategy.Lane == multidaypaper.DayLane && strategy.ExecutionSession == multidaypaper.DaySession {
 		slot, ok := program.Slot(strategy.StrategyID, strategy.StrategyVersion)
 		if !ok {

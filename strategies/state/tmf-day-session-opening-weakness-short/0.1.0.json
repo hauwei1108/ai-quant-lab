@@ -1,0 +1,29 @@
+{
+  "strategy_id": "tmf-day-session-opening-weakness-short",
+  "version": "0.1.0",
+  "stage": "provisional_paper",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-11-04T16:44:26.680710+08:00",
+      "evidence": "a6d25ddf72c32c1742c3b5b58d349e37d051b156e225b5fde2504235b4188d1b"
+    },
+    {
+      "from": "idea",
+      "to": "provisional_paper",
+      "at": "2026-11-04T16:44:26.839136+08:00",
+      "event": "provisional_paper_admitted",
+      "evidence": "1d9c6f843d2ae42dc0ed31ef4c3ae049cb1ec4b511693c965e3eba0db046a347"
+    }
+  ],
+  "portfolio_evaluation_eligible": true,
+  "portfolio_eligible": true,
+  "qualification_authority": false,
+  "provisional_paper_admission": {
+    "path": "workspace/validation/provisional-paper/tmf-day-session-opening-weakness-short-0.1.0.json",
+    "sha256": "1d9c6f843d2ae42dc0ed31ef4c3ae049cb1ec4b511693c965e3eba0db046a347"
+  },
+  "paper_activated": false,
+  "live_eligible": false
+}

@@ -8604,6 +8604,129 @@ def command_opening_observation(args: argparse.Namespace) -> tuple[dict[str, Any
     )
 
 
+OPENING_WINDOW_FIRST_BAR = time(8, 46)
+OPENING_WINDOW_LATEST_THROUGH = time(9, 15)
+
+
+def completed_opening_window(
+    value: Any,
+    *,
+    trading_date: date,
+    evaluated_at: datetime,
+    through: time,
+    required_normalization: str = "taipei_wall_clock_epoch_repaired",
+) -> dict[str, Any]:
+    """Return every completed day-session bar from 08:46 through ``through``.
+
+    Shioaji labels a minute bar by its end (08:46 is the session's first bar,
+    [08:45, 08:46)), the convention of the minute history the research engines
+    read. Later bars of the session are ignored. Every bar of the window must be
+    present exactly once and the window is complete only one minute after its
+    last label, the same margin as the 08:46 opening observation.
+    """
+    if not OPENING_WINDOW_FIRST_BAR <= through <= OPENING_WINDOW_LATEST_THROUGH:
+        raise CliError(2, "opening_window_through_invalid", "開盤區間只能讀到 08:46 至 09:15 之間")
+    raw = kbars_dict(value)
+    first = datetime.combine(trading_date, OPENING_WINDOW_FIRST_BAR, tzinfo=TAIPEI)
+    last = datetime.combine(trading_date, through, tzinfo=TAIPEI)
+    expected = [first + timedelta(minutes=index) for index in range(int((last - first).total_seconds() // 60) + 1)]
+    if evaluated_at.astimezone(TAIPEI) < last + timedelta(minutes=1):
+        raise CliError(4, "opening_window_incomplete", "開盤區間最後一根一分鐘 K 棒尚未完成")
+    rows: dict[datetime, dict[str, Any]] = {}
+    for index, source_timestamp in enumerate(raw["ts"]):
+        observed_at = historical_bar_time_candidates(source_timestamp).get(required_normalization)
+        if observed_at is None or not first <= observed_at <= last:
+            continue
+        values = {
+            field.lower(): numeric(raw[field][index])
+            for field in ("Open", "High", "Low", "Close", "Volume", "Amount")
+        }
+        if any(values[field] is None or values[field] <= 0 for field in ("open", "high", "low", "close")) or values["volume"] is None or values["volume"] < 0:
+            raise CliError(4, "opening_window_value_invalid", "開盤區間含有無效 OHLCV")
+        if not (values["high"] >= max(values["open"], values["close"]) and values["low"] <= min(values["open"], values["close"])):
+            raise CliError(4, "opening_window_ohlc_invalid", "開盤區間 OHLC 關係無效")
+        row = {
+            "timestamp": observed_at.isoformat(),
+            "open": values["open"],
+            "high": values["high"],
+            "low": values["low"],
+            "close": values["close"],
+            "volume": values["volume"],
+            "amount": values["amount"],
+        }
+        if observed_at in rows and rows[observed_at] != row:
+            raise CliError(4, "opening_window_not_unique", "開盤區間同一分鐘有兩根不同的 K 棒")
+        rows[observed_at] = row
+    missing = [stamp.strftime("%H:%M") for stamp in expected if stamp not in rows]
+    if missing:
+        raise CliError(4, "opening_window_bar_missing", "開盤區間缺少一分鐘 K 棒", {"missing_bars": missing})
+    bars = [rows[stamp] for stamp in expected]
+    return {
+        "first_bar_at": bars[0]["timestamp"],
+        "last_bar_at": bars[-1]["timestamp"],
+        "bar_label": "minute_end",
+        "bar_count": len(bars),
+        "timestamp_normalization": required_normalization,
+        "bars": bars,
+        "bars_sha256": hashlib.sha256(
+            json.dumps(bars, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        ).hexdigest(),
+    }
+
+
+def command_opening_window(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if not args.context:
+        raise CliError(2, "context_required", "開盤區間必須提供活動任務 Context")
+    _, context_path, context_hash = require_read_only_shioaji_context(args.context)
+    output_path = realtime_output_path(args.output)
+    product = args.product.upper()
+    contract_code = args.contract.upper()
+    trading_date = parse_date(args.date, "交易日期")
+    try:
+        through = datetime.strptime(str(args.through), "%H:%M").time()
+    except ValueError as exc:
+        raise CliError(2, "opening_window_through_invalid", "開盤區間結束時間必須是 HH:MM") from exc
+    evaluated_at = current_time()
+    if trading_date != evaluated_at.date():
+        raise CliError(2, "opening_window_date_not_current", "開盤區間只接受當前台北交易日")
+    with realtime_market_session() as (api, sdk_version):
+        contract = resolve_futures_contract(api, product, contract_code)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            kbars = api.kbars(contract, start=trading_date.isoformat(), end=trading_date.isoformat(), timeout=30000)
+        contract_info = futures_contract_info(api, contract)
+    window = completed_opening_window(kbars, trading_date=trading_date, evaluated_at=evaluated_at, through=through)
+    delivery_month = str(object_value(contract_info, "delivery_month") or "")
+    return (
+        make_envelope(
+            "opening-window",
+            data={
+                "source": "sinopac_shioaji",
+                "source_environment": "production_market_data",
+                "sdk_version": sdk_version,
+                "product": product,
+                "contract": contract_code,
+                "delivery_month": delivery_month,
+                "canonical_contract": f"TMF{delivery_month}" if product == "TMF" else f"TXF{delivery_month}",
+                "date": trading_date.isoformat(),
+                "session": "day",
+                "through": through.strftime("%H:%M"),
+                "timezone": "Asia/Taipei",
+                "completed": True,
+                "evaluated_at": evaluated_at.isoformat(),
+                "artifact": str(output_path),
+                "read_only": True,
+                "account_queries": False,
+                "subscribe_trade": False,
+                "order_effect": "none",
+                **window,
+            },
+            evidence=[{"type": "task_context", "path": str(context_path), "sha256": context_hash}],
+        ),
+        0,
+    )
+
+
 def aggregate_historical_session_kbars(
     value: Any,
     *,
@@ -9816,6 +9939,19 @@ def build_parser() -> argparse.ArgumentParser:
     opening_observation.add_argument("--format", choices=("json", "text"), default="json")
     opening_observation.add_argument("--output", required=True, help="不可變開盤觀察 Artifact 路徑")
     opening_observation.set_defaults(handler=command_opening_observation, command_label="opening-observation")
+
+    opening_window = commands.add_parser(
+        "opening-window",
+        help="取得當前交易日 08:46 起到指定分鐘為止的已完成一分鐘 K 棒",
+    )
+    opening_window.add_argument("--product", choices=("TX", "TMF"), required=True)
+    opening_window.add_argument("--contract", required=True)
+    opening_window.add_argument("--date", required=True)
+    opening_window.add_argument("--through", required=True, help="最後一根 K 棒的結束時間 HH:MM（08:46～09:15）")
+    opening_window.add_argument("--context", required=True, help="活動任務Context路徑")
+    opening_window.add_argument("--format", choices=("json", "text"), default="json")
+    opening_window.add_argument("--output", required=True, help="不可變開盤區間 Artifact 路徑")
+    opening_window.set_defaults(handler=command_opening_window, command_label="opening-window")
 
     contracts = commands.add_parser("contracts", help="列出商品的明確到期期貨契約")
     contracts.add_argument("--product", choices=("TX", "TMF"), required=True)

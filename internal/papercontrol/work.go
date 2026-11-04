@@ -47,6 +47,10 @@ func (c *Controller) runWork(ctx context.Context, work paperday.PortfolioWork, b
 		return c.openMultiDayRule(ctx, work, b, basisDeviationRule)
 	case paperday.BasisEvidenceKind:
 		return c.captureBasisEvidence(ctx, work), nil
+	case paperday.OpeningWeaknessOpenKind:
+		return c.openOpeningWeakness(ctx, work, b)
+	case paperday.OpeningWeaknessCloseKind:
+		return c.closeOpeningWeakness(ctx, work)
 	case "poll-risk":
 		_, err := c.recovery.runtime(ctx, "poll-risk", args...)
 		return step, err
@@ -376,7 +380,7 @@ func (c *Controller) openGuard(ctx context.Context, work paperday.PortfolioWork,
 	if ctx.Err() != nil {
 		return fail("open_cancelled")
 	}
-	if work.Kind != "open" && work.Kind != paperday.MultiDayOpenKind && work.Kind != paperday.ChannelBreakoutOpenKind && work.Kind != paperday.BasisDeviationOpenKind || work.ScheduledAt.IsZero() || work.DeadlineAt.IsZero() || !work.DeadlineAt.Equal(work.ScheduledAt.Add(paperday.PortfolioTickTimeout)) || c.now().Before(work.ScheduledAt) || !c.now().Before(work.DeadlineAt) {
+	if work.Kind != "open" && work.Kind != paperday.MultiDayOpenKind && work.Kind != paperday.ChannelBreakoutOpenKind && work.Kind != paperday.BasisDeviationOpenKind && work.Kind != paperday.OpeningWeaknessOpenKind || work.ScheduledAt.IsZero() || work.DeadlineAt.IsZero() || !work.DeadlineAt.Equal(work.ScheduledAt.Add(paperday.PortfolioTickTimeout)) || c.now().Before(work.ScheduledAt) || !c.now().Before(work.DeadlineAt) {
 		return fail("open_deadline_expired")
 	}
 	if recoveryExists(c.recovery.gate) {

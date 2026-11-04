@@ -38,6 +38,39 @@ const ChannelBreakoutOpenKind = "open-channel-breakout"
 // minute right after T1's and before the day lots, never replayed later.
 const BasisDeviationOpenKind = "open-basis-deviation"
 
+// OpeningWeaknessOpenKind is D1's own day-lane entry: due only in its frozen
+// entry minute (OpeningWeaknessEntry, the bar after the 09:00 observation)
+// and, like "open", never replayed later.
+const OpeningWeaknessOpenKind = "open-opening-weakness"
+
+// OpeningWeaknessCloseKind closes D1's own day lot at its frozen exit: from
+// 13:40 (13:25 on the monthly settlement date) through the minute before the
+// day lane's primary flatten, so a wake missed by a long tick is retried
+// until the shared 13:43 close takes over. It closes nothing else.
+const OpeningWeaknessCloseKind = "close-opening-weakness"
+
+// D1's frozen schedule (workspace/research/cycles/research-20261104-batch-8/
+// d1-paper-contract-0.1.0.yaml): the signal reads the bars through 09:00, the
+// entry is the 09:01 minute, and the exit is 13:40, or 13:25 on the monthly
+// settlement date.
+var (
+	OpeningWeaknessEntry          = ClockTime{Hour: 9, Minute: 1}
+	OpeningWeaknessExit           = ClockTime{Hour: 13, Minute: 40}
+	OpeningWeaknessSettlementExit = ClockTime{Hour: 13, Minute: 25}
+)
+
+// OpeningWeaknessExitAt is D1's exit minute on a trading date.
+func OpeningWeaknessExitAt(calendar tradingcalendar.Calendar, day time.Time) (time.Time, error) {
+	settlement, err := calendar.IsMonthlySettlementDate(day)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if settlement {
+		return OpeningWeaknessSettlementExit.On(day, Taipei()), nil
+	}
+	return OpeningWeaknessExit.On(day, Taipei()), nil
+}
+
 // BasisEvidenceKind captures B1's own TX 13:30 price after the day session
 // closed: the completed session's Shioaji minute bars, read only, for the next
 // trading date's basis. It never opens or closes a lot; a failure only leaves
@@ -112,7 +145,21 @@ func (p Plan) PortfolioWork(calendar tradingcalendar.Calendar, now time.Time) ([
 			add(BasisDeviationOpenKind, "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
 			add("open", "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
 		case minute.After(entry) && minute.Before(primary):
+			// D1's entry runs before the minute's poll so its 09:01 window is
+			// not spent on the poll. Its exit runs after the poll, so the
+			// protective stops are checked first and a failed exit never
+			// skips them.
+			if d1Entry := OpeningWeaknessEntry.On(now, Taipei()); minute.Equal(d1Entry) {
+				add(OpeningWeaknessOpenKind, "day", day, d1Entry, d1Entry.Add(PortfolioTickTimeout), false, "")
+			}
 			add("poll-risk", "day", day, minute, minute.Add(time.Minute), false, "")
+			d1Exit, err := OpeningWeaknessExitAt(calendar, now)
+			if err != nil {
+				return nil, err
+			}
+			if !minute.Before(d1Exit) {
+				add(OpeningWeaknessCloseKind, "day", day, minute, minute.Add(time.Minute), false, "strategy_exit")
+			}
 		case minute.Equal(primary):
 			add("close", "day", day, primary, window.CloseAt, false, "session_end")
 		case minute.Equal(secondary):

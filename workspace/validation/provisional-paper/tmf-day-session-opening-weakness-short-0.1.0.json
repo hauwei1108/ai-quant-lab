@@ -1,0 +1,71 @@
+{
+  "provisional_paper_admission_schema_version": 1,
+  "policy": "rules/provisional-paper-admission-1.1.0.yaml",
+  "candidate_source": {
+    "path": "workspace/research/cycles/research-20261104-batch-8/d1-provisional-candidate-0.1.0.yaml",
+    "sha256": "82d8efdc40e7d194e8a6dc31aab51c2eab12ed405d1e611ffc3c56373b521c30"
+  },
+  "assessment": {
+    "provisional_paper_candidate_schema_version": 1,
+    "strategy_id": "tmf-day-session-opening-weakness-short",
+    "version": "0.1.0",
+    "admitted_at": "2026-11-04T16:45:00+08:00",
+    "product": "TMF",
+    "session": "day",
+    "lane": "day",
+    "simulation": true,
+    "live_effect": "none",
+    "maximum_contracts": 1,
+    "end_of_day_flat_required": true,
+    "frozen_planned_loss_twd": 3960,
+    "complete_round_trips": 71,
+    "normal_cost_net_twd": 48900,
+    "stress_cost_net_twd": 46060,
+    "net_without_largest_winner_twd": 31040,
+    "data_integrity_passed": true,
+    "evidence_environment": "development",
+    "development_evidence_reference": {
+      "path": "workspace/research/cycles/research-20261104-batch-8/development-evidence-d1.yaml",
+      "sha256": "8e3063a00a296a3e3e2c460a5e2c8a9c2b08ae0dda6329d91657758e556fcd5a"
+    },
+    "data_contract_reference": {
+      "path": "workspace/research/cycles/research-20261104-batch-8/d1-paper-contract-0.1.0.yaml",
+      "sha256": "e92a4adf3d0ad29dc073cda0c573a35a414755194698ff3666ac9b71bc56375c"
+    },
+    "paper_signal_config_reference": {
+      "path": "workspace/research/cycles/research-20261104-batch-8/d1-paper-signal-0.1.0.yaml",
+      "sha256": "3d0c8cf6d4a01a6486065c236d0fb03e100850893007c93c9cd42b4b7ba5f4ab"
+    },
+    "evidence_gaps": [],
+    "failure_classes": [],
+    "frozen_contract": {
+      "hypothesis": "When the prior complete TX day-session close is below its 20-session moving average and the TX price 15 minutes after the day open is below the session open, TMF keeps falling from 09:01 to the 13:40 close (13:25 on the settlement day).",
+      "direction": "Short only. One TMF contract.",
+      "regime": "No Regime gate. The Market Agent regime at entry is recorded with confidence at least 0.60 for the day lane book and ignored after entry (regime_policy ignore_after_entry).",
+      "signal": "The previous complete TX day-session close is below its 20-session moving average and the close of the TX bar stamped 09:00 is below the open of the bar stamped 08:46 on the trading date.",
+      "entry": "The 09:01 minute of the signal date; a TX signal contract other than the one of the front TMF month, an unverified expiry, a held D1 lot, another strategy's long in the same contract, a full day lane, a pending order, a missing or late opening window maps to cash, with no later catch-up order.",
+      "exit": "Own close at 13:40 (13:25 on the monthly settlement date), the day lane's 13:43 flatten as backstop; protective stop at 380 TMF points polled every 60 seconds.",
+      "holding": "One contract within one day session; no overnight, no add-on, no re-entry, no roll.",
+      "cost": "Baseline 6 points per side and stress 8 points per side.",
+      "risk": "Maximum planned loss TWD 3,960 under stress cost (380 points x 10 + 160), absolute cap TWD 4,000, Simulation only."
+    },
+    "frozen_contract_sha256": "e92a4adf3d0ad29dc073cda0c573a35a414755194698ff3666ac9b71bc56375c",
+    "qualification_authority": false,
+    "paper_activated": false,
+    "risk_approved": false,
+    "broker_authorized": false,
+    "market_evidence_roots": [
+      "workspace/data/market/finmind/TaiwanFuturesDaily/TMF",
+      "workspace/data/market/finmind/TaiwanFuturesDaily/TX"
+    ],
+    "status": "pending",
+    "admission_class": "provisional",
+    "qualification_decision": "eligible_for_provisional_paper_observation",
+    "observation_attempts": 0,
+    "new_risk": false
+  },
+  "paper_activated": false,
+  "risk_approved": false,
+  "broker_authorized": false,
+  "live_effect": "none"
+}

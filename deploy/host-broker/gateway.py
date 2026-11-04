@@ -45,7 +45,7 @@ ALLOWED_COMMANDS = {
         "execution-reconcile",
         "execution-evidence",
     },
-    "market": {"quote", "contracts", "opening-observation", "session-evidence"},
+    "market": {"quote", "contracts", "opening-observation", "opening-window", "session-evidence"},
 }
 
 PATH_OPTIONS = {

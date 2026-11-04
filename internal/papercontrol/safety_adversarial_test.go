@@ -102,8 +102,8 @@ func TestSafetyGateWriteDisableAndSymlinkFailuresRemainVisible(t *testing.T) {
 func TestTickRetainsLateCloseAndPostPollCatchup(t *testing.T) {
 	for _, tc := range []struct{ name, start, after, failed, want string }{
 		{"late_finalize", "13:46", "", "", "close-session"},
-		{"poll_cross_backup", "13:42", "13:44", "", "poll-risk,close-day"},
-		{"poll_cross_finalize", "13:42", "13:46", "", "poll-risk,close-session"},
+		{"poll_cross_backup", "13:42", "13:44", "", "poll-risk,close-opening-weakness,close-day"},
+		{"poll_cross_finalize", "13:42", "13:46", "", "poll-risk,close-opening-weakness,close-session"},
 		{"close_cross_finalize", "13:43", "13:46", "", "close-day,close-session"},
 		{"failed_poll", "13:42", "13:46", "poll-risk", "poll-risk"},
 		{"failed_close", "13:43", "13:46", "close-day", "close-day"},
@@ -129,7 +129,8 @@ func TestTickRetainsLateCloseAndPostPollCatchup(t *testing.T) {
 					if action == tc.failed {
 						return CommandResult{ExitCode: 1}, nil
 					}
-					return recoveryTestObject(map[string]any{"status": "closed", "simulation": true, "live_effect": "none"}), nil
+					// D1's own exit (13:40-13:42) answers for its strategy.
+					return recoveryTestObject(map[string]any{"status": "closed", "strategy_id": openingWeaknessStrategyID, "simulation": true, "live_effect": "none"}), nil
 				}
 				return f.run(ctx, command)
 			})

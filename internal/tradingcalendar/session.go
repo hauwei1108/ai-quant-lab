@@ -124,3 +124,26 @@ func (c Calendar) IsLastTradingDateOfMonth(value time.Time) (bool, error) {
 	}
 	return true, nil
 }
+
+// IsMonthlySettlementDate reports whether the date is the monthly futures
+// final settlement date: the first trading date on or after the month's
+// third Wednesday (TAIFEX moves a closed third Wednesday to the next trading
+// date). Only dates in the same month are consulted.
+func (c Calendar) IsMonthlySettlementDate(value time.Time) (bool, error) {
+	local, err := inTaipei(value)
+	if err != nil {
+		return false, err
+	}
+	first := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, taipeiLocation)
+	third := first.AddDate(0, 0, (int(time.Wednesday)-int(first.Weekday())+7)%7+14)
+	for day := third; day.Month() == local.Month(); day = day.AddDate(0, 0, 1) {
+		open, err := c.IsTradingDate(day)
+		if err != nil {
+			return false, err
+		}
+		if open {
+			return day.Equal(local), nil
+		}
+	}
+	return false, errors.New("monthly settlement date is unavailable")
+}

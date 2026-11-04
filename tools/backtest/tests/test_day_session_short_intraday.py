@@ -201,6 +201,121 @@ def load(name: str, path: Path):
     return module
 
 
+def window(day: date, moves=None, contract="202608"):
+    return [bar for bar in session(day, moves=moves, contract=contract)["bars"] if bar["timestamp"][11:16] <= "09:00"]
+
+
+class ProspectiveSignalTests(unittest.TestCase):
+    """The Paper Signal Runtime's D1 answer must equal the study's decision."""
+
+    def test_weak_open_below_the_average_is_short(self):
+        result = engine.opening_weakness_signal(
+            daily_series=daily([20300.0, 20200.0, 20100.0]), opening_bars=window(DAYS[3], WEAK_OPEN), parameters=d1(), as_of=DAYS[3], previous_trading_date=DAYS[2]
+        )
+        self.assertEqual(result["raw_signal"], "short")
+        self.assertEqual(result["decision_reason"], "signal_short")
+        self.assertEqual(result["prior_close"], 20100.0)
+        self.assertEqual(result["session_open"], 20000.0)
+        self.assertEqual(result["observation_close"], 19950.0)
+
+    def test_prior_close_above_the_average_is_flat(self):
+        result = engine.opening_weakness_signal(
+            daily_series=daily([20000.0, 20100.0, 20200.0]), opening_bars=window(DAYS[3], WEAK_OPEN), parameters=d1(), as_of=DAYS[3], previous_trading_date=DAYS[2]
+        )
+        self.assertEqual((result["raw_signal"], result["decision_reason"]), ("flat", "prior_close_not_below_ma"))
+
+    def test_strong_open_is_flat(self):
+        result = engine.opening_weakness_signal(
+            daily_series=daily([20300.0, 20200.0, 20100.0]), opening_bars=window(DAYS[3]), parameters=d1(), as_of=DAYS[3], previous_trading_date=DAYS[2]
+        )
+        self.assertEqual((result["raw_signal"], result["decision_reason"]), ("flat", "opening_not_weak"))
+
+    def test_a_missing_previous_session_is_named_and_flat(self):
+        result = engine.opening_weakness_signal(
+            daily_series=daily([20300.0, 20200.0]), opening_bars=window(DAYS[3], WEAK_OPEN), parameters=d1(), as_of=DAYS[3], previous_trading_date=DAYS[2]
+        )
+        self.assertEqual((result["raw_signal"], result["decision_reason"]), ("flat", "previous_completed_session_missing"))
+
+    def test_a_missing_0900_bar_is_named_and_flat(self):
+        bars = [bar for bar in window(DAYS[3], WEAK_OPEN) if bar["timestamp"][11:16] != "09:00"]
+        result = engine.opening_weakness_signal(
+            daily_series=daily([20300.0, 20200.0, 20100.0]), opening_bars=bars, parameters=d1(), as_of=DAYS[3], previous_trading_date=DAYS[2]
+        )
+        self.assertEqual((result["raw_signal"], result["decision_reason"]), ("flat", "signal_bar_missing"))
+
+    def test_rows_on_or_after_as_of_are_never_read(self):
+        series = daily([20300.0, 20200.0, 20100.0, 1.0, 1.0])
+        result = engine.opening_weakness_signal(
+            daily_series=series, opening_bars=window(DAYS[3], WEAK_OPEN), parameters=d1(), as_of=DAYS[3], previous_trading_date=DAYS[2]
+        )
+        self.assertEqual(result["raw_signal"], "short")
+
+    def test_only_the_opening_rule_has_a_prospective_signal(self):
+        with self.assertRaises(engine.DaySessionShortError):
+            engine.opening_weakness_signal(daily_series=daily([1.0]), opening_bars=[], parameters=d2(), as_of=DAYS[3], previous_trading_date=DAYS[2])
+
+    def test_every_study_short_day_is_a_prospective_short(self):
+        days = DAYS[:6]
+        closes = [20300.0, 20200.0, 20100.0, 20050.0, 20000.0, 19900.0]
+        signal_days = [session(day, moves=WEAK_OPEN if index % 2 else None) for index, day in enumerate(days)]
+        study = engine.evaluate(signal_days=signal_days, execution_days=None, daily_series=daily(closes), config=config(), hypothesis={"engine_id": engine.ENGINE_ID, "parameters": d1()})
+        studied = {item["date"] for item in study["period_log"] if item["reason"] == "entry"}
+        prospective = set()
+        for index in range(1, len(days)):
+            answer = engine.opening_weakness_signal(
+                daily_series=daily(closes), opening_bars=window(days[index], WEAK_OPEN if index % 2 else None), parameters=d1(), as_of=days[index], previous_trading_date=days[index - 1]
+            )
+            if answer["raw_signal"] == "short":
+                prospective.add(days[index].isoformat())
+        self.assertTrue(studied)
+        self.assertEqual(prospective, studied)
+
+
+class OpeningWindowEvidenceTests(unittest.TestCase):
+    def envelope(self, day=date(2026, 11, 5), **data):
+        import hashlib, json
+        bars = [{key: value for key, value in bar.items() if key != "contract_date"} for bar in window(day)]
+        body = {
+            "source": "sinopac_shioaji", "source_environment": "production_market_data", "product": "TX", "contract": "TXF202611",
+            "delivery_month": "202611", "canonical_contract": "TXF202611", "date": day.isoformat(), "session": "day", "through": "09:00",
+            "completed": True, "read_only": True, "account_queries": False, "subscribe_trade": False, "order_effect": "none",
+            "bar_label": "minute_end", "bar_count": len(bars), "bars": bars,
+            "bars_sha256": hashlib.sha256(json.dumps(bars, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode()).hexdigest(),
+        }
+        body.update(data)
+        return {"tool": "market", "command": "opening-window", "status": "ok", "data": body}
+
+    def check(self, envelope, *, as_of=date(2026, 11, 5), name="tx-opening-window-2026-11-05.json"):
+        import json, tempfile
+        backtest = load("backtest_d1_opening_window", ROOT / "tools" / "backtest" / "bin" / "backtest.py")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / name
+            path.write_text(json.dumps(envelope), encoding="utf-8")
+            with patch.object(backtest, "OPENING_WINDOW_ROOT", root):
+                return backtest.load_opening_window_evidence(str(path), as_of=as_of, through="09:00")
+
+    def test_accepts_the_same_day_window_through_0900(self):
+        envelope, _, digest = self.check(self.envelope())
+        self.assertEqual(envelope["data"]["bar_count"], 15)
+        self.assertRegex(digest, "^[0-9a-f]{64}$")
+
+    def test_refuses_another_day_product_window_or_altered_bars(self):
+        altered = self.envelope()
+        altered["data"]["bars"][3]["close"] += 1
+        for envelope, as_of in (
+            (self.envelope(), date(2026, 11, 6)),
+            (self.envelope(product="TMF"), date(2026, 11, 5)),
+            (self.envelope(through="09:01"), date(2026, 11, 5)),
+            (self.envelope(read_only=False), date(2026, 11, 5)),
+            (altered, date(2026, 11, 5)),
+        ):
+            with self.subTest(envelope=envelope["data"].get("product"), as_of=as_of):
+                with self.assertRaises(Exception) as raised:
+                    self.check(envelope, as_of=as_of)
+                self.assertEqual(raised.exception.error_code, "opening_window_invalid")
+
+
 class SignalInputTests(unittest.TestCase):
     def test_tmf_reads_tx_daily_from_history_start_and_minutes_from_start(self):
         backtest = load("backtest_day_session_short_inputs", ROOT / "tools" / "backtest" / "bin" / "backtest.py")

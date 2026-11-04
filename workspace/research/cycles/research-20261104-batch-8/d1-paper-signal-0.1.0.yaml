@@ -1,0 +1,38 @@
+paper_signal_config_schema_version: 1
+strategy_id: tmf-day-session-opening-weakness-short
+version: 0.1.0
+status: frozen
+engine_id: tx-day-session-short-intraday
+product: TMF
+contract: TMFR1
+session: day
+lane: day
+cost_points_per_side: 6
+point_value_twd: 10
+rule: opening_weakness_short
+direction: short
+ma_sessions: 20
+observation_minutes: 15
+exit_time: "13:40"
+settlement_exit_time: "13:25"
+protective_stop_points: 380
+# The backtest Signal Runtime reads the TX daily front series from
+# signal_data_start_date up to the day before as_of (the 20-session average
+# needs far fewer rows than this start provides) and the same day's completed
+# TX opening window (end-labelled bars 08:46 through 09:00) that the Paper Host
+# captured through the Host Broker gateway's read-only `market opening-window`.
+start_date: '2026-10-01'
+end_date: '2026-10-28'
+signal_data_start_date: '2026-08-03'
+signal: The previous complete TX day-session close is below its 20-session moving average and the close
+  of the TX bar stamped 09:00 is below the open of the bar stamped 08:46 on the trading date
+entry: the 09:01 minute of the same trading date, one TMF contract, short only; the signal contract
+  must be the TX contract of the Runtime's front TMF month, and a missing, late or mismatched opening
+  window maps to cash without a later catch-up order
+exit: own close at 13:40 (13:25 on the monthly settlement date) retried each minute until the day lane's
+  13:43 flatten, which closes it if still held; protective stop at 380 points polled every 60 seconds
+parameter_search: forbidden
+source_hypothesis:
+  path: workspace/research/cycles/research-20261104-batch-8/hypotheses/tmf-day-session-opening-weakness-short-0.1.0.yaml
+  sha256: 9a62b38d7f7c1b5286e8aae9c205fde824f61e2170cf579df15d2684ffc96e48
+live_effect: none

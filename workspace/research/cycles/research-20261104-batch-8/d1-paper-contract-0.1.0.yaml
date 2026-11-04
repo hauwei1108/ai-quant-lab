@@ -1,0 +1,68 @@
+paper_signal_contract_schema_version: 4
+strategy_id: tmf-day-session-opening-weakness-short
+version: 0.1.0
+status: frozen
+product: TMF
+session: day
+lane: day
+hypothesis: When the prior complete TX day-session close is below its 20-session moving average and the
+  TX price 15 minutes after the day open is below the session open, TMF keeps falling from 09:01 to the
+  13:40 close (13:25 on the settlement day); short only, protective stop, no Regime gate.
+direction: Short only. One TMF contract.
+regime: No Regime gate. The Market Agent regime at entry is recorded with confidence at least 0.60 for
+  the day lane book and ignored after entry (regime_policy ignore_after_entry).
+signal:
+  rule: opening_weakness_short
+  ma_sessions: 20
+  observation_minutes: 15
+  observation_bar: close of the TX bar stamped 09:00 against the open of the bar stamped 08:46
+  data_cutoff: completed TX day sessions before the entry date (the previous trading date must be the
+    last daily row) and the same day's completed TX opening window through the bar stamped 09:00, read
+    only from Shioaji market data
+entry: The 09:01 minute of the signal date. A TX signal contract other than the one of the Runtime's front
+  TMF month, an unverified expiry, a held D1 lot, a full day lane, a pending order, a missing or late
+  opening window, or a Host that reaches the entry after 09:01 maps to cash; no later catch-up order.
+exit: D1's own close at 13:40, or 13:25 on the monthly settlement date (the first trading date on or after
+  the third Wednesday), retried each minute until the day lane's 13:43 flatten closes it if still held;
+  protective stop at 380 TMF points polled every 60 seconds.
+holding:
+  maximum_trading_days: 1
+  weekend_holding: false
+  weekend_stress_loss_twd: 0
+  overnight_stress_twd: 0
+  regime_policy: ignore_after_entry
+  roll_allowed: false
+cost: Baseline 6 points per side and stress 8 points per side.
+risk:
+  maximum_contracts: 1
+  protective_stop_points: 380
+  stress_cost_buffer_twd: 160
+  maximum_planned_loss_twd: 3960
+  absolute_paper_cap_twd: 4000
+  regime_confidence_threshold: 0.6
+  simulation: true
+  live_effect: none
+exit_schedule:
+  entry_at: "09:01"
+  exit_at: "13:40"
+  settlement_exit_at: "13:25"
+  backstop_exit_at: "13:43"
+  protective_stop_poll_seconds: 60
+execution_hypothesis_reference:
+  path: workspace/research/cycles/research-20261104-batch-8/hypotheses/tmf-day-session-opening-weakness-short-0.1.0.yaml
+  sha256: 9a62b38d7f7c1b5286e8aae9c205fde824f61e2170cf579df15d2684ffc96e48
+parameter_search: forbidden
+missing_or_conflicting_evidence_effect: cash
+paper_effect: none_until_operational_release
+qualification_authority: false
+live_effect: none
+market_evidence_roots:
+- workspace/data/market/finmind/TaiwanFuturesDaily/TMF
+- workspace/data/market/finmind/TaiwanFuturesDaily/TX
+data_source_disclosure: The study used FinMind tick-derived TX day minute bars; Paper reads the same
+  day's TX bars 08:46 through 09:00 from Shioaji kbars (read-only market data, end-labelled like the
+  study's bars) and the TX daily front series the other strategies already refresh each premarket. The
+  two minute sources were not compared bar by bar; a missing bar maps to cash.
+source_hypothesis: workspace/research/cycles/research-20261104-batch-8/hypotheses/tmf-day-session-opening-weakness-short-0.1.0.yaml
+scope_decision: workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md
+plan: workspace/plans/2026-11-04-paper-add-d1.md

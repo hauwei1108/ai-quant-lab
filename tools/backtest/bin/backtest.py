@@ -12686,6 +12686,69 @@ def load_operational_basis_1330(start: date, end: date) -> tuple[dict[str, tuple
     return prices, evidence
 
 
+OPENING_WINDOW_ROOT = ROOT / "workspace" / "data" / "market" / "realtime"
+
+
+def load_opening_window_evidence(path_value: str, *, as_of: date, through: str) -> tuple[dict[str, Any], Path, str]:
+    """Read D1's same-day TX opening window from the Paper Host's capture.
+
+    The file is the Market Tool's ``opening-window`` envelope: one explicit TX
+    contract's end-labelled Shioaji bars from 08:46 through ``through`` on
+    ``as_of``, read only. Any other shape, date, product, window or a bar hash
+    that does not match its bars is refused, never repaired.
+    """
+    path = Path(path_value)
+    if not path.is_absolute():
+        path = ROOT / path
+    path = path.resolve()
+    try:
+        path.relative_to(OPENING_WINDOW_ROOT.resolve())
+    except ValueError as exc:
+        raise CliError(4, "opening_window_path_invalid", "開盤區間 Evidence 必須位於受治理的 realtime 目錄") from exc
+    if not path.is_file():
+        raise CliError(4, "opening_window_missing", "找不到開盤區間 Evidence")
+    raw = path.read_bytes()
+    try:
+        envelope = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CliError(4, "opening_window_invalid", "開盤區間 Evidence 格式無效") from exc
+    data = envelope.get("data") if isinstance(envelope, dict) else None
+    bars = data.get("bars") if isinstance(data, dict) else None
+    month = str(data.get("delivery_month", "")) if isinstance(data, dict) else ""
+    expected = []
+    if isinstance(data, dict):
+        clock = datetime.strptime("08:46", "%H:%M")
+        while clock.strftime("%H:%M") <= through:
+            expected.append(datetime.combine(as_of, clock.time(), tzinfo=TAIPEI).isoformat())
+            clock += timedelta(minutes=1)
+    if (
+        envelope.get("tool") != "market"
+        or envelope.get("command") != "opening-window"
+        or envelope.get("status") != "ok"
+        or not isinstance(data, dict)
+        or data.get("source") != "sinopac_shioaji"
+        or data.get("source_environment") != "production_market_data"
+        or data.get("product") != "TX"
+        or data.get("date") != as_of.isoformat()
+        or data.get("session") != "day"
+        or data.get("through") != through
+        or data.get("bar_label") != "minute_end"
+        or data.get("completed") is not True
+        or data.get("read_only") is not True
+        or data.get("account_queries") is not False
+        or data.get("subscribe_trade") is not False
+        or data.get("order_effect") != "none"
+        or not re.fullmatch(r"\d{6}", month)
+        or data.get("canonical_contract") != "TXF" + month
+        or not isinstance(bars, list)
+        or [bar.get("timestamp") if isinstance(bar, dict) else None for bar in bars] != expected
+        or data.get("bar_count") != len(expected)
+        or data.get("bars_sha256") != hashlib.sha256(json.dumps(bars, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")).hexdigest()
+    ):
+        raise CliError(4, "opening_window_invalid", "開盤區間 Evidence 與 D1 的當日開盤區間不符")
+    return envelope, path, hashlib.sha256(raw).hexdigest()
+
+
 def load_operational_session_evidence(
     path_value: str,
     *,
@@ -24441,6 +24504,7 @@ def command_signal(args: argparse.Namespace):
         tmf_paper_candidates.BANK,
         tmf_paper_candidates.FEE,
         daily_event_multiday.ENGINE_ID,
+        day_session_short_intraday.ENGINE_ID,
     ):
         raise CliError(3, "signal_strategy_unsupported", "Signal Runtime 尚未支援此Engine")
     config, config_path, config_hash = load_yaml(args.config, "Signal Config")
@@ -24472,6 +24536,11 @@ def command_signal(args: argparse.Namespace):
             data_evidence = [*data_evidence, *official_us_evidence]
     operational_session_evidence = getattr(args, "session_evidence", None)
     operational_evidence_item: dict[str, Any] | None = None
+    opening_window_path = getattr(args, "opening_window", None)
+    if opening_window_path and engine_id != day_session_short_intraday.ENGINE_ID:
+        raise CliError(5, "opening_window_engine_forbidden", "開盤區間 Evidence 僅批准用於 D1 開盤弱勢放空")
+    if engine_id == day_session_short_intraday.ENGINE_ID and (not opening_window_path or not allow_prospective):
+        raise CliError(5, "opening_window_required", "D1 Signal 只在營運當日以開盤區間 Evidence 產生")
     if operational_session_evidence:
         if engine_id != "tx-day-price-shock-night-reversal":
             raise CliError(
@@ -24543,6 +24612,47 @@ def command_signal(args: argparse.Namespace):
         if not official_calendar_is_trading_day(as_of,official_calendar):
             signal={"as_of":as_of.isoformat(),"raw_signal":"flat","effective_session":"day","decision_reason":"market_closed","end_of_day_flat":True,"uses_execution_day_close":False}
         data_evidence=[*data_evidence,*tx_evidence,*support_evidence]
+    elif engine_id == day_session_short_intraday.ENGINE_ID:
+        parameters = strategy.get("parameters", {})
+        if (
+            parameters.get("rule") != day_session_short_intraday.OPENING_WEAKNESS
+            or config.get("engine_id") != engine_id
+            or config.get("status") != "frozen"
+            or config.get("product") != "TMF"
+            or config.get("session") != "day"
+            or any(config.get(key) != value for key, value in parameters.items())
+        ):
+            raise CliError(3, "signal_strategy_unsupported", "D1 Signal Runtime 只支援凍結的開盤弱勢放空")
+        signal_start = parse_day(config["signal_data_start_date"], "TX signal start")
+        tx_rows, tx_evidence = load_market("TX", signal_start, as_of)
+        previous = as_of - timedelta(days=1)
+        calendars = {as_of.year: official_calendar}
+        while True:
+            if previous.year not in calendars:
+                previous_calendar, previous_path, previous_hash = load_official_market_calendar(previous.year)
+                calendars[previous.year] = previous_calendar
+                signal_extra_evidence.append({"type": "official_market_calendar", "path": str(previous_path), "sha256": previous_hash})
+            if official_calendar_is_trading_day(previous, calendars[previous.year]):
+                break
+            previous -= timedelta(days=1)
+        window_envelope, window_path, window_hash = load_opening_window_evidence(
+            opening_window_path, as_of=as_of, through=day_session_short_intraday._observation_stamp(int(parameters["observation_minutes"]))
+        )
+        try:
+            signal = day_session_short_intraday.opening_weakness_signal(
+                daily_series=front_series(tx_rows, "day"),
+                opening_bars=[{**bar, "contract_date": window_envelope["data"]["delivery_month"]} for bar in window_envelope["data"]["bars"]],
+                parameters=parameters,
+                as_of=as_of,
+                previous_trading_date=previous,
+            )
+        except day_session_short_intraday.DaySessionShortError as exc:
+            raise CliError(4, exc.code, exc.message) from exc
+        signal["signal_contract"] = window_envelope["data"]["canonical_contract"]
+        if not official_calendar_is_trading_day(as_of, official_calendar):
+            signal = {"as_of": as_of.isoformat(), "raw_signal": "flat", "effective_session": "day", "decision_reason": "market_closed", "end_of_day_flat": True, "uses_execution_day_close": False}
+        data_evidence = [*data_evidence, *tx_evidence]
+        signal_extra_evidence.append({"type": "operational_opening_window", "path": str(window_path), "sha256": window_hash})
     elif engine_id == daily_event_multiday.ENGINE_ID:
         parameters = strategy.get("parameters", {})
         if (
@@ -29078,6 +29188,7 @@ def build_parser():
     signal.add_argument("--as-of", required=True)
     signal.add_argument("--allow-prospective-as-of", action="store_true")
     signal.add_argument("--session-evidence")
+    signal.add_argument("--opening-window")
     signal.set_defaults(handler=command_signal, label="signal")
     result = commands.add_parser("result")
     result.add_argument("--run", required=True)

@@ -122,3 +122,55 @@ func TestPortfolioDecisionWorkDoesNotOwnTheRiskWorker(t *testing.T) {
 		t.Fatalf("unexpected normal timer set: %+v %v", timers, err)
 	}
 }
+
+// D1's entry runs once in its 09:01 minute, before that minute's poll; its own
+// exit is due from 13:40 (13:25 on the monthly settlement date) until the
+// shared 13:43 close, again before each poll.
+func TestPortfolioOpeningWeaknessScheduleIsItsOwn(t *testing.T) {
+	p := validTestPlan(t)
+	calendar, err := tradingcalendar.Load(filepath.Join(repositoryRoot(t), "rules/calendars/taifex-2026.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := func(stamp string) []PortfolioWork {
+		at, _ := time.Parse(time.RFC3339, stamp)
+		work, err := p.PortfolioWork(calendar, at)
+		if err != nil {
+			t.Fatalf("%s: %v", stamp, err)
+		}
+		return work
+	}
+	entry := kinds("2026-10-16T09:01:00+08:00")
+	if len(entry) != 2 || entry[0].Kind != OpeningWeaknessOpenKind || entry[1].Kind != "poll-risk" || entry[0].Session != "day" || entry[0].TradingDate != "2026-10-16" || !entry[0].DeadlineAt.Equal(entry[0].ScheduledAt.Add(PortfolioTickTimeout)) || entry[0].Independent {
+		t.Fatalf("09:01 work=%+v", entry)
+	}
+	for _, stamp := range []string{"2026-10-16T09:00:00+08:00", "2026-10-16T09:02:00+08:00", "2026-10-16T13:39:00+08:00", "2026-10-21T13:24:00+08:00"} {
+		if work := kinds(stamp); len(work) != 1 || work[0].Kind != "poll-risk" {
+			t.Fatalf("%s work=%+v", stamp, work)
+		}
+	}
+	for _, stamp := range []string{"2026-10-16T13:40:00+08:00", "2026-10-16T13:42:00+08:00", "2026-10-21T13:25:00+08:00", "2026-10-21T13:41:00+08:00"} {
+		work := kinds(stamp)
+		if len(work) != 2 || work[0].Kind != "poll-risk" || work[1].Kind != OpeningWeaknessCloseKind || work[1].CloseReason != "strategy_exit" {
+			t.Fatalf("%s work=%+v", stamp, work)
+		}
+	}
+	if work := kinds("2026-10-16T13:43:00+08:00"); len(work) != 1 || work[0].Kind != "close" {
+		t.Fatalf("13:43 work=%+v", work)
+	}
+	// A settlement Wednesday that is a holiday moves to the next trading date.
+	for _, tc := range []struct {
+		day        string
+		settlement bool
+	}{{"2026-10-21", true}, {"2026-10-20", false}, {"2026-11-18", true}, {"2026-12-16", true}, {"2026-10-22", false}} {
+		day, _ := time.ParseInLocation(time.DateOnly, tc.day, Taipei())
+		exit, err := OpeningWeaknessExitAt(calendar, day)
+		want := 13*60 + 40
+		if tc.settlement {
+			want = 13*60 + 25
+		}
+		if err != nil || exit.Hour()*60+exit.Minute() != want {
+			t.Fatalf("%s exit=%v err=%v", tc.day, exit, err)
+		}
+	}
+}
