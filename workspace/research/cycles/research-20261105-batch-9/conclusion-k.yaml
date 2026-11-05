@@ -23,3 +23,4 @@ K2:
     low: {n: 21, net: -248}
   verdict: fail（TX 高波動組淨損益為負，不跑 TMF 轉移）
   plain: D2 不論高低波動都賠，只在高波動日出手救不回來。
+owner_decision: 2026-11-05 14:37 台北 Owner 選「D1 照舊」；K1 不進 Paper，只留研究結論
