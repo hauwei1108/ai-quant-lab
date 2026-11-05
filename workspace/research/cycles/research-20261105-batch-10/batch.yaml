@@ -1,0 +1,51 @@
+research_batch_schema_version: 1
+cycle_id: research-20261105-batch-10
+created_at: 2026-11-05T16:10:00+08:00
+owner: Research Agent
+plan: workspace/plans/2026-11-05-research-batch-10.md
+plan_approval: Owner 在研究串決策卡選「核准（不含台積期、跨市場）」，2026-11-05 15:56 台北（main 41c6055）
+source: Owner 2026-11-05 上傳 Threads 多策略研究方向整理（作者自述績效不當證據）
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates；交易 ≥12 過關、8–11 證據偏少、<8 線索；擋人關卡＝扣成本>0、成本加倍>0、拿掉最大一筆>0）
+evidence_ceiling: exploratory_only
+status: frozen_before_results
+common:
+  cost_points_per_side: {baseline: 6, stress: 8}
+  contracts: 1
+  protective_stop_points: 380
+  segments: {tx_discovery: 2021-01-04～2024-12-31, tmf_transfer: 2024-07-29～2026-10-28}
+  transfer_rule: TX 發現段過散戶門檻才跑 TMF 轉移；兩段都過才過關
+  parameter_search: forbidden
+  bar_convention: 分鐘棒以結束時間標記；「HH:MM 價格」＝該標記那根的收盤，進場＝下一根開盤
+  implementation: >-
+    L2、E2 用獨立研究腳本（不改 D1 Paper 訊號共用的 day_session_short_intraday Engine）。腳本須先用同一份資料重現
+    D2（TX 73 筆、扣成本 −621）與 N1（TX 284 筆、+2,294）；不重現就停下回報。這取代方案 §5 第 3 步的 Engine 改動。
+candidates:
+  M0:
+    role: 方法（只揭露、不擋人）
+    base_portfolio: E1、B1、T1、D1（D1 Paper 版：同合約持多單日不進場），沿用 research/batch-8-runs/joint 逐日盯市
+    reproduce_first: D1＋E1＋B1＋T1 不抵銷版 +16,426 點、最大回落 6,632（TMF 段）
+    report: [加入前後總損益, 最大回落（日收盤）, 日損益 Sharpe（點數，日均/標準差×sqrt(252)）, 下跌月份損益（TX 近月月收盤下跌的月）, 候選與基準組合逐日盯市相關係數, E1/B1/T1/D1 各自拿掉的反向表]
+    optional_members: 類股相對強弱、夜盤價格衝擊（新快照能重跑出既有 Run 才加入；不能就揭露缺）
+  L2:
+    rule: 非月結算日，TX 13:15 收盤 >= 前一完整日盤收盤 × 1.01 → 13:16 開盤做多，13:40 收盤出場；前一日收盤與訊號合約不同就跳過
+    exclusion: D1 規則當日成立且其空單到 13:15 未停損出場 → 不做（Risk 不准新單抵銷他策略部位）
+    disclose: [L2＋D2 多空對稱合計, 年度損益, 出場原因]
+    expectation: 低（D2 毛利每筆約 3.5 點）
+  E2:
+    rule: >-
+      台灣夜盤日 D（15:00 開盤）且法蘭克福開市，法蘭克福 09:00 當地時間換成台北時間 U（歐洲夏令 15:00、冬令 16:00；
+      歐洲夏令＝三月最後一個週日到十月最後一個週日）。參考價＝標記 U+1 那根的開盤價；觀察價＝標記 U+60 那根的收盤價；
+      漲跌幅絕對值在前 60 個有效夜晚中的分位（嚴格小於比例，不含當晚）>= 0.70 → 標記 U+61 那根開盤順勢進場（多空都做），
+      標記 19:55 那根收盤出場
+    frankfurt_closed: [01-01, 耶穌受難日, 復活節週一, 05-01, 12-24, 12-25, 12-26, 12-31]
+    exclusion: 夜盤價格衝擊策略當晚持反向部位不做（該策略 Run 可重跑才套用；否則揭露未套用）
+    contract: 參考、觀察、執行同一合約，否則跳過
+    disclose: [多空分開損益, 與 N1 逐日相關係數, 夏令／冬令分開損益]
+    expectation: 低到中
+  W1:
+    rule: 週選結算日＝TXO 週選合約到期日（由 TXO 日線合約清單推出；週三與 2025 年起若有的週五；月結算日不算）；D1 既有 Run 分成結算日組與其他日組
+    inputs: [bt-3e45d6a5d8ce957a33ab (D1 TX 6 點), bt-7b219bf5622a326ca242 (D1 TX 8 點), bt-169dfe986d56abbcb032 (D1 TMF 6 點), bt-1be5b38c94cef5e4f1ec (D1 TMF 8 點)]
+    pass: TX 段結算日組淨損益 <= 0，且 D1 去掉結算日在 TMF 段過散戶門檻 → W1 可取代 D1（另提方案）；否則 D1 照舊
+data_check_only:
+  direction_7: 查夜盤法人資料是否存在、公布時間是否早於 08:45、歷史長度；不跑策略
+not_included: [台積期與台指相對強弱（Owner 不做）, 跨市場（Owner 不做）, ADR／費半／日韓開盤（既有家族否定）, 量能均線突破（Runtime 只能固定時間）, 參數掃描]
