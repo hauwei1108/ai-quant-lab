@@ -1,0 +1,33 @@
+research_batch_schema_version: 1
+cycle_id: research-20261105-batch-9
+created_at: 2026-11-05T14:20:00+08:00
+owner: Research Agent
+plan: workspace/plans/2026-11-05-research-batch-9.md
+plan_approval: Owner 在研究串決策卡選「核准，照方案跑」，2026-11-05 14:18 台北（main bda334c）
+source: Owner 2026-11-05 上傳 Threads 空方與避險方向整理（作者自述績效不當證據）
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates；交易 ≥12 過關、8–11 證據偏少、<8 線索；擋人關卡＝總損益>0、成本加倍>0、拿掉最大一筆>0）
+evidence_ceiling: exploratory_only
+status: frozen_before_results
+definitions:
+  sigma20: TX 日線近月（D1 Run period_log 的 prior_close，成交量最大契約，換月價差照實）最近 20 個日對數報酬標準差 × sqrt(252)，只用到前一完整日
+  high_vol_day: sigma20 >= 該日前 250 個交易日 sigma20 的中位數（不含當日；不足 120 個不交易）
+candidates:
+  K1:
+    rule: D1 原交易中只留高波動日
+    inputs: [bt-3e45d6a5d8ce957a33ab (TX 6 點), bt-7b219bf5622a326ca242 (TX 8 點), bt-169dfe986d56abbcb032 (TMF 6 點), bt-1be5b38c94cef5e4f1ec (TMF 8 點)]
+    pass: TX 段低波動組淨損益 <= 0，且 K1 在 TMF 段通過散戶門檻 → 可取代 D1；否則 D1 照舊
+  K2:
+    rule: D2 原交易中只留高波動日（D2 的「當日 D1 無持倉」照原 D1）
+    inputs: [bt-9a92cfa631a1cc63b66f (TX 6 點), bt-1efa1e8f39d5ee1463fc (TX 8 點)]
+    pass: TX 段通過散戶門檻才跑 TMF 轉移；兩段都通過才過關
+  R1:
+    rule: 允許多單數 = min(3, floor(0.75 / sigma20))；E1、B1、T1 新多單進場時已持有多單數 >= 允許數就不進場；不強制平倉
+  R2:
+    rule: 加權指數收盤 < 200 日均線 × 0.98 起暫停 E1、B1、T1 新多單，收盤 > 200 日均線 × 1.02 才恢復；不強制平倉
+  R_common:
+    blocked_entry: 被擋的進場不補單，該策略空手到原交易出場日，之後照原紀錄
+    joint: 沿用批次 8 joint 逐日盯市；D1 用 Paper 版（持多單日不進場）
+    segments: [TX 2021-07-01～2024-12-31（E1/B1/T1/D1 TX baseline）, TMF 2024-07-29～2026-10-28（TMF baseline）]
+    pass: 兩段最大回落都降低且被擋交易合計淨損益 <= 0 → 過關；最大回落降低但被擋交易合計 > 0 → 有代價（交 Owner）；其他 → 不過
+    disclose: [切換次數, 被擋期間指數漲跌, 恢復後 20 交易日內被擋交易損益, 下跌月份組合損益]
+not_included: [VIX 背離（資料只有 2026-03 起）, 未公開短線空方, 固定買 Put（Runtime 無選擇權）, 參數掃描]
