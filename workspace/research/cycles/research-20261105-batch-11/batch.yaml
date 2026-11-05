@@ -1,0 +1,61 @@
+research_batch_schema_version: 1
+cycle_id: research-20261105-batch-11
+created_at: 2026-11-05T17:20:00+08:00
+owner: Research Agent
+plan: workspace/plans/2026-11-05-research-batch-11.md
+plan_approval: Owner 在研究串決策卡選「核准，A 只用 2025 起資料」，2026-11-05 17:10 台北（main 02a0c9e）
+source: Owner 2026-11-05 上傳 Threads 事件型空方方向整理（作者自述不當證據）
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates；交易 ≥12 過關、8–11 證據偏少、<8 線索；擋人關卡＝扣成本>0、成本加倍(每邊 8 點)>0、拿掉最大一筆>0）
+evidence_ceiling: exploratory_only
+status: frozen_before_results
+common:
+  cost_points_per_side: {baseline: 6, stress: 8, disclosure: 12}
+  contracts: 1
+  protective_stop_points: 380
+  parameter_search: forbidden
+  bar_convention: 分鐘棒以結束時間標記；「HH:MM 進場」＝標記 HH:MM+1 那根的開盤價；「HH:MM 收盤出場」＝標記 HH:MM 那根的收盤價
+  m0: 沿用批次 10 batch10_m0_w1.py 逐日盯市（日盤收盤），基準 E1＋B1＋T1＋D1（D1 Paper 版）；先重現 +16,426／最大回落 6,632；只揭露、不擋人
+  reproduce_first:
+    H1_TX_2017_2024_long_cost6: {round_trips: 61, net: -2417}
+    M0_TMF_base: {total: 16426, mdd: 6632}
+candidates:
+  A:
+    id: pre-holiday-short
+    rule: 期交所年度行事曆上的平日休市（連續休市算一次）→ 休市前最後一個交易日日盤 08:45 開盤放空近月 1 口，復市後第 1 個交易日日盤 13:45 收盤出場；380 點保護停損用日線高低價，跳空以開盤價成交（H1 Engine 慣例）
+    skip: [距到期少於 3 個交易日, 持有期間跨換月]
+    scheduled_closures_only: 只算下列年度行事曆休市日；資料缺日不在清單內者視為臨時休市（颱風等）排除並列出
+    scheduled_non_trading_weekdays:
+      '2025': [2025-01-01, 2025-01-23, 2025-01-24, 2025-01-27, 2025-01-28, 2025-01-29, 2025-01-30, 2025-01-31, 2025-02-28, 2025-04-03, 2025-04-04, 2025-05-01, 2025-05-30, 2025-09-29, 2025-10-06, 2025-10-10, 2025-10-24, 2025-12-25]
+      '2026': rules/calendars/taifex-2026.json scheduled_non_trading_dates（不含 extraordinary 的 07-10、10-23 颱風休市）
+      calendar_2025_source: 期交所 114 年開休市日期表（依國定假日推得；資料缺日不在清單者揭露）
+    verdict_segments（Owner 選只用 H1 沒看過的資料）:
+      TMF: 2025-01-02～2026-10-28（主判定）
+      TX: 2025-01-02～2026-10-28（輔，兩段都要過擋人關）
+    description_only: [TX 2017-01-03～2024-12-31（H1 已看過，反向必然近似正值，不當證據）, TMF 2024-07-29～2024-12-31]
+    paper_version_for_m0: 進場日開盤時 E1／B1／T1 任一持多單 → A 不進場；A 持空單期間 E1／B1／T1 新多單不能進場。揭露 A 被擋次數與擋掉別人的筆數與損益
+    paper_constraint: 多日上限 3 口已被 E1、T1、B1 占滿；A 上 Paper 需 Owner 同意提高到 4 口（Risk 上限變更），本批不改
+    expectation: 低到中
+  B:
+    id: margin-call-disposal-short
+    trigger: TX 近月日盤收盤 ≤ 前一交易日日盤收盤 × 0.97（同一合約，不同合約跳過）＝D
+    entry_day: D 之後第 3 個交易日（T+3 處分；新聞一致時程，未讀規章原文，揭露）；多個 D 指向同一天只做一次
+    entry: 08:45 日盤開盤放空 1 口（標記 08:46 那根開盤價）
+    exit: 13:40 收盤（月結算日 13:25），380 點保護停損用分鐘棒
+    coverage_gate: TX 2021-01-04～2024-12-31 進場日 <8 → 停在線索，不看損益
+    segments: {tx_discovery: 2021-01-04～2024-12-31, tmf_transfer: 2024-07-29～2026-10-28}
+    transfer_rule: TX 發現段過散戶門檻才跑 TMF 轉移；兩段都過才過關
+    paper_version_for_m0: E1／B1／T1 持多單那天不進場；D1 同向空單可並存；揭露與 D1 同日次數
+    expectation: 低到中（事件少、急彈風險）
+  C:
+    id: margin-raise-effective-day-short
+    step1: 整理 2021-01～2026-10 期交所調高臺股期貨原始保證金的生效日清單（每筆附來源）；休市前例行調高另列，不算 C
+    run_condition: 非休市前調高事件 ≥8 才跑；生效日 08:45 開盤放空、13:40 收盤出場（結算日 13:25），判定同 B
+    otherwise: 停在線索，只交清單
+  D:
+    id: friday-day-short-descriptive
+    rule: 週五 09:00 進場放空（標記 09:01 那根開盤），13:40 收盤出場，無濾網
+    output: 筆數、毛利、扣成本（6/8/12）、年度、與 D1 同日天數；TX 2021–2024、TMF 2024-07-29～2026-10-28
+    verdict: none（只描述，不提 Paper）
+data: rd-20261105-09（批次 8、10 同一份快照）若仍在 S3；否則一次 research-export 只讀 Development
+paper_effect: none
+live_effect: none
