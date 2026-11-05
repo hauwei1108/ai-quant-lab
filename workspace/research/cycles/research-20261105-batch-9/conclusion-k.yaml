@@ -1,0 +1,25 @@
+conclusion_schema_version: 1
+cycle_id: research-20261105-batch-9
+created_at: 2026-11-05T14:30:00+08:00
+evidence_ceiling: exploratory_only
+script: /mnt/project-files/research/batch-9-runs/k_vol_split.py (sha256 dea008799a184746af330f022d27264f4bb8e9609d6572606708cc4069066139)
+result_file: /mnt/project-files/research/batch-9-runs/k_result.json
+method: batch.yaml 的 sigma20 與高波動日定義，對批次 8 D1、D2 Run 逐筆分組；單日交易，逐筆篩選等於重跑。2021 年頭 13 筆（D1）、15 筆（D2）因歷史不足 120 日不分組。單位：點（TX 1 點 200 元、TMF 1 點 10 元）。
+K1:
+  tx_discovery_2021_2024:
+    high: {n: 89, net: 1437, stress_net_8pt: 1081, net_wo_largest: 428, by_year: {2021: -335, 2022: 1159, 2023: -127, 2024: 740}}
+    low: {n: 65, net: -353, stress_net_8pt: -613}
+    unclassified: {n: 13, net: 672}
+    d1_all: {n: 167, net: 1756}
+  tmf_transfer_2024_07_29_2026_10_28:
+    high: {n: 55, net: 5030, stress_net_8pt: 4810, net_wo_largest: 3524, by_year: {2024: 595, 2025: 191, 2026: 4244}, gates: pass}
+    low: {n: 16, net: -140, stress_net_8pt: -204}
+    d1_all: {n: 71, net: 4890}
+  verdict: pass（TX 低波動組淨損益 −353 ≤ 0，TMF 高波動組通過散戶門檻）
+  plain: D1 在低波動日兩段都是小賠，只在高波動日做，TMF 段少做 16 筆、多 140 點。改善幅度小，TX 段 2021、2023 高波動組仍是負的；要取代 Paper 的 D1 需另提方案。
+K2:
+  tx_discovery_2021_2024:
+    high: {n: 37, net: -217, stress_net_8pt: -365}
+    low: {n: 21, net: -248}
+  verdict: fail（TX 高波動組淨損益為負，不跑 TMF 轉移）
+  plain: D2 不論高低波動都賠，只在高波動日出手救不回來。
