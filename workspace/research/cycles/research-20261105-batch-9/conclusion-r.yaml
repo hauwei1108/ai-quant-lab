@@ -1,0 +1,39 @@
+conclusion_schema_version: 1
+cycle_id: research-20261105-batch-9
+created_at: 2026-11-05T15:00:00+08:00
+evidence_ceiling: exploratory_only
+data_batch: rd-20261105-09（Development workspace/data/market 全量快照，sha256 733992719f933d1bfc8ac5ad21955ddef6d7822f9ebee779b564e5dcc5b6c3d8，與批次 8 rd-20261104-08 相同；Paper 交易容器未動）
+execution_host: Claude 雲端 session，main fa0f545
+script: /mnt/project-files/research/batch-9-runs/r_overlay.py (sha256 cd4bad52c0ed2797ca187a4abf337d64182f09a5344a2b0e9e33589b2cd71505)
+result_file: /mnt/project-files/research/batch-9-runs/r_result.json
+reproduction:
+  note: 六個 baseline 在 main 重跑，筆數與淨損益與原結論相同（Run ID 不同）
+  runs:
+    E1_TX: {run_id: bt-46670071891dfd22134f, n: 95, net: 1292, original: bt-99d4f94dc2723e41be49}
+    E1_TMF: {run_id: bt-10d1287495cf787e2424, n: 27, net: 4131, original: bt-1371e4db2310b7602c1e}
+    B1_TX: {run_id: bt-01e17daf05b36611e5a1, n: 40, net: 1273, original: bt-e880f555997150f8b99f}
+    B1_TMF: {run_id: bt-529a880f6130e9beaec1, n: 29, net: 2897, original: bt-46e5db33a16b995f0244}
+    T1_TX: {run_id: bt-c514ae8b661201fb851e, n: 40, net: 3994, original: bt-2171a66e2bdcfa734f96}
+    T1_TMF: {run_id: bt-0641cacfee3c802e0e81, n: 20, net: 4652, original: bt-0e0aa1f496bd9435a169}
+  joint_check: TMF 段 baseline +16,426／最大回落 6,632，與批次 8 joint 不抵銷版相同
+units: 點（TX 段為 TX 點，TMF 段為 TMF 點）；最大回落只看日收盤
+results:
+  TX_2021_07_2024_12:
+    baseline: {total: 6038, mdd: 4553, mdd_window: [2024-08-01, 2024-11-01], down_month_pnl: 46}
+    R1: {total: 6038, mdd: 4553, blocked: 0}
+    R2: {total: 6007, mdd: 4553, blocked: 20, blocked_net: 196, d1_extra_trades: 14, down_month_pnl: 2204}
+  TMF_2024_07_29_2026_10_28:
+    baseline: {total: 16426, mdd: 6632, mdd_window: [2024-08-01, 2025-04-08], down_month_pnl: -7298}
+    R1: {total: 14927, mdd: 6632, blocked: 1, blocked_net: 1499}
+    R2: {total: 19265, mdd: 6442, mdd_window: [2026-01-28, 2026-03-23], blocked: 7, blocked_net: -3145, down_month_pnl: -3826}
+  R2_switches: [{off: 2022-03-08, on: 2023-01-30, taiex: 16825 → 15494}, {off: 2025-03-11, on: 2025-07-03, taiex: 22071 → 22713}]
+  R2_blocked_net_within_20d_before_resume: {2023-01-30: {TX: 84}, 2025-07-03: {TMF: 578}}
+  sigma20_days: {over_25pct: 258, over_37_5pct: 118}
+verdicts:
+  R1: fail（TX 段一筆都沒擋；TMF 段只擋 1 筆，是賺 1,499 點的 B1，最大回落不變）
+  R2: fail（TMF 段最大回落降 190 點、少賠 3,145 點；但 TX 段最大回落不變，被擋 20 筆合計 +196）
+plain:
+  - 兩段的最大回落都發生在指數還在 200 日線上的急跌（2024-08、2025-04 初），R2 擋不到；這和 Threads 作者說的「擋長空頭、擋不住急殺」一致。
+  - R2 在下跌月份明顯少賠（TX 段 +46 → +2,204，TMF 段 −7,298 → −3,826），但 2022 整年空頭時多單本身沒賠，擋掉也沒賺。
+  - 只有 2 次空頭期，統計力很弱；依事先判準不過。若要再看，只能當新假說用前向資料觀察，不能用這批資料調門檻。
+  - R1：0.75 ÷ 波動只有在 σ20 > 25% 才減額，而高波動時三條多單很少同時在場，幾乎不起作用。
