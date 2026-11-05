@@ -72,6 +72,7 @@ SUPPORTED_ENGINE_IDS = {
     "txo-oi-strike-magnet-sideway-reversion-intraday",
     "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
     "tx-daily-event-multiday",
+    "tx-day-session-short-intraday",
 }
 DAILY_EVENT_MULTIDAY_CONSTRAINTS = {
     "protective_stop_points > 0",
@@ -81,6 +82,23 @@ DAILY_EVENT_MULTIDAY_CONSTRAINTS = {
     "contract roll inside the planned window or unverified expiry maps to cash",
     "no add-on and no re-entry while a position is held",
     "market regime is recorded only and never gates entry",
+}
+# D1 (research batch 8): a day-lane short with its own frozen entry and exit
+# minutes; the day lane's 13:43 flatten is only its backstop.
+DAY_SESSION_SHORT_CONSTRAINTS = {
+    "protective_stop_points > 0",
+    "maximum_contracts == 1",
+    "short only, one entry per trading date at the 09:01 minute and no catch-up order",
+    "exit at the frozen exit minute or at the protective stop; never held overnight",
+    "signal and execution day contract must match",
+    "market regime is recorded only and never gates entry",
+}
+DAY_SESSION_SHORT_EXIT_SCHEDULE = {
+    "entry_at": "09:01",
+    "exit_at": "13:40",
+    "settlement_exit_at": "13:25",
+    "backstop_exit_at": "13:43",
+    "protective_stop_poll_seconds": 60,
 }
 MULTI_DAY_REGIME_POLICIES = {"ignore_after_entry", "exit_outside_held_regimes"}
 MULTI_DAY_MAXIMUM_HOLDING_TRADING_DAYS = 20
@@ -1320,6 +1338,19 @@ def validate(candidate: dict[str, Any]) -> tuple[str, str]:
                     "Daily-event multi-day Candidate is missing required engine constraints",
                 )
             validate_multi_day_declaration(candidate)
+        if engine_id == "tx-day-session-short-intraday":
+            constraints = candidate.get("parameter_constraints")
+            market = candidate.get("market")
+            if not isinstance(constraints, list) or not DAY_SESSION_SHORT_CONSTRAINTS.issubset(
+                {str(item) for item in constraints}
+            ):
+                raise CliError(
+                    2,
+                    "parameter_constraints_incomplete",
+                    "Day-session short Candidate is missing required engine constraints",
+                )
+            if not isinstance(market, dict) or market.get("lane") != "day" or market.get("session") != "day" or "multi_day" in candidate:
+                raise CliError(2, "day_lane_invalid", "Day-session short Candidate must enter and exit in the day session on lane day")
         if schema_version == 5:
             verify_research_coverage(candidate)
     return strategy_id, version
@@ -2211,10 +2242,27 @@ def command_admit_provisional(args: argparse.Namespace):
             or any(signal.get(key)!=value for key,value in hypothesis.get("parameters",{}).items())
             or contract.get("exit_schedule")!=MULTI_DAY_EXIT_SCHEDULE):
             raise CliError(5,"provisional_signal_contract_mismatch","Multi-day Paper 執行規則未綁定凍結研究")
+    elif schema==4:
+        # Day-lane generator with its own frozen minutes (D1): no overnight
+        # exposure, its own entry and exit, the 13:43 flatten as backstop.
+        frozen=hypothesis.get("execution",{})
+        stop=hypothesis.get("parameters",{}).get("protective_stop_points")
+        holding=contract.get("holding",{})
+        if (lane!="day" or contract.get("lane")!="day" or "multi_day" in candidate
+            or contract.get("execution_hypothesis_reference")!={"path":subject.get("hypothesis"),"sha256":subject.get("hypothesis_sha256")}
+            or frozen.get("maximum_contracts")!=1 or frozen.get("overnight")!="none" or hypothesis.get("regime_gate")!="none"
+            or holding!={"maximum_trading_days":1,"weekend_holding":False,"weekend_stress_loss_twd":0,"overnight_stress_twd":0,"regime_policy":"ignore_after_entry","roll_allowed":False}
+            or expected.get("end_of_day_flat_required") is not True
+            or signal.get("protective_stop_points")!=stop or signal.get("lane")!="day"
+            or any(signal.get(key)!=value for key,value in hypothesis.get("parameters",{}).items())
+            or contract.get("exit_schedule")!=DAY_SESSION_SHORT_EXIT_SCHEDULE
+            or hypothesis.get("parameters",{}).get("exit_time")!=DAY_SESSION_SHORT_EXIT_SCHEDULE["exit_at"]
+            or hypothesis.get("parameters",{}).get("settlement_exit_time")!=DAY_SESSION_SHORT_EXIT_SCHEDULE["settlement_exit_at"]):
+            raise CliError(5,"provisional_signal_contract_mismatch","Day-lane 固定時間規則未綁定凍結研究")
     else:
         raise CliError(5,"provisional_signal_contract_mismatch","未知的 Paper 執行契約")
-    threshold=contract.get("risk",{}).get("regime_confidence_threshold",0.7) if schema==3 else 0.7
-    if schema==3 and (not isinstance(threshold,(int,float)) or isinstance(threshold,bool) or not 0.6<=threshold<=0.85):
+    threshold=contract.get("risk",{}).get("regime_confidence_threshold",0.7) if schema in (3,4) else 0.7
+    if schema in (3,4) and (not isinstance(threshold,(int,float)) or isinstance(threshold,bool) or not 0.6<=threshold<=0.85):
         raise CliError(5,"provisional_signal_contract_mismatch","Multi-day Regime 信心門檻必須介於 0.60 與 0.85")
     if (not engine or hypothesis.get("engine_id")!=engine or signal.get("engine_id")!=engine
         or hypothesis.get("hypothesis_id")!=candidate.get("research_lineage",{}).get("hypothesis_id") or not hypothesis.get("hypothesis_id")
@@ -2223,7 +2271,7 @@ def command_admit_provisional(args: argparse.Namespace):
         or candidate.get("regime_eligibility",{}).get("minimum_live_market_agent_confidence")!=threshold
         or hypothesis.get("version")!=args.version or hypothesis.get("status")!="frozen" or signal.get("status")!="frozen"
         or hypothesis.get("market",{}).get("product")!="TMF" or hypothesis.get("market",{}).get("session")!="day" or signal.get("product")!="TMF" or signal.get("session")!="day"
-        or (schema!=3 and contract.get("exit_schedule")!={"primary_flatten_at":"13:43","independent_safety_at":"13:44"})
+        or (schema not in (3,4) and contract.get("exit_schedule")!={"primary_flatten_at":"13:43","independent_safety_at":"13:44"})
         or signal.get("cost_points_per_side")!=costs.get("points_per_side") or evidence.get("baseline",{}).get("cost_points_per_side")!=costs.get("points_per_side")
         or evidence.get("stress",{}).get("cost_points_per_side")!=costs.get("stress_points_per_side") or contract.get("risk",{}).get("stress_cost_buffer_twd")!=costs.get("stress_points_per_side",0)*20):
         raise CliError(5,"provisional_signal_contract_mismatch","實際 Hypothesis、Signal、成本或退出規則未綁定")

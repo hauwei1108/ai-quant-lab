@@ -1,0 +1,135 @@
+development_evidence_schema_version: 1
+evidence_id: tmf-day-session-opening-weakness-short-development-20261104
+created_at: '2026-11-04T16:44:00+08:00'
+record_type: manually_curated_research_summary_of_development_tool_output
+environment: development
+host: ai-quant-lab-paper-host (ap-east-2) Development container, operated by the Agent through the aiql-agent-paper run-tool whitelist
+repository_commit: 756ace0d8d84c7447a9d129b0b9b8211dccc0b39
+runtime_image: sha256:0412876c238a800a0bf38f315f0f8b89bc496fa01704ee43d4829e44ff80d01d (built on the research host from main 756ace0, config digest sha256:877689fdb103d7aeb1a15458fb8fa9dd17a02213dac6aff758b85223c36bf9ca; imported with import-release; Paper unchanged)
+development_release:
+  command: aiql-agent-paper release-development (SSM document ai-quant-lab-agent-paper-ops)
+  status: deployed
+  protected_paper_state_unchanged: true
+engine_sources:
+  backtest.py_sha256: 1cb218fdbbd9940041995eb445fd07203c72fb4a6a8cb2e82983ee5e9c3cfe08
+  day_session_short_intraday.py_sha256: 223a6519b038653d4d424730321b4cf578f4855545c08a377c12e4c201814ed8
+  product_spec: rules/product-specs/tmf-1.0.0.json
+  product_spec_sha256: 54d346393cbb9fcc6a1f0820346f3ffaf815acdcef41202c117608b842e14e03
+frozen_subject:
+  hypothesis: workspace/research/cycles/research-20261104-batch-8/hypotheses/tmf-day-session-opening-weakness-short-0.1.0.yaml
+  hypothesis_sha256: 9a62b38d7f7c1b5286e8aae9c205fde824f61e2170cf579df15d2684ffc96e48
+  hypothesis_id: tmf-day-session-opening-weakness-short
+  version: 0.1.0
+  product: TMF
+  engine_id: tx-day-session-short-intraday
+  evaluation_period:
+    start: '2024-07-29'
+    end: '2026-10-28'
+data_preparation:
+  rule: FinMind TaiwanFuturesDaily TMF rows and FinMind tick-derived TMF 1-minute day bars for execution; the TX daily front series from signal_history_start_date 2024-06-01 and the FinMind tick-derived TX 1-minute day bars (FuturesKbars1mFromTick, --minute-source finmind-tick) for the signal; every snapshot present in Development is merged as the engine loads it
+  per_snapshot_hashes: not_recorded
+baseline:
+  config: workspace/research/cycles/research-20261104-batch-8/configs/d1-tmf-transfer-baseline.yaml
+  run_status: completed
+  exit_code: 0
+  run_id: bt-169dfe986d56abbcb032
+  timestamp: '2026-11-04T16:35:12+08:00'
+  artifact_path: workspace/backtests/runs/bt-169dfe986d56abbcb032.json
+  artifact_location: Development container, not exported
+  artifact_sha256: 97180a2620d35af04f2d474c28bbbd938bd7e371e4df8beaf7fa15af199dd73e
+  cost_points_per_side: 6
+  metrics:
+    round_trips: 71
+    long_round_trips: 0
+    short_round_trips: 71
+    gross_pnl_points: 5742
+    total_cost_points: 852
+    net_pnl_points: 4890
+    total_pnl_twd_per_contract: 48900
+    largest_winner_pnl_points: 1506
+    net_without_largest_winner_points: 3384
+    winning_trades: 44
+    win_rate: 0.620
+    exit_reasons:
+      fixed_time_close: 62
+      stop_loss: 9
+    net_pnl_points_by_year: {'2024': 424, '2025': 1203, '2026': 3263}
+    signals_detected: 71
+    events_skipped: {}
+    settlement_days_in_calendar: 29
+    signal_days_available: 544
+    cash_observations: 473
+    end_of_day_position: 0
+  note: same run id, artifact SHA-256 and metrics as the batch-8 research run recorded in conclusion-d1.yaml (Claude cloud session, main 8d5c63e)
+stress:
+  config: workspace/research/cycles/research-20261104-batch-8/configs/d1-tmf-transfer-stress.yaml
+  run_status: completed
+  exit_code: 0
+  run_id: bt-1be5b38c94cef5e4f1ec
+  timestamp: '2026-11-04T16:36:09+08:00'
+  artifact_path: workspace/backtests/runs/bt-1be5b38c94cef5e4f1ec.json
+  artifact_location: Development container, not exported
+  artifact_sha256: e97bb089af314ec138ce597210cc2641b2bbd9c320e2e32ae90987455f0b40e8
+  cost_points_per_side: 8
+  metrics:
+    round_trips: 71
+    gross_pnl_points: 5742
+    total_cost_points: 1136
+    net_pnl_points: 4606
+    total_pnl_twd_per_contract: 46060
+    largest_winner_pnl_points: 1502
+    net_without_largest_winner_points: 3104
+    winning_trades: 44
+    net_pnl_points_by_year: {'2024': 356, '2025': 1083, '2026': 3167}
+    end_of_day_position: 0
+bias_check:
+  command: backtest bias-check --run bt-169dfe986d56abbcb032
+  bias_check_id: bc-e3c4d1c767092cdcb8b4
+  timestamp: '2026-11-04T16:39:08+08:00'
+  artifact_path: workspace/validation/bias-checks/bc-e3c4d1c767092cdcb8b4.json
+  artifact_location: Development container, not exported
+  artifact_sha256: debc24573c09e76ff03a621cf6e3f500c0fcc275ea120a4495e80345c950a717
+  decision: passed
+  lifecycle_effect: none
+retail_gates:
+  command: backtest retail-gates --run bt-169dfe986d56abbcb032 --stress-run bt-1be5b38c94cef5e4f1ec
+  gates_version: retail-gates-1.0.0
+  verdict: passed
+  timestamp: '2026-11-04T16:43:05+08:00'
+  round_trips: 71
+  blocking:
+    round_trips: {actual: 71, limit: '>= 12', status: passed}
+    net_pnl: {actual: 4890, status: passed}
+    stress_cost_net_pnl: {actual: 4606, status: passed}
+    net_without_largest_winner: {actual: 3384, status: passed}
+  disclosure:
+    profit_factor: {actual: 1.7683, status: passed}
+    max_drawdown: {points: 1415, twd_per_contract: 14150, planned_losses_at_4000_twd: 3.5375, status: disclosed}
+    bootstrap_mean_ci_lower: {actual: -9.66, status: failed}
+    sharpe_ratio_to_in_sample: {actual: null, status: not_observed}
+    out_of_sample_sharpe_per_exit_day: 0.1916
+admission_gates:
+  stress_net_positive: passed (4606 > 0)
+  stress_net_without_largest_winner_positive: passed (3104 > 0)
+  end_of_day_position_zero: passed (0)
+  one_position_at_a_time: engine_contract
+  result: passed
+integrity:
+  data_integrity_passed: true
+  basis: both runs completed with status ok and reproduce the research run byte for byte (same run id and artifact SHA-256); the engine skips any day whose opening bars or prior daily rows are missing or whose signal contract differs from the executed contract
+  parameter_search: forbidden
+  parameters_changed_after_results: false
+  trials_declared_before_backtest: baseline and stress only (hypothesis frozen 2026-11-04 12:00, batch-8 plan)
+  formal_qualification_granted: false
+  paper_activated: false
+  risk_approved: false
+  broker_authorized: false
+  live_effect: none
+limitations:
+- Paper reads the 08:46-09:00 TX bars from Shioaji kbars, not the FinMind tick aggregation the study used; the two sources were not compared bar by bar. A missing bar maps the day to cash.
+- About 22 points of gross profit per TX trade; the TX discovery turned negative at 12 points of cost per side. Two thirds of the TMF profit came in 2026.
+- Risk never lets an opening order net against another strategy's position. In the study 11 to 17 of the 71 TMF trades fell on days E1 or B1 held a long (net -384 to +661 points); Paper skips those days with the reason opposite_position_held, leaving 54 to 60 trades and +4,229 to +5,274 points.
+- 9 of 71 trades hit the 380-point stop; the bootstrap 5 percent lower bound is negative.
+- The Host has one minute (09:00 bar close to the end of the 09:01 minute) to read the bars, run the signal and send the order; a late Host is that day's cash.
+- Run artifacts remain in the Development container and were not exported; this record carries their SHA-256 and the tool's summary metrics only.
+live_effect: none

@@ -433,6 +433,56 @@ func (r *PortfolioRuntime) CloseDay(ctx context.Context, input PortfolioDayClose
 	return runtimeResult("day_lane_flat", ledger, false), nil
 }
 
+// PortfolioDayLotClose retires one strategy's own day lot at its own frozen
+// exit. Closes names every held day lot's own close, as for CloseDay, so an
+// offset lot can leave with a partner.
+type PortfolioDayLotClose struct {
+	PositionID        string
+	Reason            string
+	Closes            map[string]PortfolioLaneClose
+	OffsetExitByOrder bool
+}
+
+// CloseDayLot retires exactly the named day lot the way a protective stop
+// does: on the account's net side by its own order, otherwise by its own
+// order when OffsetExitByOrder is set and Risk accepts it, else virtually
+// with its offset partner. A pending order is never cancelled here; it is
+// left to Status and Reconcile and the shared session close.
+func (r *PortfolioRuntime) CloseDayLot(ctx context.Context, input PortfolioDayLotClose) (PortfolioRuntimeResult, error) {
+	if r == nil || input.PositionID == "" || input.Reason != "strategy_exit" {
+		return PortfolioRuntimeResult{}, ErrInvalidRequest
+	}
+	ledger, found, err := r.caller.config.Store.PortfolioLedger(ctx)
+	if err != nil || !found {
+		return PortfolioRuntimeResult{}, fmt.Errorf("%w: portfolio ledger unavailable", opsruntime.ErrConflict)
+	}
+	if ledger.Pending != nil {
+		return runtimeResult("recovery_required", ledger, false), fmt.Errorf("%w: portfolio order is pending", opsruntime.ErrConflict)
+	}
+	// The exit is judged against the account as it is now, never a stale book.
+	if ledger, err = r.caller.ReconcileAccount(ctx); err != nil {
+		return runtimeResult("recovery_required", ledger, false), err
+	}
+	if ledger.Pending != nil {
+		return runtimeResult("recovery_required", ledger, false), fmt.Errorf("%w: portfolio order is pending", opsruntime.ErrConflict)
+	}
+	held, ok := ledger.State.Book().Position(input.PositionID)
+	if !ok {
+		return runtimeResult("not_held", ledger, false), nil
+	}
+	if held.Lane != multidaypaper.DayLane {
+		return PortfolioRuntimeResult{}, ErrInvalidRequest
+	}
+	updated, err := r.retireOneDayStep(ctx, ledger, input.Closes, &held, input.Reason, input.OffsetExitByOrder)
+	if err != nil {
+		return runtimeResult("close_pending", updated, false), err
+	}
+	if _, still := updated.State.Book().Position(input.PositionID); still || updated.Pending != nil {
+		return runtimeResult("close_pending", updated, false), ErrBrokerStateUnknown
+	}
+	return runtimeResult("strategy_closed", updated, false), nil
+}
+
 // retireOneDayStep removes at least one day lot. When target is nil it picks
 // any lot; otherwise it retires that lot. A lot on the account's net side
 // closes by its own order. A targeted offset lot (its own stop or limit)

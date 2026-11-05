@@ -15,7 +15,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -6385,6 +6385,84 @@ class MarketCliTest(unittest.TestCase):
         self.assertTrue(envelope["data"]["completed"])
         self.assertTrue(envelope["data"]["read_only"])
         self.assertEqual(envelope["data"]["order_effect"], "none")
+
+    def test_opening_window_returns_only_bars_through_0900(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            data_root = root / "workspace" / "data" / "market"
+            context = root / "workspace" / "context.yaml"
+            context.parent.mkdir(parents=True)
+            context.write_text(
+                "status: active\nrealtime_market_data:\n  source: sinopac_shioaji\n  environment: production_market_data\n  read_only_login_approved: true\n  account_queries: false\n  trading: false\n  subscribe_trade: false\n",
+                encoding="utf-8",
+            )
+            contract = SimpleNamespace(code="TXFK6", delivery_month="202611", delivery_date="2026/11/18")
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(Futures=SimpleNamespace(TXF=SimpleNamespace(TXFK6=contract))),
+                kbars=lambda *_args, **_kwargs: complete_day_kbars(date(2026, 11, 5)),
+            )
+
+            @contextlib.contextmanager
+            def session():
+                yield api, "1.2.8"
+
+            originals = (market_cli.REPOSITORY_ROOT, market_cli.DATA_ROOT, market_cli.REALTIME_ROOT)
+            market_cli.REPOSITORY_ROOT = root
+            market_cli.DATA_ROOT = data_root
+            market_cli.REALTIME_ROOT = data_root / "realtime"
+            try:
+                with patch.object(market_cli, "realtime_market_session", side_effect=session), patch.object(
+                    market_cli, "current_time", return_value=datetime(2026, 11, 5, 9, 1, 2, tzinfo=market_cli.TAIPEI)
+                ), patch.object(market_cli, "resolve_futures_contract", return_value=contract):
+                    envelope, exit_code = market_cli.command_opening_window(
+                        SimpleNamespace(
+                            context=str(context), product="TX", contract="TXFK6", date="2026-11-05", through="09:00",
+                            output=str(data_root / "realtime" / "tx-opening-window-2026-11-05.json"),
+                        )
+                    )
+            finally:
+                market_cli.REPOSITORY_ROOT, market_cli.DATA_ROOT, market_cli.REALTIME_ROOT = originals
+
+        self.assertEqual(exit_code, 0)
+        data = envelope["data"]
+        self.assertEqual(envelope["command"], "opening-window")
+        self.assertEqual(data["bar_count"], 15)
+        self.assertEqual(data["first_bar_at"], "2026-11-05T08:46:00+08:00")
+        self.assertEqual(data["last_bar_at"], "2026-11-05T09:00:00+08:00")
+        self.assertEqual(data["bars"][0]["open"], 22000.0)
+        self.assertEqual(data["bars"][-1]["close"], 22000.0 + 14 / 100 + 1)
+        self.assertEqual(data["canonical_contract"], "TXF202611")
+        self.assertEqual(data["bar_label"], "minute_end")
+        self.assertTrue(data["read_only"])
+        self.assertFalse(data["account_queries"])
+        self.assertEqual(data["order_effect"], "none")
+
+    def test_opening_window_waits_one_minute_after_the_last_bar(self) -> None:
+        values = complete_day_kbars(date(2026, 11, 5))
+        with self.assertRaises(market_cli.CliError) as raised:
+            market_cli.completed_opening_window(
+                values, trading_date=date(2026, 11, 5), evaluated_at=datetime(2026, 11, 5, 9, 0, 59, tzinfo=market_cli.TAIPEI), through=time(9, 0)
+            )
+        self.assertEqual(raised.exception.error_code, "opening_window_incomplete")
+
+    def test_opening_window_rejects_a_missing_bar(self) -> None:
+        values = complete_day_kbars(date(2026, 11, 5))
+        for field in values:
+            del values[field][5]
+        with self.assertRaises(market_cli.CliError) as raised:
+            market_cli.completed_opening_window(
+                values, trading_date=date(2026, 11, 5), evaluated_at=datetime(2026, 11, 5, 9, 1, tzinfo=market_cli.TAIPEI), through=time(9, 0)
+            )
+        self.assertEqual(raised.exception.error_code, "opening_window_bar_missing")
+        self.assertEqual(raised.exception.details["missing_bars"], ["08:51"])
+
+    def test_opening_window_rejects_a_late_through(self) -> None:
+        values = complete_day_kbars(date(2026, 11, 5))
+        with self.assertRaises(market_cli.CliError) as raised:
+            market_cli.completed_opening_window(
+                values, trading_date=date(2026, 11, 5), evaluated_at=datetime(2026, 11, 5, 13, 0, tzinfo=market_cli.TAIPEI), through=time(9, 16)
+            )
+        self.assertEqual(raised.exception.error_code, "opening_window_through_invalid")
 
     def test_opening_observation_rejects_bar_before_0847(self) -> None:
         values = complete_day_kbars(date(2026, 7, 30))

@@ -286,6 +286,51 @@ def _opening_signal(
     return "signal_short", evidence
 
 
+def opening_weakness_signal(
+    *,
+    daily_series: list[dict[str, Any]],
+    opening_bars: list[dict[str, Any]],
+    parameters: dict[str, Any],
+    as_of: date,
+    previous_trading_date: date,
+) -> dict[str, Any]:
+    """Prospective D1 entry for ``as_of``: the same condition as the study.
+
+    ``daily_series`` is the TX day-session front series; only rows before
+    ``as_of`` are read, and the last of them must be the previous trading date.
+    ``opening_bars`` are ``as_of``'s end-labelled TX bars 08:46 through the
+    observation bar of one explicit contract. Contract, expiry, entry time and
+    exit time are not decided here; the Paper Runtime derives them. No order,
+    Risk or Paper authority.
+    """
+    validated = validate_parameters(parameters)
+    if validated["rule"] != OPENING_WEAKNESS:
+        raise DaySessionShortError("day_short_signal_unsupported", "Only the opening weakness rule has a prospective signal")
+    result: dict[str, Any] = {
+        "as_of": as_of.isoformat(),
+        "raw_signal": "flat",
+        "effective_session": "day",
+        "decision_reason": "signal_not_triggered",
+        "uses_execution_day_close": False,
+        "end_of_day_flat": True,
+    }
+    daily = [row for row in _daily(daily_series) if _day(row["date"]) < as_of]
+    if not daily or _day(daily[-1]["date"]) != previous_trading_date:
+        return {**result, "decision_reason": "previous_completed_session_missing"}
+    days = _minute_days([{"date": as_of.isoformat(), "bars": opening_bars}], "day_short_signal_bar_invalid")
+    reason, evidence = _opening_signal(
+        day_text=as_of.isoformat(),
+        tx_bars=days.get(as_of.isoformat(), {}),
+        prior_closes=[row["close"] for row in daily],
+        ma_sessions=int(validated["ma_sessions"]),
+        observation_minutes=int(validated["observation_minutes"]),
+    )
+    result.update(decision_reason=reason, previous_trading_date=previous_trading_date.isoformat(), **evidence)
+    if reason == "signal_short":
+        result["raw_signal"] = "short"
+    return result
+
+
 def evaluate(
     *,
     signal_days: list[dict[str, Any]],

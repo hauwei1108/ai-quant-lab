@@ -17,6 +17,7 @@ tools:
       - contract-calendar
       - quote
       - opening-observation
+      - opening-window
       - contracts
       - session-evidence
       - margin
@@ -571,6 +572,7 @@ tools:
         - contracts
         - quote
         - opening-observation
+        - opening-window
         - session-evidence
       source: sinopac_shioaji
       environment: production_market_data
@@ -583,6 +585,14 @@ tools:
       opening_observation:
         completed_bar: "08:46"
         permitted_evaluation_minute: "08:47"
+        later_bar_access: ignored
+        account_queries: false
+        order_effect: none
+      opening_window:
+        first_bar: "08:46"
+        latest_through: "09:15"
+        bar_label: minute_end
+        permitted_evaluation: one_minute_after_the_last_bar_label
         later_bar_access: ignored
         account_queries: false
         order_effect: none

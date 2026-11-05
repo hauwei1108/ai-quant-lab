@@ -462,6 +462,33 @@ class HostBrokerGatewayTest(unittest.TestCase):
         self.assertEqual(self.calls[0][0], "market")
         self.assertEqual(self.calls[0][1][0], "opening-observation")
 
+    def test_allows_read_only_completed_opening_window(self) -> None:
+        response = self.gateway.execute(
+            {
+                "schema_version": 1,
+                "tool": "market",
+                "arguments": [
+                    "opening-window",
+                    "--context",
+                    "/opt/aiql/workspace/contexts/read-only.yaml",
+                    "--product",
+                    "TX",
+                    "--contract",
+                    "TXF202611",
+                    "--date",
+                    "2026-11-05",
+                    "--through",
+                    "09:00",
+                    "--output",
+                    "/opt/aiql/workspace/data/market/realtime/tx-opening-window-2026-11-05.json",
+                    "--format",
+                    "json",
+                ],
+            }
+        )
+        self.assertEqual(response["exit_code"], 0)
+        self.assertEqual(self.calls[0][1][0], "opening-window")
+
     def test_maps_persistent_outputs_to_paper_ebs(self) -> None:
         response = self.gateway.execute(
             {

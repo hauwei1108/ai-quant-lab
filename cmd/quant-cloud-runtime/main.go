@@ -80,7 +80,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 		arguments = append([]string{command}, arguments[2:]...)
 	} else if command == "paper-portfolio" {
-		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "month-end-signal": true, "channel-breakout-ready": true, "basis-deviation-ready": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "flat-proof": true, "ledger": true, "ledger-program": true, "close-session": true, "status": true, "observe-night-session": true, "invalidate-review-source": true, "record-night-diagnostic": true}
+		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "month-end-signal": true, "channel-breakout-ready": true, "basis-deviation-ready": true, "opening-weakness-ready": true, "close-opening-weakness": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "flat-proof": true, "ledger": true, "ledger-program": true, "close-session": true, "status": true, "observe-night-session": true, "invalidate-review-source": true, "record-night-diagnostic": true}
 		if len(arguments) < 2 || !actions[arguments[1]] {
 			fmt.Fprintln(stderr, "Paper portfolio action is invalid")
 			return 2
@@ -301,7 +301,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			return 1
 		}
 		return encode(stdout, stderr, result)
-	case "month-end-signal", "channel-breakout-ready", "basis-deviation-ready":
+	case "month-end-signal", "channel-breakout-ready", "basis-deviation-ready", "opening-weakness-ready":
 		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *tradingDateValue == "" || *initializeIfMissing {
 			fmt.Fprintln(stderr, "portfolio month-end signal configuration is incomplete")
 			return 2
@@ -312,6 +312,8 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			answer = channelBreakoutReady
 		case "basis-deviation-ready":
 			answer = basisDeviationReady
+		case "opening-weakness-ready":
+			answer = openingWeaknessReady
 		}
 		result, err := answer(ctx, portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, TradingDate: *tradingDateValue, Now: runtimeNow, OperationLog: operationRecorder})
 		if err != nil {
@@ -320,7 +322,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			return 1
 		}
 		return encode(stdout, stderr, result)
-	case "recover", "reconcile", "poll-risk", "close-day", "close-all", "close-session", "portfolio-status":
+	case "recover", "reconcile", "poll-risk", "close-day", "close-opening-weakness", "close-all", "close-session", "portfolio-status":
 		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *initializeIfMissing {
 			fmt.Fprintln(stderr, "active portfolio configuration is incomplete")
 			return 2
@@ -337,6 +339,8 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			result, err = pollPortfolioRisk(ctx, config)
 		case "close-day":
 			result, err = closePortfolioDay(ctx, config)
+		case "close-opening-weakness":
+			result, err = closePortfolioOpeningWeakness(ctx, config)
 		case "close-all":
 			result, err = closePortfolioAll(ctx, config)
 		case "close-session":

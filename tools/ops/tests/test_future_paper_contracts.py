@@ -67,14 +67,14 @@ class FuturePaperContractsTest(unittest.TestCase):
         self.assertEqual(rehearsal["current_paper_effect"], "none_until_operational_release")
 
     def test_multi_day_contract_is_implemented_and_uses_aggregate_risk(self):
-        policy = load("rules/tmf-multi-day-paper-1.5.0.yaml")
+        policy = load("rules/tmf-multi-day-paper-1.6.0.yaml")
         contract = load("workspace/automation/contracts/tmf-multi-day-paper-1.0.0.yaml")
         scope = load("workspace/governance/operating-scope/tmf-multi-day-paper-1.0.0.yaml")
 
         self.assertEqual(policy["status"], "implementation_complete_operational_release_pending")
-        self.assertEqual(policy["lanes"]["maximum_day_contracts"], 2)
+        self.assertEqual(policy["lanes"]["maximum_day_contracts"], 3)
         self.assertEqual(policy["lanes"]["maximum_day_contracts_per_strategy"], 1)
-        self.assertEqual(policy["lanes"]["maximum_account_contracts"], 5)
+        self.assertEqual(policy["lanes"]["maximum_account_contracts"], 6)
         self.assertEqual(policy["lanes"]["maximum_multi_day_contracts"], 3)
         self.assertEqual(policy["lanes"]["maximum_multi_day_contracts_per_strategy"], 1)
         self.assertEqual(policy["lanes"]["maximum_contracts_per_order"], 1)
@@ -82,7 +82,7 @@ class FuturePaperContractsTest(unittest.TestCase):
         self.assertEqual(policy["aggregate_decision"], "workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md")
         self.assertEqual(policy["overnight_stress_decision"], "workspace/decisions/2026-10-31-multi-day-lane-overnight-stress-cap-20000.md")
         self.assertEqual(policy["aggregate_risk"]["equity_fraction"], 0.1125)
-        self.assertEqual(policy["aggregate_risk"]["absolute_cap_twd"], 20000)
+        self.assertEqual(policy["aggregate_risk"]["absolute_cap_twd"], 24000)
         self.assertEqual(policy["holding"]["multi_day_overnight_stress_cap_twd"], 20000)
         self.assertEqual(policy["holding"]["day_lane_overnight_stress_cap_twd"], 15000)
         self.assertEqual(policy["lanes"]["multi_day_strategies"], ["tmf-turn-of-month-long@0.1.0", "tmf-channel-breakout-long@0.1.0", "tmf-basis-deviation-long@0.1.0"])
@@ -96,7 +96,7 @@ class FuturePaperContractsTest(unittest.TestCase):
         self.assertEqual(contract["advanced_holding_implementation"], "internal/multidaypaper/advanced.go")
         self.assertEqual(contract["runtime_binding"], "quant-cloud-runtime paper-portfolio")
         self.assertFalse(contract["authority"]["automatic_activation"])
-        self.assertEqual(scope["authority"]["aggregate_planned_loss"], "min_verified_equity_11_25_percent_and_twd_20000")
+        self.assertEqual(scope["authority"]["aggregate_planned_loss"], "min_verified_equity_11_25_percent_and_twd_24000")
         self.assertTrue(scope["authority"]["human_live_approval_required"])
 
 
