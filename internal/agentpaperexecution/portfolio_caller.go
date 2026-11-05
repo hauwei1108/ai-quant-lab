@@ -596,7 +596,7 @@ func (c *PortfolioCaller) pending(ctx context.Context, clientOrderID, effect str
 func (c *PortfolioCaller) sync(ctx context.Context, recordAlways bool) (opsruntime.PortfolioLedger, AccountSnapshot, multidaypaper.AccountSnapshot, time.Time, error) {
 	broker, err := snapshotForNewRisk(ctx, c.config.Broker, c.config.CycleID, c.config.ObserveSnapshotRead)
 	if err != nil {
-		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, errors.Join(ErrBrokerStateUnknown, err)
+		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, errors.Join(ErrBrokerStateUnknown, &brokerSnapshotReadError{err: err})
 	}
 	at := c.config.Now()
 	ledger, found, err := c.config.Store.PortfolioLedger(ctx)

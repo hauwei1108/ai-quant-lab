@@ -47,6 +47,13 @@ func readSnapshot(ctx context.Context, read func(context.Context) (AccountSnapsh
 	return snapshot, err
 }
 
+// brokerSnapshotReadError marks a sync failure that came from the Broker
+// snapshot read itself, before any ledger or account check ran.
+type brokerSnapshotReadError struct{ err error }
+
+func (e *brokerSnapshotReadError) Error() string { return e.err.Error() }
+func (e *brokerSnapshotReadError) Unwrap() error { return e.err }
+
 func snapshotReadRetryable(err error) bool {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrBrokerStateUnknown) {
 		return false
