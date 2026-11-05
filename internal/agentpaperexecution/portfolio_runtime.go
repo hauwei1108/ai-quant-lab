@@ -2,6 +2,7 @@ package agentpaperexecution
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -690,8 +691,18 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 	if !decision.Due || !base.SessionOpen {
 		return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, nil
 	}
+	before := ledger
 	ledger, broker, account, at, err := r.caller.sync(ctx, false)
 	if err != nil {
+		if flatBrokerReadOutage(before, err, window.OpenAt, r.caller.config.Now()) {
+			// A flat account with no pending order has nothing to protect: a
+			// transient Broker read outage blocks new risk for this minute and
+			// the next poll reads again instead of failing the tick closed.
+			decision.Action = "broker_unavailable_flat"
+			decision.Reasons = []string{"broker_snapshot_unavailable"}
+			decision.BlockNewRisk = true
+			return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, before, false)}, nil
+		}
 		return PortfolioPollResult{}, err
 	}
 	observedNow := r.caller.config.Now()
@@ -783,6 +794,39 @@ func validPortfolioSessionClose(input PortfolioSessionClose) bool {
 	default:
 		return false
 	}
+}
+
+// flatBrokerOutageLimit bounds how long a flat account may go without a
+// verified Broker read, counted from the later of the last verified read and
+// the session open. Past it the poll fails closed so the outage is surfaced.
+const flatBrokerOutageLimit = 2 * multidaypaper.VerifiedSnapshotHeartbeat
+
+// flatBrokerReadOutage reports whether a risk poll's sync failed only because
+// the Broker snapshot read timed out or lost its connection while the ledger
+// held no position, no pending order and last verified a flat account, within
+// flatBrokerOutageLimit. Any other failure, or any exposure, still fails the
+// poll closed.
+func flatBrokerReadOutage(ledger opsruntime.PortfolioLedger, err error, sessionOpen, now time.Time) bool {
+	var read *brokerSnapshotReadError
+	if !errors.As(err, &read) || !snapshotReadRetryable(read.err) {
+		return false
+	}
+	if ledger.Pending != nil || len(ledger.State.Book().Positions()) != 0 || ledger.State.LastVerifiedAccount == nil || ledger.State.LastVerifiedAt.IsZero() {
+		return false
+	}
+	since := ledger.State.LastVerifiedAt
+	if sessionOpen.After(since) {
+		since = sessionOpen
+	}
+	if now.Sub(since) > flatBrokerOutageLimit {
+		return false
+	}
+	for _, net := range ledger.State.LastVerifiedAccount.NetByContract {
+		if net != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func runtimeResult(state string, ledger opsruntime.PortfolioLedger, aged bool) PortfolioRuntimeResult {
