@@ -1,0 +1,62 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261105-batch-10
+completed_at: '2026-11-05T16:45:00+08:00'
+owner: Research Agent
+frozen_rules: batch.yaml（main f7f3965，看結果前 commit）
+execution_host: Claude 雲端 session（研究機硬碟仍滿，issue #223），main f7f3965 的 backtest 載入器與 Engine 輔助函式
+data_batch: rd-20261105-09（sha256 733992719f933d1bfc8ac5ad21955ddef6d7822f9ebee779b564e5dcc5b6c3d8，與批次 8 同一份快照）
+evidence_ceiling: exploratory_only
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates）
+scripts: 專案檔案 research/batch-10-runs/batch10_l2_e2.py（sha256 825419a0…）、batch10_m0_w1.py（sha256 4250ad69…）；結果 l2e2.json.gz、m0w1.json
+reproduction:
+  D2_TX: 73 筆、扣成本 −621（與批次 8 相同；用 Engine 與本批腳本各重現一次）
+  N1_TX: 284 筆、+2,294（Engine 重現）
+  M0_TMF_base: E1＋B1＋T1＋D1 不抵銷版 +16,426、最大回落 6,632（與批次 8 joint 相同）
+summary: 三個新規則都不過；D1 照舊；沒有新策略可提 Paper。M0 已可用，之後每個候選都附這張表。
+results:
+  L2:
+    decision: tx_discovery_failed
+    tx_cost6: {round_trips: 125, gross: -578, net: -2078, net_without_largest: -2225}
+    tx_cost8_net: -2578
+    tx_by_year_cost6: {'2021': -457, '2022': -604, '2023': -442, '2024': -575}
+    skips: {prior_close_contract_mismatch: 32, d1_short_open: 25}
+    symmetric_L2_plus_D2_tx_cost6: {round_trips: 198, net: -2699}
+    tmf_computed_not_used_for_verdict: {round_trips: 110, net_cost6: -2011}
+    plain: 漲 1% 後最後 25 分鐘平均每筆毛利 −4.6 點，連成本前都賠；四年每年都賠。尾盤順勢多空兩邊都不存在。
+  E2:
+    decision: tx_discovery_failed
+    tx_cost6: {round_trips: 275, long: 153, short: 122, gross: -1766, net: -5066, net_without_largest: -5312}
+    tx_cost8_net: -6166
+    tx_by_year_cost6: {'2021': -754, '2022': -1266, '2023': -1272, '2024': -1774}
+    tx_split_cost6: {summer: -3572, winter: -1494, long: -2576, short: -2490}
+    tmf_computed_not_used_for_verdict: {round_trips: 180, net_cost6: 34, net_without_largest: -815}
+    exclusion_night_price_shock: 未套用（該策略 Run 本次未重跑）；TX 毛利已為負，不影響判定
+    plain: 歐股開盤第一小時的夜盤走勢之後沒有延續，毛利就是負的；和 N1（美股開盤）不同。
+  W1:
+    decision: d1_unchanged
+    weekly_settlement_calendar: 週三（2025-06-27 起加週五）遇休市順延、排除月結算日，共 299 天；TXO 日線不在 rd-20261105-09 快照，改用交易所規則推算（與凍結規則的資料來源不同，揭露）
+    tx_cost6: {weekly_settlement: {n: 27, net: 139}, other_days: {n: 140, net: 1617}}
+    tmf_cost6: {weekly_settlement: {n: 19, net: 2942}, other_days: {n: 52, net: 1948}}
+    plain: 結算日組在 TX 賺 +139、在 TMF 反而是 D1 最好的日子，判準（結算日組 ≤0）不成立，D1 不加濾網。
+  M0:
+    role: 只揭露、不擋人
+    method: 逐日盯市（日盤收盤），D1 Paper 版；日內候選損益記在進場日（E2 夜盤記在當晚開盤日）
+    tmf_2024-07-29_to_2026-10-28:
+      base: {total: 16426, mdd: 6632, sharpe: 1.05, down_month_pnl: -7298}
+      without_E1: {total: 12231, mdd: 5066, sharpe: 1.07}
+      without_B1: {total: 13711, mdd: 4182, sharpe: 1.14}
+      without_T1: {total: 11774, mdd: 6240, sharpe: 0.92}
+      without_D1: {total: 11680, mdd: 8003, sharpe: 0.77, down_month_pnl: -11971}
+      with_L2: {total: 14415, mdd: 7143, corr: -0.156}
+      with_E2: {total: 16492, mdd: 8388, corr: -0.087}
+    tx_2021-07-01_to_2024-12-31:
+      base: {total: 6038, mdd: 4553, sharpe: 0.67, down_month_pnl: 46}
+      without_E1: {total: 5754, mdd: 2565, sharpe: 0.84}
+      without_B1: {total: 4499, mdd: 3550, sharpe: 0.58}
+      without_T1: {total: 3171, mdd: 3986, sharpe: 0.45}
+      without_D1: {total: 4915, mdd: 4861, sharpe: 0.59}
+    plain: 四個 Paper 策略每個拿掉總損益都下降；D1 是唯一同時降最大回落、救下跌月份的（拿掉後下跌月 −11,971）。E1、B1 在某一段拿掉反而回落較小，代表它們加大回落但也加總損益。
+    optional_members_not_included: 類股相對強弱、夜盤價格衝擊（本次未重跑既有 Run，揭露缺）
+data_check_only:
+  direction_7: UNKNOWN。雲端 session 連不到 FinMind（代理 403），repo 沒有夜盤法人資料工具；要確認得在 Development 查，本次為了不碰正在換版的 Paper 主機沒有做。
+next_step_if_pursued: 無新 Paper 候選。若再找互補策略，以 M0 表為每個候選的必附揭露。
