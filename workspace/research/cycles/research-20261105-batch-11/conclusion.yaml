@@ -1,0 +1,57 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261105-batch-11
+completed_at: '2026-11-05T17:55:00+08:00'
+owner: Research Agent
+frozen_rules: batch.yaml（main 0379e59，看結果前 commit）
+execution_host: Claude 雲端 session（研究機硬碟仍滿，issue #223），main 0379e59 的 backtest 載入器與 Engine 輔助函式
+data_batch: rd-20261105-09（sha256 733992719f933d1bfc8ac5ad21955ddef6d7822f9ebee779b564e5dcc5b6c3d8，與批次 8、10 同一份快照；Paper 主機未動）
+evidence_ceiling: exploratory_only
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates）
+scripts: 專案檔案 research/batch-11-runs/batch11_a.py（sha256 11e2468b…）、batch11_bd.py（055e17e9…）、batch11_m0.py（8771d111…）；結果 a.json.gz、bd.json.gz、m0.json
+implementation_disclosure: 方案 §5 寫 Engine 加 short；改用獨立研究腳本重用 daily_event_multiday 的 _window_eligibility／_fill_trade（同批次 10 做法），沒有改共用 Engine
+reproduction:
+  H1_TX_2017_2024_long: 61 筆、扣成本 −2,417（registered Engine 與本批腳本各重現一次，一致）
+  M0_TMF_base: E1＋B1＋T1＋D1 +16,426、最大回落 6,632（與批次 8、10 相同）
+summary: 四個方向都沒有可上 Paper 的策略。A 靠 2025-04 關稅崩跌一筆撐住，拿掉就虧；B 在兩段都虧；C 事件不足；D 扣成本後為負。
+results:
+  A:
+    decision: verdict_segment_failed
+    TMF_2025-01-02_to_2026-10-28_cost6: {round_trips: 16, gross: 1259, net: 1067, net_cost8: 1003, net_without_largest: -1024, largest: '+2,103（2025-04-02 進場，清明連假後關稅崩跌）', stops: 6, by_year: {'2025': 1806, '2026': -739}}
+    TX_same_window_cost6: {round_trips: 16, net: 569, net_without_largest: -1525}
+    gate: 拿掉最大一筆兩段都 <0 → 不過
+    excluded_extraordinary_closures: [2026-07-10 颱風, 2026-10-23 颱風（與 10-26 光復節連在一起，整個事件排除）]
+    description_only:
+      TX_2017_2024_short_all_closures: {round_trips: 61, net_cost6: 1234, note: H1 已看過，反向必然為正，不當證據}
+      TMF_2024H2: {round_trips: 3, net_cost6: 83}
+    paper_version_m0: 16 個事件有 13 個進場當天 E1／T1／B1 已持多單（休市前常是月底或 T1 持倉中），Paper 上只剩 3 筆（合計 −941）；E1/B1/T1 沒有被 A 擋掉的進場
+    plain: 休市前放空在沒看過的兩年裡賺錢只靠一筆大跌；其他 15 筆合計虧 1,024 點。而且在 Paper 上多數時候會被現有多單策略擋住。
+  B:
+    decision: tx_discovery_failed
+    trigger_rule: TX 日盤收盤跌 ≥3% 後第 3 個交易日 08:45 放空到 13:40
+    tx_coverage: 11 個進場日（過 Coverage 門檻 8）
+    TX_cost6: {round_trips: 11, gross: -1616, net: -1748, net_without_largest: -2064, stops: 4}
+    TMF_computed_not_used_for_verdict: {round_trips: 16, net_cost6: -2159, stops: 8}
+    plain: 大跌後第三天開盤放空，多半遇到反彈；2024-08、2024-09 三筆都打到停損。融資斷頭的賣壓沒有留給期貨開盤後的空間。
+    rule_source_disclosure: T+3 處分時程取自新聞（自由時報、Yahoo 2022、經濟日報 2026-08-04），未讀證交所規章原文
+  C:
+    decision: clue_only_event_list
+    confirmed_tx_margin_raises: [{after_close: 2024-08-22, from: 265000, to: 292000}, {after_close: 2025-05-21, amount: unknown}, {after_close: 2026-06-18, from: 578000, to: 636000, note: 端午節 6-19 前}, {after_close: 2026-08-12, from: 636000, to: 701000}]
+    unclear_direction: [2025-11-04, 2026-01-27]
+    not_raise: [2025-02-04 維持春節標準不回調, 2025-08-07 調降 339000→306000]
+    coverage_gap: 2021～2023 完全找不到；期交所網站沒有歷次調整清單，hisNews 查詢頁無結果
+    reason_not_run: 已確認的非休市前調高只有 3 次，<8
+    sources: [https://www.ctee.com.tw/news/20240822700298-439901, https://www.ctee.com.tw/news/20250520701689-430201, https://www.taifex.com.tw/cht/11/newsDetail?newsType=1&idx=16991, https://www.taifex.com.tw/cht/11/newsDetail?newsType=1&idx=17259, https://news.cnyes.com/news/id/5998212, https://www.ctee.com.tw/news/20250203701302-430201]
+  D:
+    decision: description_only
+    TX_2021_2024: {round_trips: 194, gross: 506, net_cost6: -1822, same_day_as_D1: 38}
+    TMF_2024-07_to_2026-10: {round_trips: 100, gross: 1002, net_cost6: -198, net_without_largest: -1704, same_day_as_D1: 15}
+    plain: 週五日盤平均每筆毛利 2.6～10 點，不夠付 12 點來回成本，和預期一樣。
+  M0:
+    role: 只揭露、不擋人
+    TMF_A_window_2025-01-02_to_2026-10-28: {base: {total: 18504, mdd: 6442, sharpe: 1.35}, with_A_paper: {total: 17563, mdd: 6442, sharpe: 1.28, corr: 0.004}}
+    TMF_B_2024-07-29_to_2026-10-28: {base: {total: 16426, mdd: 6632}, with_B_paper: {total: 15416, mdd: 7808, sharpe: 0.97, corr: 0.033}, B_blocked_by_long_held: 6}
+    TX_B_2021-07-01_to_2024-12-31: {base: {total: 6038, mdd: 4553}, with_B_paper: {total: 5312, mdd: 5337, corr: 0.032}}
+    plain: A、B 加進組合都讓總損益下降，B 還讓最大回落變大。
+next_step_if_pursued: 無新 Paper 候選。A 不試「只做長假」；若要再看保證金事件，需要有人整理 2021～2023 期交所公告。
+paper_effect: none
+live_effect: none
