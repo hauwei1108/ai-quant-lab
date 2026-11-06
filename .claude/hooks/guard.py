@@ -243,6 +243,7 @@ WORKFLOWS = {
     "cloud-runtime.yml": ASK,  # build-only, never deploys; needed before /deploy
     "dashboard-check.yml": PASS,
     "dashboard-release.yml": ASK,
+    "host-command.yml": ASK,  # one fixed-document host action through the GitHub OIDC role; confirm each
     "infrastructure-change-set.yml": ASK,  # main-stack change sets; dry-run creates, analyzes and deletes
     "live-runtime-promotion.yml": DENY,  # Owner-only, in the GitHub UI
     "paper-release.yml": ASK,
