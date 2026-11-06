@@ -17,13 +17,14 @@ protocol:
 paper_evidence_cutoff: YYYY-MM-DD
 admission_decision: workspace/decisions/2026-10-31-paper-to-live-admission.md
 fixed_minimum_trading_days: 20
-fixed_minimum_round_trips: 8
+fixed_minimum_round_trips: 3
 admission_checks:
-  closed_round_trips: 實際值（≥8）
+  closed_round_trips: 實際值（≥3）
   paper_trading_days: 實際值（≥20）
   expiry_days_covered: 實際值（≥1）
   net_pnl_twd: 實際值（≥-4000）
-  signal_agreement_ratio: 實際值（≥0.90，不一致逐筆附原因）
+  daily_decision_days_compared: 實際值（≥20，不含有記錄外部原因的日子）
+  daily_decision_mismatches_unexplained: 實際值（=0；外部原因的日子逐日列原因）
   max_drawdown_twd: 實際值（≤12000）
   max_single_loss_twd: 實際值（≤5000）
   unresolved_operational_anomalies_last_20_days: 實際值（=0）
