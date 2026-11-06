@@ -51,6 +51,7 @@ SHA256 = re.compile(r"^[a-f0-9]{64}$")
 SUPPORTED_ENGINE_IDS = {
     "tmf-government-bank-support-paper",
     "tmf-securities-lending-fee-paper",
+    "tmf-three-down-days-paper",
     "tx-trend-following",
     "tx-sideway-mean-reversion",
     "tx-sideway-confirmed-reversion",

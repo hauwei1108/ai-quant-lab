@@ -1,0 +1,15 @@
+backtest_config_schema_version: 1
+status: frozen
+mode: research
+engine_id: tmf-three-down-days-paper
+product: TMF
+session: day
+start_date: '2024-07-29'
+signal_data_start_date: '2024-06-03'
+auxiliary_start_date: '2024-06-03'
+evaluation_start_date: '2024-07-30'
+evaluation_end_date: '2026-10-28'
+end_date: '2026-10-28'
+point_value_twd: 10
+cost_points_per_side: 6
+parameter_search: forbidden

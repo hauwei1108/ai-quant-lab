@@ -24503,6 +24503,7 @@ def command_signal(args: argparse.Namespace):
         "tmf-twse-sector-relative-strength-sideway-reversal-intraday",
         tmf_paper_candidates.BANK,
         tmf_paper_candidates.FEE,
+        tmf_paper_candidates.STREAK,
         daily_event_multiday.ENGINE_ID,
         day_session_short_intraday.ENGINE_ID,
     ):
@@ -24575,7 +24576,7 @@ def command_signal(args: argparse.Namespace):
     )
     apply_official_future_expiry_calendar(curve_series, official_calendar)
     signal_extra_evidence: list[dict[str, Any]] = []
-    if engine_id in (tmf_paper_candidates.BANK, tmf_paper_candidates.FEE):
+    if engine_id in (tmf_paper_candidates.BANK, tmf_paper_candidates.FEE, tmf_paper_candidates.STREAK):
         tx_rows,tx_evidence=load_market("TX",parse_day(config["signal_data_start_date"],"TX signal start"),as_of)
         tx_series=front_series(tx_rows,"day")
         previous=as_of-timedelta(days=1)
@@ -24587,7 +24588,10 @@ def command_signal(args: argparse.Namespace):
                 signal_extra_evidence.append({"type":"official_market_calendar","path":str(previous_path),"sha256":previous_hash})
             if official_calendar_is_trading_day(previous,calendars[previous.year]):break
             previous-=timedelta(days=1)
-        if engine_id == tmf_paper_candidates.BANK:
+        if engine_id == tmf_paper_candidates.STREAK:
+            # S3 reads only the completed TX day closes; it has no auxiliary facts.
+            support, support_evidence = [], []
+        elif engine_id == tmf_paper_candidates.BANK:
             support, support_evidence = load_finmind_government_bank_buy_sell_support(
                 previous, as_of - timedelta(days=1), required_dates={previous}
             )

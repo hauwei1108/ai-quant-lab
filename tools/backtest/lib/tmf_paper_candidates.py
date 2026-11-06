@@ -1,4 +1,4 @@
-"""Frozen TMF execution studies and causal signals for the three day candidates.
+"""Frozen TMF execution studies and causal signals for the day candidates.
 
 Signal calculations are shared with the original TX research. Historical fills
 use TMF bars and expose their timestamp/price proxy; no result grants trading.
@@ -21,11 +21,15 @@ TAIPEI = ZoneInfo("Asia/Taipei")
 BEAR = "tmf-bear-opening-vwap-paper"
 BANK = "tmf-government-bank-support-paper"
 FEE = "tmf-securities-lending-fee-paper"
-ENGINES = {BEAR, BANK, FEE}
-DATA_GAP_REASONS = {"signal_history_missing", "regime_data_missing", "regime_data_invalid", "auxiliary_data_missing", "auxiliary_data_invalid", "auxiliary_history_insufficient", "opening_window_incomplete", "opening_window_invalid"}
+# S3 (research batch 12): four strictly falling completed TX day closes of one
+# contract → TMF long the next day. No Regime gate and no auxiliary data.
+STREAK = "tmf-three-down-days-paper"
+ENGINES = {BEAR, BANK, FEE, STREAK}
+DATA_GAP_REASONS = {"signal_history_missing", "regime_data_missing", "regime_data_invalid", "auxiliary_data_missing", "auxiliary_data_invalid", "auxiliary_history_insufficient", "opening_window_incomplete", "opening_window_invalid", "signal_history_invalid"}
 SIGNAL_RULES = {
     BEAR: {"source_product": "TX", "source_contract": "TXFR1", "regime_lag_trading_days": 1, "observation_start": "08:46", "observation_end": "09:15", "bar_count": 30, "price": "HLC3", "weight": "volume", "comparison": "close_strictly_below_vwap", "regime_direction": "Bear"},
     BANK: {"source_product": "TX", "auxiliary_product": "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT", "regime_lag_trading_days": 2, "require_positive_government_net_buy": True, "require_negative_tx_signal_day": True, "regime_direction": "Sideway", "regime_volatility": ["Low", "Normal"]},
+    STREAK: {"source_product": "TX", "consecutive_lower_closes": 3, "same_contract_required": True, "comparison": "close_strictly_below_previous_close"},
     FEE: {"source_product": "TX", "auxiliary_product": "TAIWAN-SECURITIES-LENDING-ALL", "regime_lag_trading_days": 2, "minimum_unique_security_count": 100, "reference_observations": 252, "minimum_prior_observations": 126, "upper_percentile": 0.70, "percentile_method": "nearest_rank", "regime_direction": "Sideway", "regime_volatility": ["Low", "Normal"]},
 }
 EXECUTION = {
@@ -102,6 +106,8 @@ def causal_signal(engine: str, trading_day: str, tx_series: list[dict[str, Any]]
     signal_date = str(signal["date"])
     if (day - date.fromisoformat(signal_date)).days > 4:
         return {"side": "cash", "reason": "signal_calendar_gap"}
+    if engine == STREAK:
+        return _streak_signal(prior, signal_date)
     regime_date = signal_date if engine == BEAR else str(prior[-2]["date"]) if len(prior) >= 2 else ""
     tags = {str(tag.get("date")): tag for tag in regime_tags}
     if len(tags) != len(regime_tags):
@@ -166,6 +172,28 @@ def causal_signal(engine: str, trading_day: str, tx_series: list[dict[str, Any]]
             return {**result, "reason": "auxiliary_history_insufficient"}
         if signal_date in dates and regime.get("direction") == "Sideway" and regime.get("volatility") in {"Low", "Normal"}:
             result.update(side="long", reason="prior_sideway_lending_fee_rebound")
+    return result
+
+
+def _streak_signal(prior: list[dict[str, Any]], signal_date: str) -> dict[str, Any]:
+    """S3: the last four completed TX day rows share one contract and each close
+    is strictly below the one before. Only rows before the trading day are used."""
+    count = SIGNAL_RULES[STREAK]["consecutive_lower_closes"]
+    result = {"side": "cash", "reason": "signal_not_triggered", "signal_date": signal_date, "regime_information_date": None}
+    window = prior[-(count + 1):]
+    if len(window) < count + 1:
+        return {**result, "reason": "signal_history_missing"}
+    if len({str(row.get("contract", "")) for row in window}) != 1 or not str(window[-1].get("contract", "")):
+        return {**result, "reason": "signal_contract_changed"}
+    try:
+        closes = [float(row["close"]) for row in window]
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return {**result, "reason": "signal_history_invalid"}
+    if any(not math.isfinite(value) or value <= 0 for value in closes):
+        return {**result, "reason": "signal_history_invalid"}
+    result["signal_closes"] = closes
+    if all(later < earlier for earlier, later in zip(closes, closes[1:])):
+        result.update(side="long", reason="three_lower_tx_closes")
     return result
 
 
@@ -237,13 +265,13 @@ def evaluate(*, hypothesis: dict[str, Any], config: dict[str, Any], tx_series: l
 
 
 def evaluate_daily_open_signal(*, strategy: dict[str, Any], config: dict[str, Any], as_of: date, previous_trading_date: date, tx_series: list[dict[str, Any]], tmf_series: list[dict[str, Any]], regime_tags: list[dict[str, Any]], auxiliary_rows: list[dict[str, Any]], execution_metadata: dict[str, Any]) -> dict[str, Any]:
-    """Prospective Gov/Fee signal using the same causal rule as the study.
+    """Prospective Gov/Fee/S3 signal using the same causal rule as the study.
 
     Execution identity is required; a directional opening-gap filter is not
     part of these frozen strategies and is deliberately absent.
     """
     engine = strategy.get("engine_id")
-    if (engine not in {BANK, FEE} or strategy.get("parameters") != SIGNAL_RULES[engine]
+    if (engine not in {BANK, FEE, STREAK} or strategy.get("parameters") != SIGNAL_RULES[engine]
             or strategy.get("execution_contract") != execution_contract(engine)
             or config.get("engine_id") != engine or config.get("status") != "frozen"
             or config.get("product") != "TMF" or config.get("session") != "day"

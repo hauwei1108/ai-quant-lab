@@ -44,6 +44,39 @@ class PaperCandidateTests(unittest.TestCase):
         inputs["previous_trading_date"]=date(2025,7,21)
         self.assertEqual(paper.evaluate_daily_open_signal(**inputs)["decision_reason"],"previous_completed_session_missing")
 
+    def test_s3_signal_needs_four_falling_closes_of_one_contract_and_ignores_the_trading_day(self):
+        def rows(closes, contracts=None):
+            days = ["2025-07-16", "2025-07-17", "2025-07-18", "2025-07-21", "2025-07-22", "2025-07-23"]
+            return [{"date": d, "contract": (contracts or ["202508"] * 6)[i], "open": c, "close": c} for i, (d, c) in enumerate(zip(days, closes))]
+        decide = lambda tx: paper.causal_signal(paper.STREAK, "2025-07-23", tx, [], [])
+        long = decide(rows([20500, 20400, 20300, 20200, 20100, 1]))
+        self.assertEqual((long["side"], long["reason"], long["signal_date"]), ("long", "three_lower_tx_closes", "2025-07-22"))
+        self.assertEqual(long["signal_closes"], [20400.0, 20300.0, 20200.0, 20100.0])
+        # The trading day's own row (close 1 above) never changes the answer.
+        self.assertEqual(decide(rows([20500, 20400, 20300, 20200, 20100, 99999])), long)
+        self.assertEqual(decide(rows([20500, 20400, 20300, 20300, 20100, 1]))["reason"], "signal_not_triggered")
+        self.assertEqual(decide(rows([20500, 20400, 20300, 20250, 20300, 1]))["reason"], "signal_not_triggered")
+        self.assertEqual(decide(rows([20500, 20400, 20300, 20200, 20100, 1], ["202507"] * 3 + ["202508"] * 3))["reason"], "signal_contract_changed")
+        self.assertEqual(decide(rows([20500, 20400, 20300, 20200, 20100, 1])[3:])["reason"], "signal_history_missing")
+        self.assertEqual(decide(rows([20500, 20400, 20300, 20200, float("nan"), 1]))["reason"], "signal_history_invalid")
+        self.assertIn("signal_history_invalid", paper.DATA_GAP_REASONS)
+        # No Regime gate: an empty or bearish Regime list does not change the answer.
+        self.assertEqual(paper.causal_signal(paper.STREAK, "2025-07-23", rows([20500, 20400, 20300, 20200, 20100, 1]), [{"date": "2025-07-21", "direction": "Bear", "volatility": "High"}], []), long)
+
+    def test_prospective_s3_signal_uses_the_shared_rule_and_expiry_guard(self):
+        strategy = {"engine_id": paper.STREAK, "parameters": paper.SIGNAL_RULES[paper.STREAK], "execution_contract": paper.execution_contract(paper.STREAK)}
+        config = {"engine_id": paper.STREAK, "status": "frozen", "product": "TMF", "session": "day", "point_value_twd": 10, "cost_points_per_side": 6}
+        tx = [{"date": d, "contract": "202508", "open": c, "close": c} for d, c in (("2025-07-17", 20400), ("2025-07-18", 20300), ("2025-07-21", 20200), ("2025-07-22", 20100))]
+        inputs = dict(strategy=strategy, config=config, as_of=date(2025, 7, 23), previous_trading_date=date(2025, 7, 22), tx_series=tx, tmf_series=[{"date": "2025-07-22", "contract": "202508", "close": 20000}], regime_tags=[], auxiliary_rows=[], execution_metadata={"date": "2025-07-23", "near_contract": "202508", "verified_last_trading_day": "2025-08-20", "trading_days_to_last_trading_day": 20})
+        result = paper.evaluate_daily_open_signal(**inputs)
+        self.assertEqual((result["raw_signal"], result["decision_reason"]), ("long", "three_lower_tx_closes"))
+        self.assertEqual(result["execution_binding"], {"execution_date": "2025-07-23", "contract": "202508"})
+        inputs["execution_metadata"] = {**inputs["execution_metadata"], "trading_days_to_last_trading_day": 3}
+        self.assertEqual(paper.evaluate_daily_open_signal(**inputs)["decision_reason"], "execution_contract_or_expiry_ineligible")
+        changed = {**strategy, "parameters": {**paper.SIGNAL_RULES[paper.STREAK], "consecutive_lower_closes": 2}}
+        with self.assertRaises(paper.PaperCandidateError):
+            paper.evaluate_daily_open_signal(**{**inputs, "strategy": changed})
+
     def test_fee_signal_command_uses_frozen_projection_and_prior_completed_date(self):
         strategy = {"engine_id": paper.FEE, "parameters": paper.SIGNAL_RULES[paper.FEE],
                     "execution_contract": paper.execution_contract(paper.FEE)}

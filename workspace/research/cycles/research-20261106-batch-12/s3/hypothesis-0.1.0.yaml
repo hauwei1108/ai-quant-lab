@@ -1,0 +1,71 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tmf-three-down-days-long
+version: 0.1.0
+created_on: '2026-11-06'
+status: frozen
+mode: research
+engine_id: tmf-three-down-days-paper
+market:
+  product: TMF
+  session: day
+  signal_product: TX
+parameters:
+  source_product: TX
+  consecutive_lower_closes: 3
+  same_contract_required: true
+  comparison: close_strictly_below_previous_close
+execution_contract:
+  product: TMF
+  session: day
+  maximum_contracts: 1
+  protective_stop_points: 380
+  stress_round_trip_cost_twd: 160
+  maximum_planned_loss_twd: 3960
+  exit_at: '13:43'
+  exit_price_proxy: 13:42_bar_close_or_prior_causal_stop
+  minute_timestamp_assumption: source_minute_end_label
+  maximum_execution_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  entry_at: 08:47
+  entry_price_bar_label: 08:48
+regime_spec:
+  id: tx-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tx-daily-1.0.0.yaml
+product_spec:
+  id: taifex-tmf-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tmf-1.0.0.json
+sample_plan:
+  data_start: '2024-07-29'
+  signal_data_start: '2024-06-03'
+  auxiliary_start: '2024-06-03'
+  evaluation_start: '2024-07-30'
+  evaluation_end: '2026-10-28'
+  window_basis: Every complete TMF minute session of research batch 12's TMF transfer segment; the
+    same days the Owner saw before choosing Paper observation, so this is an execution check of the
+    Paper profile (08:47 entry, 13:43 exit, contracts more than 3 trading days from expiry), not new
+    evidence.
+parent_hypothesis:
+  path: workspace/research/cycles/research-20261106-batch-12/batch.yaml
+  candidate: S3
+  frozen_at: a2d7913
+  result: TX 2021-2024 discovery failed (64 trips, -95 points at 6 per side); TMF 2024-07-29 to
+    2026-10-28 passed (35 trips, +4,640); Owner chose provisional Paper observation as an exception
+    on 2026-11-06 15:12 Taipei.
+data_reuse_policy:
+  parent_results_seen: true
+  historical_validation_allowed: false
+  evaluation_use: exploratory_transfer_and_execution_verification
+paper_profile_deviation: The batch 12 rule entered at 08:45 (bar 08:46 open) and left at 13:40 (13:25
+  on the settlement date). The Paper day roster enters at 08:47 and flattens at 13:43, and skips
+  contracts within 3 trading days of expiry. The research script with 08:47/13:43 gave TMF 35 trips
+  +4,333 and TX 2021-2024 64 trips -121 (6 points per side), disclosed before this study ran.
+scope_decision: workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md
+parameter_search: forbidden
+qualification_authority: false
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
