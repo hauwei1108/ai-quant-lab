@@ -1,5 +1,5 @@
 policy_id: tmf-multi-day-paper
-version: 1.6.0
+version: 1.7.0
 status: implementation_complete_operational_release_pending
 decision: workspace/decisions/2026-09-23-portfolio-runtime-paper-activation.md
 limits_decision: workspace/decisions/2026-10-29-independent-strategy-contract-cap.md
@@ -17,12 +17,13 @@ lanes:
   # (Owner Decision 2026-11-01); these are this Release's values, one lot
   # less each for the two day strategies suspended when FinMind's paid data
   # ended (workspace/plans/2026-11-03-finmind-sponsor-ended-paper.md) and one
-  # lot more for D1's day lot (workspace/plans/2026-11-04-paper-add-d1.md).
-  maximum_day_contracts: 3
+  # lot more for D1's day lot (workspace/plans/2026-11-04-paper-add-d1.md)
+  # and one more for S3's (workspace/plans/2026-11-06-paper-add-s3.md).
+  maximum_day_contracts: 4
   maximum_day_contracts_per_strategy: 1
   maximum_multi_day_contracts: 3
   maximum_multi_day_contracts_per_strategy: 1
-  maximum_account_contracts: 6
+  maximum_account_contracts: 7
   maximum_contracts_per_order: 1
   offsetting_day_lots: recorded_without_order_at_bound_opening_observation
   # Each multi-day lot enters through its strategy's own frozen generator in
@@ -31,9 +32,9 @@ lanes:
   multi_day_entry: runtime_frozen_generators_before_day_entry
   multi_day_strategies: [tmf-turn-of-month-long@0.1.0, tmf-channel-breakout-long@0.1.0, tmf-basis-deviation-long@0.1.0]
 aggregate_risk:
-  calculation: min(verified_account_equity_twd * 0.1125, 24000)
+  calculation: min(verified_account_equity_twd * 0.1125, 28000)
   equity_fraction: 0.1125
-  absolute_cap_twd: 24000
+  absolute_cap_twd: 28000
   paper_model_capital_twd: 320000
   unknown_equity_effect: block_new_risk
   strategy_planned_loss: frozen_per_strategy_version
