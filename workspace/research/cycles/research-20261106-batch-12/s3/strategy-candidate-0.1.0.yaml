@@ -104,5 +104,11 @@ trial_governance:
   data_reuse_disclosure: The Paper-profile study reuses the TMF segment the Owner saw before choosing; the
     08:47/13:43 deviation was measured with the research script before this study ran. Only prospective
     Paper observation counts.
+development_evidence:
+  path: workspace/research/cycles/research-20261106-batch-12/s3/development-evidence-0.1.0.yaml
+  sha256: e33ef7999b64a6df1dd0d72aa47bb0f9a82045088ff7bc8747af289223c2c25f
+provisional_paper_admission:
+  path: workspace/validation/provisional-paper/tmf-three-down-days-long-0.1.0.json
+  sha256: 901f3a9fac202c98523e9b81e8c16184d4eed97c52a31669ce530ec76d717692
 qualification_authority: false
 live_effect: none

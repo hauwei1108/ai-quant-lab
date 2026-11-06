@@ -1,0 +1,80 @@
+{
+  "provisional_paper_admission_schema_version": 1,
+  "policy": "rules/provisional-paper-admission-1.1.0.yaml",
+  "candidate_source": {
+    "path": "workspace/research/cycles/research-20261106-batch-12/s3/provisional-candidate-0.1.0.yaml",
+    "sha256": "02062575a828681a9e68538db91cdf3392dee3e5a372a73a3cff996a85fc6a91"
+  },
+  "assessment": {
+    "provisional_paper_candidate_schema_version": 1,
+    "strategy_id": "tmf-three-down-days-long",
+    "version": "0.1.0",
+    "admitted_at": "2026-11-06T16:00:00+08:00",
+    "product": "TMF",
+    "session": "day",
+    "lane": "day",
+    "simulation": true,
+    "live_effect": "none",
+    "maximum_contracts": 1,
+    "end_of_day_flat_required": true,
+    "frozen_planned_loss_twd": 3960,
+    "complete_round_trips": 29,
+    "normal_cost_net_twd": 51480,
+    "stress_cost_net_twd": 50320,
+    "net_without_largest_winner_twd": 35850,
+    "data_integrity_passed": true,
+    "evidence_environment": "development",
+    "development_evidence_reference": {
+      "path": "workspace/research/cycles/research-20261106-batch-12/s3/development-evidence-0.1.0.yaml",
+      "sha256": "e33ef7999b64a6df1dd0d72aa47bb0f9a82045088ff7bc8747af289223c2c25f"
+    },
+    "data_contract_reference": {
+      "path": "workspace/research/cycles/research-20261106-batch-12/s3/paper-contract-0.1.0.yaml",
+      "sha256": "2c5403b4f42a0ab89f7acc73f6b6bdbc735d59e94254dc5c63b758d9d35a4029"
+    },
+    "paper_signal_config_reference": {
+      "path": "workspace/research/cycles/research-20261106-batch-12/s3/baseline-0.1.0.yaml",
+      "sha256": "c9697f8680a394d88ab57deed4fa04743e7fa2755da9f6f2d66f5c6b60a58c08"
+    },
+    "evidence_gaps": [],
+    "failure_classes": [],
+    "owner_exception": {
+      "admitted_as": "exception_not_a_pass",
+      "frozen_research_verdict": "failed",
+      "failed_segment": "TX 2021-2024 discovery, 64 trips, -95 points",
+      "owner_choice": "Owner chose provisional Paper observation on the batch-12 decision card, 2026-11-06 15:12 Taipei",
+      "plan": "workspace/plans/2026-11-06-paper-add-s3.md",
+      "removal_trigger": "four straight losing Paper trades or a cumulative Paper loss above TWD 4,000 returns S3 to the Owner for removal",
+      "live_note": "Live admission must explain this exception separately; Paper trade count alone does not clear it"
+    },
+    "frozen_contract": {
+      "hypothesis": "After four strictly falling completed TX day-session closes of one contract, TMF rises from 08:47 to the 13:43 flatten of the next trading day.",
+      "direction": "Long only. One TMF contract.",
+      "regime": "No Regime gate. The day lane book records the Market Agent regime at entry and ignores it after entry.",
+      "signal": "The last four completed TX day rows before the trading date share one contract and each close is strictly below the one before; nothing from the trading date itself.",
+      "entry": "One TMF at 08:47 after contract identity observation; a contract within 3 trading days of its last trading day, another strategy's short in the same contract, a full day lane, a pending order or missing TX daily rows maps to cash, with no later catch-up order.",
+      "exit": "380-point stop or 13:43 primary flatten, independent 13:44 safety.",
+      "holding": "Same day only, maximum one round trip; no overnight, no add-on, no re-entry, no roll.",
+      "cost": "6 points per side baseline, 8 stress.",
+      "risk": "TWD 3,960 planned loss including stress costs (380 points x 10 + 160), under the unchanged TWD 4,000 cap. Simulation only."
+    },
+    "frozen_contract_sha256": "2c5403b4f42a0ab89f7acc73f6b6bdbc735d59e94254dc5c63b758d9d35a4029",
+    "qualification_authority": false,
+    "paper_activated": false,
+    "risk_approved": false,
+    "broker_authorized": false,
+    "market_evidence_roots": [
+      "workspace/data/market/finmind/TaiwanFuturesDaily/TMF",
+      "workspace/data/market/finmind/TaiwanFuturesDaily/TX"
+    ],
+    "status": "pending",
+    "admission_class": "provisional",
+    "qualification_decision": "eligible_for_provisional_paper_observation",
+    "observation_attempts": 0,
+    "new_risk": false
+  },
+  "paper_activated": false,
+  "risk_approved": false,
+  "broker_authorized": false,
+  "live_effect": "none"
+}

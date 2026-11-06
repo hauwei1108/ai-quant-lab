@@ -1,0 +1,140 @@
+registration:
+  registered_at: '2026-11-06T15:53:23.907165+08:00'
+  source_path: /home/claude/ai-quant-lab/workspace/research/cycles/research-20261106-batch-12/s3/strategy-candidate-0.1.0.yaml
+  source_sha256: 31f0e9ac2723bccb4d5d14fd719fce02db5cb0010db39b6560cb39223de9413a
+candidate:
+  candidate_schema_version: 4
+  strategy_id: tmf-three-down-days-long
+  version: 0.1.0
+  stage: idea
+  created_at: '2026-11-06T16:30:00+08:00'
+  owner: Research Agent
+  engine_id: tmf-three-down-days-paper
+  name: Three down days long (S3)
+  strategy_role: regime_specialist
+  hypothesis: After four strictly falling completed TX day-session closes of one contract,
+    TMF rises from the 08:47 entry to the 13:43 flatten of the next trading day; long
+    only, protective stop, no Regime gate.
+  falsifiable_claim: Observe whether the prospective Paper result keeps the TMF 2024-07
+    to 2026-10 behaviour. The frozen research rule failed TX 2021-2024 discovery (64
+    trips, -95 points), so no historical result establishes an edge; this is an Owner
+    exception for observation only.
+  market:
+    product: TMF
+    session: day
+    frequency: daily
+  rules:
+    signal: The last four completed TX day rows before the trading date share one
+      contract and each close is strictly below the one before; nothing from the trading
+      date itself.
+    direction: Long only.
+    regime: None. The day lane book records the Market Agent regime at entry and ignores
+      it after entry.
+    entry: 08:47 one TMF after matching contract observation; a contract within 3
+      trading days of its last trading day, a full day lane, a pending order or missing
+      TX daily rows maps to cash; no catch-up order.
+    exit: 380-point stop or 13:43 primary flatten; 13:44 independent safety.
+    missing_or_conflicting_data: cash
+  parameters:
+    source_product: TX
+    consecutive_lower_closes: 3
+    same_contract_required: true
+    comparison: close_strictly_below_previous_close
+  execution_contract:
+    product: TMF
+    session: day
+    maximum_contracts: 1
+    protective_stop_points: 380
+    stress_round_trip_cost_twd: 160
+    maximum_planned_loss_twd: 3960
+    exit_at: '13:43'
+    exit_price_proxy: 13:42_bar_close_or_prior_causal_stop
+    minute_timestamp_assumption: source_minute_end_label
+    maximum_execution_calendar_gap_days: 4
+    minimum_trading_days_to_expiry: 3
+    entry_at: 08:47
+    entry_price_bar_label: 08:48
+  parameter_constraints:
+  - No parameter search after these results.
+  - consecutive_lower_closes == 3 over one TX contract, strictly falling closes.
+  - Long only, one entry per trading date at 08:47, never held overnight.
+  - Market regime is recorded only and never gates entry.
+  regime_spec:
+    id: tx-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tx-daily-1.0.0.yaml
+  product_spec:
+    id: taifex-tmf-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tmf-1.0.0.json
+  regime_eligibility:
+    applicable:
+    - direction: Bull
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+    - direction: Bear
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+    - direction: Sideway
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+    prohibited:
+      direction:
+      - uncertain
+      volatility:
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: day_session_close
+    minimum_live_market_agent_confidence: 0.7
+  cost_assumption:
+    points_per_side: 6
+    stress_points_per_side: 8
+  failure_conditions:
+  - Four straight losing Paper trades, or a cumulative Paper loss above TWD 4,000,
+    returns S3 to the Owner for removal.
+  - A position held past the day session, more than one contract, or an entry outside
+    08:47.
+  - Signal Runtime uses anything other than completed TX day rows, the official calendar
+    and the frozen parameters.
+  - Slippage beyond the Decision's return-to-research rules (PR
+  research_lineage:
+    family_id: tmf-three-down-days-paper
+    cycle_id: research-20261106-batch-12
+    hypothesis_id: tmf-three-down-days-long
+    hypothesis_fingerprint: 437b92669eb6ae85a04bc1b2fd19d2cdff78ab455527c6475623e60acbdbda1a
+    prior_result_access: full_library_seen
+    evaluation_use: prospective_required
+    trial_declared_before_backtest: true
+  trial_governance:
+    ideas_considered: 4
+    formal_candidates_selected: 1
+    formal_candidate_rank: 1
+    family_trial_number: 1
+    selection_basis: Batch 12 froze I1, I2, S3 and S4 before results (main a2d7913);
+      none passed both TX discovery and TMF transfer. S3 passed TMF and TX 2025-2026
+      but failed TX 2021-2024. The Owner chose provisional Paper observation for S3
+      as an exception on the decision card (2026-11-06 15:12 Taipei).
+    data_reuse_disclosure: The Paper-profile study reuses the TMF segment the Owner
+      saw before choosing; the 08:47/13:43 deviation was measured with the research
+      script before this study ran. Only prospective Paper observation counts.
+  development_evidence:
+    path: workspace/research/cycles/research-20261106-batch-12/s3/development-evidence-0.1.0.yaml
+    sha256: e33ef7999b64a6df1dd0d72aa47bb0f9a82045088ff7bc8747af289223c2c25f
+  provisional_paper_admission:
+    path: workspace/validation/provisional-paper/tmf-three-down-days-long-0.1.0.json
+    sha256: 901f3a9fac202c98523e9b81e8c16184d4eed97c52a31669ce530ec76d717692
+  qualification_authority: false
+  live_effect: none

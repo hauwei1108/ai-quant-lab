@@ -1,0 +1,29 @@
+{
+  "strategy_id": "tmf-three-down-days-long",
+  "version": "0.1.0",
+  "stage": "provisional_paper",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-11-06T15:53:23.911144+08:00",
+      "evidence": "31f0e9ac2723bccb4d5d14fd719fce02db5cb0010db39b6560cb39223de9413a"
+    },
+    {
+      "from": "idea",
+      "to": "provisional_paper",
+      "at": "2026-11-06T15:53:24.012937+08:00",
+      "event": "provisional_paper_admitted",
+      "evidence": "901f3a9fac202c98523e9b81e8c16184d4eed97c52a31669ce530ec76d717692"
+    }
+  ],
+  "portfolio_evaluation_eligible": true,
+  "portfolio_eligible": true,
+  "qualification_authority": false,
+  "provisional_paper_admission": {
+    "path": "workspace/validation/provisional-paper/tmf-three-down-days-long-0.1.0.json",
+    "sha256": "901f3a9fac202c98523e9b81e8c16184d4eed97c52a31669ce530ec76d717692"
+  },
+  "paper_activated": false,
+  "live_eligible": false
+}
