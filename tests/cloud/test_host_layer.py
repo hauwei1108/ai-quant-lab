@@ -23,7 +23,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 # The research transfer (workspace/decisions/2026-10-30-research-host.md) talks to
 # the project bucket's regional S3 endpoint only; every other AWS endpoint stays out.
-REGISTRY = re.compile(r"dkr\.ecr\.|(?<!\.s3\.ap-east-2\.)amazonaws\.com|docker push|buildx build[^\n]*--push")
+# `sts.amazonaws.com` is the GitHub OIDC token audience in an IAM trust policy
+# (deploy/aws-access/github-host-command-role.yaml), not an endpoint any host calls.
+REGISTRY = re.compile(r"dkr\.ecr\.|(?<!\.s3\.ap-east-2\.)(?<!\bsts\.)amazonaws\.com|docker push|buildx build[^\n]*--push")
 MACHINES = {"amd64": 62, "arm64": 183}
 
 
