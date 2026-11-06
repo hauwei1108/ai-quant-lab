@@ -1,0 +1,29 @@
+paper_signal_contract_schema_version: 2
+strategy_id: tmf-three-down-days-long
+version: 0.1.0
+status: frozen
+product: TMF
+session: day
+execution_hypothesis_reference:
+  path: workspace/research/cycles/research-20261106-batch-12/s3/hypothesis-0.1.0.yaml
+  sha256: 437b92669eb6ae85a04bc1b2fd19d2cdff78ab455527c6475623e60acbdbda1a
+signal:
+  opening_gap_filter: none
+  information_order: frozen_previous_completed_TX_signal_only
+exit_schedule:
+  primary_flatten_at: '13:43'
+  independent_safety_at: '13:44'
+risk:
+  maximum_contracts: 1
+  protective_stop_points: 380
+  stress_cost_buffer_twd: 160
+  maximum_planned_loss_twd: 3960
+  absolute_paper_cap_twd: 4000
+  simulation: true
+  live_effect: none
+market_evidence_roots:
+- workspace/data/market/finmind/TaiwanFuturesDaily/TMF
+- workspace/data/market/finmind/TaiwanFuturesDaily/TX
+qualification_authority: false
+paper_effect: none_until_bound_runtime_rehearsal
+live_effect: none
