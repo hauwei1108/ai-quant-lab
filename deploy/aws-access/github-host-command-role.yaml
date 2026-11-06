@@ -1,0 +1,141 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: GitHub OIDC role for .github/workflows/host-command.yml - send the three fixed-action SSM documents to their three hosts, nothing else.
+
+# Owner decision 2026-11-06 (workspace/decisions/2026-11-06-github-host-command.md): routine host
+# commands go through GitHub Actions so that they do not depend on the AWS MCP connector's 12-hour
+# login. The role trusts exactly one workflow file on main of this repository, run through the
+# host-command environment by the Owner's GitHub account, and carries the same permissions boundary
+# as the connector and the development IAM user (deploy/aws-access/codex-development-access.yaml), so
+# the four floors (secrets, identities, Live, deletion) hold here too. Stack: ai-quant-lab-github-host-command.
+# The GitHub OIDC provider token.actions.githubusercontent.com already exists in the account.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: ai-quant-lab
+    AllowedPattern: "[a-z][a-z0-9-]{2,30}"
+  RepositoryOwner:
+    Type: String
+    Default: hauwei1108
+    AllowedPattern: "[A-Za-z0-9-]{1,39}"
+  RepositoryOwnerId:
+    Type: String
+    Default: "56538181"
+    AllowedPattern: "[0-9]{1,20}"
+    Description: GitHub user id of the repository owner; also the only actor allowed to dispatch.
+  RepositoryId:
+    Type: String
+    Default: "1313810062"
+    AllowedPattern: "[0-9]{1,20}"
+  WorkflowFile:
+    Type: String
+    Default: host-command.yml
+    AllowedPattern: "[a-z0-9-]+\\.yml"
+  EnvironmentName:
+    Type: String
+    Default: host-command
+    AllowedPattern: "[a-z0-9-]{1,40}"
+  PaperHostInstanceId:
+    Type: String
+    Default: i-03f68dda93a361e03
+    AllowedPattern: "i-[0-9a-f]{8,17}"
+  ResearchHostInstanceId:
+    Type: String
+    Default: i-00a653885562dc4aa
+    AllowedPattern: "i-[0-9a-f]{8,17}"
+  CryptoHostInstanceId:
+    Type: String
+    Default: i-0505322df6b72ab44
+    AllowedPattern: "i-[0-9a-f]{8,17}"
+  CryptoResearchDocumentName:
+    Type: String
+    Default: CQL-Research
+    AllowedPattern: "[A-Za-z0-9_.-]{3,128}"
+
+Resources:
+  HostCommandRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${ProjectName}-github-host-command
+      Description: host-command.yml on main sends the fixed-action SSM documents to the Paper, research and crypto hosts.
+      MaxSessionDuration: 3600
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${ProjectName}-codex-development-boundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:repository_id: !Ref RepositoryId
+                token.actions.githubusercontent.com:repository_owner_id: !Ref RepositoryOwnerId
+                token.actions.githubusercontent.com:ref: refs/heads/main
+                token.actions.githubusercontent.com:environment: !Ref EnvironmentName
+                token.actions.githubusercontent.com:job_workflow_ref: !Sub ${RepositoryOwner}/${ProjectName}/.github/workflows/${WorkflowFile}@refs/heads/main
+                token.actions.githubusercontent.com:actor_id: !Ref RepositoryOwnerId
+                # Both subject spellings: GitHub's default and the one a customized subject template emits.
+                token.actions.githubusercontent.com:sub:
+                  - !Sub repo:${RepositoryOwner}/${ProjectName}:environment:${EnvironmentName}
+                  - !Sub repo:${RepositoryOwner}@${RepositoryOwnerId}/${ProjectName}@${RepositoryId}:environment:${EnvironmentName}
+      Policies:
+        - PolicyName: HostCommandsOnly
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # The same six resources as F1HostCommands in codex-development-access.yaml: a document and
+              # an instance must both be listed, so a document sent to another listed host finds no entry.
+              - Sid: SendFixedDocuments
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-agent-paper-ops
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${PaperHostInstanceId}
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-research
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${ResearchHostInstanceId}
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${CryptoResearchDocumentName}
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${CryptoHostInstanceId}
+              - Sid: DenyEveryOtherDocumentOrHost
+                Effect: Deny
+                Action: ssm:SendCommand
+                NotResource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-agent-paper-ops
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${PaperHostInstanceId}
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ProjectName}-research
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${ResearchHostInstanceId}
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${CryptoResearchDocumentName}
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${CryptoHostInstanceId}
+              - Sid: ReadCommandResults
+                Effect: Allow
+                Action:
+                  - ssm:GetCommandInvocation
+                  - ssm:ListCommandInvocations
+                  - ssm:ListCommands
+                  - ssm:DescribeInstanceInformation
+                  - ec2:DescribeInstances
+                  - ec2:DescribeInstanceStatus
+                Resource: "*"
+              # The research host stops itself when idle; this is the only instance the role may start.
+              - Sid: StartResearchHostOnly
+                Effect: Allow
+                Action: ec2:StartInstances
+                Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${ResearchHostInstanceId}
+              - Sid: NoSessionsNoDocumentWrites
+                Effect: Deny
+                Action:
+                  - ssm:StartSession
+                  - ssm:ResumeSession
+                  - ssm:StartAutomationExecution
+                  - ssm:CreateDocument
+                  - ssm:UpdateDocument*
+                  - ssm:GetParameter*
+                  - ec2-instance-connect:*
+                  - iam:*
+                  - sts:AssumeRole*
+                Resource: "*"
+
+Outputs:
+  RoleArn:
+    Value: !GetAtt HostCommandRole.Arn
