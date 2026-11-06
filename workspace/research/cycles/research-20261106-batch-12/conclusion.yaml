@@ -1,0 +1,48 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261106-batch-12
+completed_at: '2026-11-06T15:05:00+08:00'
+owner: Research Agent
+frozen_rules: batch.yaml（main a2d7913，看結果前 commit）
+execution_host: Claude 雲端 session（研究機硬碟問題 issue #223），main a2d7913 的 backtest 載入器（day_session_short_signal_inputs、finmind-tick 分鐘棒）
+data_batch: rd-20261105-09（sha256 733992719f933d1bfc8ac5ad21955ddef6d7822f9ebee779b564e5dcc5b6c3d8，與批次 8、10、11 同一份快照；Paper 主機未動）
+evidence_ceiling: exploratory_only
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates）
+scripts: 專案檔案 research/batch-12-runs/batch12_rules.py（sha256 b406ad04…）、batch12_m0.py（054fc406…）；結果 rules.json.gz、m0.json
+reproduction:
+  M0_TMF_base: E1＋B1＋T1＋D1 +16,426、最大回落 6,632（與批次 8、10、11 相同）
+summary: 四條都沒有照凍結規則過關。S3 連跌三天隔天做多在 TMF 2024-07 起與 TX 2025 起都強，但 TX 2021～2024 發現段 −95，不過；是否例外上 Paper 觀察交 Owner 決定。
+results:  # 點數，扣成本每邊 6 點；TX 1 點 200 元、TMF 1 點 10 元
+  I1:
+    decision: tx_discovery_failed
+    TX_2021_2024: {round_trips: 166, gross: 226, net: -1766, net_cost8: -2430, net_without_largest: -2116}
+    TMF_2024_07_2026_10: {round_trips: 109, net: -161, net_without_largest: -1275}
+  I2:
+    decision: tx_discovery_failed
+    TX_2021_2024: {round_trips: 263, gross: 2737, net: -419, net_cost8: -1471, net_without_largest: -735, by_year: {'2021': -782, '2022': 952, '2023': -638, '2024': 49}}
+    TMF_2024_07_2026_10: {round_trips: 132, net: 2210, net_cost8: 1682, net_without_largest: 891, pf: 1.18, gates: pass}
+    TX_2025_2026_description: {round_trips: 105, net: 762, net_without_largest: -405}
+    paper_version_m0_tmf: 132 筆有 56 筆被 E1／B1／T1 多單擋；剩 76 筆 +1,048；組合 +16,426→+17,474、回落 6,632→6,442
+  S3:
+    decision: tx_discovery_failed_recent_strong
+    TX_2021_2024: {round_trips: 64, gross: 673, net: -95, net_cost8: -351, net_without_largest: -445, by_year: {'2021': -329, '2022': -853, '2023': -177, '2024': 1264}}
+    TMF_2024_07_2026_10: {round_trips: 35, gross: 5060, net: 4640, net_cost8: 4500, net_cost12: 4220, net_without_largest: 3205, win_rate: 0.629, stops: 4, pf: 2.79, trade_mdd: 622, by_year: {'2024': 734, '2025': 920, '2026': 2986}, gates: pass}
+    TX_2025_2026_description: {round_trips: 28, net: 3619, net_without_largest: 2248, gates: pass}
+    paper_version_m0_tmf: 不會被 E1／B1／T1 擋（同向）；08:45 多單讓當天 09:01 的 D1 空單不能進場，35 筆中 8 天（被擋的 D1 合計 −1,094）。組合 +16,426→+22,160、回落 6,632→6,808、Sharpe 1.05→1.32、下跌月 −7,298→−3,061、與基準日相關 0.20
+    paper_version_m0_tx_2021_07_2024: 57 筆 −222；組合 +6,038→+6,538（擋掉 20 筆 D1）、回落 4,553→3,951
+    plain: 連跌三天後隔天開盤買、收盤賣，最近兩年很好用，但 2021～2023 三年都小虧。可能只是多頭行情「跌深就買」有效，換成空頭不一定。
+    owner_question: 照凍結規則不過；要不要例外上 Paper 觀察由 Owner 決定（Paper 權限屬 Owner 決定）
+  S4:
+    decision: tx_discovery_failed
+    TX_2021_2024: {round_trips: 127, gross: -917, net: -2441}
+    TMF_2024_07_2026_10: {round_trips: 76, net: 953, net_without_largest: -361}
+m0_tmf_table:
+  base_E1_B1_T1_D1: {total: 16426, mdd: 6632, sharpe: 1.05, down_month_pnl: -7298}
+  without_B1: {total: 13711, mdd: 4182, sharpe: 1.14}
+  without_D1: {total: 11680, mdd: 8003, sharpe: 0.77}
+  without_E1: {total: 12231, mdd: 5066, sharpe: 1.07}
+  without_T1: {total: 11774, mdd: 6240, sharpe: 0.92}
+  with_S3_paper_version: {total: 22160, mdd: 6808, sharpe: 1.32, down_month_pnl: -3061}
+  with_I2_paper_version: {total: 17474, mdd: 6442, sharpe: 1.08, down_month_pnl: -5169}
+not_run: [美股隔夜對日盤（預期弱，留下一批）]
+paper_effect: none
+live_effect: none
