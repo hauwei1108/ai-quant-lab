@@ -1,0 +1,42 @@
+research_batch_schema_version: 1
+cycle_id: research-20261106-batch-12
+created_at: 2026-11-06T14:55:00+08:00
+owner: Research Agent
+plan: 本檔（研究串方案訊息 2026-11-06 14:52 台北；Owner 抱怨策略沒進展，coordinator 要求先跑、方案同時給 Owner 看）
+plan_approval: 未逐項核准；Owner 2026-11-01「能進 Paper 的策略都進」仍適用，過關者走 Paper 准入
+source: 未試過的日線收盤型態方向（IBS 收盤位置、連漲連跌）；118 個既有週期與批次 2～11 都沒有這兩類
+evaluation_standard: owner_evaluation_standard_20261030（backtest retail-gates；交易 ≥12 過關、8–11 證據偏少、<8 線索；擋人關卡＝扣成本>0、成本加倍(每邊 8 點)>0、拿掉最大一筆>0）
+evidence_ceiling: exploratory_only
+status: frozen_before_results
+common:
+  cost_points_per_side: {baseline: 6, stress: 8, disclosure: 12}
+  contracts: 1
+  protective_stop_points: 380
+  parameter_search: forbidden
+  signal_input: 前一個交易日近月日盤日線（daily_series，同一合約）；換月日（前一日與進場日合約不同）跳過
+  entry: 進場日 08:45 日盤開盤（標記 08:46 那根的開盤價）
+  exit: 13:40 收盤（月結算日 13:25），380 點保護停損用分鐘棒；跳空穿過停損以該根開盤價成交
+  segments: {tx_discovery: 2021-01-04～2024-12-31, tmf_transfer: 2024-07-29～2026-10-28, tx_recent_description_only: 2025-01-02～2026-10-28}
+  transfer_rule: TX 發現段與 TMF 轉移段都要過擋人關，且 TMF 筆數 ≥12（8～11 證據偏少照 Owner 標準可進 Paper 觀察）
+  m0: 沿用批次 10／11 的 M0 腳本（基準 E1＋B1＋T1＋D1，先重現 TMF +16,426／6,632）；Paper 版：空單候選在 E1／B1／T1 持多單時不進場；多單候選進場日 D1 不進場（D1 09:01 晚於 08:45）；只揭露、不擋人
+candidates:
+  I1:
+    id: ibs-low-next-day-long
+    signal: IBS＝(收−低)/(高−低) ≤ 0.2（高＝低時不算）
+    direction: long
+  I2:
+    id: ibs-high-next-day-short
+    signal: IBS ≥ 0.8
+    direction: short
+  S3:
+    id: three-down-days-next-day-long
+    signal: 前三個交易日日盤收盤各自低於再前一日收盤（同一合約，4 天收盤遞減）
+    direction: long
+  S4:
+    id: three-up-days-next-day-short
+    signal: 4 天日盤收盤遞增
+    direction: short
+data: rd-20261105-09（sha256 733992719f933d1bfc8ac5ad21955ddef6d7822f9ebee779b564e5dcc5b6c3d8，批次 8、10、11 同一份快照）
+execution_host: Claude 雲端 session（研究機硬碟問題 issue #223）
+paper_effect: none
+live_effect: none
