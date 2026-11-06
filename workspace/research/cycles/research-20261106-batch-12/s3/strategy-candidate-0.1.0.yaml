@@ -84,7 +84,7 @@ failure_conditions:
 - A position held past the day session, more than one contract, or an entry outside 08:47.
 - Signal Runtime uses anything other than completed TX day rows, the official calendar and the frozen
   parameters.
-- Slippage beyond the Decision's return-to-research rules (PR #228) ends the observation.
+- "Slippage beyond the Decision's return-to-research rules (PR #228) ends the observation."
 research_lineage:
   family_id: tmf-three-down-days-paper
   cycle_id: research-20261106-batch-12

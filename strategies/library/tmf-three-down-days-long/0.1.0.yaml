@@ -1,7 +1,7 @@
 registration:
-  registered_at: '2026-11-06T15:53:23.907165+08:00'
+  registered_at: '2026-11-06T16:01:25.911514+08:00'
   source_path: /home/claude/ai-quant-lab/workspace/research/cycles/research-20261106-batch-12/s3/strategy-candidate-0.1.0.yaml
-  source_sha256: 31f0e9ac2723bccb4d5d14fd719fce02db5cb0010db39b6560cb39223de9413a
+  source_sha256: 6bfcd9c0f9b4eaf7238b4636290feb5e73e18213d008881bb14dfdedac656fe3
 candidate:
   candidate_schema_version: 4
   strategy_id: tmf-three-down-days-long
@@ -109,7 +109,7 @@ candidate:
     08:47.
   - Signal Runtime uses anything other than completed TX day rows, the official calendar
     and the frozen parameters.
-  - Slippage beyond the Decision's return-to-research rules (PR
+  - 'Slippage beyond the Decision''s return-to-research rules (PR #228) ends the observation.'
   research_lineage:
     family_id: tmf-three-down-days-paper
     cycle_id: research-20261106-batch-12

@@ -172,8 +172,8 @@ class DailyReleaseTests(unittest.TestCase):
             self.assertEqual([item["strategy"]["strategy_id"] for item in published_roster["strategies"]],
                              ["tmf-foreign-options-agreement-only", "tmf-three-down-days-long"])
             streak = json.loads(artifacts["workspace/automation/runtime-control/contexts/daily-test-tmf-three-down-days-long-0.1.0.json"])
-            self.assertEqual({key: streak[key] for key in ("planned_loss_twd", "round_trip_costs_twd", "strategy_stage")},
-                             {"planned_loss_twd": 3960, "round_trip_costs_twd": 160.0, "strategy_stage": "provisional_paper"})
+            self.assertEqual({key: streak[key] for key in ("lane", "planned_loss_twd", "round_trip_costs_twd", "stop_distance_points", "maximum_holding_trading_days", "held_regimes", "strategy_stage")},
+                             {"lane": "day", "planned_loss_twd": 3960, "round_trip_costs_twd": 160.0, "stop_distance_points": 380.0, "maximum_holding_trading_days": 1, "held_regimes": ["Bull", "Bear", "Sideway"], "strategy_stage": "provisional_paper"})
             self.assertEqual(envelope["roster"], published_roster)
             self.assertEqual(envelope["runtime_context"]["roster_reference"]["sha256"], hashlib.sha256(artifacts["workspace/automation/runtime-control/rosters/daily-test.json"]).hexdigest())
             # A drifted admission (here: a tampered contract byte) stops the release.
