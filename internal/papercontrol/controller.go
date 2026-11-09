@@ -341,7 +341,7 @@ func (c *Controller) runtime(ctx context.Context, group, action string, input []
 		return result, fail("portfolio_runtime_unavailable")
 	}
 	if result.ExitCode != 0 {
-		c.recovery.emit("portfolio.runtime."+action, "portfolio_runtime_failed", result.ExitCode, nil)
+		c.recovery.emit("portfolio.runtime."+action, "portfolio_runtime_failed", result.ExitCode, stderrDiagnostics(result.Stderr))
 		return result, fail("portfolio_runtime_failed")
 	}
 	return result, nil

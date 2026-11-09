@@ -41,6 +41,8 @@ type alertRecord struct {
 	File       string `json:"file"`
 	Component  string `json:"component"`
 	Status     string `json:"status"`
+	Severity   string `json:"severity"`
+	Category   string `json:"category,omitempty"`
 	ObservedAt string `json:"observed_at"`
 }
 
@@ -149,6 +151,7 @@ func alertSummary(cfg Config) (any, []alertRecord, string) {
 			var message recoveryObject
 			if json.Unmarshal(raw, &message) == nil {
 				record.Component, record.Status, record.ObservedAt = recoveryString(message, "component"), recoveryString(message, "status"), recoveryString(message, "observed_at")
+				record.Severity, record.Category = alertSeverity(record.Status), recoveryString(message, "category")
 			}
 		}
 		latest = append(latest, record)

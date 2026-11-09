@@ -185,16 +185,19 @@ func recoveryDecode(encoded string) (recoveryObject, error) {
 }
 func (r *Recovery) now() time.Time { return r.cfg.Now().In(time.FixedZone("Asia/Taipei", 8*3600)) }
 func (r *Recovery) emit(stage, code string, exit int, details map[string]any) {
-	if r.cfg.Emit == nil {
-		return
-	}
 	// A diagnostic sink cannot delay or replace the actual failure result.
 	defer func() { _ = recover() }()
 	d := map[string]any{"tool_exit_code": exit}
 	for k, v := range details {
 		d[k] = v
 	}
-	r.cfg.Emit(Event{Stage: stage, Status: "failed", ErrorCode: code, At: r.now(), Details: d})
+	event := Event{Stage: stage, Status: "failed", ErrorCode: code, At: r.now(), Details: d}
+	// The host control record is readable through `timeline <date>/control`;
+	// the Emit sink (the service journal) keeps receiving the same event.
+	recordControlEvent(r.cfg, event)
+	if r.cfg.Emit != nil {
+		r.cfg.Emit(event)
+	}
 }
 func recoveryFailureDetails(o recoveryObject) map[string]any {
 	allowed := map[string]string{"failure_stage": "context session_login account orders_refresh orders_read orders_normalize margin positions_read positions_normalize snapshot_build artifact_write", "failure_kind": "timeout connection authentication permission maintenance provider invalid_data local_io unknown", "exception_type": "CliError TimeoutError ConnectTimeout ReadTimeout ConnectionError PermissionError FileNotFoundError OSError ValueError TypeError KeyError IndexError AttributeError RuntimeError APIError OtherError ShioajiTimeoutError AuthError TokenError CaError CaExpiredError CaPasswordError AccountNotSignError AccountNotProvideError SystemMaintenance ServerError ValidationError BadRequestError ShioajiValueError ShioajiTypeError ShioajiConnectionError ShioajiPermissionError"}
