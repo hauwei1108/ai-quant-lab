@@ -32,12 +32,18 @@ func NewDailySelection(root string, now func() time.Time) (*DailySelection, erro
 }
 
 func (s *DailySelection) Build(ctx context.Context, execution agentpaper.ExecutionContext, contextSHA string, snapshot agentpaper.InputSnapshot, inputSHA string, proposal agentpaper.DailyProposal) (agentpaper.Decision, error) {
-	if s == nil || s.Now == nil || !execution.IsDailySelection() || proposal.Validate(snapshot, inputSHA) != nil || agentpaper.ValidateInputSnapshotForContext(s.Root, snapshot, execution, s.Now()) != nil {
-		return agentpaper.Decision{}, agentpaper.ErrInvalidDecision
+	if s == nil || s.Now == nil || !execution.IsDailySelection() {
+		return agentpaper.Decision{}, selectionFailure("selector_invalid", "", agentpaper.ErrInvalidDecision)
+	}
+	if proposal.Validate(snapshot, inputSHA) != nil {
+		return agentpaper.Decision{}, selectionFailure("proposal_invalid", "", agentpaper.ErrInvalidDecision)
+	}
+	if agentpaper.ValidateInputSnapshotForContext(s.Root, snapshot, execution, s.Now()) != nil {
+		return agentpaper.Decision{}, selectionFailure("input_snapshot_invalid", "", agentpaper.ErrInvalidDecision)
 	}
 	profile, err := LoadExecutionProfile(s.Root, execution)
 	if err != nil {
-		return agentpaper.Decision{}, err
+		return agentpaper.Decision{}, selectionFailure("execution_profile", "", err)
 	}
 	now := s.Now().In(Taipei())
 	decision := agentpaper.Decision{SchemaVersion: 3, CycleID: "agent-paper-" + now.Format("20060102"), TradingDate: snapshot.TradingDate, Phase: proposal.Phase, IssuedAt: now, ExpiresAt: snapshot.ExpiresAt, AutomationID: agentpaper.PremarketAutomationID, Action: agentpaper.ActionCash, Rationale: proposal.Rationale, Origin: snapshot.Selection.Mode, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: execution.MaximumPlannedLossTWD()}, Simulation: true, LiveEffect: "none", Binding: agentpaper.InputBinding{OperationalReleaseID: execution.ReleaseID(), TaskContextSHA256: contextSHA, InputSnapshotSHA256: inputSHA, PremarketDecisionSHA256: snapshot.PremarketDecisionSHA256}}
@@ -46,7 +52,7 @@ func (s *DailySelection) Build(ctx context.Context, execution agentpaper.Executi
 	}
 	if proposal.Action == "select" {
 		if s.Evaluate == nil || !now.Before(profile.Plan().Phases.Signal.DeadlineAt.On(now, Taipei())) {
-			return agentpaper.Decision{}, fmt.Errorf("daily selection deadline closed")
+			return agentpaper.Decision{}, selectionFailure("deadline_closed", "", fmt.Errorf("daily selection deadline closed"))
 		}
 		wanted := proposal.Intents
 		if len(wanted) == 0 {
@@ -54,7 +60,7 @@ func (s *DailySelection) Build(ctx context.Context, execution agentpaper.Executi
 		}
 		regimeRelative, err := writeRegimeArtifact(s.Root, snapshot.TradingDate, proposal.Regime)
 		if err != nil {
-			return agentpaper.Decision{}, err
+			return agentpaper.Decision{}, selectionFailure("regime_artifact", "", err)
 		}
 		dropped := 0
 		for _, intent := range wanted {
@@ -79,13 +85,13 @@ func (s *DailySelection) Build(ctx context.Context, execution agentpaper.Executi
 		}
 	}
 	if decision.Action == agentpaper.ActionEnter && !s.Now().Before(profile.Plan().Phases.Signal.DeadlineAt.On(s.Now(), Taipei())) {
-		return agentpaper.Decision{}, fmt.Errorf("daily selection calculation finished after the deadline")
+		return agentpaper.Decision{}, selectionFailure("calculation_late", "", fmt.Errorf("daily selection calculation finished after the deadline"))
 	}
 	if err = execution.ValidateDecision(s.Root, contextSHA, decision, s.Now()); err != nil {
-		return agentpaper.Decision{}, err
+		return agentpaper.Decision{}, selectionFailure("decision_context_invalid", "", err)
 	}
 	if err = agentpaper.ValidateDecisionInput(snapshot, inputSHA, decision); err != nil {
-		return agentpaper.Decision{}, err
+		return agentpaper.Decision{}, selectionFailure("decision_input_invalid", "", err)
 	}
 	return decision, nil
 }
@@ -102,27 +108,30 @@ func (s *DailySelection) recalculateLeg(ctx context.Context, snapshot agentpaper
 		}
 	}
 	if selected.Strategy.ID == "" || len(proposal.Intents) > 0 && selected.Strategy != intent.Strategy {
-		return agentpaper.DecisionLeg{}, false, agentpaper.ErrInvalidDecision
+		return agentpaper.DecisionLeg{}, false, selectionFailure("leg_candidate_unavailable", intent.Strategy.ID, agentpaper.ErrInvalidDecision)
 	}
 	result, err := s.Evaluate.EvaluatePaper(ctx, runtimeintegration.PaperEvaluationRequest{EvaluationRequest: runtimeintegration.EvaluationRequest{Identity: runtimeintegration.StrategyIdentity{ID: selected.Strategy.ID, Version: selected.Strategy.Version, DefinitionPath: filepath.ToSlash(filepath.Join("strategies", "library", selected.Strategy.ID, selected.Strategy.Version+".yaml"))}, Product: "TMF", Session: "day", AsOf: snapshot.TradingDate, ConfigPath: selected.SignalConfig.Path}, MarketRegimePath: regimeRelative})
 	if err != nil {
 		if len(proposal.Intents) > 0 {
 			return agentpaper.DecisionLeg{}, false, nil
 		}
-		return agentpaper.DecisionLeg{}, false, err
+		return agentpaper.DecisionLeg{}, false, selectionFailure("leg_evaluation_failed", selected.Strategy.ID, err)
 	}
 	if result.Authority != runtimeintegration.PaperReadOnlyAuthority() || result.Identity.ID != selected.Strategy.ID || result.Identity.Version != selected.Strategy.Version || result.AsOf != snapshot.TradingDate {
-		return agentpaper.DecisionLeg{}, false, agentpaper.ErrInvalidDecision
+		return agentpaper.DecisionLeg{}, false, selectionFailure("leg_result_identity_invalid", selected.Strategy.ID, agentpaper.ErrInvalidDecision)
 	}
 	if len(proposal.Intents) > 0 && (intent.Side != result.Signal.Effective || intent.SignalID != result.Signal.ID || intent.ArtifactSHA256 != result.Signal.ArtifactSHA256 || !result.PortfolioEligible) {
-		return agentpaper.DecisionLeg{}, false, fmt.Errorf("%w: intent differs from the recalculated signal", agentpaper.ErrInvalidDecision)
+		return agentpaper.DecisionLeg{}, false, selectionFailure(intentMismatchStage(intent, result), selected.Strategy.ID, fmt.Errorf("%w: intent differs from the recalculated signal", agentpaper.ErrInvalidDecision))
 	}
 	signal := result.Signal
 	if !result.PortfolioEligible || signal.Effective != "long" && signal.Effective != "short" {
 		return agentpaper.DecisionLeg{}, false, nil
 	}
-	if signal.OpeningGapGuard == nil && signal.Execution == nil || signal.ProtectiveStopDistancePoints <= 0 {
-		return agentpaper.DecisionLeg{}, false, agentpaper.ErrInvalidDecision
+	if signal.OpeningGapGuard == nil && signal.Execution == nil {
+		return agentpaper.DecisionLeg{}, false, selectionFailure("leg_execution_binding_missing", selected.Strategy.ID, agentpaper.ErrInvalidDecision)
+	}
+	if signal.ProtectiveStopDistancePoints <= 0 {
+		return agentpaper.DecisionLeg{}, false, selectionFailure("leg_stop_distance_invalid", selected.Strategy.ID, agentpaper.ErrInvalidDecision)
 	}
 	leg := agentpaper.DecisionLeg{Strategy: selected.Strategy, Side: agentpaper.SideBuy}
 	if signal.Effective == "short" {
@@ -136,4 +145,19 @@ func (s *DailySelection) recalculateLeg(ctx context.Context, snapshot agentpaper
 		leg.Signal.Execution = &agentpaper.SignalExecutionBinding{ExecutionDate: binding.ExecutionDate, Contract: binding.Contract}
 	}
 	return leg, true, nil
+}
+
+// intentMismatchStage names the first field in which a recorded intent differs
+// from the receiver's recalculation.
+func intentMismatchStage(intent agentpaper.StrategyIntent, result runtimeintegration.EvaluationResult) string {
+	switch {
+	case !result.PortfolioEligible:
+		return "leg_intent_not_portfolio_eligible"
+	case intent.Side != result.Signal.Effective:
+		return "leg_intent_side_mismatch"
+	case intent.SignalID != result.Signal.ID:
+		return "leg_intent_signal_id_mismatch"
+	default:
+		return "leg_intent_artifact_mismatch"
+	}
 }

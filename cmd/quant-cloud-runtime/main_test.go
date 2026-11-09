@@ -254,3 +254,18 @@ func TestPaperDayRefusesTheRetiredTrialTimerSpecs(t *testing.T) {
 		t.Fatalf("retired trial timer specs were produced: code=%d stdout=%q", code, stdout.String())
 	}
 }
+
+func TestRejectedDailySelectionNamesItsStageInTheOperationLog(t *testing.T) {
+	root := t.TempDir()
+	_, _, err := acceptDailySelection(context.Background(), root, filepath.Join(root, "runtime.sqlite3"), filepath.Join(root, "missing-context.json"), filepath.Join(root, "input.json"), filepath.Join(root, "proposal.json"), time.Now, nil)
+	if err == nil {
+		t.Fatal("selection without a Context was accepted")
+	}
+	details := operationResultDetails(1, err)
+	if details["rejection_stage"] != "load_context" || details["rejection_cause"] != "invalid_decision" || details["exit_code"] != 1 || len(details) != 3 {
+		t.Fatalf("details: %+v", details)
+	}
+	if len(operationResultDetails(0, err)) != 1 {
+		t.Fatal("successful result was annotated as failure")
+	}
+}

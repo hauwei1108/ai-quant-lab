@@ -604,6 +604,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		receipt, replayed, err := acceptDailySelection(ctx, *repositoryRoot, *dbPath, *taskContextPath, *inputSnapshotPath, *proposalPath, runtimeNow, nil)
 		if err != nil {
 			fmt.Fprintln(stderr, "daily selection rejected:", err)
+			operationFailure = err
 			return 1
 		}
 		execution, contextSHA, err := agentpaper.LoadExecutionContext(*taskContextPath, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
@@ -946,6 +947,9 @@ func operationResultDetails(exitCode int, failure error) map[string]any {
 	details := map[string]any{"exit_code": exitCode}
 	if exitCode != 0 {
 		for key, value := range agentpaperexecution.SnapshotFailureDetails(failure) {
+			details[key] = value
+		}
+		for key, value := range paperday.SelectionFailureDetails(failure, dailySelectionCauses) {
 			details[key] = value
 		}
 	}
