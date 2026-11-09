@@ -3,6 +3,7 @@ package papercontrol
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -232,6 +233,13 @@ func (d *Deployment) capability(ctx context.Context, name string, timeout time.D
 		return nil, unsafeDeployment("paper_release_terminal_unknown")
 	}
 	if err != nil {
+		// The activation's own code names the step; the capability's token
+		// details (rehearsal stage, Runtime rejection stage) ride along so the
+		// release alert and `timeline <date>/control` agree on the cause.
+		var failure *Failure
+		if errors.As(err, &failure) && len(failure.Details) > 0 {
+			return nil, &Failure{Code: code, Details: failure.Details}
+		}
 		return nil, fail(code)
 	}
 	return result.Stdout, nil

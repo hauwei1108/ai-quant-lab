@@ -2,6 +2,7 @@ package papercontrol
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -153,10 +154,13 @@ func TestRehearseSelectorFailuresStopBeforeTheWorkerAndKeepOnlyFixedCodes(t *tes
 	} {
 		r, c := newRehearsalFake(t)
 		r.failure = tc.failure
-		r.acceptanceStderr = "active daily selection rehearsal failed: fresh proposal differs from the deterministic v3 Regime"
+		r.acceptanceStderr = "active daily selection rehearsal failed: fresh proposal differs from the deterministic v3 Regime\ndaily selection rejected: regime_validation (tmf-three-down-days-long): fresh proposal differs /srv/aiql/private"
 		report, err := c.rehearseDecision(context.Background(), decisionContextPath, filepath.Join(r.f.paper(), "runtime", deploymentContexts[0]), "release-r5", "validation-abcdefghijkl")
 		if err == nil || report.failureStage != tc.stage || report.errorCode != tc.code {
 			t.Fatalf("%s: report=%+v err=%v", tc.failure, report, err)
+		}
+		if tc.failure == "acceptance" && (report.diagnostics["rejection_stage"] != "regime_validation" || report.diagnostics["rejection_strategy_id"] != "tmf-three-down-days-long") {
+			t.Fatalf("acceptance diagnostics: %v", report.diagnostics)
 		}
 		if tc.failure == "capture" {
 			if r.count("component=decision") != 0 || r.count("rehearse-active-selection") != 0 {
@@ -218,4 +222,51 @@ func TestLostContainerCommandsHoldTheActivationInsteadOfFailingKnown(t *testing.
 	if _, err := c.runModelCapability(context.Background(), 8*time.Minute, args...); err == nil || PublicError(err, nil).Code != "model_process_interrupted" || !c.commandLost {
 		t.Fatalf("lost worker: %v lost=%v", err, c.commandLost)
 	}
+}
+
+// A failed release rehearsal is a host control event and names its stage on
+// the deployment failure, so the release alert and `timeline <date>/control`
+// say where the activation stopped (#260).
+func TestRehearseSelectorFailureIsRecordedWithItsStage(t *testing.T) {
+	r, c := newRehearsalFake(t)
+	r.failure = "acceptance"
+	r.acceptanceStderr = "active daily selection rehearsal failed: fresh selector receiver failed: leg_execution_binding_missing (tmf-three-down-days-long): x\ndaily selection rejected: leg_execution_binding_missing (tmf-three-down-days-long): invalid decision /srv/aiql/private PRIVATE_TRACE"
+	contextHost := filepath.Join(r.f.paper(), "runtime", deploymentContexts[0])
+	_, err := c.capability(context.Background(), "rehearse-selector", 25*time.Minute, decisionContextPath, contextHost, "release-r5")
+	failure := PublicError(err, nil)
+	if err == nil || failure.Code != "paper_rehearsal_acceptance_failed" || failure.Details["rehearsal_stage"] != "acceptance_runtime" || failure.Details["rejection_stage"] != "leg_execution_binding_missing" || failure.Details["rejection_strategy_id"] != "tmf-three-down-days-long" {
+		t.Fatalf("capability failure: %v %v", err, failure.Details)
+	}
+	page, err := readControlEvents(c.cfg, c.recovery.now().Format(time.DateOnly), 0)
+	if err != nil || page["event_count"] != 1 {
+		t.Fatalf("control events: %v %v", page, err)
+	}
+	var event recoveryObject
+	if err := json.Unmarshal(page["events"].([]json.RawMessage)[0], &event); err != nil {
+		t.Fatal(err)
+	}
+	details := recoveryMap(event["details"])
+	if event["stage"] != "rehearsal.acceptance_runtime" || event["error_code"] != "rehearsal_step_failed" || details["rejection_stage"] != "leg_execution_binding_missing" || details["rejection_strategy_id"] != "tmf-three-down-days-long" {
+		t.Fatalf("control event: %v", event)
+	}
+	raw, _ := json.Marshal(event)
+	for _, leak := range []string{"PRIVATE", "/srv", "srv"} {
+		if strings.Contains(string(raw), leak) {
+			t.Fatalf("%s leaked into the control event: %s", leak, raw)
+		}
+	}
+	// The deployment keeps the activation's own code and the same tokens.
+	r, _ = newRehearsalFake(t)
+	r.failure = "acceptance"
+	r.acceptanceStderr = "daily selection rejected: regime_validation: fresh proposal differs from the deterministic v3 Regime"
+	d, err := NewDeployment(r.f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = d.capability(context.Background(), "rehearse-selector", 25*time.Minute, "paper_selector_rehearsal_failed", decisionContextPath, filepath.Join(r.f.paper(), "runtime", deploymentContexts[0]), "release-r5")
+	failure = PublicError(err, nil)
+	if err == nil || failure.Code != "paper_selector_rehearsal_failed" || failure.Details["rehearsal_stage"] != "acceptance_runtime" || failure.Details["rejection_stage"] != "regime_validation" || failure.Details["rehearsal_code"] != "selector_regime_mismatch" {
+		t.Fatalf("deployment failure: %v %v", err, failure.Details)
+	}
+	r.f.assertNoPrivateOutput()
 }

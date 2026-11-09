@@ -56,7 +56,7 @@ func rehearseDailySelection(ctx context.Context, root, db, contextPath, proposal
 	image := os.Getenv("AIQL_IMAGE_DIGEST")
 	execution, contextSHA, err := agentpaper.LoadExecutionContext(contextPath, root, image, replayAt)
 	if err != nil || !execution.IsDailySelection() {
-		return nil, fmt.Errorf("candidate daily Context is invalid")
+		return nil, paperday.WrapSelectionFailure("load_context", fmt.Errorf("candidate daily Context is invalid"))
 	}
 	profiles := execution.DailyStrategies()
 	if len(profiles) != len(input.Candidates) {
@@ -159,15 +159,15 @@ func rehearseActiveDailySelection(ctx context.Context, root, db, contextPath, in
 	}
 	proposal, proposalRaw, err := agentpaper.LoadDailyProposal(proposalPath)
 	if err != nil || !validActiveRehearsalProposal(proposal) {
-		return nil, fmt.Errorf("fresh bounded premarket proposal is required")
+		return nil, paperday.WrapSelectionFailure("load_proposal", fmt.Errorf("fresh bounded premarket proposal is required"))
 	}
 	input, _, err := agentpaper.LoadInputSnapshot(inputPath)
 	if err != nil || input.SchemaVersion != 3 || input.Phase != agentpaper.PhasePremarket || input.TradingDate != proposal.TradingDate || !input.Position.Verified || input.Position.Contracts != 0 {
-		return nil, fmt.Errorf("fresh verified flat selector input is required")
+		return nil, paperday.WrapSelectionFailure("load_input", fmt.Errorf("fresh verified flat selector input is required"))
 	}
 	day, err := time.ParseInLocation(time.DateOnly, input.TradingDate, paperday.Taipei())
 	if err != nil {
-		return nil, err
+		return nil, paperday.WrapSelectionFailure("load_input", err)
 	}
 	replayAt := day.Add(8*time.Hour + 20*time.Minute)
 	clock := func() time.Time { return replayAt }
@@ -185,27 +185,27 @@ func rehearseActiveDailySelection(ctx context.Context, root, db, contextPath, in
 	inputSHA := hex.EncodeToString(inputHash[:])
 	proposal.InputSHA256 = inputSHA
 	if err = proposal.Validate(input, inputSHA); err != nil {
-		return nil, fmt.Errorf("fresh selector proposal is invalid: %w", err)
+		return nil, paperday.WrapSelectionFailure("proposal_invalid", fmt.Errorf("fresh selector proposal is invalid: %w", err))
 	}
 	regimeVerified := false
 	if proposal.Action == "select" {
 		observation := paperday.ObserveRegimeShadow(ctx, root, input.TradingDate, proposal.Regime, nil)
 		if !observation.ValidatesActiveSelector() {
-			return nil, fmt.Errorf("fresh proposal differs from the deterministic v3 Regime")
+			return nil, paperday.WrapSelectionFailure("regime_validation", fmt.Errorf("fresh proposal differs from the deterministic v3 Regime"))
 		}
 		regimeVerified = true
 	}
 	selector, err := paperday.NewDailySelection(root, clock)
 	if err != nil {
-		return nil, err
+		return nil, paperday.WrapSelectionFailure("build_selection", err)
 	}
 	decision, err := selector.Build(ctx, execution, contextSHA, input, inputSHA, proposal)
 	if err != nil {
-		return nil, fmt.Errorf("fresh selector receiver failed: %w", err)
+		return nil, paperday.WrapSelectionFailure("build_selection", fmt.Errorf("fresh selector receiver failed: %w", err))
 	}
 	store, err := opsruntime.OpenReadOnly(ctx, db)
 	if err != nil {
-		return nil, err
+		return nil, paperday.WrapSelectionFailure("open_store", err)
 	}
 	defer store.Close()
 	eligible := false
@@ -215,15 +215,15 @@ func rehearseActiveDailySelection(ctx context.Context, root, db, contextPath, in
 		}
 	}
 	if proposal.Action == "select" && !eligible {
-		return nil, fmt.Errorf("fresh selector strategy lacks canonical eligibility")
+		return nil, paperday.WrapSelectionFailure("strategy_eligibility", fmt.Errorf("fresh selector strategy lacks canonical eligibility"))
 	}
 	profile, err := paperday.LoadExecutionProfile(root, execution)
 	if err != nil {
-		return nil, err
+		return nil, paperday.WrapSelectionFailure("load_profile", err)
 	}
 	handoff, err := paperday.NewHandoff(profile.Plan(), execution, contextSHA, root, os.Getenv("AIQL_IMAGE_DIGEST"), clock)
 	if err != nil {
-		return nil, err
+		return nil, paperday.WrapSelectionFailure("handoff", err)
 	}
 	directory, err := os.MkdirTemp("", "active-daily-acceptance-")
 	if err != nil {

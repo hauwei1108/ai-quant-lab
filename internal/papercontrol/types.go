@@ -90,6 +90,13 @@ func (f *Failure) PublicDetails() map[string]any {
 			result[key] = value
 		}
 	}
+	// A failed release rehearsal names its stage, classification and the
+	// Runtime's rejection stage and strategy: fixed tokens only (#260).
+	for _, key := range []string{"rehearsal_stage", "rehearsal_code", "rejection_stage", "rejection_strategy_id"} {
+		if value, ok := f.Details[key].(string); ok && controlToken.MatchString(value) {
+			result[key] = value
+		}
+	}
 	// A failed secrets refresh says which file is missing or invalid: names
 	// and the three states only, never a value.
 	if presence, ok := f.Details["secrets"].(map[string]any); ok {
