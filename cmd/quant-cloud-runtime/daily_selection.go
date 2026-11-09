@@ -96,6 +96,24 @@ func publishDailyTransport(path string, raw []byte) error {
 }
 
 func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath, proposalPath string, now func() time.Time, observe activeRegimeObserver) (paperday.DecisionReceipt, bool, error) {
+	stage := "load_context"
+	receipt, replayed, err := acceptDailySelectionStages(ctx, root, db, contextPath, inputPath, proposalPath, now, observe, &stage)
+	if err != nil {
+		err = paperday.WrapSelectionFailure(stage, err)
+	}
+	return receipt, replayed, err
+}
+
+// dailySelectionCauses classifies a rejected selection for the operation log.
+var dailySelectionCauses = []paperday.SelectionCause{
+	{Err: agentpaper.ErrInvalidDecision, Cause: "invalid_decision"},
+	{Err: opsruntime.ErrConflict, Cause: "conflict"},
+	{Err: os.ErrNotExist, Cause: "not_found"},
+	{Err: context.DeadlineExceeded, Cause: "timeout"},
+	{Err: context.Canceled, Cause: "canceled"},
+}
+
+func acceptDailySelectionStages(ctx context.Context, root, db, contextPath, inputPath, proposalPath string, now func() time.Time, observe activeRegimeObserver, stage *string) (paperday.DecisionReceipt, bool, error) {
 	if db == "" || root == "" {
 		return paperday.DecisionReceipt{}, false, agentpaper.ErrInvalidDecision
 	}
@@ -103,10 +121,12 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 	if err != nil || !execution.IsDailySelection() {
 		return paperday.DecisionReceipt{}, false, agentpaper.ErrInvalidDecision
 	}
+	*stage = "load_proposal"
 	proposal, proposalRaw, err := agentpaper.LoadDailyProposal(proposalPath)
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
 	}
+	*stage = "load_input"
 	input, inputSHA, err := agentpaper.LoadInputSnapshot(inputPath)
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
@@ -119,11 +139,13 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 	if hex.EncodeToString(inputDigest[:]) != inputSHA {
 		return paperday.DecisionReceipt{}, false, agentpaper.ErrInvalidDecision
 	}
+	*stage = "open_store"
 	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: db})
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
 	}
 	defer store.Close()
+	*stage = "prior_decision"
 	prior, found, err := store.AcceptedDailyDecision(ctx, input.TradingDate, input.Phase)
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
@@ -136,6 +158,7 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 		sha := sha256.Sum256(prior.DecisionBytes)
 		return paperday.DecisionReceipt{TradingDate: accepted.TradingDate, Phase: accepted.Phase, Action: accepted.Action, InputSHA256: inputSHA, DecisionSHA256: hex.EncodeToString(sha[:]), OperationalReleaseID: execution.ReleaseID(), Simulation: true, LiveEffect: "none"}, true, nil
 	}
+	*stage = "regime_validation"
 	if input.Phase == agentpaper.PhasePremarket && proposal.Action == "select" {
 		if observe == nil {
 			observe = func(ctx context.Context, root, day string, active *papercontract.MarketRegime) paperday.RegimeShadowObservation {
@@ -149,6 +172,7 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 			return paperday.DecisionReceipt{}, false, agentpaper.ErrInvalidDecision
 		}
 	}
+	*stage = "build_selection"
 	selector, err := paperday.NewDailySelection(root, now)
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
@@ -157,6 +181,7 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
 	}
+	*stage = "strategy_eligibility"
 	for _, leg := range decision.Legs {
 		for _, profile := range execution.DailyStrategies() {
 			if profile.Strategy == leg.Strategy {
@@ -166,6 +191,7 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 			}
 		}
 	}
+	*stage = "write_decision"
 	raw, err := json.Marshal(decision)
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
@@ -183,6 +209,7 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 	if err = file.Close(); err != nil {
 		return paperday.DecisionReceipt{}, false, err
 	}
+	*stage = "handoff"
 	profile, err := paperday.LoadExecutionProfile(root, execution)
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
@@ -195,6 +222,7 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
 	}
+	*stage = "store_accept"
 	replayed, err := store.AcceptDailyDecision(ctx, execution.ReleaseID(), decision, opsruntime.AcceptedDailyDecision{DecisionBytes: raw, InputBytes: inputRaw, ProposalBytes: proposalRaw, ReviewPlan: agentpaper.BuildDailyReviewPlan(proposal, decision), SignalEvaluation: signalEvaluation}, now())
 	if signalEvaluation != nil {
 		receipt.SignalEvaluation = signalEvaluation.Summary(proposal)
