@@ -194,9 +194,17 @@ esac
         code, result, _ = self.run_entry("build-paper", self.paper_build(commit))
         self.assertEqual(result.get("error_code"), "commit_not_on_main")
         os.environ["AIQL_ON_MAIN"] = "yes"
+        # Earlier builds' worktrees and bundle directories are removed first: the
+        # shared disk filled up on 2026-11-09 after a week of kept builds.
+        stale = self.base / f"paper-builds/{'b' * 12}"
+        (stale / "scripts").mkdir(parents=True)
+        (self.base / f"paper-builds/{'b' * 12}.out/bundle").mkdir(parents=True)
         # A build outlasts a presigned URL: the commit alone builds and keeps the archives.
         code, result, stderr = self.run_entry("build-paper", commit)
         self.assertEqual((code, result.get("status")), (0, "built"), stderr)
+        self.assertFalse(stale.exists())
+        self.assertFalse((self.base / f"paper-builds/{'b' * 12}.out").exists())
+        self.assertFalse((self.base / f"paper-builds/{commit[:12]}").exists(), "this build's worktree was kept")
         self.assertEqual((result["source_sha"], result["image_id"], result["platform"]), (commit, "sha256:" + "c" * 64, "linux/arm64"))
         self.assertEqual(result["bundle_sha256"], hashlib.sha256(b"bundle\n").hexdigest())
         out = self.base / f"paper-builds/{commit[:12]}.out"
@@ -209,6 +217,9 @@ esac
         self.assertIn(f"docker image rm aiql-paper-runtime:{commit[:12]}", calls)
         self.assertLess(calls.index("shutdown -c"), calls.index("docker buildx"))
         self.assertIn("shutdown -h +60", calls.split("docker save", 1)[1])
+        after_save = calls.split("docker save", 1)[1]
+        self.assertIn(f"worktree remove --force {self.base}/paper-builds/{commit[:12]}", after_save)
+        self.assertIn("docker builder prune -f --keep-storage 8GB", after_save)
         # With fresh URLs it uploads the kept build without building again, then drops the archive.
         self.calls.unlink()
         code, uploaded, stderr = self.run_entry("build-paper", self.paper_build(commit))
