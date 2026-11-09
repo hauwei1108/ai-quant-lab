@@ -59,7 +59,9 @@ func TestRecalculateLegNamesTheRejectingCheck(t *testing.T) {
 		{"side", func(_ *runtimeintegration.EvaluationResult, i *agentpaper.StrategyIntent) { i.Side = "short" }, "leg_intent_side_mismatch"},
 		{"artifact", func(_ *runtimeintegration.EvaluationResult, i *agentpaper.StrategyIntent) { i.ArtifactSHA256 = "other" }, "leg_intent_artifact_mismatch"},
 		{"identity", func(r *runtimeintegration.EvaluationResult, _ *agentpaper.StrategyIntent) { r.AsOf = "2026-11-06" }, "leg_result_identity_invalid"},
-		{"candidate", func(_ *runtimeintegration.EvaluationResult, i *agentpaper.StrategyIntent) { i.Strategy.Version = "9.9.9" }, "leg_candidate_unavailable"},
+		{"candidate", func(_ *runtimeintegration.EvaluationResult, i *agentpaper.StrategyIntent) {
+			i.Strategy.Version = "9.9.9"
+		}, "leg_candidate_unavailable"},
 	}
 	for _, tc := range cases {
 		r, i := result, intent
