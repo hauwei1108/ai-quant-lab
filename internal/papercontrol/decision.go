@@ -251,6 +251,13 @@ func (c *Controller) Decide(ctx context.Context, phase string) (out Outcome, res
 			}
 		}
 		receipt.Status, receipt.Reason, receipt.ExitCode, receipt.CompletedAt = terminalStatus, terminalReason, terminalExit, c.now()
+		// The worker's terminal is also a host control event, so a day that
+		// fell back or failed names its reason in `timeline <date>/control`.
+		if terminalStatus != "succeeded" {
+			c.recovery.emit("decision."+phase, terminalReason, terminalExit, map[string]any{"reason": out.Reason, "steps": len(out.Steps)})
+		} else if recoveryHas([]string{"fallback", "chooser_unavailable", "selection_rejected", "input_unavailable", "deadline"}, out.Reason) {
+			recordControlEvent(c.cfg, Event{Stage: "decision." + phase, Status: "fallback", ErrorCode: out.Reason, At: c.now(), Details: map[string]any{"steps": len(out.Steps)}})
+		}
 		raw, _ := json.Marshal(receipt)
 		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()

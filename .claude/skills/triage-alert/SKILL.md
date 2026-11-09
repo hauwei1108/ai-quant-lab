@@ -19,7 +19,7 @@ allowed-tools:
 
 ## 步驟
 
-1. 讀原始 Evidence：主機 `/var/lib/aiql-host/alerts/` 的告警檔、`journalctl -t aiql-alert -p err`、SQLite 時間線事件。不只看檔名或時間戳。主機狀態與時間線由 Owner 在主機執行 `sudo aiql-agent-paper status` 與 `sudo aiql-agent-paper timeline <YYYY-MM-DD>` 取得（依 `next_offset` 以 `YYYY-MM-DD/OFFSET` 續讀到 null；`YYYY-MM-DD/report` 會查券商並追加 SQLite，分流時不用；見 `paper-status`）。
+1. 讀原始 Evidence：主機 `/var/lib/aiql-host/alerts/` 的告警檔（`severity` info／attention／failure；`category` external／data／program／none；失敗時附當日 `control_failures`，同 `timeline <日期>/control`）、`journalctl -t aiql-alert -p err`、SQLite 時間線事件。不只看檔名或時間戳。主機狀態與時間線由 Owner 在主機執行 `sudo aiql-agent-paper status` 與 `sudo aiql-agent-paper timeline <YYYY-MM-DD>` 取得（依 `next_offset` 以 `YYYY-MM-DD/OFFSET` 續讀到 null；`YYYY-MM-DD/report` 會查券商並追加 SQLite，分流時不用；見 `paper-status`）。
 2. 逐一擷取 Evidence 中實際存在的時間：`occurred_at`、`observed_at`、`received_at`、`created_at`、`sent_at`、`connector_accepted_at`、`scheduled_at`、`started_at`、`completed_at`。缺少的不補造。
 3. 驗證每個時間的時區。夜盤 00:00–05:00 同時寫出對應的前一交易日與 Session 邊界。本機時鐘或來源時間戳異常時明確標示，不用推測校正。
 4. 以 `analysis_as_of` 比較每件事，分成 `historical`、`in_progress`、`future_scheduled`、`unknown`。只有已驗證實際啟動的排程（service 有啟動紀錄）才是 `in_progress`；只有 timer 時間或預定時間的一律是 `future_scheduled`。

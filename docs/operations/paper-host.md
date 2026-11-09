@@ -8,7 +8,8 @@ Paper Runtime 在一台 ai-quant-lab 專用的 Linux 主機上運行（Linux 或
 - 資料在 `/srv/aiql/{paper,live,development}`（Runtime SQLite、workspace、exports）。版本指標在 `/srv/aiql/deployments/*.current`。主機狀態在 `/var/lib/aiql-host`：Recovery Gate `RECOVERY_REQUIRES_RECONCILIATION`、控制鎖、交易 tick 鎖 `portfolio-runtime.lock`、告警 `alerts/`。
 - 映像身分是本機建置的 Docker image ID `sha256:<64hex>`（`docker image inspect --format '{{.Id}}'`）。沒有 registry、不 pull；所有建立容器的路徑都用 `--pull never`。
 - 容器 log 用 `--log-driver journald`：`journalctl CONTAINER_NAME=aiql-operational`。systemd 單元用 `journalctl -u <unit>`。決策、Risk、委託、成交、歸零與對帳的正式證據只在 append-only SQLite。
-- 告警寫成去識別 JSON 到 `/var/lib/aiql-host/alerts/`，同時以 `systemd-cat -t aiql-alert -p err` 進 journal；Paper container 在跑時另在 SQLite 記 `local_recorded`。`status` 列出未確認的告警，`acknowledge-alerts [<檔名>]` 確認到指定的一則。沒有對外推播。
+- 告警寫成去識別 JSON 到 `/var/lib/aiql-host/alerts/`，同時以 `systemd-cat -t aiql-alert -p err` 進 journal；Paper container 在跑時另在 SQLite 記 `local_recorded`。每則告警帶 `severity`（`info`＝正常判斷或安全收盤的通知，例如盤前 `runtime` 是「判斷以 runtime 模式接受」；`attention`＝待檢視；`failure`＝fallback 或失敗）與 `category`（`external`＝券商或資料源故障、`data`＝市場輸入缺或不可用、`program`＝自家程式、`none`＝info），failure 另附當日 `control_failures`。`status` 列出未確認的告警（含 severity／category），`acknowledge-alerts [<檔名>]` 確認到指定的一則。沒有對外推播。
+- Host 控制事件：控制程式看到的每一步失敗（stage、公開錯誤碼、工具 exit code、固定詞彙的 details，例如 Runtime 拒絕盤前決策的 `rejection_stage`／`rejection_strategy_id`、stderr 最後三行裡只含英文字母與底線的詞 `stderr_tokens`，含數字的識別碼、路徑、位址與 `key=value` 整段略過）與盤前 fallback，去敏後寫成 `/var/lib/aiql-host/control-events/<YYYY-MM-DD>.jsonl`（每日上限 1 MiB），以 `timeline <YYYY-MM-DD>/control[/OFFSET]` 讀；同一事件仍進 journal。原文、路徑、秘密不進檔。
 - 每個 Runtime container 固定 `AIQL_TRANSACTION_AUTHORITY=false` 與 `AIQL_LIVE_EFFECT=none`。映像建置或安裝不是 Paper／Live、Risk 或 Broker 的授權。
 
 ## 主機需求
@@ -252,7 +253,7 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 
 - `status`：控制包與 binary sha256、Host Broker（active、release）、Paper／Live／Development container 的狀態與 health、Live skeleton 是否停止、交易與輔助單元的 load／enabled／active 與最後結果、Dashboard 健康、未確認告警。只有活動 Release 的完整交易 timer set 全部 `disabled` 加 `inactive` 才是安全暫停；缺失、混用或讀取失敗回報 `unknown`。
 - `logs <paper|live|development> <行數>`：容器 log 的最後幾行（1 到 9999）；也可直接 `journalctl CONTAINER_NAME=<容器>`。
-- `timeline <YYYY-MM-DD>`：去敏的一日時間線；依 `next_offset` 用 `YYYY-MM-DD/OFFSET` 續讀到 null。`event_count` 是全日事件數，單頁不能代表整日。單筆超過 12KB 的事件只保留身分、階段、結果與完整事件的雜湊與大小。`YYYY-MM-DD/signal` 以唯讀方式讀已接受盤前決策的原始訊號與未進場原因。`YYYY-MM-DD/report` 會查券商並追加 SQLite，不是唯讀。
+- `timeline <YYYY-MM-DD>`：去敏的一日時間線；依 `next_offset` 用 `YYYY-MM-DD/OFFSET` 續讀到 null。`event_count` 是全日事件數，單頁不能代表整日。單筆超過 12KB 的事件只保留身分、階段、結果與完整事件的雜湊與大小。`YYYY-MM-DD/signal` 以唯讀方式讀已接受盤前決策的原始訊號與未進場原因。`YYYY-MM-DD/report` 會查券商並追加 SQLite，不是唯讀。`YYYY-MM-DD/control[/OFFSET]` 讀 Host 控制事件（見上方「Host 控制事件」），同樣依 `next_offset` 續讀。
 - `recovery-status`：所有 Paper 交易 timers 安全暫停時，以獨立的唯讀 Simulation Context 讀取去識別的部位與委託總數後立即移除；不送委託、不清除 Gate。
 
 ### 降低風險與恢復

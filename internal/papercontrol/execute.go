@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -353,7 +354,7 @@ func (c *Controller) capabilityObject(ctx context.Context, action string, timeou
 	return value, nil
 }
 
-var timelineArgument = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:/([0-9]{1,9}|report|signal))?$`)
+var timelineArgument = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:/([0-9]{1,9}|report|signal|control(?:/[0-9]{1,9})?))?$`)
 
 func (c *Controller) timeline(ctx context.Context, argument string) (any, error) {
 	m := timelineArgument.FindStringSubmatch(argument)
@@ -362,6 +363,13 @@ func (c *Controller) timeline(ctx context.Context, argument string) (any, error)
 	}
 	if m[2] == "report" {
 		return c.dayObject(ctx, "trade-report", "--task-context", "/var/lib/aiql/agent-paper-runtime-context.json", "--trading-date", m[1])
+	}
+	if strings.HasPrefix(m[2], "control") {
+		offset := 0
+		if rest := strings.TrimPrefix(m[2], "control/"); rest != m[2] {
+			offset, _ = strconv.Atoi(rest)
+		}
+		return readControlEvents(c.cfg, m[1], offset)
 	}
 	if m[2] == "signal" {
 		raw, err := readBounded("/usr/local/bin/paper_signal_evidence.py", 128*1024)

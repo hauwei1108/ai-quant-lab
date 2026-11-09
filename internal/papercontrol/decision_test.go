@@ -346,9 +346,26 @@ func TestDecisionAcceptanceRejectionAndLostResponse(t *testing.T) {
 				f.acceptCommitsButFails = true
 			}
 			out, err := f.decide("premarket")
+			// The worker's terminal is a host control event the Agent can read.
+			controlStatus := func() string {
+				page, err := readControlEvents(f.c.cfg, f.now.Format(time.DateOnly), 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, raw := range page["events"].([]json.RawMessage) {
+					var event recoveryObject
+					if json.Unmarshal(raw, &event) == nil && event["stage"] == "decision.premarket" {
+						return recoveryString(event, "status") + ":" + recoveryString(event, "error_code")
+					}
+				}
+				return ""
+			}
 			if scenario == "both_rejected" {
 				if err == nil || f.finished == nil || f.finished.Status != "failed" || f.finished.Reason != "selection_rejected" {
 					t.Fatalf("%+v %v %+v", out, err, f.finished)
+				}
+				if controlStatus() != "failed:selection_rejected" {
+					t.Fatalf("control event: %q", controlStatus())
 				}
 				return
 			}
@@ -357,6 +374,12 @@ func TestDecisionAcceptanceRejectionAndLostResponse(t *testing.T) {
 			}
 			if scenario == "rejected" && (len(f.models) != 2 || f.models[1] != "fallback" || f.modelReasons[1] != "selection_rejected" || f.accepts != 2) {
 				t.Fatal("rejection did not use one isolated fallback")
+			}
+			if scenario == "rejected" && controlStatus() != "fallback:selection_rejected" {
+				t.Fatalf("fallback control event: %q", controlStatus())
+			}
+			if scenario == "lost_response" && controlStatus() != "" {
+				t.Fatalf("a succeeded day wrote a control event: %q", controlStatus())
 			}
 			if scenario == "lost_response" && (len(f.models) != 1 || f.accepts != 1 || out.Reason != "canonical_replay") {
 				t.Fatal("durable acceptance caused another model attempt")

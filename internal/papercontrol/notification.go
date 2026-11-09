@@ -43,7 +43,11 @@ func (c *Controller) Notify(ctx context.Context, component, status string) (Outc
 	observationCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	observed, observationErr := c.Status(observationCtx)
 	cancel()
-	message := map[string]any{"service": "AI Quant Lab Paper", "component": component, "status": status, "observed_at": c.now().Format(time.RFC3339Nano), "transaction_authority": false, "live_effect": "none"}
+	failures := controlFailuresToday(c.cfg, c.now())
+	message := map[string]any{"service": "AI Quant Lab Paper", "component": component, "status": status, "severity": alertSeverity(status), "category": alertCategory(status, failures), "observed_at": c.now().Format(time.RFC3339Nano), "transaction_authority": false, "live_effect": "none"}
+	if alertSeverity(status) != "info" && len(failures) > 0 {
+		message["control_failures"] = failures
+	}
 	if observationErr != nil {
 		message["observation_error"] = safeReason(observationErr, "observation_unknown")
 	} else {
