@@ -148,6 +148,13 @@ for key, name in (("image_url", "runtime-image.tar.gz"), ("bundle_url", "host-co
       as_research git -C "$repo" merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main
       # A fresh worktree per build keeps prepare's checkout and other builds untouched.
       install -d -m 0750 -o aiql-research -g aiql-research "$BASE/paper-builds"
+      # The disk is shared with crypto-quant-lab and filled up on 2026-11-09 after
+      # a week of builds: every earlier build's worktree, bundle directory and the
+      # build cache had stayed. Only this build's output survives a build.
+      for stale in "$BASE"/paper-builds/*; do
+        [ -e "$stale" ] || continue
+        case "$stale" in "$work"|"$out") ;; *) as_research git -C "$repo" worktree remove --force "$stale" >/dev/null 2>&1 || true; rm -rf -- "$stale" ;; esac
+      done
       as_research git -C "$repo" worktree remove --force "$work" >/dev/null 2>&1 || rm -rf -- "$work"
       as_research git -C "$repo" worktree prune
       as_research git -C "$repo" worktree add --quiet --detach "$work" "$commit" >/dev/null 2>&1 || fail checkout_failed
@@ -156,13 +163,18 @@ for key, name in (("image_url", "runtime-image.tar.gz"), ("bundle_url", "host-co
       log=$out/build.log
       tag=aiql-paper-runtime:$short
       built=$(cd "$work" && bash scripts/build-runtime-image.sh --platform linux/arm64 --tag "$tag" 2>>"$log" | tail -n 1) || fail image_build_failed
-      image=$(python3 -I -c 'import json,sys; i=json.loads(sys.argv[1]); assert i["source_sha"]==sys.argv[2] and i["source_dirty"] is False and i["platform"]=="linux/arm64"; print(i["image_id"])' "$built" "$commit") || fail image_build_failed
+      image=$(python3 -I -c 'import json,sys; i=json.loads(sys.argv[1]); assert i["source_sha"]==sys.argv[2] and i["source_dirty"] is False and i["platform"]=="linux/arm64"; print(i["image_id"])' "$built" "$commit") || { "$DOCKER" image rm "$tag" >/dev/null 2>&1; fail image_build_failed; }
       # The bundle is compiled in the Dockerfile's Go stage, so this host needs no Go.
       "$DOCKER" buildx build --platform linux/arm64 --target host-control --output "type=local,dest=$out/bundle" \
-        --file "$work/deploy/container/Dockerfile" "$work" >>"$log" 2>&1 || fail bundle_build_failed
-      "$DOCKER" save "$tag" 2>>"$log" | gzip -1 > "$out/runtime-image.tar.gz" || fail image_save_failed
-      # The shared host keeps the archive until it is uploaded, never the tag; the build cache stays.
+        --file "$work/deploy/container/Dockerfile" "$work" >>"$log" 2>&1 || { "$DOCKER" image rm "$tag" >/dev/null 2>&1; fail bundle_build_failed; }
+      "$DOCKER" save "$tag" 2>>"$log" | gzip -1 > "$out/runtime-image.tar.gz" || { "$DOCKER" image rm "$tag" >/dev/null 2>&1; fail image_save_failed; }
+      # The shared host keeps the archive until it is uploaded, never the tag, the
+      # worktree or more than a bounded build cache.
       "$DOCKER" image rm "$tag" >/dev/null 2>&1 || true
+      as_research git -C "$repo" worktree remove --force "$work" >/dev/null 2>&1 || true
+      rm -rf -- "$work"
+      as_research git -C "$repo" worktree prune
+      "$DOCKER" builder prune -f --keep-storage 8GB >>"$log" 2>&1 || true
       image_sha=$(sha256sum "$out/runtime-image.tar.gz" | cut -d' ' -f1)
       bundle_sha=$(sha256sum "$out/bundle/host-control.tar.gz" | cut -d' ' -f1) || fail bundle_build_failed
       printf '{"status":"built","source_sha":"%s","image_id":"%s","image_tag":"%s","platform":"linux/arm64","image_sha256":"%s","bundle_sha256":"%s","log":"%s","live_effect":"none"}\n' \
