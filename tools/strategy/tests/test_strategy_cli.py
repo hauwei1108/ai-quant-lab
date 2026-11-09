@@ -557,6 +557,64 @@ class CandidateSchemaTests(unittest.TestCase):
             250.0,
         )
 
+    def test_evaluate_artifact_hash_is_identical_across_fresh_signal_roots(self):
+        """The proposer and the Decision receiver evaluate in separate containers,
+        each with an empty workspace/signals; the recorded intent is accepted only
+        when both artifacts hash the same, so nothing time-dependent may be written."""
+        originals = {
+            "get_registered": STRATEGY.get_registered,
+            "load_state": STRATEGY.load_state,
+            "state_path": STRATEGY.state_path,
+            "load_regime_artifact": STRATEGY.load_regime_artifact,
+            "SIGNAL_ROOT": STRATEGY.SIGNAL_ROOT,
+            "subprocess_run": STRATEGY.subprocess.run,
+            "now": STRATEGY.now,
+        }
+        ticks = iter(range(1, 60))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            strategy_path = root / "strategy.yaml"
+            state_path = root / "state.json"
+            regime_path = root / "regime.json"
+            strategy_path.write_text("strategy", encoding="utf-8")
+            state_path.write_text("state", encoding="utf-8")
+            regime_path.write_text("regime", encoding="utf-8")
+            registration = {"candidate": {"regime_eligibility": {"applicable": [{"direction": "Bull", "volatility": ["Normal"], "allowed_positions": ["long"]}], "minimum_live_market_agent_confidence": 0.7}}}
+            STRATEGY.get_registered = lambda *_args: (registration, strategy_path, "strategy-hash")
+            STRATEGY.load_state = lambda *_args: {"stage": "experimental_paper", "portfolio_eligible": True}
+            STRATEGY.state_path = lambda *_args: state_path
+            STRATEGY.load_regime_artifact = lambda *_args: ({"direction": "Bull", "volatility": "Normal", "confidence": 0.9}, regime_path, "regime-hash")
+            STRATEGY.now = lambda: "2026-11-09T08:15:%02d+08:00" % next(ticks)
+
+            def fake_run(command, **_kwargs):
+                class Completed:
+                    returncode = 0
+                    stdout = json.dumps({"status": "ok", "data": {"signal": {"as_of": "2026-11-09", "raw_signal": "long", "execution_binding": {"execution_date": "2026-11-09", "contract": "202611"}, "protective_stop_distance_points": 380.0}, "signal_window": {"config_start_date": "2024-07-29", "config_end_date": "2026-11-06", "as_of": "2026-11-09", "prospective_extension_requested": True, "prospective_extension_used": True, "historical_config_unchanged": True, "market_data_cutoff": "2026-11-09"}}, "evidence": [], "warnings": []})
+
+                return Completed()
+
+            STRATEGY.subprocess.run = fake_run
+            try:
+                results = []
+                for container in ("proposer", "receiver"):
+                    STRATEGY.SIGNAL_ROOT = root / container / "signals"
+                    payload, code = STRATEGY.command_evaluate(Namespace(id="tmf-three-down-days-long", version="0.1.0", data="TMF", config="frozen.yaml", as_of="2026-11-09", purpose="paper", market_regime=str(regime_path), dry_run=False))
+                    self.assertEqual(code, 0)
+                    results.append(payload["data"])
+            finally:
+                for name, value in originals.items():
+                    if name == "subprocess_run":
+                        STRATEGY.subprocess.run = value
+                    else:
+                        setattr(STRATEGY, name, value)
+            proposer, receiver = results
+            self.assertEqual(proposer["signal_id"], receiver["signal_id"])
+            self.assertEqual(proposer["sha256"], receiver["sha256"])
+            self.assertNotEqual(proposer["artifact"], receiver["artifact"])
+            artifact = json.loads(Path(proposer["artifact"]).read_text(encoding="utf-8"))
+            self.assertNotIn("created_at", artifact)
+            self.assertEqual(artifact["effective_signal"], "long")
+
     def test_regime_gate_requires_confidence_and_allowed_position(self):
         value = candidate()
         value["regime_eligibility"]["applicable"][0].update(

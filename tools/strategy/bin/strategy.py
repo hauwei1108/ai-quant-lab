@@ -1752,7 +1752,6 @@ def command_evaluate(args: argparse.Namespace):
     artifact_value = {
         "schema_version": "1",
         "signal_id": signal_id,
-        "created_at": now(),
         "strategy_id": args.id,
         "strategy_version": args.version,
         "strategy_stage": stage,
@@ -1780,7 +1779,6 @@ def command_evaluate(args: argparse.Namespace):
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
             existing = json.loads(target.read_text(encoding="utf-8"))
-            artifact_value["created_at"] = existing.get("created_at")
             if existing != artifact_value:
                 raise CliError(7, "signal_conflict", "既有 Signal Artifact 不可覆寫")
         else:
