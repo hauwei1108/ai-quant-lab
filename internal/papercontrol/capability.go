@@ -72,7 +72,15 @@ func (c *Controller) runHostCapability(ctx context.Context, name string, args []
 		if len(args) == 3 {
 			report, err := c.rehearseDecision(ctx, args[0], args[1], args[2], args[2])
 			if err != nil {
-				return CommandResult{ExitCode: 1}, err
+				// The rehearsal's stage and the Runtime's rejection stage are
+				// the only record of why a release activation stopped (#260):
+				// a host control event for `timeline <date>/control`, and the
+				// same tokens on the failure for the release alert.
+				details := report.details()
+				if !c.commandLost {
+					c.recovery.emit("rehearsal."+recoveryString(details, "rehearsal_stage"), report.errorCode, 1, details)
+				}
+				return CommandResult{ExitCode: 1}, &Failure{Code: safeReason(err, "paper_rehearsal_failed"), Details: details}
 			}
 			return CommandResult{Stdout: recoveryCanonical(recoveryObject{"active_selector_rehearsal": report.active})}, nil
 		}

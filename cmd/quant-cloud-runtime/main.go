@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -374,6 +375,13 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		result, err := rehearseActiveDailySelection(ctx, *repositoryRoot, *dbPath, *taskContextPath, *inputSnapshotPath, *proposalPath)
 		if err != nil {
 			fmt.Fprintln(stderr, "active daily selection rehearsal failed:", err)
+			// The Host reads the rejection stage from this fixed line, the
+			// same one accept-selection writes (#262), so a failed release
+			// rehearsal names its step in `timeline <date>/control`.
+			var rejected *paperday.SelectionFailure
+			if errors.As(err, &rejected) {
+				fmt.Fprintln(stderr, "daily selection rejected:", rejected)
+			}
 			return 1
 		}
 		return encode(stdout, stderr, result)

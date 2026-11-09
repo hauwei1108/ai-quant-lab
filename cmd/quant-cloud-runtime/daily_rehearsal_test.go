@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -135,8 +137,22 @@ func TestActiveReleaseRehearsalRejectsCashWithInventedStrategy(t *testing.T) {
 	if err := os.WriteFile(proposalPath, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rehearseActiveDailySelection(context.Background(), root, dbPath, contextPath, inputPath, proposalPath); err == nil {
+	_, err = rehearseActiveDailySelection(context.Background(), root, dbPath, contextPath, inputPath, proposalPath)
+	if err == nil {
 		t.Fatal("cash with an invented strategy passed the release rehearsal")
+	}
+	// The refusal names its step, and the command writes the same fixed
+	// stderr line as accept-selection so the Host can read the stage (#260).
+	var rejected *paperday.SelectionFailure
+	if !errors.As(err, &rejected) || rejected.Stage == "" {
+		t.Fatalf("rehearsal failure carries no stage: %v", err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"paper-day", "rehearse-active-selection", "--environment", "development", "--repository-root", root, "--db", dbPath, "--task-context", contextPath, "--input-snapshot", inputPath, "--proposal", proposalPath}, &stdout, &stderr); code != 1 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "daily selection rejected: "+rejected.Stage) {
+		t.Fatalf("stderr lacks the rejection line: %s", stderr.String())
 	}
 }
 

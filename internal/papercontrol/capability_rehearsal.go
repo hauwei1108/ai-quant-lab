@@ -32,6 +32,23 @@ type rehearsalReport struct {
 	stage, mode             string
 	active                  recoveryObject
 	failureStage, errorCode string
+	// diagnostics are the fixed tokens of the failed step's output (the
+	// Runtime's rejection stage and strategy, stderr words); see
+	// stderrDiagnostics. The output itself is never kept.
+	diagnostics map[string]any
+}
+
+// details is the control-event and alert view of a failed rehearsal: the
+// stage reached, its classification and the step's token diagnostics.
+func (r *rehearsalReport) details() map[string]any {
+	out := map[string]any{"rehearsal_stage": r.failureStage, "rehearsal_code": r.errorCode}
+	if r.failureStage == "" {
+		out["rehearsal_stage"] = "unknown"
+	}
+	for key, value := range r.diagnostics {
+		out[key] = value
+	}
+	return out
 }
 
 // rehearsalFailureCode reduces a failed step's output to one of the fixed
@@ -87,6 +104,7 @@ func (r *rehearsalReport) failed(stage string, output string, err error) error {
 		r.failureStage = rehearsalCaptureStage(output)
 	}
 	r.errorCode = rehearsalFailureCode(output)
+	r.diagnostics = stderrDiagnostics([]byte(output))
 	return err
 }
 
