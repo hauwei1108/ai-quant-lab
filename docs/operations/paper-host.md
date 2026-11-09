@@ -9,7 +9,7 @@ Paper Runtime 在一台 ai-quant-lab 專用的 Linux 主機上運行（Linux 或
 - 映像身分是本機建置的 Docker image ID `sha256:<64hex>`（`docker image inspect --format '{{.Id}}'`）。沒有 registry、不 pull；所有建立容器的路徑都用 `--pull never`。
 - 容器 log 用 `--log-driver journald`：`journalctl CONTAINER_NAME=aiql-operational`。systemd 單元用 `journalctl -u <unit>`。決策、Risk、委託、成交、歸零與對帳的正式證據只在 append-only SQLite。
 - 告警寫成去識別 JSON 到 `/var/lib/aiql-host/alerts/`，同時以 `systemd-cat -t aiql-alert -p err` 進 journal；Paper container 在跑時另在 SQLite 記 `local_recorded`。每則告警帶 `severity`（`info`＝正常判斷或安全收盤的通知，例如盤前 `runtime` 是「判斷以 runtime 模式接受」；`attention`＝待檢視；`failure`＝fallback 或失敗）與 `category`（`external`＝券商或資料源故障、`data`＝市場輸入缺或不可用、`program`＝自家程式、`none`＝info），failure 另附當日 `control_failures`。`status` 列出未確認的告警（含 severity／category），`acknowledge-alerts [<檔名>]` 確認到指定的一則。沒有對外推播。
-- Host 控制事件：控制程式看到的每一步失敗（stage、公開錯誤碼、工具 exit code、固定詞彙的 details，例如 Runtime 拒絕盤前決策的 `rejection_stage`／`rejection_strategy_id`、stderr 最後三行的 snake_case 詞 `stderr_tokens`）與盤前 fallback，去敏後寫成 `/var/lib/aiql-host/control-events/<YYYY-MM-DD>.jsonl`（每日上限 1 MiB），以 `timeline <YYYY-MM-DD>/control[/OFFSET]` 讀；同一事件仍進 journal。原文、路徑、秘密不進檔。
+- Host 控制事件：控制程式看到的每一步失敗（stage、公開錯誤碼、工具 exit code、固定詞彙的 details，例如 Runtime 拒絕盤前決策的 `rejection_stage`／`rejection_strategy_id`、stderr 最後三行裡只含英文字母與底線的詞 `stderr_tokens`，含數字的識別碼、路徑、位址與 `key=value` 整段略過）與盤前 fallback，去敏後寫成 `/var/lib/aiql-host/control-events/<YYYY-MM-DD>.jsonl`（每日上限 1 MiB），以 `timeline <YYYY-MM-DD>/control[/OFFSET]` 讀；同一事件仍進 journal。原文、路徑、秘密不進檔。
 - 每個 Runtime container 固定 `AIQL_TRANSACTION_AUTHORITY=false` 與 `AIQL_LIVE_EFFECT=none`。映像建置或安裝不是 Paper／Live、Risk 或 Broker 的授權。
 
 ## 主機需求

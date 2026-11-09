@@ -1,6 +1,7 @@
 package papercontrol
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -106,7 +107,7 @@ func TestControlEventsPageWithinTheTimelineBound(t *testing.T) {
 }
 
 func TestStderrDiagnosticsNameTheRejectionWithoutTheText(t *testing.T) {
-	stderr := []byte("some SDK chatter\n{\"ignored\":true}\ndaily selection rejected: leg_execution_binding_missing (tmf-three-down-days-long): invalid decision: /srv/aiql/paper/workspace deadbeefdeadbeefdeadbeef\n")
+	stderr := []byte("some SDK chatter\n{\"ignored\":true}\ndaily selection rejected: leg_execution_binding_missing (tmf-three-down-days-long): invalid decision: /srv/aiql/paper/workspace deadbeefdeadbeefdeadbeef A123456789 owner@example.com token=abcDEF123xyz\n")
 	details := stderrDiagnostics(stderr)
 	if details["rejection_stage"] != "leg_execution_binding_missing" || details["rejection_strategy_id"] != "tmf-three-down-days-long" || details["stderr_lines"] != 3 {
 		t.Fatalf("details: %v", details)
@@ -118,8 +119,10 @@ func TestStderrDiagnosticsNameTheRejectionWithoutTheText(t *testing.T) {
 			t.Fatalf("token %q missing: %v", want, tokens)
 		}
 	}
-	if strings.Contains(joined, "deadbeef") || strings.Contains(joined, "/") {
-		t.Fatalf("hex or path leaked: %v", tokens)
+	for _, leak := range []string{"deadbeef", "/", "srv", "aiql", "workspace", "a123456789", "owner", "example", "token", "abcdef"} {
+		if strings.Contains(joined, leak) {
+			t.Fatalf("%q leaked: %v", leak, tokens)
+		}
 	}
 	if stderrDiagnostics(nil) != nil || stderrDiagnostics([]byte(" \n")) != nil {
 		t.Fatal("empty stderr produced details")
@@ -146,5 +149,53 @@ func TestAlertSeverityAndCategory(t *testing.T) {
 	// External wins over data when both are present.
 	if alertCategory("failed", append(data, broker...)) != "external" {
 		t.Fatal("external should dominate")
+	}
+}
+
+func TestControlEventsPageAlwaysAdvances(t *testing.T) {
+	cfg := Config{StateDir: t.TempDir()}
+	dir := filepath.Join(cfg.StateDir, controlEventsDirectory)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A hand-edited line larger than a page must not make next_offset repeat.
+	huge := `{"stage":"x","status":"failed","occurred_at":"2026-11-09T09:00:00+08:00","details":{"pad":"` + strings.Repeat("p", controlEventsPageBytes) + `"}}`
+	small := `{"stage":"y","status":"failed","occurred_at":"2026-11-09T09:01:00+08:00"}`
+	if err := os.WriteFile(filepath.Join(dir, "2026-11-09.jsonl"), []byte(huge+"\n"+small+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	page, err := readControlEvents(cfg, "2026-11-09", 0)
+	if err != nil || len(page["events"].([]json.RawMessage)) != 1 || page["next_offset"] != 1 {
+		t.Fatalf("page=%v err=%v", page["next_offset"], err)
+	}
+	if failures := controlFailuresToday(cfg, time.Date(2026, 11, 9, 10, 0, 0, 0, paperday.Taipei())); len(failures) != 2 {
+		t.Fatalf("failures: %d", len(failures))
+	}
+}
+
+func TestTimelineControlRouteReadsHostEvents(t *testing.T) {
+	f := newDecisionFixture(t)
+	f.c.cfg.Runner = recoveryTestRunner(func(_ context.Context, c Command) (CommandResult, error) {
+		t.Fatal("control view must not run a command", c.Args)
+		return CommandResult{}, nil
+	})
+	at := time.Date(2026, 11, 9, 8, 17, 0, 0, paperday.Taipei())
+	for i := 0; i < 2; i++ {
+		if !recordControlEvent(f.c.cfg, Event{Stage: "paper-day.accept-selection", Status: "failed", ErrorCode: "selection_rejected", At: at.Add(time.Duration(i) * time.Second)}) {
+			t.Fatal("record failed")
+		}
+	}
+	value, err := f.c.Execute(context.Background(), []string{"timeline", "2026-11-09/control"})
+	if err != nil || value.(recoveryObject)["event_count"] != 2 || value.(recoveryObject)["source"] != "host_control" {
+		t.Fatalf("control view: %v %v", value, err)
+	}
+	value, err = f.c.Execute(context.Background(), []string{"timeline", "2026-11-09/control/1"})
+	if err != nil || len(value.(recoveryObject)["events"].([]json.RawMessage)) != 1 || value.(recoveryObject)["page_offset"] != 1 {
+		t.Fatalf("offset page: %v %v", value, err)
+	}
+	for _, bad := range []string{"2026-11-09/control/x", "2026-11-09/control/3", "2026-11-09/control/../x"} {
+		if _, err := f.c.Execute(context.Background(), []string{"timeline", bad}); err == nil {
+			t.Fatalf("%s accepted", bad)
+		}
 	}
 }

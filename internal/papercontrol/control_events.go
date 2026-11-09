@@ -34,9 +34,12 @@ const (
 var (
 	controlToken = regexp.MustCompile(`^[a-z][a-z0-9_.:-]{0,63}$`)
 	// controlWord is a snake_case word inside free text: error codes, stage
-	// names and reasons read this way; random hex and base64 do not.
-	controlWord    = regexp.MustCompile(`[a-z][a-z0-9_]{2,63}`)
-	controlHexOnly = regexp.MustCompile(`^[a-f0-9]{16,}$`)
+	// names and reasons read this way; identifiers with digits, hex and
+	// base64 do not. Whole whitespace fields that look like a path, an
+	// address or an assignment are skipped before words are taken.
+	controlWord      = regexp.MustCompile(`[a-z][a-z_]{2,63}`)
+	controlHexOnly   = regexp.MustCompile(`^[a-f]{12,}$`)
+	controlSkipField = regexp.MustCompile(`[/\\@=]`)
 	// controlForbiddenKey mirrors operationlog's forbidden detail keys.
 	controlForbiddenKey = regexp.MustCompile(`(?i)(secret|password|credential|access.?key|session.?token|claim.?token|account.?id|account.?number|email|envelope|raw.?prompt|raw.?response|broker.?external.?id)`)
 	// selectionRejection is the Runtime's accept-selection stderr line since
@@ -115,12 +118,17 @@ func stderrDiagnostics(stderr []byte) map[string]any {
 				details["rejection_strategy_id"] = m[2]
 			}
 		}
-		for _, word := range controlWord.FindAllString(strings.ToLower(line), -1) {
-			if controlHexOnly.MatchString(word) || seen[word] || len(tokens) >= controlEventsMaxTokens {
+		for _, field := range strings.Fields(strings.ToLower(line)) {
+			if controlSkipField.MatchString(field) {
 				continue
 			}
-			seen[word] = true
-			tokens = append(tokens, word)
+			for _, word := range controlWord.FindAllString(field, -1) {
+				if controlHexOnly.MatchString(word) || seen[word] || len(tokens) >= controlEventsMaxTokens {
+					continue
+				}
+				seen[word] = true
+				tokens = append(tokens, word)
+			}
 		}
 	}
 	details["stderr_tokens"] = tokens
@@ -197,7 +205,8 @@ func readControlEvents(cfg Config, day string, offset int) (recoveryObject, erro
 	}
 	page, size := []json.RawMessage{}, 0
 	for index := offset; index < len(lines); index++ {
-		if size+len(lines[index])+1 > controlEventsPageBytes {
+		// A page always carries at least one event so paging cannot stall.
+		if len(page) > 0 && size+len(lines[index])+1 > controlEventsPageBytes {
 			out["next_offset"] = index
 			break
 		}
