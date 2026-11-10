@@ -57,6 +57,8 @@ echo "curl $*" >> {self.calls}
 while [ $# -gt 0 ]; do case "$1" in -o) cp {self.fixture} "$2"; shift 2;; -T) cp "$2" {self.work}/uploaded.tar.gz; cp "$2" "{self.work}/put-${{2##*/}}"; shift 2;; *) shift;; esac; done
 """)
         self.fake("chown", "#!/bin/bash\nexit 0\n")
+        # sync-data keeps 10 GiB spare on the shared disk; a CI runner may have less, so df reports plenty here.
+        self.fake("df", "#!/bin/bash\nprintf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/fake 104857600 0 104857600 0%% /\\n'\n")
         self.fake("install", '#!/bin/bash\nargs=(); while [ $# -gt 0 ]; do case "$1" in -o|-g) shift 2;; *) args+=("$1"); shift;; esac; done\nexec /usr/bin/install "${args[@]}"\n')
 
     def fake(self, name: str, body: str) -> None:
@@ -116,7 +118,7 @@ while [ $# -gt 0 ]; do case "$1" in -o) cp {self.fixture} "$2"; shift 2;; -T) cp
         self.assertEqual(result["error_code"], "sha256_mismatch")
         self.assertFalse((self.base / "data/d1").exists())
         code, result, _ = self.run_entry("sync-data", "d1:" + encode({"schema_version": 1, "url": url("data", "d1"), "sha256": digest}))
-        self.assertEqual((code, result["status"], result["files"]), (0, "synced", 1))
+        self.assertEqual((code, result.get("status"), result.get("files")), (0, "synced", 1), result)
         self.assertEqual((self.base / "data/d1/market/finmind/TX/2026.json").read_text(), '{"rows":1}')
         for members, link in (({"etc/passwd": b"x"}, None), ({"market/../../x": b"x"}, None), ({"market/a": b"x"}, "market/link")):
             digest = self.market_archive(members, link)
