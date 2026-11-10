@@ -1,0 +1,76 @@
+# Paper 策略名單：Paper 裡的每個策略一行；這是唯一的名單，其他檔不再列策略。
+#
+# 帳戶上限由這份名單推導（tools/ops/lib/daily_release.py 的 load_roster）：
+#   日盤 lane 口數      = lane 為 day 的策略數（含夜盤策略與 D1 這類自己進場的日盤策略）
+#   multi-day lane 口數 = lane 為 multi_day 的策略數
+#   帳戶口數            = 兩者相加
+#   總計畫損失          = 帳戶口數 × per_strategy.maximum_planned_loss_twd
+# 推導值不得超過 ceilings（Owner Decision 2026-11-01），總計畫損失另受
+# 已驗證權益 × equity_fraction 截斷。每個策略各自最多 1 口、計畫損失最多 4,000。
+#
+# 加一個 entry 為 runtime_selection 的日盤策略：准入檔（library、state、provisional-paper
+# admission 與它綁的 contract）加這裡一行；不改 policy 數字、不改 Go。其他四種 entry 在
+# B2 做完前仍由 Go Host 綁定策略 ID（internal/papercontrol），tools/ops/tests 核對這裡的
+# 這類行與 Go 一致；要換或加這類策略仍要改 Go。
+# Release 建版時會核對主機算出的 08:15 候選名單（entry 為 runtime_selection 的策略）
+# 與這裡完全一致，不一致就不產生候選。
+#
+# 本檔綁定 SHA（Release manifest binding paper_roster），只隨新 Paper Release 修改。
+paper_roster_schema_version: 1
+policy: rules/tmf-multi-day-paper-1.8.0.yaml
+per_strategy:
+  maximum_contracts: 1
+  maximum_planned_loss_twd: 4000
+ceilings:
+  decision: workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md
+  maximum_day_contracts: 6
+  maximum_multi_day_contracts: 3
+  maximum_account_contracts: 9
+  maximum_total_planned_loss_twd: 36000
+  equity_fraction: 0.1125
+  multi_day_overnight_stress_cap_twd: 20000
+# entry（出手方式；Runtime 已經會的只有這五種；held_regimes 是 Go 進場時的 Regime 門檻，
+# 改動等於改策略行為，tools/ops/tests 釘住目前的值）：
+#   runtime_selection   08:15 由 Runtime 依凍結 Signal 設定評估、Selector 選入，08:47 open-daily 下單
+#   night_signal        夜盤策略：Runtime 夜盤訊號；占日盤 lane 的一口
+#   month_end_generator multi-day lane：Host 在 08:47 先於日盤 lot 執行的月末固定產生器
+#   signal_runtime      multi-day lane：Host 在 08:47 先於日盤 lot 執行的 Signal Runtime 規則
+#   opening_weakness    日盤 lane 自己的固定產生器：09:01 進場、13:40 出場，13:43 歸零兜底
+strategies:
+  - strategy_id: tmf-sector-relative-sideway-reversal-provisional
+    version: 0.1.2
+    lane: day
+    entry: runtime_selection
+    held_regimes: [Sideway]
+  - strategy_id: tmf-three-down-days-long
+    version: 0.1.0
+    lane: day
+    entry: runtime_selection
+    # S3 沒有 Regime 門檻（Owner 2026-11-06 例外），帳本記錄任何方向的 Regime。
+    held_regimes: [Bull, Bear, Sideway]
+  - strategy_id: tmf-day-price-shock-night-reversal
+    version: 0.2.0
+    lane: day
+    entry: night_signal
+    held_regimes: [Bull]
+    signal_config: workspace/research/cycles/research-20260815-tmf-night-price-shock-recovery/configs/baseline.yaml
+  - strategy_id: tmf-turn-of-month-long
+    version: 0.1.0
+    lane: multi_day
+    entry: month_end_generator
+    held_regimes: [Bull, Bear, Sideway]
+  - strategy_id: tmf-channel-breakout-long
+    version: 0.1.0
+    lane: multi_day
+    entry: signal_runtime
+    held_regimes: [Bull, Bear, Sideway]
+  - strategy_id: tmf-basis-deviation-long
+    version: 0.1.0
+    lane: multi_day
+    entry: signal_runtime
+    held_regimes: [Bull, Bear, Sideway]
+  - strategy_id: tmf-day-session-opening-weakness-short
+    version: 0.1.0
+    lane: day
+    entry: opening_weakness
+    held_regimes: [Bull, Bear, Sideway]

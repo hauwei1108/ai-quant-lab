@@ -11,7 +11,8 @@
 
 - `experimental-paper-entry.md`：唯一可阻止上 Paper 的五條安全線與最小進場檢查（綁定 SHA）。
 - `experimental-paper-fast-path.md`：固定策略、有界 Paper 策略名單與既有範圍內有界修復的最短流程（綁定 SHA）。
-- `tmf-multi-day-paper-1.7.0.yaml`：TMF 多日 Portfolio 政策（綁定 SHA；上限跟著策略數放大，本版日盤 4、multi-day 3、帳戶 7 口，總計畫損失 28,000、權益 11.25%，multi-day lane 每口跨夜壓力上限 20,000）。
+- `paper-roster.yaml`：唯一的 Paper 策略名單（綁定 SHA）。每個策略一行（ID、版本、lane、出手方式、Regime）；日盤與 multi-day lane 口數、帳戶口數與總計畫損失都由它推導（每策略 1 口、4,000），不得超過 Owner Decision 2026-11-01 的天花板（日盤 6、multi-day 3、帳戶 9、36,000，仍受已驗證權益 11.25% 截斷）。加一個 08:15 由 Runtime 選入（`runtime_selection`）的日盤策略只改這裡一行加准入檔；夜盤、multi-day 與 D1 這類固定產生器在 B2 前仍由 Go 綁定策略 ID，測試核對兩邊一致。
+- `tmf-multi-day-paper-1.8.0.yaml`：TMF 多日 Portfolio 政策（綁定 SHA）：每策略每 lane 一口、每張委託一口、multi-day 持有與跨夜壓力規則（每口上限 20,000）；lane 與帳戶總口數不寫在這裡，由名單推導。
 - `provisional-paper-admission-1.1.0.yaml`：暫定 Paper 候選的准入條件（日盤 lane 與 multi-day lane 的曝險宣告），由 `ops provisional-paper assess` 使用。
 
 ## Risk 與 Broker

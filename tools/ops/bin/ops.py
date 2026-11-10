@@ -2931,7 +2931,11 @@ def validate_release_semantic_cross_bindings(
         return {"passed":True,"required":True,"schema_version":1,"control_plane":"daily_paper_roster","checks":[{"rule":"fixed_platform_bindings","passed":True}]}
 
     if manifest.get("control_plane") == {"kind": "portfolio_paper"}:
-        from tools.ops.lib.daily_release import BINDINGS, PORTFOLIO_LIMITS
+        from tools.ops.lib.daily_release import BINDINGS, portfolio_limits
+        try:
+            expected_limits = portfolio_limits(ROOT)
+        except (ValueError, OSError, yaml.YAMLError) as error:
+            raise CliError(4,"paper_roster_invalid","Paper roster cannot derive the program limits: "+str(error)) from error
         rows = {row["binding_name"]: dict(row) for row in connection.execute("SELECT * FROM release_bindings WHERE release_id=?", (release_id,))}
         if set(rows) != set(BINDINGS):
             raise CliError(4,"portfolio_release_bindings_invalid","Portfolio Paper release differs from its fixed policies")
@@ -2959,7 +2963,7 @@ def validate_release_semantic_cross_bindings(
                 or program.get("mode")!="paper" or program.get("status")!="active" or program.get("broker_orders") is not True
                 or program.get("automation_initial_state")!="ACTIVE" or program.get("live_effect")!="none"
                 or not isinstance(strategy_refs,list) or not 1<=len(strategy_refs)<=7 or program.get("strategy_contexts")!=strategy_refs
-                or program.get("version")!="1.1.0" or any(program.get(name)!=value for name,value in PORTFOLIO_LIMITS.items())
+                or program.get("version")!="1.1.0" or any(program.get(name)!=value for name,value in expected_limits.items())
                 or program.get("limits_decision")!={"path":BINDINGS["limits_decision"],"sha256":digest(ROOT/BINDINGS["limits_decision"])}):
             raise CliError(4,"portfolio_release_scope_invalid","Portfolio program Context is invalid")
         for reference in strategy_refs:
@@ -4508,8 +4512,11 @@ def validate_experimental_paper_entry(
         "maximum_switches_per_day": 0,
     }
     if portfolio_paper:
-        from tools.ops.lib.daily_release import PORTFOLIO_AUTHORITY
-        expected_authority = dict(PORTFOLIO_AUTHORITY)
+        from tools.ops.lib.daily_release import portfolio_authority
+        try:
+            expected_authority = portfolio_authority(ROOT)
+        except (ValueError, OSError, yaml.YAMLError) as error:
+            raise CliError(4,"paper_roster_invalid","Paper roster cannot derive the program authority: "+str(error)) from error
     valid = (
         (daily_roster or portfolio_paper)
         and isinstance(entry.get("entry_id"), str)
