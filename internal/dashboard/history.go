@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperbroker"
 )
 
@@ -503,7 +504,38 @@ func (r *Reader) historicalDay(ctx context.Context, snapshot evidenceSnapshot, d
 		Timeline:     timeline,
 		System:       system,
 		Session:      session,
+		Judgments:    data.judgments,
 	}, ctx.Err()
+}
+
+// strategyJudgments projects the date's paper.strategy_judgment rows
+// (operationlog.StrategyJudgment) in sequence order. A row without a strategy
+// id, lane or reason is not a judgment the Runtime wrote and is left out.
+func strategyJudgments(operations []operationEvent, date string) []StrategyJudgmentView {
+	views := []StrategyJudgmentView{}
+	for _, event := range operations {
+		if event.stage != operationlog.StrategyJudgmentStage || operationEventDate(event) != date {
+			continue
+		}
+		view := StrategyJudgmentView{
+			At:              event.at,
+			StrategyID:      stringValue(event.details, "strategy_id"),
+			StrategyVersion: stringValue(event.details, "strategy_version"),
+			Lane:            stringValue(event.details, "lane"),
+			Phase:           stringValue(event.details, "phase"),
+			RawSignal:       stringValue(event.details, "raw_signal"),
+			EffectiveSignal: stringValue(event.details, "effective_signal"),
+			Entered:         boolValue(event.details, "entered"),
+			Reason:          stringValue(event.details, "reason"),
+			Source:          stringValue(event.details, "source"),
+			FallbackReason:  stringValue(event.details, "fallback_reason"),
+		}
+		if view.StrategyID == "" || view.Lane == "" || view.Phase == "" || view.Reason == "" {
+			continue
+		}
+		views = append(views, view)
+	}
+	return views
 }
 
 func composeDailyViews(data dashboardData) (TodayResponse, PositionResponse, PNLResponse, TimelineResponse, SystemStatusResponse) {
@@ -620,6 +652,7 @@ func (s evidenceSnapshot) project(date string, in dayInputs) dashboardData {
 		return dashboardData{}
 	}
 	data.selection = dailySelection(ctx, in.selection, date)
+	data.judgments = strategyJudgments(in.operations, date)
 	data.decision = data.agent.decision
 	data.position = data.choosePosition()
 	return data

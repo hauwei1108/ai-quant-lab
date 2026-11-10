@@ -483,6 +483,43 @@
         "session.today_fees_twd"
       ]
     },
+    "judgments": [
+      {
+        "at": "2026-08-26T08:15:20+08:00",
+        "strategy_id": "fixture-strategy",
+        "strategy_version": "1.0.0",
+        "lane": "day",
+        "phase": "premarket",
+        "raw_signal": "long",
+        "effective_signal": "long",
+        "entered": false,
+        "reason": "decision_leg",
+        "source": "runtime_intent"
+      },
+      {
+        "at": "2026-08-26T08:15:21+08:00",
+        "strategy_id": "fixture-strategy-night",
+        "strategy_version": "1.0.0",
+        "lane": "day",
+        "phase": "premarket",
+        "entered": false,
+        "reason": "not_evaluated",
+        "source": "fallback",
+        "fallback_reason": "accept_selection_failed"
+      },
+      {
+        "at": "2026-08-26T08:47:03+08:00",
+        "strategy_id": "fixture-strategy-swing",
+        "strategy_version": "1.0.0",
+        "lane": "multi_day",
+        "phase": "entry",
+        "raw_signal": "long",
+        "effective_signal": "long",
+        "entered": true,
+        "reason": "entry_filled",
+        "source": "host_work"
+      }
+    ],
     "evidence_as_of": "2026-08-26T09:04:00+08:00",
     "integrity": {
       "chain": "verified",

@@ -1,7 +1,7 @@
 // Seven weeks of synthetic Paper history before the preview date, built per exchange trading
 // date the way the Go reader would project it. Synthetic only: no account, database or network.
 import type {
-  DecisionSummary, HistoricalDayResponse, HistoricalTrade, PositionView, ResearchTrial, SelectionSummary,
+  DecisionSummary, HistoricalDayResponse, HistoricalTrade, PositionView, ResearchTrial, SelectionSummary, StrategyJudgmentView,
   SessionOrderView, SessionPricePoint, StrategyProfile, TimelineEvent, TimelineStage, TodayStatus, TradingSessionState,
 } from "../src/types";
 import { at, between, calendarDates, firstPaperDate, frontContract, holdingMarks, isTradingDate, iso, previewToday, previousTradingDate, random, sessionWindow, tradingDateAt, type Mark, type Session } from "./market";
@@ -233,6 +233,25 @@ export interface History {
 }
 
 // `open` keeps the multi-day position open past the last history date (the holding scenario).
+// The day's per-strategy judgment rows (paper.strategy_judgment): the 08:15 premarket
+// row of each day-lane candidate and the 08:47 entry row of the swing strategy. A
+// premarket row never claims an entry; a failed day leaves fallback rows without a signal.
+function judgmentRows(date: string, dayOutcome: Outcome, nightOutcome: Outcome, dayHeld: Held | null, nightHeld: Held | null, swingHeld: Held | null): StrategyJudgmentView[] {
+  const signal = (side: 1 | -1 | null) => side === 1 ? "long" : side === -1 ? "short" : "flat";
+  const premarket = (lane: "day" | "night", outcome: Outcome, held: Held | null, order: number): StrategyJudgmentView => {
+    const base = { at: iso(at(date, "08:15:20") + order * 1000), strategy_id: strategies[lane].id, strategy_version: strategies[lane].version, lane: "day", phase: "premarket", entered: false };
+    if (outcome.kind === "failed") return { ...base, reason: "not_evaluated", source: "fallback", fallback_reason: "accept_selection_failed" };
+    const raw = signal(held ? held.side : outcome.kind === "refused" ? 1 : null);
+    return { ...base, raw_signal: raw, effective_signal: raw, reason: raw === "flat" ? "signal_not_triggered" : "decision_leg", source: "runtime_intent" };
+  };
+  const swingEntering = !!swingHeld && onDate(swingHeld.entry.at, date);
+  const swingRow: StrategyJudgmentView = dayOutcome.kind === "failed"
+    ? { at: iso(at(date, "08:47:03")), strategy_id: strategies.swing.id, strategy_version: strategies.swing.version, lane: "multi_day", phase: "entry", entered: false, reason: "entry_terminal_unknown", source: "host_work" }
+    : { at: iso(at(date, "08:47:03")), strategy_id: strategies.swing.id, strategy_version: strategies.swing.version, lane: "multi_day", phase: "entry", raw_signal: swingEntering ? "long" : "flat", effective_signal: swingEntering ? "long" : "flat",
+      entered: swingEntering, reason: swingEntering ? "entry_filled" : dayOutcome.kind === "refused" ? "portfolio_day_lane_full" : "signal_not_triggered", source: "host_work" };
+  return [premarket("day", dayOutcome, dayHeld, 0), premarket("night", nightOutcome, nightHeld, 1), swingRow];
+}
+
 export function buildHistory(open: boolean, now: string): History {
   const swing = swingPosition(open, Date.parse(now));
   const records: DayRecord[] = [];
@@ -305,6 +324,7 @@ export function buildHistory(open: boolean, now: string): History {
         data_message: "", missing_dates: [], unknown_fields: [], integrity: previewIntegrity, trades: rows, total_records: rows.length, verified_trades: null, partial_records: null, undated_records: null },
       timeline: { ...meta, unknown_fields: [], expected_stages: [...expectedStages], missing_stages: expectedStages.filter(stage => !events.some(item => item.stage === stage)), events },
       system_status: { ...meta, unknown_fields: [], ...system },
+      judgments: judgmentRows(date, dayOutcome, nightOutcome, dayHeld, nightHeld, swingHeld),
       session: {
         state, strategy: decision?.strategy_id ? { id: decision.strategy_id, version: decision.strategy_version ?? "", action: decision.action, ...(decision.side ? { side: decision.side } : {}), reason: decision.rationale } : null,
         position, today_realized_pnl_twd: realized, today_fees_twd: fees,

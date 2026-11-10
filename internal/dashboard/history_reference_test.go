@@ -49,6 +49,7 @@ func referenceForDate(s evidenceSnapshot, date string) dashboardData {
 		return dashboardData{}
 	}
 	data.selection = dailySelection(ctx, source.events, date)
+	data.judgments = strategyJudgments(in.operations, date)
 	data.decision = data.agent.decision
 	data.position = data.choosePosition()
 	return data

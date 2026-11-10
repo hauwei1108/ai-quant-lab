@@ -334,6 +334,29 @@ type HistoricalDayResponse struct {
 	Timeline    TimelineResponse         `json:"timeline"`
 	System      SystemStatusResponse     `json:"system_status"`
 	Session     TradingSessionView       `json:"session"`
+	// Judgments are the date's per-strategy judgment rows in record order:
+	// every roster strategy's premarket judgment and each work's entry
+	// judgment. An empty list is a day without such rows, not a cash day.
+	Judgments []StrategyJudgmentView `json:"judgments"`
+}
+
+// StrategyJudgmentView is one Operation Log paper.strategy_judgment row: what
+// one strategy decided on a trading date and whether that led to an order.
+// Every value is a fixed Runtime token (no free text); an optional field is
+// absent when the row did not carry it. Premarket rows never claim an entry;
+// Entered is true only on an entry row whose order was submitted or filled.
+type StrategyJudgmentView struct {
+	At              time.Time `json:"at"`
+	StrategyID      string    `json:"strategy_id"`
+	StrategyVersion string    `json:"strategy_version"`
+	Lane            string    `json:"lane"`
+	Phase           string    `json:"phase"`
+	RawSignal       string    `json:"raw_signal,omitempty"`
+	EffectiveSignal string    `json:"effective_signal,omitempty"`
+	Entered         bool      `json:"entered"`
+	Reason          string    `json:"reason"`
+	Source          string    `json:"source"`
+	FallbackReason  string    `json:"fallback_reason,omitempty"`
 }
 
 type TradingSessionState string

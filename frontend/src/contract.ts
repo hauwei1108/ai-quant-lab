@@ -307,8 +307,16 @@ function selectionSummary(value: unknown, location: string): void {
   }
 }
 
+function strategyJudgment(value: unknown, location: string): void {
+  const row = record(value, location);
+  for (const key of ["at", "strategy_id", "strategy_version", "lane", "phase", "reason", "source"]) stringValue(required(row, key, location), location + "." + key);
+  booleanValue(required(row, "entered", location), location + ".entered");
+  for (const key of ["raw_signal", "effective_signal", "fallback_reason"]) if (key in row) stringValue(row[key], location + "." + key);
+}
+
 function day(value: unknown): void {
   const result = responseMeta(value, "historical_day");
+  arrayOf(required(result, "judgments", "historical_day"), "historical_day.judgments", strategyJudgment);
   dataStatus(required(result, "data_status", "historical_day"), "historical_day.data_status");
   stringValue(
     required(result, "data_message", "historical_day"),

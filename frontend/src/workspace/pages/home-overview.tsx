@@ -10,6 +10,7 @@ import { alertSeverityLabel, commandOutcomeLabel, corroborationText, ledgerText,
 import type { AsyncState } from "../types";
 import type { HomeData } from "../use-dashboard-data";
 import { SessionJudgments } from "../session-judgments";
+import { StrategyJudgments } from "../strategy-judgments";
 import { RiskLimits } from "./trading-details";
 
 export type OverviewTab = "today" | "days" | "risk" | "review" | "general";
@@ -142,6 +143,10 @@ export function TodayTab({ data }: { data: HomeData }) {
       {day.mode === "paper" && <section className="overview-section" data-section="sessions">
         <h4 className="overview-heading">日盤／夜盤判斷 <InfoTip label="說明：日盤／夜盤判斷" text="每一盤由該盤的策略自己判斷進場或空手。夜盤屬於下一個交易日，例如星期五晚上的夜盤算在下週一。" /></h4>
         <SessionJudgments sessions={data.sessions} current={runtime.data?.clock.session} />
+      </section>}
+      {day.mode === "paper" && <section className="overview-section" data-section="judgments">
+        <h4 className="overview-heading">各策略判斷 <InfoTip label="說明：各策略判斷" text="名單上每個策略在這一天的判斷：08:15 盤前每個候選的訊號與是否被選入，08:47 與 09:01 各排程有沒有下單。盤前列不代表已進場；「進場」只出現在委託已送出或成交的列。沒有列是沒有紀錄，不是空手。" /></h4>
+        <StrategyJudgments judgments={day.judgments} />
       </section>}
       <section className="overview-section" data-section="decision">
         <h4 className="overview-heading">決策</h4>

@@ -334,6 +334,23 @@ export interface HistoricalDayResponse extends ResponseMeta {
   timeline: TimelineResponse;
   system_status: { status: SystemState; reasons: string[] } & ResponseMeta;
   session: TradingSessionView;
+  /** The date's per-strategy judgment rows in record order; empty on a day without them (not a cash day). */
+  judgments: StrategyJudgmentView[];
+}
+
+/** One strategy's recorded judgment of a trading date: fixed Runtime tokens only. A premarket row never claims an entry. */
+export interface StrategyJudgmentView {
+  at: string;
+  strategy_id: string;
+  strategy_version: string;
+  lane: string;
+  phase: "premarket" | "entry" | string;
+  raw_signal?: string;
+  effective_signal?: string;
+  entered: boolean;
+  reason: string;
+  source: string;
+  fallback_reason?: string;
 }
 
 export type TradingSessionState =

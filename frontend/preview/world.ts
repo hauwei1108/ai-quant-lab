@@ -403,6 +403,7 @@ function emptyDay(date: string, dayClass: DayClass | null, tradesMeta: HistoryMe
     trades: { ...tradesMeta, trades: [], total_records: null, verified_trades: null, partial_records: null, undated_records: null },
     timeline: { ...meta, unknown_fields: [], expected_stages: [...expectedStages], missing_stages: [...expectedStages], events: [] },
     system_status: { ...meta, unknown_fields: [], ...system },
+    judgments: [],
     session: { state: null, strategy: null, position, today_realized_pnl_twd: null, today_fees_twd: null, holding_since: null, eod_flat_at: null,
       next_expected_action: null, distance_to_stop_points: null,
       risk: { status: "unknown", position_contracts: null, maximum_contracts: null, maximum_planned_loss_twd: null, stop_active: null, daily_loss_within_limit: null,

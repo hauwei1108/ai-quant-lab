@@ -175,6 +175,20 @@ additionally includes:
   the regime-shadow service was retired, its deterministic Regime audit. It remains separate from the final executable decision because a
   selected strategy can still become cash at its frozen Signal gate.
 
+`judgments` lists the date's Operation Log `paper.strategy_judgment` rows in
+record order (A1 of `workspace/plans/2026-11-09-strategy-plugin-and-logging.md`):
+one premarket row per 08:15 candidate (`phase` premarket, `source`
+runtime_intent, or fallback with `fallback_reason` when the premarket judgment
+did not run) and one entry row per Host work that placed or declined an order
+(`phase` entry, `source` host_work). Each row carries strategy_id,
+strategy_version, lane (day or multi_day), optional raw_signal and
+effective_signal (long, short or flat), `entered`, `reason` and `at`. Every
+value is a fixed Runtime token; a premarket row never has `entered` true, and a
+Host row whose order outcome is unknown says so in its reason rather than
+claiming an entry. An empty list is a day without rows (every day before
+2026-11-10, or a tick that left no judgment), not a cash day. A row the Runtime
+could not write is not in the list; the Host's control events name it.
+
 P&L responses carry evidence_status, evidence_message and source. On a Paper
 date with a trusted ledger, realized P&L is the date's closed round trips and
 the opening baseline is the ledger's; an untrusted ledger makes the date's P&L

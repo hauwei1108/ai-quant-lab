@@ -232,6 +232,9 @@ type dashboardData struct {
 	selection *SelectionSummary
 	position  positionEvidence
 	agent     agentData
+	// judgments are the date's per-strategy judgment rows (strategyJudgments);
+	// only a day detail carries every Operation Log row, so a summary has none.
+	judgments []StrategyJudgmentView
 	// ledger is the acquisition's trusted Portfolio ledger fold; integrity
 	// its trust state. now, currentDay and calendars place the date against
 	// the cycle trading day.

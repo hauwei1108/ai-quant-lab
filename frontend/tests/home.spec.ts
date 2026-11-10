@@ -34,7 +34,7 @@ test("home: 總覽 on the left opens with status, position, P&L and system, then
   // stage timeline top to bottom and four performance rows.
   await expect(left.getByRole("tab")).toHaveText(["今日", "交易日", "風險", "覆盤", "一般"]);
   await expect(left.getByRole("tab", { name: "今日" })).toHaveAttribute("aria-selected", "true");
-  expect(await sectionsIn(left)).toEqual(["status", "position", "pnl", "system", "sessions", "decision", "timeline", "performance"]);
+  expect(await sectionsIn(left)).toEqual(["status", "position", "pnl", "system", "sessions", "judgments", "decision", "timeline", "performance"]);
   await expect(left.locator('[data-section="decision"]')).toContainText("信心 75%（不是獲利機率）");
   await expect(left.locator('[data-section="performance"] .fact')).toHaveCount(4);
   const steps = left.locator(".timeline-step");
@@ -586,4 +586,28 @@ test("執行原因 → opens the Logs page preset to the viewed trading day", as
   await expect(page.locator("#logs-date")).toHaveValue("2026-08-25");
   await page.goto("/?scenario=completed");
   await expect(section(page, "status").getByRole("link", { name: "執行原因 →" })).toHaveAttribute("href", "#/logs/2026-08-26");
+});
+
+test("各策略判斷 lists every roster strategy's premarket row and the swing entry row; a failed day shows fallback rows as 未判斷", async ({ page }) => {
+  await page.goto("/?scenario=holding#/day/2026-08-18");
+  const table = overview(page).getByRole("table", { name: "各策略判斷" });
+  await expect(table).toBeVisible();
+  const rows = table.locator("tbody tr");
+  await expect(rows).toHaveCount(3);
+  // The held day strategy had a signal and was selected; selection is not an entry.
+  await expect(rows.nth(0)).toContainText("日內");
+  await expect(rows.nth(0)).toContainText("盤前判斷");
+  await expect(rows.nth(0).locator(".status-badge")).toHaveText("選入");
+  await expect(rows.nth(0)).toContainText("有訊號，盤前已選入");
+  // The night candidate had no signal.
+  await expect(rows.nth(1)).toContainText("訊號未觸發");
+  await expect(rows.nth(1).locator(".status-badge")).toHaveText("空手");
+  // The swing strategy's entry row names its lane and the 08:47 time.
+  await expect(rows.nth(2)).toContainText("跨日");
+  await expect(rows.nth(2)).toContainText("08:47");
+  // A day the Runtime failed before judging leaves fallback rows, never a claimed cash.
+  await page.goto("/?scenario=holding#/day/2026-07-23");
+  const failedRows = overview(page).getByRole("table", { name: "各策略判斷" }).locator("tbody tr");
+  await expect(failedRows.nth(0).locator(".status-badge")).toHaveText("未判斷");
+  await expect(failedRows.nth(0)).toContainText("盤前判斷失敗");
 });
