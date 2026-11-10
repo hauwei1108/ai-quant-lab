@@ -16,6 +16,7 @@ import (
 )
 
 type decisionFixture struct {
+	judgments                                                                                        []map[string]string
 	t                                                                                                *testing.T
 	c                                                                                                *Controller
 	now                                                                                              time.Time
@@ -251,6 +252,10 @@ func (f *decisionFixture) run(ctx context.Context, command Command) (CommandResu
 	}
 	if answer, ok := multiDayRuleReadyFixture(decisionCommand(command.Args, "paper-portfolio"), decisionArg(command.Args, "--trading-date")); ok {
 		return recoveryTestObject(answer), nil
+	}
+	if decisionCommand(command.Args, "paper-day") == "record-judgment" {
+		f.judgments = append(f.judgments, judgmentArgs(command.Args))
+		return recoveryTestObject(recoveryObject{"status": "recorded", "live_effect": "none"}), nil
 	}
 	f.t.Fatal("unexpected command", command.Args)
 	return CommandResult{}, nil

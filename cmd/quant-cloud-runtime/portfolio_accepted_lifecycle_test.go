@@ -131,6 +131,39 @@ func (f *lifecycleFixture) acceptEntry(t *testing.T, side agentpaperexecution.Si
 	if err != nil || receipt.Action != agentpaper.ActionEnter {
 		t.Fatalf("actual enter acceptance: %+v %v", receipt, err)
 	}
+	// The accept-selection command derives the premarket judgments from the
+	// same snapshot the receipt binds: the file digest is the receipt's.
+	snapshot, snapshotSHA, err := agentpaper.LoadInputSnapshot(inputPath)
+	if err != nil || snapshotSHA != receipt.InputSHA256 {
+		t.Fatalf("judgment snapshot binding: %q vs %q (%v)", snapshotSHA, receipt.InputSHA256, err)
+	}
+	acceptedProposal, _, err := agentpaper.LoadDailyProposal(proposalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execution, contextSHA, err := agentpaper.LoadExecutionContext(contextPath, f.root, f.config.RunningImageDigest, f.config.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = restoreDailyDecision(context.Background(), f.root, f.config.DBPath, receipt.TradingDate, receipt.Phase, execution, contextSHA); err != nil {
+		t.Fatal(err)
+	}
+	decision, err := agentpaper.LoadDecision(filepath.Join(f.root, "workspace", "automation", "agent-paper-inbox", f.config.TradingDate, "premarket.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	judgments := premarketJudgments(snapshot, acceptedProposal, decision)
+	if len(judgments) != len(snapshot.Candidates) || len(judgments) == 0 {
+		t.Fatalf("judgments=%d candidates=%d", len(judgments), len(snapshot.Candidates))
+	}
+	for _, judgment := range judgments {
+		if judgment.StrategyID == "A" && (judgment.Reason != "decision_leg" || judgment.Entered || judgment.EffectiveSignal != direction) {
+			t.Fatalf("accepted leg judgment: %+v", judgment)
+		}
+		if _, err := judgment.Event(f.at); err != nil {
+			t.Fatalf("judgment %s: %v", judgment.StrategyID, err)
+		}
+	}
 	f.steps = append(f.steps, map[string]string{"step": "premarket_enter_accept", "status": "passed"})
 	f.config.SelectionContextPath = contextPath
 	f.clock(8, 47)

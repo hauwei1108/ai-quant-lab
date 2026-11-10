@@ -56,6 +56,9 @@ type Controller struct {
 	// still be running inside the container, so the capability's outcome is
 	// unknown rather than a known failure.
 	commandLost bool
+	// judgments are the current tick's queued strategy judgments, written
+	// after the works by flushJudgments.
+	judgments []hostJudgment
 }
 
 func NewController(cfg Config) (*Controller, error) {
@@ -177,7 +180,16 @@ func (c *Controller) worker(ctx context.Context, b Binding, day, phase string) (
 	return value.Receipt, value.Found, nil
 }
 
+// Tick runs the minute's works, then writes the judgments they queued once
+// the portfolio lock is released; a failed tick keeps them as control events.
 func (c *Controller) Tick(ctx context.Context) (Outcome, error) {
+	c.judgments = nil
+	out, err := c.tick(ctx)
+	c.flushJudgments(ctx, err == nil)
+	return out, err
+}
+
+func (c *Controller) tick(ctx context.Context) (Outcome, error) {
 	p, err := c.plan(ctx)
 	if err != nil {
 		return Outcome{}, err
