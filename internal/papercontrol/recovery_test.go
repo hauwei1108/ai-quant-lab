@@ -57,8 +57,10 @@ type recoveryFixture struct {
 	artifactPath                                                                           func(string) string
 	artifactSHA                                                                            string
 	override                                                                               func(Command) (CommandResult, bool)
-	brokerFailure                                                                          *Failure
-	brokerTimeout                                                                          bool
+	// judgments are the Host's `record-judgment` calls, keyed by flag.
+	judgments     []map[string]string
+	brokerFailure *Failure
+	brokerTimeout bool
 }
 
 const recoveryTestImage = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -255,6 +257,10 @@ func (f *recoveryFixture) run(ctx context.Context, c Command) (CommandResult, er
 	}
 	if answer, ok := multiDayRuleReadyFixture(decisionCommand(c.Args, "paper-portfolio"), decisionArg(c.Args, "--trading-date")); strings.Contains(text, "paper-portfolio") && ok {
 		return recoveryTestObject(answer), nil
+	}
+	if decisionCommand(c.Args, "paper-day") == "record-judgment" {
+		f.judgments = append(f.judgments, judgmentArgs(c.Args))
+		return recoveryTestObject(recoveryObject{"status": "recorded", "live_effect": "none"}), nil
 	}
 	f.t.Fatalf("unexpected command %s", text)
 	return CommandResult{}, nil
@@ -699,4 +705,21 @@ func TestRecoveryRetiredTimersMayBeAbsentButNeverActive(t *testing.T) {
 			}
 		})
 	}
+}
+
+// judgmentArgs maps one record-judgment command's flags to their values.
+func judgmentArgs(args []string) map[string]string {
+	out := map[string]string{}
+	for index := 0; index < len(args); index++ {
+		if !strings.HasPrefix(args[index], "--") {
+			continue
+		}
+		if name, value, ok := strings.Cut(args[index], "="); ok {
+			out[strings.TrimPrefix(name, "--")] = value
+		} else if index+1 < len(args) {
+			out[strings.TrimPrefix(args[index], "--")] = args[index+1]
+			index++
+		}
+	}
+	return out
 }

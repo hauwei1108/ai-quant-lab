@@ -125,9 +125,12 @@ func (c *Controller) openOpeningWeakness(ctx context.Context, work paperday.Port
 	if err := c.openGuard(ctx, work, b); err != nil {
 		return step, err
 	}
+	judgment := hostJudgment{tradingDate: work.TradingDate, strategyID: openingWeaknessStrategyID, lane: "day"}
 	signalCash := func(reason string) (StepResult, error) {
 		step.Status, step.Reason = "opening_weakness_cash", reason
 		c.recovery.emit(openingWeaknessEvent, reason, 0, nil)
+		judgment.reason = reason
+		c.queueJudgment(judgment)
 		return step, nil
 	}
 	if !c.openingWeaknessInTime(work) {
@@ -140,6 +143,9 @@ func (c *Controller) openOpeningWeakness(ctx context.Context, work paperday.Port
 	}
 	if answer["simulation"] != true || answer["live_effect"] != "none" || answer["broker_order_created"] != false || answer["transaction_authority"] != false || recoveryString(answer, "trading_date") != day || answer["strategy_id"] != openingWeaknessStrategyID {
 		return signalCash("opening_weakness_ready_invalid")
+	}
+	if version := recoveryString(answer, "strategy_version"); recoveryID.MatchString(version) {
+		judgment.version = version
 	}
 	if answer["status"] == "cash" {
 		reason := recoveryString(answer, "reason")
@@ -198,12 +204,14 @@ func (c *Controller) openOpeningWeakness(ctx context.Context, work paperday.Port
 	}
 	switch signal["raw_signal"] {
 	case "flat":
+		judgment.rawSignal, judgment.effectiveSignal = "flat", "flat"
 		reason := recoveryString(signal, "decision_reason")
 		if !recoveryHas(openingWeaknessFlatReasons, reason) {
 			reason = "opening_weakness_signal_invalid"
 		}
 		return signalCash(reason)
 	case "short":
+		judgment.rawSignal, judgment.effectiveSignal = "short", "short"
 	default:
 		return signalCash("opening_weakness_signal_invalid")
 	}
@@ -235,6 +243,8 @@ func (c *Controller) openOpeningWeakness(ctx context.Context, work paperday.Port
 	// terminal, and an unknown terminal keeps the command intent.
 	opened, err := c.openRuntime(ctx, work.DeadlineAt, "open", "--portfolio-signal", containerPath)
 	step.Status, step.Reason = recoveryString(opened, "status"), entryRiskReason(opened, "signal_short")
+	judgment.reason, judgment.entered = judgmentForOpen(opened, err)
+	c.queueJudgment(judgment)
 	return step, err
 }
 

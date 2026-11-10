@@ -38,6 +38,9 @@ func (c *Controller) runWork(ctx context.Context, work paperday.PortfolioWork, b
 		value, err := c.openRuntime(ctx, work.DeadlineAt, "open-daily", "--selection-context", "/var/lib/aiql/agent-paper-runtime-context.json", "--trading-date", work.TradingDate)
 		step.Status = recoveryString(value, "status")
 		step.Reason = entryRiskReason(value, "")
+		for _, judgment := range legJudgments(work.TradingDate, value, err) {
+			c.queueJudgment(judgment)
+		}
 		return step, err
 	case paperday.MultiDayOpenKind:
 		return c.openMultiDay(ctx, work, b)
@@ -202,9 +205,12 @@ func (c *Controller) openMultiDay(ctx context.Context, work paperday.PortfolioWo
 	if err := c.openGuard(ctx, work, b); err != nil {
 		return step, err
 	}
+	judgment := hostJudgment{tradingDate: work.TradingDate, strategyID: "tmf-turn-of-month-long", lane: "multi_day"}
 	signalCash := func(reason string) (StepResult, error) {
 		step.Status, step.Reason = "multi_day_signal_cash", reason
 		c.recovery.emit("portfolio.multi_day_signal", reason, 0, nil)
+		judgment.reason = reason
+		c.queueJudgment(judgment)
 		return step, nil
 	}
 	answer, err := c.recovery.runtime(ctx, "month-end-signal", "--trading-date", work.TradingDate)
@@ -214,8 +220,14 @@ func (c *Controller) openMultiDay(ctx context.Context, work paperday.PortfolioWo
 	if answer["simulation"] != true || answer["live_effect"] != "none" || answer["broker_order_created"] != false || answer["transaction_authority"] != false || recoveryString(answer, "trading_date") != work.TradingDate {
 		return signalCash("month_end_signal_invalid")
 	}
+	if version := recoveryString(answer, "strategy_version"); recoveryID.MatchString(version) {
+		judgment.version = version
+	}
 	if answer["status"] == "cash" {
 		reason := recoveryString(answer, "reason")
+		if reason == "not_last_trading_date_of_month" {
+			judgment.rawSignal, judgment.effectiveSignal = "flat", "flat"
+		}
 		if !recoveryHas([]string{"trading_date_not_current_day_session", "not_last_trading_date_of_month", "expiry_unverified", "expiry_too_close", "pending_order", "multi_day_lane_occupied", "multi_day_lane_full", "exit_identity_used_this_cycle", "regime_unavailable", "regime_not_eligible"}, reason) {
 			reason = "month_end_signal_invalid"
 		}
@@ -240,8 +252,11 @@ func (c *Controller) openMultiDay(ctx context.Context, work paperday.PortfolioWo
 	// From here the Runtime owns the outcome: a Risk rejection is a recorded
 	// terminal, an unknown terminal keeps the command intent and blocks every
 	// later open in this tick, exactly as for the night lane.
+	judgment.rawSignal, judgment.effectiveSignal = "long", "long"
 	result, err := c.openRuntime(ctx, work.DeadlineAt, "open", "--portfolio-signal", containerPath)
 	step.Status, step.Reason = recoveryString(result, "status"), entryRiskReason(result, "")
+	judgment.reason, judgment.entered = judgmentForOpen(result, err)
+	c.queueJudgment(judgment)
 	return step, err
 }
 
@@ -287,9 +302,12 @@ func (c *Controller) openMultiDayRule(ctx context.Context, work paperday.Portfol
 	if err := c.openGuard(ctx, work, b); err != nil {
 		return step, err
 	}
+	judgment := hostJudgment{tradingDate: work.TradingDate, strategyID: rule.strategyID, lane: "multi_day"}
 	signalCash := func(reason string) (StepResult, error) {
 		step.Status, step.Reason = "multi_day_signal_cash", reason
 		c.recovery.emit(rule.event, reason, 0, nil)
+		judgment.reason = reason
+		c.queueJudgment(judgment)
 		return step, nil
 	}
 	answer, err := c.recovery.runtime(ctx, rule.readyAction, "--trading-date", work.TradingDate)
@@ -298,6 +316,9 @@ func (c *Controller) openMultiDayRule(ctx context.Context, work paperday.Portfol
 	}
 	if answer["simulation"] != true || answer["live_effect"] != "none" || answer["broker_order_created"] != false || answer["transaction_authority"] != false || recoveryString(answer, "trading_date") != work.TradingDate || answer["strategy_id"] != rule.strategyID {
 		return signalCash(rule.reasonPrefix + "_ready_invalid")
+	}
+	if version := recoveryString(answer, "strategy_version"); recoveryID.MatchString(version) {
+		judgment.version = version
 	}
 	if answer["status"] == "cash" {
 		reason := recoveryString(answer, "reason")
@@ -327,12 +348,14 @@ func (c *Controller) openMultiDayRule(ctx context.Context, work paperday.Portfol
 	case "flat":
 		// The frozen rule's own no-entry reason, or missing evidence named
 		// as such, so a data outage is never recorded as a quiet market.
+		judgment.rawSignal, judgment.effectiveSignal = "flat", "flat"
 		reason := recoveryString(signal, "decision_reason")
 		if reason != rule.flatReason && !recoveryHas(multiDayFlatEvidenceReasons, reason) {
 			reason = rule.reasonPrefix + "_signal_invalid"
 		}
 		return signalCash(reason)
 	case "long":
+		judgment.rawSignal, judgment.effectiveSignal = "long", "long"
 	default:
 		return signalCash(rule.reasonPrefix + "_signal_invalid")
 	}
@@ -358,6 +381,8 @@ func (c *Controller) openMultiDayRule(ctx context.Context, work paperday.Portfol
 	// keeps the command intent and blocks every later open in this tick.
 	opened, err := c.openRuntime(ctx, work.DeadlineAt, "open", "--portfolio-signal", containerPath)
 	step.Status, step.Reason = recoveryString(opened, "status"), entryRiskReason(opened, "")
+	judgment.reason, judgment.entered = judgmentForOpen(opened, err)
+	c.queueJudgment(judgment)
 	return step, err
 }
 

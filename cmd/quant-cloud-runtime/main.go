@@ -72,7 +72,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			"validate-proposal": true, "accept-decision": true, "notification": true,
 			"selection-source": true, "restore-decision": true, "market-roots": true, "accept-selection": true, "ensure-decision": true,
 			"roster-preview": true, "roster-check": true, "rehearse-selection": true, "rehearse-active-selection": true,
-			"status": true, "timeline": true, "trade-report": true, "replay-entry": true, "rehearse-control": true, "activate": true, "eod-safety": true,
+			"status": true, "timeline": true, "record-judgment": true, "trade-report": true, "replay-entry": true, "rehearse-control": true, "activate": true, "eod-safety": true,
 		}
 		dispatchCommand = arguments[1]
 		if !actions[dispatchCommand] {
@@ -130,6 +130,14 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	tradingDateValue := flags.String("trading-date", "", "Paper/Live operation trading date")
 	operationMode := flags.String("mode", "paper", "paper, live, or replay operation log mode")
 	pageOffset := flags.Int("page-offset", 0, "append-only timeline event offset from the previous page")
+	stageFilter := flags.String("stage", "", "timeline only: keep events of this exact stage")
+	judgmentLane := flags.String("lane", "", "record-judgment: day or multi_day")
+	judgmentRaw := flags.String("raw-signal", "", "record-judgment: long, short or flat")
+	judgmentEffective := flags.String("effective-signal", "", "record-judgment: long, short or flat")
+	judgmentEntered := flags.Bool("entered", false, "record-judgment: the strategy's own entry was placed")
+	judgmentReason := flags.String("reason", "", "record-judgment: fixed no-entry reason or entry outcome token")
+	judgmentSignalID := flags.String("signal-id", "", "record-judgment: frozen Signal Artifact ID")
+	judgmentArtifactSHA := flags.String("artifact-sha256", "", "record-judgment: frozen Signal Artifact SHA-256")
 	replayID := flags.String("replay-id", "", "isolated Agent Paper Simulation replay ID")
 	confirmSimulation := flags.Bool("confirm-simulation", false, "confirm Simulation-only replay with forced reconciliation")
 	portfolioSignalPath := flags.String("portfolio-signal", "", "versioned portfolio strategy signal JSON")
@@ -148,7 +156,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	var operationFailure error
 	operationRecorder := operationlog.Recorder(operationlog.NewJSONRecorder(stderr))
 	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "flat-proof" && dispatchCommand != "ledger" && dispatchCommand != "ledger-program" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open" && dispatchCommand != "record-night-diagnostic"
-	if (command == "paper-day" && dispatchCommand != "timeline" || logPortfolio) && *environment == cloudruntime.EnvironmentPaper {
+	if (command == "paper-day" && dispatchCommand != "timeline" && dispatchCommand != "record-judgment" || logPortfolio) && *environment == cloudruntime.EnvironmentPaper {
 		path := *operationLogPath
 		if path == "" {
 			path = os.Getenv("AIQL_OPERATION_LOG_DB")
@@ -642,6 +650,15 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 					details["net_target"] = proposal.NetTarget
 				}
 				operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: receipt.TradingDate, CycleID: decision.CycleID, Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: runtimeNow().In(paperday.Taipei()), Details: details})
+				// One judgment per day candidate, fallback days included, so
+				// `timeline <date>/judgments` names every roster strategy.
+				if snapshot, snapshotSHA, snapshotErr := agentpaper.LoadInputSnapshot(*inputSnapshotPath); snapshotErr == nil && snapshotSHA == receipt.InputSHA256 && proposalErr == nil && receipt.Phase == agentpaper.PhasePremarket {
+					for _, judgment := range premarketJudgments(snapshot, proposal, decision) {
+						if event, eventErr := judgment.Event(runtimeNow().In(paperday.Taipei())); eventErr == nil {
+							operationRecorder.Record(event)
+						}
+					}
+				}
 			}
 		}
 		return encode(stdout, stderr, map[string]any{"status": "accepted", "receipt": receipt, "idempotent_replay": replayed, "live_effect": "none"})
@@ -850,6 +867,18 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			return 1
 		}
 		return encode(stdout, stderr, map[string]any{"status": "observed", "trade_report": data, "saved_to_sqlite": true, "live_effect": "none"})
+	case "record-judgment":
+		if *environment != cloudruntime.EnvironmentPaper || *operationLogPath == "" || *tradingDateValue == "" {
+			fmt.Fprintln(stderr, "strategy judgment configuration is incomplete")
+			return 2
+		}
+		judgment := operationlog.StrategyJudgment{TradingDate: *tradingDateValue, StrategyID: *selectionStrategy, StrategyVersion: *selectionVersion, Lane: *judgmentLane, Phase: "entry", Source: "host_work", RawSignal: *judgmentRaw, EffectiveSignal: *judgmentEffective, Entered: *judgmentEntered, Reason: *judgmentReason, SignalID: *judgmentSignalID, ArtifactSHA256: *judgmentArtifactSHA}
+		event, err := recordJudgment(ctx, *operationLogPath, judgment, runtimeNow().In(paperday.Taipei()))
+		if err != nil {
+			fmt.Fprintln(stderr, "strategy judgment rejected:", err)
+			return 1
+		}
+		return encode(stdout, stderr, map[string]any{"status": "recorded", "event_id": event.EventID, "trading_date": event.TradingDate, "stage": event.Stage, "live_effect": "none"})
 	case "timeline":
 		if *operationLogPath == "" || *tradingDateValue == "" {
 			fmt.Fprintln(stderr, "Paper/Live operation timeline configuration is incomplete")
@@ -860,12 +889,21 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			fmt.Fprintln(stderr, "Paper/Live operation timeline is unavailable")
 			return 1
 		}
+		if *stageFilter != "" {
+			kept := events[:0]
+			for _, event := range events {
+				if event.Stage == *stageFilter {
+					kept = append(kept, event)
+				}
+			}
+			events = kept
+		}
 		page, next, pageErr := timelinePage(events, *pageOffset)
 		if pageErr != nil {
 			fmt.Fprintln(stderr, pageErr)
 			return 2
 		}
-		return encode(stdout, stderr, map[string]any{"status": "observed", "mode": *operationMode, "trading_date": *tradingDateValue, "event_count": len(events), "events": page, "page_offset": *pageOffset, "next_offset": next, "live_effect": "none"})
+		return encode(stdout, stderr, map[string]any{"status": "observed", "mode": *operationMode, "trading_date": *tradingDateValue, "event_count": len(events), "stage": *stageFilter, "events": page, "page_offset": *pageOffset, "next_offset": next, "live_effect": "none"})
 	case "replay-entry":
 		if *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *decisionPath == "" || *operationLogPath == "" || *replayID == "" || !*confirmSimulation {
 			fmt.Fprintln(stderr, "Agent Paper entry replay configuration is incomplete")

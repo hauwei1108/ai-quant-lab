@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 )
 
 // Execute is the fixed Host command surface. No command accepts shell code,
@@ -354,7 +356,7 @@ func (c *Controller) capabilityObject(ctx context.Context, action string, timeou
 	return value, nil
 }
 
-var timelineArgument = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:/([0-9]{1,9}|report|signal|control(?:/[0-9]{1,9})?))?$`)
+var timelineArgument = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:/([0-9]{1,9}|report|signal|(?:control|judgments)(?:/[0-9]{1,9})?))?$`)
 
 func (c *Controller) timeline(ctx context.Context, argument string) (any, error) {
 	m := timelineArgument.FindStringSubmatch(argument)
@@ -386,11 +388,17 @@ func (c *Controller) timeline(ctx context.Context, argument string) (any, error)
 		}
 		return value, nil
 	}
-	offset := m[2]
+	offset, args := m[2], []string{"--operation-log-db", "/var/lib/aiql/operation-log.sqlite3", "--trading-date", m[1], "--mode", "paper"}
+	if strings.HasPrefix(m[2], "judgments") {
+		// The per-strategy judgments are their own read-only view, never
+		// mixed into the main page, which already runs to thousands of events.
+		offset = strings.TrimPrefix(strings.TrimPrefix(m[2], "judgments"), "/")
+		args = append(args, "--stage", operationlog.StrategyJudgmentStage)
+	}
 	if offset == "" {
 		offset = "0"
 	}
-	r, err := c.runtime(ctx, "paper-day", "timeline", nil, "--operation-log-db", "/var/lib/aiql/operation-log.sqlite3", "--trading-date", m[1], "--mode", "paper", "--page-offset", offset)
+	r, err := c.runtime(ctx, "paper-day", "timeline", nil, append(args, "--page-offset", offset)...)
 	if err != nil {
 		return nil, err
 	}
