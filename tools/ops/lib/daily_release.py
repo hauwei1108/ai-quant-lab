@@ -13,13 +13,16 @@ DAILY_BINDINGS = {
     "human_decision": "workspace/decisions/2026-09-23-portfolio-runtime-paper-activation.md",
     "day_plan": "workspace/automation/definitions/paper-day-plan-4.0.0.yaml",
 }
+ROSTER_PATH = "rules/paper-roster.yaml"
 BINDINGS = {
     **DAILY_BINDINGS,
-    "portfolio_policy": "rules/tmf-multi-day-paper-1.7.0.yaml",
+    # The one strategy list (load_roster); every lane and account limit of the
+    # program is derived from it, never typed here.
+    "paper_roster": ROSTER_PATH,
+    "portfolio_policy": "rules/tmf-multi-day-paper-1.8.0.yaml",
     # 2026-10-29: one day lot per roster strategy. 2026-11-01: the caps grow
-    # with the admitted strategies (this Release: 4 day, 3 multi-day, 7
-    # account contracts, 28,000 at most 11.25 percent of verified equity); it
-    # is the program's limits Decision because it states every account limit.
+    # with the admitted strategies up to the Decision's ceilings; it is the
+    # program's limits Decision because it states every account limit.
     "contract_cap_decision": "workspace/decisions/2026-10-29-independent-strategy-contract-cap.md",
     "limits_decision": "workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md",
     # 2026-10-31: the multi-day lane alone may declare a buffered overnight
@@ -28,44 +31,94 @@ BINDINGS = {
     "night_qualification": "workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.2.0-20260815.yaml",
 }
 
-DAILY_REGIMES = {
-    "tmf-foreign-options-agreement-only": ["Bull", "Bear", "Sideway"],
-    "tmf-sector-relative-sideway-reversal-provisional": ["Sideway"],
-    # S3 (research batch 12, Owner's exception 2026-11-06): no Regime gate, so
-    # its book records any directional Regime.
-    "tmf-three-down-days-long": ["Bull", "Bear", "Sideway"],
+# The entry kinds the Runtime already runs, each in its lane. A roster line
+# with any other kind is a new generator (plan B2/B3), not a roster change.
+ENTRY_LANES = {
+    "runtime_selection": "day", "night_signal": "day", "opening_weakness": "day",
+    "month_end_generator": "multi_day", "signal_runtime": "multi_day",
 }
-NIGHT_STRATEGY = ("tmf-day-price-shock-night-reversal", "0.2.0")
-# The multi-day lane's admitted strategies. Every number in their Contexts is
-# read from the frozen provisional admission and its contract, never typed
-# here; this table only names them and the Regimes their book may record.
-MULTI_DAY_STRATEGIES = {
-    ("tmf-turn-of-month-long", "0.1.0"): {"held_regimes": ["Bull", "Bear", "Sideway"]},
-    ("tmf-channel-breakout-long", "0.1.0"): {"held_regimes": ["Bull", "Bear", "Sideway"]},
-    ("tmf-basis-deviation-long", "0.1.0"): {"held_regimes": ["Bull", "Bear", "Sideway"]},
+REGIMES = ("Bull", "Bear", "Sideway")
+# The Owner's ceilings (Decision 2026-11-01): the roster restates them and may
+# not raise them; a higher cap is a new Decision and a change here.
+DECISION_CEILINGS = {
+    "decision": BINDINGS["limits_decision"],
+    "maximum_day_contracts": 6, "maximum_multi_day_contracts": 3, "maximum_account_contracts": 9,
+    "maximum_total_planned_loss_twd": 36000, "equity_fraction": 0.1125, "multi_day_overnight_stress_cap_twd": 20000,
 }
-# Day-lane strategies with their own frozen generator (D1: its own 09:01 entry
-# and 13:40 exit, the 13:43 flatten as backstop). Every number in their
-# Contexts is read from the frozen provisional admission and its contract;
-# they follow the night strategy so the existing program slots keep their
-# order identities.
-DAY_RULE_STRATEGIES = {
-    ("tmf-day-session-opening-weakness-short", "0.1.0"): {"held_regimes": ["Bull", "Bear", "Sideway"]},
-}
+# A multi-day strategy may freeze a planned loss above the day lot's 4,000
+# (its contract is checked against this bound, not the roster's).
+MULTI_DAY_MAXIMUM_PLANNED_LOSS_TWD = 6000
 DAY_RULE_EXIT_SCHEDULE = {"entry_at": "09:01", "exit_at": "13:40", "settlement_exit_at": "13:25", "backstop_exit_at": "13:43", "protective_stop_poll_seconds": 60}
-# The Owner's Decisions: one day lot per roster strategy plus one multi-day
-# lot per multi-day strategy, the account holds only their net, every Broker
-# order is one contract, and the aggregate planned loss is
-# min(verified equity x 11.25%, 4,000 per account contract).
-PORTFOLIO_LIMITS = {"maximum_day_contracts": 4, "maximum_multi_day_contracts": 3, "maximum_account_contracts": 7, "maximum_total_planned_loss_twd": 28000}
-PORTFOLIO_AUTHORITY = {
-    "simulation": True, "live_effect": "none", "maximum_total_contracts": 7,
-    "day_lane_maximum_contracts": 4, "day_lane_maximum_contracts_per_strategy": 1, "day_lane_maximum_planned_loss_twd": 4000,
-    "day_lane_maximum_total_planned_loss_twd": 16000, "maximum_contracts_per_order": 1,
-    "multi_day_lane_maximum_contracts": 3, "multi_day_lane_maximum_contracts_per_strategy": 1, "multi_day_lane_maximum_planned_loss_twd": 6000,
-    "multi_day_lane_overnight_stress_cap_twd": 20000, "multi_day_lane_entry": "runtime_frozen_generators_before_day_entry",
-    "aggregate_planned_loss_policy": "min(verified_equity_twd*0.1125,28000)", "maximum_switches_per_day": 0,
-}
+_IDENTIFIER = __import__("re").compile(r"^[a-z0-9][a-z0-9-]{0,127}$")
+_VERSION = __import__("re").compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+
+
+def load_roster(root: Path) -> dict:
+    """Read rules/paper-roster.yaml and derive the program's limits from it:
+    one lot per strategy in its lane, the account their sum, the aggregate
+    planned loss 4,000 per account contract, all within the Owner's ceilings.
+    Raises ValueError on any shape, duplicate or ceiling problem."""
+    import yaml
+    raw = yaml.safe_load((root / ROSTER_PATH).read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or raw.get("paper_roster_schema_version") != 1 or raw.get("policy") != BINDINGS["portfolio_policy"]:
+        raise ValueError("paper roster schema or policy binding is invalid")
+    per_strategy, ceilings = raw.get("per_strategy"), raw.get("ceilings")
+    if per_strategy != {"maximum_contracts": 1, "maximum_planned_loss_twd": 4000}:
+        raise ValueError("paper roster per-strategy limits differ from the Owner's Decision")
+    if ceilings != DECISION_CEILINGS:
+        raise ValueError("paper roster ceilings differ from the Owner's Decision")
+    rows = raw.get("strategies")
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("paper roster lists no strategy")
+    strategies, seen = [], set()
+    for row in rows:
+        allowed = {"strategy_id", "version", "lane", "entry", "held_regimes"} | ({"signal_config"} if isinstance(row, dict) and row.get("entry") == "night_signal" else set())
+        if not isinstance(row, dict) or set(row) != allowed:
+            raise ValueError("paper roster line has an unexpected shape")
+        strategy_id, version, lane, entry, regimes = row["strategy_id"], row["version"], row["lane"], row["entry"], row["held_regimes"]
+        if (not isinstance(strategy_id, str) or not _IDENTIFIER.match(strategy_id) or not isinstance(version, str) or not _VERSION.match(version)
+                or ENTRY_LANES.get(entry) != lane or not isinstance(regimes, list) or not regimes or any(item not in REGIMES for item in regimes) or len(set(regimes)) != len(regimes)):
+            raise ValueError("paper roster line is invalid")
+        if entry == "night_signal" and (not isinstance(row.get("signal_config"), str) or not row["signal_config"].startswith("workspace/research/")):
+            raise ValueError("paper roster night strategy has no frozen signal config")
+        if strategy_id in seen:
+            raise ValueError("paper roster lists a strategy twice")
+        seen.add(strategy_id)
+        strategies.append({"strategy_id": strategy_id, "version": version, "lane": lane, "entry": entry, "held_regimes": list(regimes), **({"signal_config": row["signal_config"]} if entry == "night_signal" else {})})
+    nights = [item for item in strategies if item["entry"] == "night_signal"]
+    if len(nights) != 1:
+        raise ValueError("paper roster must name exactly one night strategy")
+    day = sum(1 for item in strategies if item["lane"] == "day")
+    multi_day = sum(1 for item in strategies if item["lane"] == "multi_day")
+    account = day + multi_day
+    loss = account * 4000
+    if multi_day < 1 or day > ceilings["maximum_day_contracts"] or multi_day > ceilings["maximum_multi_day_contracts"] or account > ceilings["maximum_account_contracts"] or loss > ceilings["maximum_total_planned_loss_twd"]:
+        raise ValueError("paper roster exceeds the Owner's ceilings")
+    fraction = ceilings["equity_fraction"]
+    limits = {"maximum_day_contracts": day, "maximum_multi_day_contracts": multi_day, "maximum_account_contracts": account, "maximum_total_planned_loss_twd": loss}
+    authority = {
+        "simulation": True, "live_effect": "none", "maximum_total_contracts": account,
+        "day_lane_maximum_contracts": day, "day_lane_maximum_contracts_per_strategy": 1, "day_lane_maximum_planned_loss_twd": 4000,
+        "day_lane_maximum_total_planned_loss_twd": day * 4000, "maximum_contracts_per_order": 1,
+        "multi_day_lane_maximum_contracts": multi_day, "multi_day_lane_maximum_contracts_per_strategy": 1, "multi_day_lane_maximum_planned_loss_twd": MULTI_DAY_MAXIMUM_PLANNED_LOSS_TWD,
+        "multi_day_lane_overnight_stress_cap_twd": ceilings["multi_day_overnight_stress_cap_twd"], "multi_day_lane_entry": "runtime_frozen_generators_before_day_entry",
+        "aggregate_planned_loss_policy": f"min(verified_equity_twd*{fraction},{loss})", "maximum_switches_per_day": 0,
+    }
+    return {
+        "strategies": strategies, "limits": limits, "authority": authority, "ceilings": dict(ceilings),
+        "runtime_selection": {(item["strategy_id"], item["version"]): item["held_regimes"] for item in strategies if item["entry"] == "runtime_selection"},
+        "night": nights[0],
+        "multi_day": [item for item in strategies if item["lane"] == "multi_day"],
+        "day_rules": [item for item in strategies if item["entry"] == "opening_weakness"],
+    }
+
+
+def portfolio_limits(root: Path) -> dict:
+    return load_roster(root)["limits"]
+
+
+def portfolio_authority(root: Path) -> dict:
+    return load_roster(root)["authority"]
 
 
 def encode(value):
@@ -75,6 +128,10 @@ def encode(value):
 def prepare(root: Path, original: dict, roster: dict, release_id: str, image: str, starts_on: str, at: datetime):
     if original.get("mode") != "paper" or original.get("status") != "active" or original.get("maximum_total_contracts") != 1 or original.get("maximum_planned_loss_twd") != 4000 or not roster.get("strategies"):
         raise ValueError("original approved scope or proven strategy roster is unavailable")
+    declared = load_roster(root)
+    observed = {(profile.get("strategy", {}).get("strategy_id"), profile.get("strategy", {}).get("strategy_version")) for profile in roster["strategies"]}
+    if observed != set(declared["runtime_selection"]):
+        raise ValueError("daily roster differs from rules/paper-roster.yaml")
     artifacts = {}
 
     def publish(path, value):
@@ -91,10 +148,10 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
     # Each multi-day Context is built from its frozen admission first: the
     # roots its contract reads that no day strategy reads (B1's basis inputs)
     # join the daily input, so the Host refreshes and fingerprints them.
-    multi_day = [(strategy_id, version, multi_day_context(root, release_id, strategy_id, version, declaration, refs, repository_ref))
-                 for (strategy_id, version), declaration in MULTI_DAY_STRATEGIES.items()]
-    day_rules = [(strategy_id, version, day_rule_context(root, release_id, strategy_id, version, declaration, refs, repository_ref))
-                 for (strategy_id, version), declaration in DAY_RULE_STRATEGIES.items()]
+    multi_day = [(item["strategy_id"], item["version"], multi_day_context(root, release_id, item["strategy_id"], item["version"], item, refs, repository_ref))
+                 for item in declared["multi_day"]]
+    day_rules = [(item["strategy_id"], item["version"], day_rule_context(root, release_id, item["strategy_id"], item["version"], item, refs, repository_ref))
+                 for item in declared["day_rules"]]
     day_roots = {item for profile in roster["strategies"] for item in profile.get("market_roots", [])}
     extra_roots = sorted({item for strategy_id, version, _ in multi_day + day_rules for item in multi_day_market_roots(root, strategy_id, version)} - day_roots)
     roster = {key: value for key, value in roster.items() if key != "multi_day_market_roots"}
@@ -108,7 +165,7 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
     for profile in roster["strategies"]:
         binding = profile.get("strategy", {})
         strategy_id, version, stage = binding.get("strategy_id"), binding.get("strategy_version"), binding.get("stage")
-        if strategy_id not in DAILY_REGIMES or not isinstance(version, str) or stage not in {"provisional_paper", "experimental_paper", "paper"}:
+        if (strategy_id, version) not in declared["runtime_selection"] or stage not in {"provisional_paper", "experimental_paper", "paper"}:
             raise ValueError("daily roster contains a strategy without an active portfolio contract")
         loss, costs = profile.get("maximum_planned_loss_twd"), profile.get("round_trip_costs_twd")
         if type(loss) not in (int, float) or type(costs) not in (int, float) or not 0 < costs < loss <= 4000:
@@ -125,7 +182,7 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
             "mode": "paper", "status": "active", "product": "TMF", "strategy_id": strategy_id, "strategy_version": version,
             "strategy_stage": stage, "lane": "day", "execution_session": "day", "maximum_contracts": 1,
             "planned_loss_twd": int(loss), "round_trip_costs_twd": float(costs), "stop_distance_points": stop,
-            "maximum_holding_trading_days": 1, "regime_policy": "ignore_after_entry", "held_regimes": DAILY_REGIMES[strategy_id],
+            "maximum_holding_trading_days": 1, "regime_policy": "ignore_after_entry", "held_regimes": list(declared["runtime_selection"][(strategy_id, version)]),
             "regime_confidence_threshold": 0.7, "overnight_stress_twd": 0, "weekend_holding": False,
             "weekend_stress_loss_twd": 0, "weekend_evidence_id": "", "roll_allowed": False, "roll_maximum_cost_twd": 0,
             "roll_evidence_id": "", "operational_release_id": release_id, "strategy_state_reference": repository_ref(state_path),
@@ -138,17 +195,17 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
     for strategy_id, version, multi_day_value in multi_day:
         strategy_context_refs.append(publish(f"workspace/automation/runtime-control/contexts/{release_id}-{strategy_id}-{version}.json", multi_day_value))
 
-    night_id, night_version = NIGHT_STRATEGY
+    night_id, night_version = declared["night"]["strategy_id"], declared["night"]["version"]
     night_state = repository_ref(f"strategies/state/{night_id}/{night_version}.json")
     night_library = repository_ref(f"strategies/library/{night_id}/{night_version}.yaml")
-    night_config = repository_ref("workspace/research/cycles/research-20260815-tmf-night-price-shock-recovery/configs/baseline.yaml")
+    night_config = repository_ref(declared["night"]["signal_config"])
     night_context = {
         "portfolio_runtime_context_schema_version": 1, "context_id": "tmf-portfolio-runtime", "version": "1.0.0",
         "task_id": "portfolio-night-price-shock", "mode": "paper", "status": "active", "product": "TMF",
         "strategy_id": night_id, "strategy_version": night_version, "strategy_stage": "experimental_paper", "lane": "day",
         "execution_session": "night", "maximum_contracts": 1, "planned_loss_twd": 4000, "round_trip_costs_twd": 160.0,
         "stop_distance_points": 384.0, "maximum_holding_trading_days": 1, "regime_policy": "ignore_after_entry",
-        "held_regimes": ["Bull"], "regime_confidence_threshold": 0.7, "overnight_stress_twd": 4000.0,
+        "held_regimes": list(declared["night"]["held_regimes"]), "regime_confidence_threshold": 0.7, "overnight_stress_twd": 4000.0,
         "weekend_holding": False, "weekend_stress_loss_twd": 0, "weekend_evidence_id": "", "roll_allowed": False,
         "roll_maximum_cost_twd": 0, "roll_evidence_id": "", "operational_release_id": release_id,
         "strategy_state_reference": night_state, "repository_evidence": [night_library, night_config, refs["night_qualification"], refs["human_decision"]],
@@ -159,7 +216,7 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
         strategy_context_refs.append(publish(f"workspace/automation/runtime-control/contexts/{release_id}-{strategy_id}-{version}.json", day_rule_value))
     program = {
         "portfolio_program_context_schema_version": 1, "context_id": "tmf-portfolio-program", "version": "1.1.0",
-        **PORTFOLIO_LIMITS, "limits_decision": refs["limits_decision"],
+        **declared["limits"], "limits_decision": refs["limits_decision"],
         "task_id": "paper-portfolio-runtime", "mode": "paper", "status": "active", "product": "TMF",
         "operational_release_id": release_id, "exact_image_digest": image, "not_before": original["not_before"],
         "expires_at": original["expires_at"], "strategy_contexts": strategy_context_refs, "simulation": True,
@@ -168,7 +225,7 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
     program_ref = publish(f"workspace/automation/runtime-control/contexts/{release_id}-portfolio-program.json", program)
     manifest = {"operational_release_manifest_schema_version": 2, "release_id": release_id, "version": "1.0.0", "semantic_cross_binding_validation": {"schema_version": 1, "required": True}, "control_plane": {"kind": "portfolio_paper"}, "runtime": {"simulation": True, "live_effect": "none", "exact_image_digest": image}, "portfolio": {"program_context": program_ref, "daily_context": context_ref, "strategy_contexts": strategy_context_refs}, "bindings": [{"name": name, **ref} for name, ref in refs.items()]}
     manifest_ref = publish("workspace/automation/runtime-control/releases/" + release_id + ".yaml", manifest)
-    entry = {"experimental_paper_entry_schema_version": 4, "entry_id": "portfolio-" + release_id, "starts_on": starts_on, "authorized_at": at.isoformat(), "expires_at": original["expires_at"], "release": {"release_id": release_id, "manifest_path": manifest_ref["path"], "manifest_sha256": manifest_ref["sha256"]}, "strategy": {"selection_mode": "daily_roster_plus_night_signal", "roster_reference": roster_ref, "portfolio_program_reference": program_ref}, "authority": dict(PORTFOLIO_AUTHORITY), "safety_boundaries": {name: True for name in ("live_and_real_funds_disabled", "hard_contract_and_loss_limits_enforced", "stop_flatten_and_reconcile_available", "active_context_and_portfolio_verified", "sqlite_and_runtime_logs_traceable", "core_safety_tests_passed")}, "operation": {"signal_time": "08:15", "continuous_agent_market_redecision": False, "aws_protective_poll_seconds": 60, "day_primary_flat_time": "13:43", "day_independent_safety_time": "13:44", "night_primary_flat_time": "04:50", "night_independent_safety_time": "04:55"}, "performance_eligible": False, "daily_operation": {"duration": "until_human_pause_or_safety_failure", "cash_only_day_counts_as_completion": True, "cash_only_day_execution_path_verified": False, "safe_day_keeps_future_schedules_active": True, "minor_transport_failure_retries_next_trading_day": True, "safety_failure_pauses_future_schedules": True}, "references": refs}
+    entry = {"experimental_paper_entry_schema_version": 4, "entry_id": "portfolio-" + release_id, "starts_on": starts_on, "authorized_at": at.isoformat(), "expires_at": original["expires_at"], "release": {"release_id": release_id, "manifest_path": manifest_ref["path"], "manifest_sha256": manifest_ref["sha256"]}, "strategy": {"selection_mode": "daily_roster_plus_night_signal", "roster_reference": roster_ref, "portfolio_program_reference": program_ref}, "authority": dict(declared["authority"]), "safety_boundaries": {name: True for name in ("live_and_real_funds_disabled", "hard_contract_and_loss_limits_enforced", "stop_flatten_and_reconcile_available", "active_context_and_portfolio_verified", "sqlite_and_runtime_logs_traceable", "core_safety_tests_passed")}, "operation": {"signal_time": "08:15", "continuous_agent_market_redecision": False, "aws_protective_poll_seconds": 60, "day_primary_flat_time": "13:43", "day_independent_safety_time": "13:44", "night_primary_flat_time": "04:50", "night_independent_safety_time": "04:55"}, "performance_eligible": False, "daily_operation": {"duration": "until_human_pause_or_safety_failure", "cash_only_day_counts_as_completion": True, "cash_only_day_execution_path_verified": False, "safe_day_keeps_future_schedules_active": True, "minor_transport_failure_retries_next_trading_day": True, "safety_failure_pauses_future_schedules": True}, "references": refs}
     entry_ref = publish("workspace/automation/runtime-control/experimental-paper-entries/" + release_id + ".json", entry)
     return artifacts, {"control_schema_version": 3, "purpose": "activate", "release_id": release_id, "runtime_context": context, "portfolio_program": program, "entry_path": entry_ref["path"], "entry": entry, "manifest_path": manifest_ref["path"], "manifest": manifest, "context_reference": context_ref, "portfolio_program_reference": program_ref, "strategy_context_references": strategy_context_refs, "roster": roster}
 
@@ -212,7 +269,7 @@ def multi_day_context(root: Path, release_id: str, strategy_id: str, version: st
             or assessment.get("session") != "day" or contract.get("paper_signal_contract_schema_version") != 3 or contract.get("lane") != "multi_day"
             or contract.get("status") != "frozen" or contract.get("strategy_id") != strategy_id or contract.get("version") != version
             or type(loss) is not int or type(costs) not in (int, float) or type(stop) not in (int, float) or stop * 10 + costs != loss
-            or loss != assessment.get("frozen_planned_loss_twd") or not 0 < loss <= 6000 or risk.get("maximum_contracts") != 1
+            or loss != assessment.get("frozen_planned_loss_twd") or not 0 < loss <= MULTI_DAY_MAXIMUM_PLANNED_LOSS_TWD or risk.get("maximum_contracts") != 1
             or holding.get("maximum_trading_days") != assessment.get("maximum_holding_trading_days") or not 1 <= holding["maximum_trading_days"] <= 20
             or holding.get("regime_policy") != "ignore_after_entry" or holding.get("roll_allowed") is not False
             or holding.get("weekend_holding") is not True or type(weekend_loss) is not int or weekend_loss != assessment.get("weekend_stress_loss_twd") or weekend_loss < loss

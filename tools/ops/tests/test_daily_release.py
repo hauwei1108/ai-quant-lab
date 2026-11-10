@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.ops.lib.daily_release import BINDINGS, prepare
+from tools.ops.lib.daily_release import BINDINGS, ROSTER_PATH, load_roster, prepare
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 _ops_spec = importlib.util.spec_from_file_location("daily_release_ops", REPOSITORY_ROOT / "tools" / "ops" / "bin" / "ops.py")
@@ -89,6 +89,12 @@ class DailyReleaseTests(unittest.TestCase):
                 target = root / path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(REPOSITORY_ROOT / path, target)
+            # The fixture's 08:15 candidates are the foreign-options strategy and
+            # S3, so its roster names those two in place of the repository's.
+            write_fixture_roster(root, [
+                {"strategy_id": strategy_id, "version": version, "lane": "day", "entry": "runtime_selection", "held_regimes": ["Bull", "Bear", "Sideway"]},
+                {"strategy_id": "tmf-three-down-days-long", "version": "0.1.0", "lane": "day", "entry": "runtime_selection", "held_regimes": ["Bull", "Bear", "Sideway"]},
+            ])
             at = datetime(2026, 9, 10, 14, tzinfo=timezone(timedelta(hours=8)))
             original = {"mode": "paper", "status": "active", "maximum_total_contracts": 1, "maximum_planned_loss_twd": 4000, "not_before": (at - timedelta(days=1)).isoformat(), "expires_at": (at + timedelta(days=90)).isoformat()}
             def reference(path):
@@ -176,6 +182,23 @@ class DailyReleaseTests(unittest.TestCase):
                              {"lane": "day", "planned_loss_twd": 3960, "round_trip_costs_twd": 160.0, "stop_distance_points": 380.0, "maximum_holding_trading_days": 1, "held_regimes": ["Bull", "Bear", "Sideway"], "strategy_stage": "provisional_paper"})
             self.assertEqual(envelope["roster"], published_roster)
             self.assertEqual(envelope["runtime_context"]["roster_reference"]["sha256"], hashlib.sha256(artifacts["workspace/automation/runtime-control/rosters/daily-test.json"]).hexdigest())
+            # Every account limit is the roster's derivation: one lot per
+            # strategy (2 selected + night + D1 = 4 day, 3 multi-day), 4,000
+            # per account contract.
+            self.assertEqual(load_roster(root)["limits"], {"maximum_day_contracts": 4, "maximum_multi_day_contracts": 3, "maximum_account_contracts": 7, "maximum_total_planned_loss_twd": 28000})
+            self.assertEqual(entry["authority"]["day_lane_maximum_total_planned_loss_twd"], 16000)
+            # A candidate the roster does not name, or a roster line the host
+            # did not observe, stops the release: the roster is the one list.
+            with self.assertRaisesRegex(ValueError, "differs from rules/paper-roster.yaml"):
+                prepare(root, original, {"paper_roster_schema_version": 1, "strategies": roster["strategies"][:1]}, "daily-test-3", "sha256:" + "a" * 64, "2026-09-11", at)
+            extra = json.loads(json.dumps(roster["strategies"][1]))
+            extra["strategy"]["strategy_id"] = "tmf-not-on-the-roster"
+            with self.assertRaisesRegex(ValueError, "differs from rules/paper-roster.yaml"):
+                prepare(root, original, {"paper_roster_schema_version": 1, "strategies": [*roster["strategies"], extra]}, "daily-test-4", "sha256:" + "a" * 64, "2026-09-11", at)
+            other_version = json.loads(json.dumps(roster["strategies"]))
+            other_version[1]["strategy"]["strategy_version"] = "0.1.1"
+            with self.assertRaisesRegex(ValueError, "differs from rules/paper-roster.yaml"):
+                prepare(root, original, {"paper_roster_schema_version": 1, "strategies": other_version}, "daily-test-5", "sha256:" + "a" * 64, "2026-09-11", at)
             # A drifted admission (here: a tampered contract byte) stops the release.
             tampered = root / e1 / "e1-paper-contract-0.1.0.yaml"
             tampered.write_text(tampered.read_text(encoding="utf-8").replace("protective_stop_points: 380", "protective_stop_points: 300"), encoding="utf-8")
@@ -188,6 +211,97 @@ class DailyReleaseTests(unittest.TestCase):
         original = {"mode": "paper", "status": "active", "maximum_total_contracts": 2, "maximum_planned_loss_twd": 4000}
         with self.assertRaises(ValueError):
             prepare(REPOSITORY_ROOT, original, {"strategies": [{}]}, "daily-test", "unused", "2026-09-11", datetime.now(timezone.utc))
+
+
+def write_fixture_roster(root: Path, selected: list, ceilings: dict | None = None) -> None:
+    """The repository roster with its runtime_selection lines replaced by
+    `selected`; the night, multi-day and D1 lines stay the repository's."""
+    import yaml
+    raw = yaml.safe_load((REPOSITORY_ROOT / ROSTER_PATH).read_text(encoding="utf-8"))
+    raw["strategies"] = [*selected, *[row for row in raw["strategies"] if row["entry"] != "runtime_selection"]]
+    if ceilings:
+        raw["ceilings"] = {**raw["ceilings"], **ceilings}
+    target = root / ROSTER_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+
+class PaperRosterTest(unittest.TestCase):
+    def test_repository_roster_derives_the_current_release_limits(self):
+        declared = load_roster(REPOSITORY_ROOT)
+        self.assertEqual(declared["limits"], {"maximum_day_contracts": 4, "maximum_multi_day_contracts": 3, "maximum_account_contracts": 7, "maximum_total_planned_loss_twd": 28000})
+        self.assertEqual(declared["authority"]["aggregate_planned_loss_policy"], "min(verified_equity_twd*0.1125,28000)")
+        self.assertEqual(declared["authority"]["maximum_total_contracts"], 7)
+        self.assertEqual([item["strategy_id"] for item in declared["multi_day"]], ["tmf-turn-of-month-long", "tmf-channel-breakout-long", "tmf-basis-deviation-long"])
+        self.assertEqual([item["strategy_id"] for item in declared["day_rules"]], ["tmf-day-session-opening-weakness-short"])
+        self.assertEqual(declared["night"]["strategy_id"], "tmf-day-price-shock-night-reversal")
+        # Every roster line names an admitted strategy version that exists.
+        for item in declared["strategies"]:
+            self.assertTrue((REPOSITORY_ROOT / "strategies/state" / item["strategy_id"] / (item["version"] + ".json")).is_file(), item)
+            self.assertTrue((REPOSITORY_ROOT / "strategies/library" / item["strategy_id"] / (item["version"] + ".yaml")).is_file(), item)
+        # held_regimes is the Go entry gate (LoadPortfolioSignal); widening a
+        # line is a strategy change, so the current values are pinned here.
+        self.assertEqual({item["strategy_id"]: item["held_regimes"] for item in declared["strategies"]}, {
+            "tmf-sector-relative-sideway-reversal-provisional": ["Sideway"],
+            "tmf-three-down-days-long": ["Bull", "Bear", "Sideway"],
+            "tmf-day-price-shock-night-reversal": ["Bull"],
+            "tmf-turn-of-month-long": ["Bull", "Bear", "Sideway"],
+            "tmf-channel-breakout-long": ["Bull", "Bear", "Sideway"],
+            "tmf-basis-deviation-long": ["Bull", "Bear", "Sideway"],
+            "tmf-day-session-opening-weakness-short": ["Bull", "Bear", "Sideway"],
+        })
+
+    def test_generator_lines_match_the_go_host_until_b2_makes_them_generic(self):
+        # Until plan B2, the Go Host binds every non-runtime_selection
+        # generator to a strategy id, version or config in source. A roster
+        # line of those kinds that Go does not run would add a lot and 4,000
+        # of aggregate headroom for a strategy that never trades, so each such
+        # line must appear in the Host's source, and the night line's version
+        # and config must be the ones the Host runs.
+        declared = load_roster(REPOSITORY_ROOT)
+        host = "".join((REPOSITORY_ROOT / "internal/papercontrol" / name).read_text(encoding="utf-8") for name in ("work.go", "opening_weakness.go", "capability_night.go"))
+        for item in declared["strategies"]:
+            if item["entry"] != "runtime_selection":
+                self.assertIn('"' + item["strategy_id"] + '"', host, item)
+        night = declared["night"]
+        self.assertIn('nightStrategyVersion = "' + night["version"] + '"', host)
+        self.assertIn('nightConfig          = containerWorkspace + "/' + night["signal_config"].removeprefix("workspace/") + '"', host)
+        self.assertEqual(night["signal_config"], "workspace/research/cycles/research-20260815-tmf-night-price-shock-recovery/configs/baseline.yaml")
+
+    def test_roster_grows_the_limits_one_lot_per_strategy_within_the_ceilings(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            selected = [{"strategy_id": f"tmf-fixture-{index}", "version": "0.1.0", "lane": "day", "entry": "runtime_selection", "held_regimes": ["Sideway"]} for index in range(4)]
+            write_fixture_roster(root, selected)
+            self.assertEqual(load_roster(root)["limits"], {"maximum_day_contracts": 6, "maximum_multi_day_contracts": 3, "maximum_account_contracts": 9, "maximum_total_planned_loss_twd": 36000})
+            self.assertEqual(load_roster(root)["authority"]["aggregate_planned_loss_policy"], "min(verified_equity_twd*0.1125,36000)")
+            # One more day strategy than the Decision's day ceiling is refused.
+            write_fixture_roster(root, selected + [{"strategy_id": "tmf-fixture-9", "version": "0.1.0", "lane": "day", "entry": "runtime_selection", "held_regimes": ["Bull"]}])
+            with self.assertRaises(ValueError):
+                load_roster(root)
+            # Ceilings cannot be raised in the roster: they must restate the Decision.
+            write_fixture_roster(root, selected, {"maximum_day_contracts": 7, "maximum_account_contracts": 10, "maximum_total_planned_loss_twd": 40000})
+            with self.assertRaises(ValueError):
+                load_roster(root)
+
+    def test_roster_rejects_unknown_entry_kinds_duplicates_and_extra_keys(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            base = {"strategy_id": "tmf-fixture", "version": "0.1.0", "lane": "day", "entry": "runtime_selection", "held_regimes": ["Bull"]}
+            for bad in (
+                {**base, "entry": "new_generator"},
+                {**base, "lane": "multi_day"},
+                {**base, "held_regimes": []},
+                {**base, "held_regimes": ["Bull", "Bull"]},
+                {**base, "maximum_contracts": 2},
+                {**base, "version": "latest"},
+                {**base, "strategy_id": "tmf-turn-of-month-long"},
+            ):
+                write_fixture_roster(root, [bad])
+                with self.assertRaises(ValueError, msg=str(bad)):
+                    load_roster(root)
+            write_fixture_roster(root, [base])
+            self.assertEqual(load_roster(root)["limits"]["maximum_day_contracts"], 3)
 
 
 if __name__ == "__main__":

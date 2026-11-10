@@ -1,40 +1,43 @@
 policy_id: tmf-multi-day-paper
-version: 1.7.0
+version: 1.8.0
 status: implementation_complete_operational_release_pending
 decision: workspace/decisions/2026-09-23-portfolio-runtime-paper-activation.md
 limits_decision: workspace/decisions/2026-10-29-independent-strategy-contract-cap.md
 aggregate_decision: workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md
 overnight_stress_decision: workspace/decisions/2026-10-31-multi-day-lane-overnight-stress-cap-20000.md
+# The one strategy list; the lane and account totals below derive from it.
+roster: rules/paper-roster.yaml
 scope:
   product: TMF
   sessions: [day, night, cross_midnight]
   simulation: true
   live_effect: none
 lanes:
-  # Each roster strategy holds at most one day lot of its own; the account
-  # holds only their net and every Broker order is one contract. The caps
-  # grow with the admitted strategies up to day 6, multi-day 3, account 9
-  # (Owner Decision 2026-11-01); these are this Release's values, one lot
-  # less each for the two day strategies suspended when FinMind's paid data
-  # ended (workspace/plans/2026-11-03-finmind-sponsor-ended-paper.md) and one
-  # lot more for D1's day lot (workspace/plans/2026-11-04-paper-add-d1.md)
-  # and one more for S3's (workspace/plans/2026-11-06-paper-add-s3.md).
-  maximum_day_contracts: 4
+  # Each roster strategy holds at most one lot of its own lane; the account
+  # holds only their net and every Broker order is one contract. The lane and
+  # account totals are not written here: tools/ops/lib/daily_release.py
+  # derives them from rules/paper-roster.yaml (one lot per strategy) and caps
+  # them at the Owner Decision 2026-11-01 ceilings (day 6, multi-day 3,
+  # account 9); tools/ops/tests check the derivation. Adding a strategy
+  # changes the roster only, never this file.
+  lane_totals: derived_from_roster
   maximum_day_contracts_per_strategy: 1
-  maximum_multi_day_contracts: 3
   maximum_multi_day_contracts_per_strategy: 1
-  maximum_account_contracts: 7
   maximum_contracts_per_order: 1
   offsetting_day_lots: recorded_without_order_at_bound_opening_observation
   # Each multi-day lot enters through its strategy's own frozen generator in
-  # the day entry minute, before the day lots: E1 on a month's last trading
-  # date, then T1 and B1 on every trading date.
+  # the day entry minute, before the day lots; the roster names which
+  # strategies and which generator.
   multi_day_entry: runtime_frozen_generators_before_day_entry
-  multi_day_strategies: [tmf-turn-of-month-long@0.1.0, tmf-channel-breakout-long@0.1.0, tmf-basis-deviation-long@0.1.0]
+  multi_day_strategies: derived_from_roster
 aggregate_risk:
-  calculation: min(verified_account_equity_twd * 0.1125, 28000)
+  # The absolute cap is 4,000 per account contract, so it grows with the
+  # roster up to the Decision's 36,000; the equity fraction stays 11.25%.
+  calculation: min(verified_account_equity_twd * 0.1125, account_contracts * 4000)
   equity_fraction: 0.1125
-  absolute_cap_twd: 28000
+  planned_loss_per_contract_twd: 4000
+  absolute_cap_twd: derived_from_roster
+  absolute_cap_ceiling_twd: 36000
   paper_model_capital_twd: 320000
   unknown_equity_effect: block_new_risk
   strategy_planned_loss: frozen_per_strategy_version

@@ -17,7 +17,9 @@ authority:
   # one day lot per roster strategy, the account holds only their net.
   # workspace/decisions/2026-11-01-paper-caps-scale-with-strategy-count.md:
   # one lot per multi-day strategy, 11.25 percent of verified equity, cap
-  # 4,000 per account contract (this Release 28,000).
+  # 4,000 per account contract (this Release 28,000). The lane and account
+  # totals are derived from rules/paper-roster.yaml (one lot per strategy);
+  # these restate the current derivation and tools/ops/tests compare them.
   maximum_day_contracts: 4
   maximum_multi_day_contracts: 3
   maximum_account_contracts: 7
