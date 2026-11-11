@@ -29,4 +29,5 @@ paths:
 3. 只做 fast-forward。被拒時 `git pull --rebase origin main` 後重 push；不得 force push。
 4. 同一工作合成一個 commit 一次 push：`main` 每個 commit 都會跑一次 CI。`main` 的 CI 變紅時，下一個動作就是修好它。
 5. guard 對 push 到 `main` 會要求確認（G7），這是預期的。
-6. Session 被指定開發分支時，本規則就是 Owner 對可直接進 main 的變更 push `main` 的許可；要走 PR 的變更照舊推到指定分支並開 PR。
+6. 走 PR 的變更由 Agent 自己合併，不等 Owner 審核（Owner 2026-11-11 決定，`workspace/decisions/2026-11-11-agent-merges-own-pr.md`）：PR 說明寫清楚目標、修改、測試結果與 `safety-reviewer` 結論（適用時），與變更相稱的測試在 session 內跑過後合併，並在對話用一行告訴 Owner 改了什麼。合併不是換版許可：換版、`replay-entry`、停 Paper、解 Recovery Gate 與 `CLAUDE.md`「交易安全」各項照舊。
+7. Session 被指定開發分支時，本規則就是 Owner 對可直接進 main 的變更 push `main` 的許可；要走 PR 的變更照舊推到指定分支並開 PR。
