@@ -150,6 +150,16 @@ func TestAlertSeverityAndCategory(t *testing.T) {
 	if alertCategory("failed", append(data, broker...)) != "external" {
 		t.Fatal("external should dominate")
 	}
+	// A runtime command that died on a Broker read (the 2026-11-10 18:54
+	// poll-risk) is the Broker's outage even though the Host only saw exit 1.
+	pollRisk := []recoveryObject{{"stage": "portfolio_runtime_failed", "error_code": "portfolio_runtime_failed", "details": recoveryObject{"tool_exit_code": 1, "stderr_tokens": []any{"portfolio", "poll-risk", "failed", "broker", "simulation-snapshot", "broker_timeout"}}}}
+	if alertCategory("failed", pollRisk) != "external" {
+		t.Fatal("a broker read failure inside a runtime command must be external")
+	}
+	ownCode := []recoveryObject{{"stage": "portfolio_runtime_failed", "error_code": "portfolio_runtime_failed", "details": recoveryObject{"tool_exit_code": 1, "stderr_tokens": []string{"portfolio", "poll-risk", "failed", "ledger", "invalid"}}}}
+	if alertCategory("failed", ownCode) != "program" {
+		t.Fatal("a runtime failure without a broker cause stays program")
+	}
 }
 
 func TestControlEventsPageAlwaysAdvances(t *testing.T) {

@@ -687,7 +687,7 @@ func (r *Recovery) RuntimeCall(ctx context.Context, arguments []string) (Command
 	}
 	if result.ExitCode != 0 {
 		code := recoveryRuntimeFailure(action, string(result.Stderr), string(result.Stdout))
-		r.emit("portfolio.runtime."+action, code, result.ExitCode, nil)
+		r.emit("portfolio.runtime."+action, code, result.ExitCode, stderrDiagnostics(result.Stderr))
 		return CommandResult{ExitCode: result.ExitCode}, fail(code)
 	}
 	return result, nil

@@ -65,6 +65,52 @@ func TestDailyProposalRequiresActiveV2RegimeBinding(t *testing.T) {
 	if err := cash.Validate(input, testSHA); err != nil {
 		t.Fatalf("v2 fail-closed cash was rejected: %v", err)
 	}
+	// An all-flat day keeps the computed Regime for the Host's own entry
+	// rules; it is bound exactly like a selection's.
+	cash.Regime = proposal.Regime
+	for _, candidate := range input.Candidates {
+		cash.Intents = append(cash.Intents, StrategyIntent{Strategy: candidate.Strategy, Side: "flat", Reason: "signal_not_triggered"})
+	}
+	if err := cash.Validate(input, testSHA); err != nil {
+		t.Fatalf("cash with the bound active regime was rejected: %v", err)
+	}
+	unbound := *proposal.Regime
+	unbound.Evidence = []papercontract.Evidence{{Type: "market_root", Path: ActiveDailyRegimeMarketRoot, SHA256: "0000000000000000000000000000000000000000000000000000000000000000"}}
+	cash.Regime = &unbound
+	if cash.Validate(input, testSHA) == nil {
+		t.Fatal("cash with an unbound regime was accepted")
+	}
+	cash.StrategyID, cash.Regime = proposal.StrategyID, proposal.Regime
+	if cash.Validate(input, testSHA) == nil {
+		t.Fatal("cash naming a strategy was accepted")
+	}
+	// Only the runtime's all-flat day carries a Regime: a fallback, an
+	// Owner cash day, a no-new-risk day or a cash without one intent per
+	// candidate may not, so the Host's entry rules stay out on those days.
+	cash.StrategyID, cash.Regime = "", proposal.Regime
+	for name, mutate := range map[string]func(*DailyProposal, *InputSnapshot){
+		"fallback": func(p *DailyProposal, _ *InputSnapshot) { p.FallbackReason = "regime_unavailable" },
+		"owner cash": func(_ *DailyProposal, in *InputSnapshot) {
+			in.Selection = DailySelectionSource{Mode: "manual", StrategyID: "cash"}
+		},
+		"no new risk":      func(_ *DailyProposal, in *InputSnapshot) { in.NewRiskPermitted = false },
+		"cash only reason": func(_ *DailyProposal, in *InputSnapshot) { in.CashOnlyReason = "no_proven_strategy" },
+		"missing intents":  func(p *DailyProposal, _ *InputSnapshot) { p.Intents = nil },
+	} {
+		t.Run("cash regime "+name, func(t *testing.T) {
+			candidate, snapshot := cash, input
+			mutate(&candidate, &snapshot)
+			if candidate.Validate(snapshot, testSHA) == nil {
+				t.Fatal("cash with a regime outside the runtime all-flat shape was accepted")
+			}
+			candidate.Regime = nil
+			if name != "fallback" && name != "missing intents" {
+				if err := candidate.Validate(snapshot, testSHA); err != nil {
+					t.Fatalf("the same cash without a regime must stay valid: %v", err)
+				}
+			}
+		})
+	}
 	for name, mutate := range map[string]func(*DailyProposal){
 		"v1 or arbitrary regime": func(value *DailyProposal) { value.Regime.RegimeID = "tmf-daily-two-dimensional" },
 		"variable confidence":    func(value *DailyProposal) { value.Regime.Confidence = 0.79 },

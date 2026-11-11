@@ -289,7 +289,7 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 
 日常 Portfolio 只由一個每分鐘的 `aiql-portfolio-paper-tick.timer` 喚醒 Go Planner；日曆、交易日、允許動作與期限由同一版本化 Plan 決定。08:15 訊號在獨立服務 `aiql-agent-paper-signal` 執行，最多兩次嘗試後才用明示原因的 fallback，不占風控或安全鎖；盤中沒有其他決策步驟（11:00 盤中決策已退役，`workspace/decisions/2026-10-29-remove-intraday-and-regime-shadow.md`）。進場只能由原定分鐘啟動，晚到的喚醒不補進場。每分鐘風控、日盤 13:43／13:44 減倉與夜盤收尾依既有 Program 執行；失敗安全服務獨立降低風險，安全終態不明時保留 Context、pending 與 Gate。
 
-每日盤前由 Runtime 自己判斷（`--proposal-mode runtime`）：先依 `rules/market-regime/tmf-daily-3.0.0.yaml` 用前一個完整 TX 日盤算出確定性的 Regime 與波動（固定規則就是權威；接收端在接受前用同一份規則重算一次核對），再讓名單上每個 eligible 策略各自算凍結訊號，得到 `intents`（多／空／不做，每個策略各 1 口，各自記帳停損，帳戶只持淨部位）。淨額方向上第一個策略作為代表策略，由既有 Decision 接收端重算其訊號；淨額為零（全部不做或多空互抵）就是 cash，所有 intents 仍記進已接受的 proposal 與每策略帳本。Owner 的 `select-strategy` 只能讓當日 cash。Regime 資料缺漏、過期、衝突時一律 cash（`regime_unavailable`）；盤中不得換策略。已接受的 enter 被 Risk 拒絕時，原選擇保留，另以 `paper.portfolio_risk_rejected` 事件記錄固定理由。
+每日盤前由 Runtime 自己判斷（`--proposal-mode runtime`）：先依 `rules/market-regime/tmf-daily-3.0.0.yaml` 用前一個完整 TX 日盤算出確定性的 Regime 與波動（固定規則就是權威；接收端在接受前用同一份規則重算一次核對），再讓名單上每個 eligible 策略各自算凍結訊號，得到 `intents`（多／空／不做，每個策略各 1 口，各自記帳停損，帳戶只持淨部位）。淨額方向上第一個策略作為代表策略，由既有 Decision 接收端重算其訊號；淨額為零（全部不做或多空互抵）就是 cash，所有 intents 仍記進已接受的 proposal 與每策略帳本；cash 的 proposal 同樣附上算出的 Regime，因為 E1、T1、B1、D1 的進場規則從已接受的盤前決策讀 Regime（2026-11-11 前的版本 cash 不附，這幾個策略在全部空手的日子一律 `regime_unavailable`）。Owner 的 `select-strategy` 只能讓當日 cash。Regime 資料缺漏、過期、衝突時一律 cash（`regime_unavailable`）；盤中不得換策略。已接受的 enter 被 Risk 拒絕時，原選擇保留，另以 `paper.portfolio_risk_rejected` 事件記錄固定理由。
 
 決策容器使用與 Paper 相同的 exact image，但不掛 Broker socket、Shioaji／FinMind 秘密或 SQLite，一律沒有網路（`--network none`），也不取得任何 API key。單日 Trial 與 Codex 已退役（`workspace/decisions/2026-10-29-retire-single-day-trial-and-codex.md`）；要試新策略就加入每日名單。
 

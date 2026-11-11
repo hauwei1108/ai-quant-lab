@@ -191,6 +191,41 @@ func TestFirstProvisionalEnterPassesTheActualSelectionReceiver(t *testing.T) {
 	if _, found, readErr := store.AcceptedDailyDecision(ctx, day, agentpaper.PhasePremarket); readErr != nil || found {
 		t.Fatalf("rejected v2 proposal reached SQLite: %v", readErr)
 	}
+	// An all-flat day keeps its Regime for the Host's E1/T1/B1/D1 entry
+	// rules; the receiver re-derives it exactly like a selection's.
+	flatRegime := &papercontract.MarketRegime{SchemaVersion: 1, RegimeID: agentpaper.ActiveDailyRegimeID, AsOf: day, Product: "TMF", Session: "day", Direction: "Sideway", Volatility: "Normal", Confidence: agentpaper.ActiveDailyRegimeConfidence, FinalDecider: "Market Agent", Evidence: []papercontract.Evidence{{Type: "market_root", Path: market.Path, SHA256: market.SHA256}}}
+	flatPath := writeJSON("flat-proposal.json", agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: day, Phase: agentpaper.PhasePremarket, Action: "cash", Rationale: "every strategy is flat", InputSHA256: ref("input.json").SHA256, Intents: []agentpaper.StrategyIntent{{Strategy: profile.Strategy, Side: "flat", Reason: "signal_not_triggered"}}, Regime: flatRegime})
+	flatDB := filepath.Join(root, "flat-runtime.sqlite3")
+	if flatStore, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: flatDB}); err != nil {
+		t.Fatal(err)
+	} else {
+		flatStore.Close()
+	}
+	if flatSQL, err := sql.Open("sqlite", flatDB); err != nil {
+		t.Fatal(err)
+	} else {
+		if _, err = flatSQL.Exec(`INSERT INTO releases(release_id,version,state,manifest_path,manifest_sha256,fingerprint,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`, "test-release", "1.0.0", "canary", "fixture", sha, sha, now.Format(time.RFC3339), now.Format(time.RFC3339)); err != nil {
+			t.Fatal(err)
+		}
+		flatSQL.Close()
+	}
+	if _, _, err = acceptDailySelection(ctx, root, flatDB, contextPath, inputPath, flatPath, func() time.Time { return now }, observer(false)); err == nil {
+		t.Fatal("cash carrying a regime that differs from the deterministic v3 Regime was accepted")
+	}
+	flatReceipt, _, err := acceptDailySelection(ctx, root, flatDB, contextPath, inputPath, flatPath, func() time.Time { return now }, observer(true))
+	if err != nil || flatReceipt.Action != agentpaper.ActionCash {
+		t.Fatalf("all-flat cash with the re-derived regime was not accepted: %+v %v", flatReceipt, err)
+	}
+	flatStore, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: flatDB})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, found, err := flatStore.AcceptedDailyDecision(ctx, day, agentpaper.PhasePremarket)
+	flatStore.Close()
+	var storedProposal agentpaper.DailyProposal
+	if err != nil || !found || json.Unmarshal(stored.ProposalBytes, &storedProposal) != nil || storedProposal.Regime == nil || storedProposal.Regime.Direction != "Sideway" {
+		t.Fatalf("the accepted cash decision must keep its regime for the Host entry rules: found=%v err=%v %+v", found, err, storedProposal)
+	}
 	receipt, replayed, err := acceptDailySelection(ctx, root, dbPath, contextPath, inputPath, proposalPath, func() time.Time { return now }, observer(true))
 	if err != nil || replayed || receipt.Action != agentpaper.ActionEnter {
 		t.Fatalf("actual first enter was not accepted: receipt=%+v replay=%v err=%v", receipt, replayed, err)
