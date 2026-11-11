@@ -195,10 +195,20 @@ func (p DailyProposal) Validate(input InputSnapshot, inputSHA string) error {
 		return err
 	}
 	if p.Action == "cash" {
-		if p.StrategyID != "" || p.StrategyVersion != "" || p.Regime != nil {
+		if p.StrategyID != "" || p.StrategyVersion != "" {
 			return ErrInvalidDecision
 		}
-		return nil
+		if p.Regime == nil {
+			return nil
+		}
+		// Only the runtime's own all-flat day carries a Regime (the Host's
+		// E1/T1/B1/D1 entry rules read it): one intent per candidate, no
+		// fallback, new risk permitted and no Owner cash. A fallback or an
+		// Owner-selected cash day stays without one, so those rules stay out.
+		if p.FallbackReason != "" || !input.NewRiskPermitted || input.CashOnlyReason != "" || input.Selection.IsCash() || len(p.Intents) != len(input.Candidates) {
+			return ErrInvalidDecision
+		}
+		return p.validateRegime(input)
 	}
 	if !input.NewRiskPermitted || input.CashOnlyReason != "" || input.Selection.IsCash() {
 		return ErrInvalidDecision
@@ -210,6 +220,12 @@ func (p DailyProposal) Validate(input InputSnapshot, inputSHA string) error {
 	if !found {
 		return ErrInvalidDecision
 	}
+	return p.validateRegime(input)
+}
+
+// validateRegime requires the active deterministic Regime, bound to the
+// market root the input snapshot carries.
+func (p DailyProposal) validateRegime(input InputSnapshot) error {
 	if p.Regime == nil || !finite(p.Regime.Confidence) || p.Regime.RegimeID != ActiveDailyRegimeID || p.Regime.Confidence != ActiveDailyRegimeConfidence || papercontract.ValidateRegime(*p.Regime, "TMF", "day", p.TradingDate) != nil || len(p.Regime.Evidence) != 1 || p.Regime.Evidence[0].Type != "market_root" || p.Regime.Evidence[0].Path != ActiveDailyRegimeMarketRoot {
 		return ErrInvalidDecision
 	}

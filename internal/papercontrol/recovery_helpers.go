@@ -245,6 +245,13 @@ func (r *Recovery) command(ctx context.Context, args []string, code string, time
 				safe = string(m[1])
 			}
 		}
+		if len(details) == 0 && recoveryHas(args, "quant-cloud-runtime") {
+			// Our own runtime's failure text, reduced to fixed tokens, is the
+			// only cause the control record keeps (the 2026-11-10 18:54
+			// poll-risk failure left nothing but an exit code). A Broker Tool
+			// relay keeps only its allowlisted fields.
+			details = stderrDiagnostics(result.Stderr)
+		}
 		r.emit(code, safe, result.ExitCode, details)
 		return nil, &Failure{Code: safe, Details: details}
 	}

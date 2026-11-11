@@ -187,13 +187,16 @@ func rehearseActiveDailySelection(ctx context.Context, root, db, contextPath, in
 	if err = proposal.Validate(input, inputSHA); err != nil {
 		return nil, paperday.WrapSelectionFailure("proposal_invalid", fmt.Errorf("fresh selector proposal is invalid: %w", err))
 	}
-	regimeVerified := false
-	if proposal.Action == "select" {
+	// active_regime_verified keeps its selection-only meaning (the Host's
+	// rehearsal check expects false on a cash day); a cash day's Regime is
+	// re-derived all the same and reported as cash_regime_verified.
+	regimeVerified, cashRegimeVerified := false, false
+	if proposal.Regime != nil {
 		observation := paperday.ObserveRegimeShadow(ctx, root, input.TradingDate, proposal.Regime, nil)
 		if !observation.ValidatesActiveSelector() {
 			return nil, paperday.WrapSelectionFailure("regime_validation", fmt.Errorf("fresh proposal differs from the deterministic v3 Regime"))
 		}
-		regimeVerified = true
+		regimeVerified, cashRegimeVerified = proposal.Action == "select", proposal.Action == "cash"
 	}
 	selector, err := paperday.NewDailySelection(root, clock)
 	if err != nil {
@@ -259,5 +262,5 @@ func rehearseActiveDailySelection(ctx context.Context, root, db, contextPath, in
 			unavailableCandidates++
 		}
 	}
-	return map[string]any{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "regime_spec_version": paperday.RegimeSpecVersion, "proposal_action": proposal.Action, "active_regime_verified": regimeVerified, "strategy_eligibility_verified": eligible, "cash_path_verified": cashPathVerified, "decision_action": decision.Action, "proposal_sha256": hex.EncodeToString(proposalHash[:]), "receipt": receipt, "available_candidate_count": availableCandidates, "data_unavailable_candidate_count": unavailableCandidates, "failed_market_root_count": len(input.FailedMarketRoots), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}, nil
+	return map[string]any{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "regime_spec_version": paperday.RegimeSpecVersion, "proposal_action": proposal.Action, "active_regime_verified": regimeVerified, "cash_regime_verified": cashRegimeVerified, "strategy_eligibility_verified": eligible, "cash_path_verified": cashPathVerified, "decision_action": decision.Action, "proposal_sha256": hex.EncodeToString(proposalHash[:]), "receipt": receipt, "available_candidate_count": availableCandidates, "data_unavailable_candidate_count": unavailableCandidates, "failed_market_root_count": len(input.FailedMarketRoots), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}, nil
 }

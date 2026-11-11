@@ -281,7 +281,7 @@ func alertCategory(status string, failures []recoveryObject) string {
 	for _, event := range failures {
 		code := recoveryString(event, "error_code")
 		details := recoveryMap(event["details"])
-		if external[recoveryString(details, "failure_kind")] || recoveryHas(recoveryBrokerCodes, code) || strings.HasPrefix(code, "broker_") || strings.HasPrefix(recoveryString(event, "stage"), "broker") {
+		if external[recoveryString(details, "failure_kind")] || recoveryHas(recoveryBrokerCodes, code) || strings.HasPrefix(code, "broker_") || strings.HasPrefix(recoveryString(event, "stage"), "broker") || brokerTokens(details["stderr_tokens"]) {
 			return "external"
 		}
 		if recoveryHas([]string{"input_unavailable", "market_data_unavailable", "decision_input_unavailable", "decision_capture_failed"}, code) || strings.HasPrefix(code, "night_input") || strings.HasPrefix(code, "market_") {
@@ -292,4 +292,26 @@ func alertCategory(status string, failures []recoveryObject) string {
 		return "program"
 	}
 	return category
+}
+
+// brokerTokens reports whether a runtime failure's sanitized stderr names a
+// Broker read failure: a poll-risk that died on a Shioaji timeout is the
+// Broker's outage, not our code, whatever exit code it left.
+func brokerTokens(value any) bool {
+	tokens, _ := value.([]string)
+	if tokens == nil {
+		if raw, ok := value.([]any); ok {
+			for _, item := range raw {
+				if s, ok := item.(string); ok {
+					tokens = append(tokens, s)
+				}
+			}
+		}
+	}
+	for _, token := range tokens {
+		if recoveryHas(recoveryBrokerCodes, token) || strings.HasPrefix(token, "broker_") || token == "shioajitimeouterror" {
+			return true
+		}
+	}
+	return false
 }

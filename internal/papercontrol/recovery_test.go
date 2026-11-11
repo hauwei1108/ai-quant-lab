@@ -558,6 +558,41 @@ func TestRecoveryRuntimeCallChannelsAndFailure(t *testing.T) {
 			t.Fatal("private channels leaked")
 		}
 	}
+	// A runtime failure the Host cannot name keeps the sanitized stderr
+	// tokens on its control event (the 2026-11-10 18:54 poll-risk died on a
+	// Broker read and left only an exit code), never the raw text.
+	f.events = nil
+	f.override = func(Command) (CommandResult, bool) {
+		return CommandResult{ExitCode: 1, Stderr: []byte("portfolio poll-risk failed: broker state unknown\nShioajiTimeoutError at orders_refresh")}, true
+	}
+	_, err = f.r.RuntimeCall(context.Background(), args)
+	recoveryWantCode(t, err, "portfolio_poll_risk_failed")
+	_, err = f.r.runtime(context.Background(), "poll-risk", "--session", "day", "--trading-date", "2026-10-01")
+	recoveryWantCode(t, err, "portfolio_runtime_failed")
+	if len(f.events) != 2 || f.events[0].Stage != "portfolio.runtime.poll-risk" || f.events[1].Stage != "portfolio_runtime_failed" {
+		t.Fatalf("two failed control events expected: %+v", f.events)
+	}
+	for _, event := range f.events {
+		if event.Details["tool_exit_code"] != 1 {
+			t.Fatalf("exit code missing: %+v", event)
+		}
+		tokens, _ := event.Details["stderr_tokens"].([]string)
+		joined := strings.Join(tokens, " ")
+		if !strings.Contains(joined, "risk") || !strings.Contains(joined, "shioajitimeouterror") || !strings.Contains(joined, "orders_refresh") {
+			t.Fatalf("stderr tokens %v", tokens)
+		}
+	}
+	// A Broker Tool relay may carry provider text; its failure keeps the
+	// allowlisted fields only, never stderr tokens.
+	f.events = nil
+	f.override = func(Command) (CommandResult, bool) {
+		return CommandResult{ExitCode: 6, Stderr: []byte("ZmFrZWJhc2U2NA account holder wangdaming")}, true
+	}
+	_, err = f.r.objectCommand(context.Background(), []string{"docker", "exec", "aiql-host-broker", "quant-host-tool", "broker", "simulation-snapshot"}, "broker_snapshot_failed", time.Second)
+	recoveryWantCode(t, err, "broker_snapshot_failed")
+	if len(f.events) != 1 || f.events[0].Details["stderr_tokens"] != nil {
+		t.Fatalf("broker relay stderr must not be tokenized: %+v", f.events)
+	}
 }
 
 func TestRecoveryFinalCommitRechecksExpiryEntryWindowAndIsolation(t *testing.T) {

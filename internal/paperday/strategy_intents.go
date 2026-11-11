@@ -190,6 +190,11 @@ func IntentProposal(snapshot agentpaper.InputSnapshot, inputSHA string, regime *
 	summary := intentSummary(longs, shorts, len(intents))
 	representative, ok := agentpaper.RepresentativeIntent(intents)
 	if !ok {
+		// A cash day still carries the Regime: the Host's own entry rules
+		// (E1, T1, B1, D1) read it from the accepted premarket decision, and
+		// without it every all-flat day left them regime_unavailable
+		// (observed on the first judgment record, 2026-11-11).
+		proposal.Regime = regime
 		proposal.Rationale = "Every strategy is flat today; remain cash. " + summary
 		return proposal
 	}

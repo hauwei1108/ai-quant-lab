@@ -123,6 +123,13 @@ func TestIntentTamperingIsRejectedByTheSharedValidator(t *testing.T) {
 	if err := base().Validate(snapshot, intentTestSHA); err != nil {
 		t.Fatal(err)
 	}
+	flat := IntentProposal(snapshot, intentTestSHA, regime, []agentpaper.StrategyIntent{{Strategy: snapshot.Candidates[0].Strategy, Side: "flat", Reason: "signal_not_triggered"}, {Strategy: snapshot.Candidates[1].Strategy, Side: "flat", Reason: "paper_observation_missing"}})
+	if flat.Action != "cash" || flat.StrategyID != "" || flat.Regime == nil || flat.Regime != regime {
+		t.Fatalf("an all-flat day must stay cash and keep the regime for the Host's entry rules: %+v", flat)
+	}
+	if err := flat.Validate(snapshot, intentTestSHA); err != nil {
+		t.Fatal(err)
+	}
 	for name, mutate := range map[string]func(*agentpaper.DailyProposal){
 		"ineligible strategy carries a contract": func(p *agentpaper.DailyProposal) { p.Intents[1].Side, p.Intents[1].Contracts = "short", 1 },
 		"net target lies":                        func(p *agentpaper.DailyProposal) { p.NetTarget = 2 },

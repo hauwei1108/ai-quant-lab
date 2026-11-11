@@ -159,7 +159,9 @@ func acceptDailySelectionStages(ctx context.Context, root, db, contextPath, inpu
 		return paperday.DecisionReceipt{TradingDate: accepted.TradingDate, Phase: accepted.Phase, Action: accepted.Action, InputSHA256: inputSHA, DecisionSHA256: hex.EncodeToString(sha[:]), OperationalReleaseID: execution.ReleaseID(), Simulation: true, LiveEffect: "none"}, true, nil
 	}
 	*stage = "regime_validation"
-	if input.Phase == agentpaper.PhasePremarket && proposal.Action == "select" {
+	// Every Regime the decision carries is re-derived here, on a cash day
+	// too: the Host's E1/T1/B1/D1 entry rules read it from this decision.
+	if input.Phase == agentpaper.PhasePremarket && proposal.Regime != nil {
 		if observe == nil {
 			observe = func(ctx context.Context, root, day string, active *papercontract.MarketRegime) paperday.RegimeShadowObservation {
 				return paperday.ObserveRegimeShadow(ctx, root, day, active, nil)
