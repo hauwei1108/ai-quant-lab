@@ -3,6 +3,7 @@ package agentpaperexecution
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,27 @@ func (b *outageBroker) SnapshotForNewRisk(ctx context.Context, cycleID string) (
 		if err != nil {
 			return AccountSnapshot{}, err
 		}
+	}
+	return b.portfolioBrokerFixture.SnapshotForNewRisk(ctx, cycleID)
+}
+
+// slowBroker reproduces the read Shioaji actually gives on a slow day: the
+// first attempt comes back as the provider's own timeout, and the retry is
+// still waiting on the provider when its three-second budget runs out, so the
+// host tool client returns the retry context's deadline error.
+type slowBroker struct {
+	*portfolioBrokerFixture
+	reads int
+}
+
+func (b *slowBroker) SnapshotForNewRisk(ctx context.Context, cycleID string) (AccountSnapshot, error) {
+	b.reads++
+	switch b.reads {
+	case 1:
+		return AccountSnapshot{}, &brokerToolFailure{Tool: "broker", Command: "simulation-snapshot", Code: "broker_timeout", snapshotDetails: map[string]any{"failure_stage": "orders_refresh", "failure_kind": "timeout", "exception_type": "ShioajiTimeoutError"}}
+	case 2:
+		<-ctx.Done()
+		return AccountSnapshot{}, fmt.Errorf("host Broker Tool unavailable: %w", ctx.Err())
 	}
 	return b.portfolioBrokerFixture.SnapshotForNewRisk(ctx, cycleID)
 }
@@ -70,6 +92,106 @@ func TestPollRiskRidesOutABrokerReadOutageWhileFlat(t *testing.T) {
 	if err != nil || result.Decision.Action != "flat" || len(broker.snapshots) != 0 {
 		t.Fatalf("recovered poll=%+v err=%v", result, err)
 	}
+}
+
+// On 11/11 every lock began the same way: orders_refresh hit Shioaji's own
+// five-second timeout, and the retry was cut off by its three-second budget
+// before the provider could answer. The retry's deadline error carries no
+// Broker classification, so the flat-account rule above never applied and the
+// tick failed closed (10:10, 10:15, 10:30, 10:33, 10:36, 12:36) with 0 lots.
+func TestPollRiskRidesOutARetryThatRunsOutOfItsBudgetWhileFlat(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 36, 0, 0, taipei())
+	verified := multidaypaper.AccountSnapshot{SnapshotID: "verified", CapturedAt: now.Add(-time.Minute), Reconciled: true, NetByContract: map[string]int{}}
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{AccountHighWaterTWD: 370_000, LastVerifiedAccount: &verified, LastVerifiedAt: now.Add(-time.Minute)}}}
+	broker := &slowBroker{portfolioBrokerFixture: &portfolioBrokerFixture{}}
+	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "agent-paper-20261111", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, _ := NewPortfolioRuntime(caller)
+	calendar := loadAgentCalendar(t)
+	poll := PortfolioRiskPoll{Session: multidaypaper.DaySession, TradingDate: "2026-11-11", Calendar: &calendar}
+	result, err := runtime.PollRisk(context.Background(), poll)
+	if err != nil || result.Decision.Action != "broker_unavailable_flat" || !result.Decision.BlockNewRisk || result.Runtime.PendingOrder || store.ledger.Revision != 7 || broker.reads != 2 {
+		t.Fatalf("flat poll with an expired retry=%+v err=%v reads=%d revision=%d", result, err, broker.reads, store.ledger.Revision)
+	}
+	now = now.Add(time.Minute)
+	broker.snapshots = []AccountSnapshot{portfolioSnapshot(now, 370_000, nil)}
+	result, err = runtime.PollRisk(context.Background(), poll)
+	if err != nil || result.Decision.Action != "flat" || len(broker.snapshots) != 0 {
+		t.Fatalf("recovered poll=%+v err=%v", result, err)
+	}
+}
+
+// The expired retry is an outage only for a flat account. With a position the
+// poll still fails closed, and a caller whose own context ended is not told
+// the Broker was merely slow.
+func TestAnExpiredRetryStillFailsClosedWithExposureOrACancelledCaller(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 36, 0, 0, taipei())
+	contract := "TMF202611"
+	held := multidaypaper.AccountSnapshot{SnapshotID: "verified", CapturedAt: now.Add(-time.Minute), Reconciled: true, NetByContract: map[string]int{contract: 1}}
+	multi := portfolioHeldPosition("multi-position", multidaypaper.MultiDayLane, "multi-strategy", contract, 6_000, now.AddDate(0, 0, -3), 20)
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{multi}, AccountHighWaterTWD: 370_000, LastVerifiedAccount: &held, LastVerifiedAt: now.Add(-time.Minute)}}}
+	broker := &slowBroker{portfolioBrokerFixture: &portfolioBrokerFixture{}}
+	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "agent-paper-20261111", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, _ := NewPortfolioRuntime(caller)
+	calendar := loadAgentCalendar(t)
+	result, err := runtime.PollRisk(context.Background(), PortfolioRiskPoll{Session: multidaypaper.DaySession, TradingDate: "2026-11-11", Calendar: &calendar})
+	if err == nil || !errors.Is(err, ErrBrokerStateUnknown) || !errors.Is(err, context.DeadlineExceeded) || result.Decision.Action == "broker_unavailable_flat" || store.ledger.Revision != 7 {
+		t.Fatalf("held poll with an expired retry=%+v err=%v", result, err)
+	}
+
+	// The caller's own deadline ends during the retry: that is the caller
+	// giving up, not a Broker read outage.
+	parent, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err = readSnapshot(parent, (&slowBroker{portfolioBrokerFixture: &portfolioBrokerFixture{}}).snapshotRead(), nil)
+	if err == nil || !errors.Is(err, context.DeadlineExceeded) || snapshotReadOutage(err) {
+		t.Fatalf("a cancelled caller was classified as a Broker read outage: %v", err)
+	}
+	// A retry that did answer after its budget passed is never an outage:
+	// unknown order state, a credential failure and a late snapshot all keep
+	// failing closed.
+	late := func(answer func() (AccountSnapshot, error)) error {
+		reads := 0
+		_, lateErr := readSnapshot(context.Background(), func(ctx context.Context) (AccountSnapshot, error) {
+			if reads++; reads == 1 {
+				return AccountSnapshot{}, snapshotTimeout("orders_refresh")
+			}
+			<-ctx.Done()
+			return answer()
+		}, nil)
+		return lateErr
+	}
+	for name, answer := range map[string]func() (AccountSnapshot, error){
+		"orders_unverified": func() (AccountSnapshot, error) { return AccountSnapshot{}, ErrBrokerStateUnknown },
+		"unknown_with_deadline": func() (AccountSnapshot, error) {
+			return AccountSnapshot{}, errors.Join(ErrBrokerStateUnknown, context.DeadlineExceeded)
+		},
+		"credentials": func() (AccountSnapshot, error) {
+			return AccountSnapshot{}, &brokerToolFailure{Tool: "broker", Command: "simulation-snapshot", Code: "internal_error", snapshotDetails: map[string]any{"failure_stage": "session_login", "failure_kind": "authentication", "exception_type": "AuthError"}}
+		},
+		"late_snapshot": func() (AccountSnapshot, error) { return portfolioSnapshot(now, 370_000, nil), nil },
+	} {
+		if lateErr := late(answer); lateErr == nil || snapshotReadOutage(lateErr) {
+			t.Fatalf("%s: a late answer was classified as a Broker read outage: %v", name, lateErr)
+		}
+	}
+	// A first failure that may not be retried never reaches the retry, so it
+	// can never be reclassified.
+	credentials := &brokerToolFailure{Tool: "broker", Command: "simulation-snapshot", Code: "internal_error", snapshotDetails: map[string]any{"failure_stage": "session_login", "failure_kind": "authentication", "exception_type": "AuthError"}}
+	reads := 0
+	_, err = readSnapshot(context.Background(), func(context.Context) (AccountSnapshot, error) { reads++; return AccountSnapshot{}, credentials }, nil)
+	if reads != 1 || snapshotReadOutage(err) {
+		t.Fatalf("a credential failure was retried or classified as an outage: reads=%d err=%v", reads, err)
+	}
+}
+
+func (b *slowBroker) snapshotRead() func(context.Context) (AccountSnapshot, error) {
+	return func(ctx context.Context) (AccountSnapshot, error) { return b.SnapshotForNewRisk(ctx, "") }
 }
 
 func TestPollRiskStillFailsClosedOnABrokerOutageWithExposureOrDoubt(t *testing.T) {

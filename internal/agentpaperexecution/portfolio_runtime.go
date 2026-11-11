@@ -802,13 +802,14 @@ func validPortfolioSessionClose(input PortfolioSessionClose) bool {
 const flatBrokerOutageLimit = 2 * multidaypaper.VerifiedSnapshotHeartbeat
 
 // flatBrokerReadOutage reports whether a risk poll's sync failed only because
-// the Broker snapshot read timed out or lost its connection while the ledger
+// the Broker snapshot read timed out or lost its connection (including a retry
+// that ran out of its budget after such a failure) while the ledger
 // held no position, no pending order and last verified a flat account, within
 // flatBrokerOutageLimit. Any other failure, or any exposure, still fails the
 // poll closed.
 func flatBrokerReadOutage(ledger opsruntime.PortfolioLedger, err error, sessionOpen, now time.Time) bool {
 	var read *brokerSnapshotReadError
-	if !errors.As(err, &read) || !snapshotReadRetryable(read.err) {
+	if !errors.As(err, &read) || !snapshotReadOutage(read.err) {
 		return false
 	}
 	if ledger.Pending != nil || len(ledger.State.Book().Positions()) != 0 || ledger.State.LastVerifiedAccount == nil || ledger.State.LastVerifiedAt.IsZero() {

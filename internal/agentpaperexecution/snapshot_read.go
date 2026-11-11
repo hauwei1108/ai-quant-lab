@@ -32,19 +32,51 @@ func readSnapshot(ctx context.Context, read func(context.Context) (AccountSnapsh
 	if ctx.Err() != nil || !snapshotReadRetryable(err) {
 		return AccountSnapshot{}, err
 	}
+	outage := err
 	// Reuse the existing three-second read recovery budget. No order command,
 	// malformed evidence, credentials, generic SDK exception or ledger conflict
 	// is ever retried. A second failure is terminal for this invocation.
 	retry, stop := context.WithTimeout(ctx, 3*time.Second)
 	defer stop()
 	snapshot, err = read(retry)
+	answered := err
 	if err == nil && retry.Err() != nil {
 		err = retry.Err()
 	}
 	if observe != nil {
 		observe(2, err)
 	}
+	if answered != nil && errors.Is(answered, context.DeadlineExceeded) && !errors.Is(answered, ErrBrokerStateUnknown) && retry.Err() != nil && ctx.Err() == nil {
+		// The provider's own timeout is longer than the retry budget, so a
+		// slow Broker ends the retry here with a bare deadline error. Keep
+		// the first attempt's classified failure beside it. A retry that did
+		// answer, with a snapshot or with any other failure, is never
+		// relabelled, however late the answer was.
+		return AccountSnapshot{}, &snapshotRetryExpired{first: outage, retry: err}
+	}
 	return snapshot, err
+}
+
+// snapshotRetryExpired is the result of a read whose first attempt failed as a
+// retryable Broker read outage and whose single retry then ran out of its own
+// budget while the caller's context was still live. It unwraps to the retry's
+// error, so every caller that treats a deadline as terminal still does; only
+// snapshotReadOutage looks at the first failure.
+type snapshotRetryExpired struct{ first, retry error }
+
+func (e *snapshotRetryExpired) Error() string { return e.retry.Error() }
+func (e *snapshotRetryExpired) Unwrap() error { return e.retry }
+
+// snapshotReadOutage reports whether a finished read failed only because the
+// Broker did not answer: a retryable failure, or a retryable first failure
+// followed by a retry that ran out of its budget. It never requests another
+// attempt.
+func snapshotReadOutage(err error) bool {
+	if snapshotReadRetryable(err) {
+		return true
+	}
+	var expired *snapshotRetryExpired
+	return errors.As(err, &expired) && snapshotReadRetryable(expired.first)
 }
 
 // brokerSnapshotReadError marks a sync failure that came from the Broker
