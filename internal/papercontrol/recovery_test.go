@@ -255,7 +255,7 @@ func (f *recoveryFixture) run(ctx context.Context, c Command) (CommandResult, er
 	if strings.Contains(text, "paper-portfolio ledger-program") {
 		return recoveryTestObject(recoveryObject{"status": "not_initialized", "transaction_authority": false, "simulation": true, "live_effect": "none"}), nil
 	}
-	if answer, ok := multiDayRuleReadyFixture(decisionCommand(c.Args, "paper-portfolio"), decisionArg(c.Args, "--trading-date")); strings.Contains(text, "paper-portfolio") && ok {
+	if answer, ok := multiDayLaneFixture(c.Args); strings.Contains(text, "paper-portfolio") && ok {
 		return recoveryTestObject(answer), nil
 	}
 	if decisionCommand(c.Args, "paper-day") == "record-judgment" {

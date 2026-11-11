@@ -24,19 +24,13 @@ const PortfolioTickTimeout = 10 * time.Minute
 // SignalUnit is the systemd service the tick starts for the 08:15 signal.
 const SignalUnit = "aiql-agent-paper-signal"
 
-// MultiDayOpenKind is the month-end multi-day lane entry work. It is due only
-// in the day entry minute of a month's last trading date and, like "open",
-// never replays later.
+// MultiDayOpenKind is the multi-day lane's entry work: every multi-day
+// strategy of the active program, in roster order, due in the day entry
+// minute of every trading date before the day lots, and like "open" never
+// replayed later. Which strategies may enter on the date (a month end for
+// the month-end generator, the expiry window, the frozen rule) is the
+// Runtime's and each strategy's own answer, never this plan's.
 const MultiDayOpenKind = "open-multi-day"
-
-// ChannelBreakoutOpenKind is T1's multi-day lane entry work: due in the day
-// entry minute of every trading date, after the month-end entry and before
-// the day lots, and like "open" never replayed later.
-const ChannelBreakoutOpenKind = "open-channel-breakout"
-
-// BasisDeviationOpenKind is B1's multi-day lane entry work, due in the same
-// minute right after T1's and before the day lots, never replayed later.
-const BasisDeviationOpenKind = "open-basis-deviation"
 
 // OpeningWeaknessOpenKind is D1's own day-lane entry: due only in its frozen
 // entry minute (OpeningWeaknessEntry, the bar after the 09:00 observation)
@@ -130,19 +124,10 @@ func (p Plan) PortfolioWork(calendar tradingcalendar.Calendar, now time.Time) ([
 		case minute.Equal(entry):
 			// Dispatch only in this minute; legitimate in-flight input work keeps
 			// the existing bounded tick budget. A later wake never gets an open.
-			// On the last trading date of a calendar month the multi-day lane's
-			// turn-of-month entry runs first, so its lot is on the book before
-			// the day lots are judged against it; the Runtime re-derives the
-			// month end and every other entry condition itself.
-			monthEnd, err := calendar.IsLastTradingDateOfMonth(now)
-			if err != nil {
-				return nil, err
-			}
-			if monthEnd {
-				add(MultiDayOpenKind, "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
-			}
-			add(ChannelBreakoutOpenKind, "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
-			add(BasisDeviationOpenKind, "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
+			// The multi-day lane's entries run first, so their lots are on the
+			// book before the day lots are judged against them; the Runtime
+			// re-derives every entry condition itself.
+			add(MultiDayOpenKind, "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
 			add("open", "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
 		case minute.After(entry) && minute.Before(primary):
 			// The minute's poll runs first, so a slow or failed D1 entry never

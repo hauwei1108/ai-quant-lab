@@ -199,7 +199,7 @@ func TestOpeningWeaknessStaysOutOnADayAnotherStrategyIsLong(t *testing.T) {
 	f := turnOfMonthFixture(t, "2026-10-30", nil)
 	f.withOpeningWeakness(t, nil)
 	f.acceptRegime(t, "Bull", .8)
-	if result, err := monthEndSignal(context.Background(), f.config); err != nil || result["status"] != "signal" {
+	if result, err := strategyReady(context.Background(), f.config, turnOfMonthStrategyID); err != nil || result["status"] != "signal" {
 		t.Fatalf("E1 not ready: %v err=%v", result, err)
 	}
 	f.open(t, false)

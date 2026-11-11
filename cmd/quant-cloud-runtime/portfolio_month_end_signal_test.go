@@ -18,9 +18,19 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/papercontract"
 )
 
+// The Runtime no longer names any multi-day strategy; these are the roster's
+// ids, kept here so the fixtures read as the strategies they stand for.
+const (
+	turnOfMonthStrategyID     = "tmf-turn-of-month-long"
+	channelBreakoutStrategyID = "tmf-channel-breakout-long"
+	basisDeviationStrategyID  = "tmf-basis-deviation-long"
+)
+
 // turnOfMonthFixture binds E1 as the program's multi-day lane strategy on
-// 2026-10-30, October's last trading date, at 08:47. Every other part of the
-// lifecycle fixture (SQLite ledger, Risk, Broker CLI, quotes) is unchanged.
+// 2026-10-30, October's last trading date, at 08:47, with the month-end
+// generator entry. Every other part of the lifecycle fixture (SQLite ledger,
+// Risk, Broker CLI, quotes) is unchanged. Every entry kind binds a published
+// Signal Runtime config, as prepare-daily does; a mutation may replace it.
 func turnOfMonthFixture(t *testing.T, tradingDate string, mutate func(*agentpaperexecution.PortfolioRuntimeContext)) *lifecycleFixture {
 	t.Helper()
 	f := newLifecycleFixture(t, agentpaperexecution.Buy)
@@ -50,8 +60,13 @@ func turnOfMonthFixture(t *testing.T, tradingDate string, mutate func(*agentpape
 	strategy.Lane, strategy.MaximumHoldingDays = multidaypaper.MultiDayLane, 4
 	strategy.PlannedLossTWD, strategy.StopDistancePoints, strategy.OvernightStressTWD = 3960, 380, 17130
 	strategy.HeldRegimes, strategy.RegimeThreshold = []string{"Bull", "Bear", "Sideway"}, .7
+	strategy.Entry = agentpaperexecution.EntryMonthEndGenerator
 	if mutate != nil {
 		mutate(&strategy)
+	}
+	if strategy.Entry != "" && strategy.SignalConfig == nil {
+		ref := publish("strategies/library/"+strategy.StrategyID+"/signal-config.json", map[string]any{"strategy_id": strategy.StrategyID, "version": "0.1.0"})
+		strategy.SignalConfig = &ref
 	}
 	strategy.StrategyStateReference = publish("strategies/state/"+strategy.StrategyID+"/0.1.0.json", map[string]any{"strategy_id": strategy.StrategyID, "version": "0.1.0", "stage": "provisional_paper"})
 	program.StrategyContexts = append(program.StrategyContexts, publish("workspace/automation/runtime-control/contexts/strategy-e1.json", strategy))
@@ -105,7 +120,7 @@ func (f *lifecycleFixture) acceptRegime(t *testing.T, direction string, confiden
 
 func monthEndCash(t *testing.T, f *lifecycleFixture, want string) {
 	t.Helper()
-	result, err := monthEndSignal(context.Background(), f.config)
+	result, err := strategyReady(context.Background(), f.config, turnOfMonthStrategyID)
 	if err != nil || result["status"] != "cash" || result["reason"] != want || result["broker_order_created"] != false || result["transaction_authority"] != false || result["simulation"] != true || result["live_effect"] != "none" {
 		t.Fatalf("want cash %s, got %v err=%v", want, result, err)
 	}
@@ -136,8 +151,8 @@ func TestMonthEndSignalReDerivesEveryEntryConditionBeforeAnswering(t *testing.T)
 	t.Run("signal_then_lane_occupied", func(t *testing.T) {
 		f := turnOfMonthFixture(t, "2026-10-30", nil)
 		f.acceptRegime(t, "Bull", .8)
-		result, err := monthEndSignal(context.Background(), f.config)
-		if err != nil || result["status"] != "signal" || result["side"] != "Buy" || result["contract_id"] != "TMF202611" || result["regime"] != "Bull" || result["regime_confidence"] != .8 || result["trading_days_to_expiry"] != 13.0 || result["strategy_id"] != turnOfMonthStrategyID || result["strategy_version"] != "0.1.0" || result["broker_order_created"] != false || result["transaction_authority"] != false || result["live_effect"] != "none" {
+		result, err := strategyReady(context.Background(), f.config, turnOfMonthStrategyID)
+		if err != nil || result["status"] != "signal" || result["side"] != "Buy" || result["contract_id"] != "TMF202611" || result["regime"] != "Bull" || result["regime_confidence"] != .8 || result["trading_days_to_expiry"] != 13.0 || result["maximum_holding_trading_days"] != nil || result["entry"] != "month_end_generator" || result["signal_config"] != nil || result["strategy_id"] != turnOfMonthStrategyID || result["strategy_version"] != "0.1.0" || result["broker_order_created"] != false || result["transaction_authority"] != false || result["live_effect"] != "none" {
 			t.Fatalf("eligible month end did not signal: %v err=%v", result, err)
 		}
 		f.open(t, false)
@@ -147,14 +162,22 @@ func TestMonthEndSignalReDerivesEveryEntryConditionBeforeAnswering(t *testing.T)
 		monthEndCash(t, f, "multi_day_lane_occupied")
 	})
 	t.Run("program_without_generator", func(t *testing.T) {
-		f := turnOfMonthFixture(t, "2026-10-30", func(s *agentpaperexecution.PortfolioRuntimeContext) { s.StrategyID = "fixture-multi" })
-		if _, err := monthEndSignal(context.Background(), f.config); err == nil {
-			t.Fatal("a multi-day strategy without a Runtime generator answered")
+		// A multi-day Context without an entry kind refuses the whole lane,
+		// whatever its id says; so does one with an unknown entry kind.
+		for _, entry := range []string{"", "fixture_entry"} {
+			f := turnOfMonthFixture(t, "2026-10-30", func(s *agentpaperexecution.PortfolioRuntimeContext) { s.Entry = entry })
+			if _, err := strategyReady(context.Background(), f.config, turnOfMonthStrategyID); err == nil {
+				t.Fatalf("a multi-day strategy with entry %q answered", entry)
+			}
+		}
+		f := turnOfMonthFixture(t, "2026-10-30", nil)
+		if _, err := strategyReady(context.Background(), f.config, "fixture-multi"); err == nil {
+			t.Fatal("a strategy the program does not bind answered")
 		}
 		g := newLifecycleFixture(t, agentpaperexecution.Buy)
 		g.config.TradingDate = "2026-10-30"
 		g.clock(8, 47)
-		if _, err := monthEndSignal(context.Background(), g.config); err == nil {
+		if _, err := strategyReady(context.Background(), g.config, turnOfMonthStrategyID); err == nil {
 			t.Fatal("a program without a multi-day strategy answered")
 		}
 	})

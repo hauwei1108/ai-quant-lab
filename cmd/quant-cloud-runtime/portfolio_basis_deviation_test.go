@@ -15,7 +15,8 @@ import (
 func basisDeviationFixture(t *testing.T, tradingDate, delivery string) *lifecycleFixture {
 	t.Helper()
 	f := turnOfMonthFixture(t, tradingDate, func(s *agentpaperexecution.PortfolioRuntimeContext) {
-		s.StrategyID, s.MaximumHoldingDays = basisDeviationStrategyID, basisDeviationMaximumHoldingDays
+		s.StrategyID, s.MaximumHoldingDays, s.Entry = basisDeviationStrategyID, 3, agentpaperexecution.EntrySignalRuntime
+		s.Generator = &agentpaperexecution.PortfolioGeneratorRule{ExpiryRule: agentpaperexecution.ExpiryRuleWindowAfterHolding, FlatReason: "deviation_not_extreme", MinimumExpiryTradingDays: 3, ContractCheck: agentpaperexecution.ContractCheckBasisFrontMonth}
 	})
 	f.update(map[string]any{"delivery_month": delivery})
 	f.basisSignal(t, tradingDate, "TMF"+delivery, agentpaperexecution.Buy)
@@ -29,7 +30,7 @@ func (f *lifecycleFixture) basisSignal(t *testing.T, tradingDate, contract strin
 
 func basisReadyCash(t *testing.T, f *lifecycleFixture, want string) {
 	t.Helper()
-	result, err := basisDeviationReady(context.Background(), f.config)
+	result, err := strategyReady(context.Background(), f.config, basisDeviationStrategyID)
 	if err != nil || result["status"] != "cash" || result["reason"] != want || result["broker_order_created"] != false || result["transaction_authority"] != false || result["simulation"] != true || result["live_effect"] != "none" {
 		t.Fatalf("want cash %s, got %v err=%v", want, result, err)
 	}
@@ -42,8 +43,8 @@ func TestBasisDeviationReadyDerivesExpiryAndTheFixedThreeSessionClock(t *testing
 		f := basisDeviationFixture(t, "2026-10-13", "202610")
 		basisReadyCash(t, f, "regime_unavailable")
 		f.acceptRegime(t, "Bull", .8)
-		result, err := basisDeviationReady(context.Background(), f.config)
-		if err != nil || result["status"] != "ready" || result["contract_id"] != "TMF202610" || result["trading_days_to_expiry"] != 6.0 || result["maximum_holding_trading_days"] != 3.0 || result["strategy_id"] != basisDeviationStrategyID || result["side"] != nil || result["broker_order_created"] != false || result["transaction_authority"] != false {
+		result, err := strategyReady(context.Background(), f.config, basisDeviationStrategyID)
+		if err != nil || result["status"] != "ready" || result["contract_id"] != "TMF202610" || result["trading_days_to_expiry"] != 6.0 || result["maximum_holding_trading_days"] != 3.0 || result["entry"] != "signal_runtime" || result["signal_config"] != "strategies/library/"+basisDeviationStrategyID+"/signal-config.json" || result["flat_reason"] != "deviation_not_extreme" || result["contract_check"] != "basis_front_month" || result["strategy_id"] != basisDeviationStrategyID || result["side"] != nil || result["broker_order_created"] != false || result["transaction_authority"] != false {
 			t.Fatalf("eligible day not ready: %v err=%v", result, err)
 		}
 		f.open(t, false)
@@ -62,13 +63,18 @@ func TestBasisDeviationReadyDerivesExpiryAndTheFixedThreeSessionClock(t *testing
 		f.at = f.at.AddDate(0, 0, -1)
 		basisReadyCash(t, f, "trading_date_not_current_day_session")
 	})
-	t.Run("wrong_holding_window_has_no_generator", func(t *testing.T) {
-		f := turnOfMonthFixture(t, "2026-10-13", func(s *agentpaperexecution.PortfolioRuntimeContext) {
-			s.StrategyID, s.MaximumHoldingDays = basisDeviationStrategyID, 4
+	t.Run("holding_window_is_the_contexts", func(t *testing.T) {
+		// The holding clock is roster data: a four-session window leaves two
+		// trading dates after it on 2026-10-13, under the rule's minimum.
+		f := basisDeviationFixture(t, "2026-10-13", "202610")
+		f.update(map[string]any{"delivery_month": "202610"})
+		g := turnOfMonthFixture(t, "2026-10-13", func(s *agentpaperexecution.PortfolioRuntimeContext) {
+			s.StrategyID, s.MaximumHoldingDays, s.Entry = basisDeviationStrategyID, 4, agentpaperexecution.EntrySignalRuntime
+			s.Generator = &agentpaperexecution.PortfolioGeneratorRule{ExpiryRule: agentpaperexecution.ExpiryRuleWindowAfterHolding, FlatReason: "deviation_not_extreme", MinimumExpiryTradingDays: 3}
 		})
-		if _, err := basisDeviationReady(context.Background(), f.config); err == nil {
-			t.Fatal("a B1 Context with another holding window answered")
-		}
+		g.update(map[string]any{"delivery_month": "202610"})
+		basisReadyCash(t, g, "expiry_too_close")
+		_ = f
 	})
 }
 
@@ -104,20 +110,31 @@ func TestOpenRefusesABasisDeviationSignalThatContradictsTheFrozenRule(t *testing
 	})
 }
 
-func TestBasisDeviationGeneratorRefusesARollingOrLongerContext(t *testing.T) {
-	strategy := agentpaperexecution.PortfolioRuntimeContext{Lane: multidaypaper.MultiDayLane, StrategyID: basisDeviationStrategyID, ExecutionSession: multidaypaper.DaySession, RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, MaximumHoldingDays: 3}
-	if err := basisDeviationGenerator(strategy); err != nil {
+func TestMultiDayGeneratorRefusesAContextItCannotRun(t *testing.T) {
+	strategy := agentpaperexecution.PortfolioRuntimeContext{Lane: multidaypaper.MultiDayLane, StrategyID: basisDeviationStrategyID, ExecutionSession: multidaypaper.DaySession, RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, MaximumHoldingDays: 3, Entry: agentpaperexecution.EntrySignalRuntime, SignalConfig: &agentpaperexecution.PortfolioEvidenceRef{Path: "strategies/library/b1/signal-config.json", SHA256: "0"}, Generator: &agentpaperexecution.PortfolioGeneratorRule{ExpiryRule: agentpaperexecution.ExpiryRuleWindowAfterHolding, FlatReason: "deviation_not_extreme", MinimumExpiryTradingDays: 3}}
+	if err := multiDayGenerator(strategy); err != nil {
+		t.Fatal(err)
+	}
+	monthEnd := strategy
+	monthEnd.Entry, monthEnd.Generator, monthEnd.SignalConfig = agentpaperexecution.EntryMonthEndGenerator, nil, nil
+	if err := multiDayGenerator(monthEnd); err != nil {
 		t.Fatal(err)
 	}
 	rolling := strategy
 	rolling.RollAllowed = true
-	longer := strategy
-	longer.MaximumHoldingDays = 20
 	night := strategy
 	night.ExecutionSession = multidaypaper.NightSession
-	for _, bad := range []agentpaperexecution.PortfolioRuntimeContext{rolling, longer, night} {
-		if basisDeviationGenerator(bad) == nil {
-			t.Fatalf("B1 generator accepted %+v", bad)
+	noRule := strategy
+	noRule.Generator = nil
+	noConfig := strategy
+	noConfig.SignalConfig = nil
+	noEntry := strategy
+	noEntry.Entry = ""
+	dayLane := strategy
+	dayLane.Lane = multidaypaper.DayLane
+	for name, bad := range map[string]agentpaperexecution.PortfolioRuntimeContext{"rolling": rolling, "night": night, "no_rule": noRule, "no_config": noConfig, "no_entry": noEntry, "day_lane": dayLane} {
+		if multiDayGenerator(bad) == nil {
+			t.Fatalf("generator accepted %s", name)
 		}
 	}
 }

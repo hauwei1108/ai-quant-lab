@@ -9,9 +9,11 @@
 # 已驗證權益 × equity_fraction 截斷。每個策略各自最多 1 口、計畫損失最多 4,000。
 #
 # 加一個 entry 為 runtime_selection 的日盤策略：准入檔（library、state、provisional-paper
-# admission 與它綁的 contract）加這裡一行；不改 policy 數字、不改 Go。其他四種 entry 在
-# B2 做完前仍由 Go Host 綁定策略 ID（internal/papercontrol），tools/ops/tests 核對這裡的
-# 這類行與 Go 一致；要換或加這類策略仍要改 Go。
+# admission 與它綁的 contract）加這裡一行；不改 policy 數字、不改 Go。
+# 加一個 multi-day lane 的 signal_runtime 策略（T1、B1 這類，由 backtest Signal Runtime 跑
+# 凍結規則）：准入檔加這裡一行，Runtime 與 Host 從 Release 的策略 Context 讀它的進場規則
+# （下面 generator 欄位），不改 Go。night_signal 與 opening_weakness 仍由 Go 綁定策略 ID，
+# tools/ops/tests 核對這兩行與 Go 一致。
 # Release 建版時會核對主機算出的 08:15 候選名單（entry 為 runtime_selection 的策略）
 # 與這裡完全一致，不一致就不產生候選。
 #
@@ -36,6 +38,12 @@ ceilings:
 #   month_end_generator multi-day lane：Host 在 08:47 先於日盤 lot 執行的月末固定產生器
 #   signal_runtime      multi-day lane：Host 在 08:47 先於日盤 lot 執行的 Signal Runtime 規則
 #   opening_weakness    日盤 lane 自己的固定產生器：09:01 進場、13:40 出場，13:43 歸零兜底
+# signal_runtime 行的 generator（Runtime 的 strategy-ready 與 open 都照它重算，Host 只傳遞）：
+#   expiry_rule   window_after_holding：持有天數後前月合約還要剩 3 個交易日（E1、B1 的規則）
+#                 clip_holding：剩 3 個交易日內不進場，持有天數縮到到期安全日（T1 的規則）
+#   flat_reason   Signal Runtime 的「規則沒觸發」原因碼；其他 flat 原因只接受資料缺失那幾個
+#   contract_check basis_front_month：訊號的 basis 合約必須是 Runtime 的前月合約（B1）
+# 多日策略都在每個交易日 08:47 日盤 lot 之前、依本檔順序各判斷一次；月末產生器非月末自己回 flat。
 strategies:
   - strategy_id: tmf-sector-relative-sideway-reversal-provisional
     version: 0.1.2
@@ -64,11 +72,18 @@ strategies:
     lane: multi_day
     entry: signal_runtime
     held_regimes: [Bull, Bear, Sideway]
+    generator:
+      expiry_rule: clip_holding
+      flat_reason: no_breakout
   - strategy_id: tmf-basis-deviation-long
     version: 0.1.0
     lane: multi_day
     entry: signal_runtime
     held_regimes: [Bull, Bear, Sideway]
+    generator:
+      expiry_rule: window_after_holding
+      flat_reason: deviation_not_extreme
+      contract_check: basis_front_month
   - strategy_id: tmf-day-session-opening-weakness-short
     version: 0.1.0
     lane: day

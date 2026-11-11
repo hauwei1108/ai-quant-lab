@@ -31,7 +31,7 @@ A5. **查清 11/2～11/6 每天盤前那筆 `runtime` 告警**，用 A3 的輸�
 ### B. 策略資料化（A 之後，分兩個 PR，各做安全審查）
 
 B1. **名單一個檔、上限自動算。** 新增 `rules/paper-roster.yaml`：每個策略一行（ID、版本、lane、出手方式、引擎設定檔路徑）。`daily_release.py` 從它算 day／multi-day／account／planned-loss 上限（每策略 1 口＋4,000，天花板照 2026-11-01 Decision 的 6／3／9／36,000），產生 Context 與 policy 綁定；`rules/tmf-multi-day-paper-*.yaml` 的數字欄位改成「由 roster 推導」並由測試核對，不再手改。`CLAUDE.md`、`rules/README.md` 不再寫策略名單。
-B2. **多日策略的 ready 流程 generic 化。** `work.go` 的四個 kind 合併成一個 `strategy-ready <strategy-id>`，Go 從 roster 讀該策略的引擎設定檔、持有天數、合約規則、事件名（事件名與原因字串改成 `strategy.<id>.*`），`multiDayRule` 寫死的表刪除。E1／T1／B1／D1 行為不變，由既有測試和回放證明。
+B2. **多日策略的 ready 流程 generic 化。** `work.go` 的四個 kind 合併成一個 `strategy-ready <strategy-id>`，Go 從 roster 讀該策略的引擎設定檔、持有天數、合約規則、事件名（事件名與原因字串改成 `strategy.<id>.*`），`multiDayRule` 寫死的表刪除。E1／T1／B1／D1 行為不變，由既有測試和回放證明。（2026-11-11 做完：E1／T1／B1 的三個 kind 與三個 Go 子指令合成 `open-multi-day` 一個迴圈，Runtime `multi-day-strategies` 列名單、`strategy-ready --strategy-id` 答 ready；roster 的 `generator` 欄位經 prepare-daily 寫進每個策略 Context 的 `entry`／`signal_config_reference`／`generator`；`multiDayRule` 表刪除，Host 與 Runtime 程式碼不再出現 E1／T1／B1 的 ID；control 事件 stage 為 `strategy.<id>.signal`，原因字串改成不帶策略名的 `strategy_ready_*`／`signal_runtime_*`。D1 的 `open-opening-weakness` 仍是 Go 綁定，留給下一輪。）
 B3. **引擎獨立檔與固定介面。** `tools/backtest/lib/engines/<engine-id>.py` 一檔一引擎，統一介面（`view`／`decide`／`record`，已有雛形 `_Candidate`），`backtest.py` 的 `command_signal` 與 `strategy.py` 的 `SUPPORTED_ENGINE_IDS` 改成讀目錄登錄。新引擎要過一組固定測試：不偷看未來、訊號可重算、原因代碼在允許清單內。
 B4. **換版前乾跑。** `prepare-daily` 多做一步：用新映像、最近完成交易日的輸入，跑 capture → propose → accept 全程（唯讀 SQLite 副本），任一步失敗就回 `rehearsal_failed` 加 stage，不產生候選。`upgrade-paired` 只接受乾跑過的候選。這把 11/6 那種「換上去才知道壞」擋在換版前。
 

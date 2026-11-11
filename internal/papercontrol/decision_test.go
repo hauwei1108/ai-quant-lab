@@ -250,7 +250,7 @@ func (f *decisionFixture) run(ctx context.Context, command Command) (CommandResu
 		f.canonical[phase] = true
 		return recoveryTestObject(map[string]any{"status": "accepted", "receipt": paperday.DecisionReceipt{TradingDate: f.started.TradingDate, Phase: agentpaper.Phase(phase), OperationalReleaseID: f.started.ReleaseID, Simulation: true, LiveEffect: "none"}, "live_effect": "none"}), nil
 	}
-	if answer, ok := multiDayRuleReadyFixture(decisionCommand(command.Args, "paper-portfolio"), decisionArg(command.Args, "--trading-date")); ok {
+	if answer, ok := multiDayLaneFixture(command.Args); ok {
 		return recoveryTestObject(answer), nil
 	}
 	if decisionCommand(command.Args, "paper-day") == "record-judgment" {

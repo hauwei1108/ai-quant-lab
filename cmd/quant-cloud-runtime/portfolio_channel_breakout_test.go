@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
-	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
 )
 
 // channelBreakoutFixture binds T1 as the program's multi-day lane strategy on
@@ -17,7 +16,8 @@ import (
 func channelBreakoutFixture(t *testing.T, tradingDate, delivery string) *lifecycleFixture {
 	t.Helper()
 	f := turnOfMonthFixture(t, tradingDate, func(s *agentpaperexecution.PortfolioRuntimeContext) {
-		s.StrategyID, s.MaximumHoldingDays = channelBreakoutStrategyID, channelBreakoutMaximumHoldingDays
+		s.StrategyID, s.MaximumHoldingDays, s.Entry = channelBreakoutStrategyID, 20, agentpaperexecution.EntrySignalRuntime
+		s.Generator = &agentpaperexecution.PortfolioGeneratorRule{ExpiryRule: agentpaperexecution.ExpiryRuleClipHolding, FlatReason: "no_breakout", MinimumExpiryTradingDays: 3}
 	})
 	f.update(map[string]any{"delivery_month": delivery})
 	f.channelSignal(t, tradingDate, "TMF"+delivery, agentpaperexecution.Buy)
@@ -31,7 +31,7 @@ func (f *lifecycleFixture) channelSignal(t *testing.T, tradingDate, contract str
 
 func channelReadyCash(t *testing.T, f *lifecycleFixture, want string) {
 	t.Helper()
-	result, err := channelBreakoutReady(context.Background(), f.config)
+	result, err := strategyReady(context.Background(), f.config, channelBreakoutStrategyID)
 	if err != nil || result["status"] != "cash" || result["reason"] != want || result["broker_order_created"] != false || result["transaction_authority"] != false || result["simulation"] != true || result["live_effect"] != "none" {
 		t.Fatalf("want cash %s, got %v err=%v", want, result, err)
 	}
@@ -45,8 +45,8 @@ func TestChannelBreakoutReadyDerivesExpiryHoldingAndOccupancy(t *testing.T) {
 		f := channelBreakoutFixture(t, "2026-10-13", "202610")
 		channelReadyCash(t, f, "regime_unavailable")
 		f.acceptRegime(t, "Bear", .8)
-		result, err := channelBreakoutReady(context.Background(), f.config)
-		if err != nil || result["status"] != "ready" || result["contract_id"] != "TMF202610" || result["trading_days_to_expiry"] != 6.0 || result["maximum_holding_trading_days"] != 4.0 || result["regime"] != "Bear" || result["strategy_id"] != channelBreakoutStrategyID || result["side"] != nil || result["broker_order_created"] != false || result["transaction_authority"] != false {
+		result, err := strategyReady(context.Background(), f.config, channelBreakoutStrategyID)
+		if err != nil || result["status"] != "ready" || result["contract_id"] != "TMF202610" || result["trading_days_to_expiry"] != 6.0 || result["maximum_holding_trading_days"] != 4.0 || result["regime"] != "Bear" || result["entry"] != "signal_runtime" || result["flat_reason"] != "no_breakout" || result["contract_check"] != nil || result["strategy_id"] != channelBreakoutStrategyID || result["side"] != nil || result["broker_order_created"] != false || result["transaction_authority"] != false {
 			t.Fatalf("eligible day not ready: %v err=%v", result, err)
 		}
 		f.open(t, false)
@@ -64,14 +64,14 @@ func TestChannelBreakoutReadyDerivesExpiryHoldingAndOccupancy(t *testing.T) {
 		// The day after September's expiry the front month is October.
 		f := channelBreakoutFixture(t, "2026-09-17", "202610")
 		f.acceptRegime(t, "Bull", .8)
-		result, err := channelBreakoutReady(context.Background(), f.config)
+		result, err := strategyReady(context.Background(), f.config, channelBreakoutStrategyID)
 		toExpiry, _ := result["trading_days_to_expiry"].(float64)
 		if err != nil || result["status"] != "ready" || result["contract_id"] != "TMF202610" || result["maximum_holding_trading_days"] != min(20, toExpiry-2) {
 			t.Fatalf("ready after expiry: %v err=%v", result, err)
 		}
 		g := channelBreakoutFixture(t, "2026-10-22", "202611")
 		g.acceptRegime(t, "Bull", .8)
-		result, err = channelBreakoutReady(context.Background(), g.config)
+		result, err = strategyReady(context.Background(), g.config, channelBreakoutStrategyID)
 		toExpiry, _ = result["trading_days_to_expiry"].(float64)
 		if err != nil || result["status"] != "ready" || result["contract_id"] != "TMF202611" || result["maximum_holding_trading_days"] != min(20, toExpiry-2) {
 			t.Fatalf("expiry-safety clock: %v err=%v", result, err)
@@ -82,12 +82,19 @@ func TestChannelBreakoutReadyDerivesExpiryHoldingAndOccupancy(t *testing.T) {
 		f.at = f.at.AddDate(0, 0, -1)
 		channelReadyCash(t, f, "trading_date_not_current_day_session")
 	})
-	t.Run("wrong_holding_window_has_no_generator", func(t *testing.T) {
-		f := turnOfMonthFixture(t, "2026-10-13", func(s *agentpaperexecution.PortfolioRuntimeContext) {
-			s.StrategyID, s.MaximumHoldingDays = channelBreakoutStrategyID, 10
+	t.Run("holding_window_is_the_contexts", func(t *testing.T) {
+		// The holding clock is roster data: a ten-session window clips to
+		// min(10, toExpiry-2) the same way the twenty-session one does.
+		f := turnOfMonthFixture(t, "2026-09-17", func(s *agentpaperexecution.PortfolioRuntimeContext) {
+			s.StrategyID, s.MaximumHoldingDays, s.Entry = channelBreakoutStrategyID, 10, agentpaperexecution.EntrySignalRuntime
+			s.Generator = &agentpaperexecution.PortfolioGeneratorRule{ExpiryRule: agentpaperexecution.ExpiryRuleClipHolding, FlatReason: "no_breakout", MinimumExpiryTradingDays: 3}
 		})
-		if _, err := channelBreakoutReady(context.Background(), f.config); err == nil {
-			t.Fatal("a T1 Context with another holding window answered")
+		f.update(map[string]any{"delivery_month": "202610"})
+		f.acceptRegime(t, "Bull", .8)
+		result, err := strategyReady(context.Background(), f.config, channelBreakoutStrategyID)
+		toExpiry, _ := result["trading_days_to_expiry"].(float64)
+		if err != nil || result["status"] != "ready" || toExpiry <= 12 || result["maximum_holding_trading_days"] != 10.0 {
+			t.Fatalf("ten-session clock: %v err=%v", result, err)
 		}
 	})
 }
@@ -146,16 +153,5 @@ func TestOpenRefusesAChannelBreakoutSignalThatContradictsTheFrozenRule(t *testin
 				t.Fatal("re-entry under a used exit identity reached the Broker")
 			}
 		})
-	}
-}
-
-func TestChannelBreakoutGeneratorRefusesARollingContext(t *testing.T) {
-	strategy := agentpaperexecution.PortfolioRuntimeContext{Lane: multidaypaper.MultiDayLane, StrategyID: channelBreakoutStrategyID, ExecutionSession: multidaypaper.DaySession, RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, MaximumHoldingDays: 20}
-	if err := channelBreakoutGenerator(strategy); err != nil {
-		t.Fatal(err)
-	}
-	strategy.RollAllowed = true
-	if channelBreakoutGenerator(strategy) == nil {
-		t.Fatal("a rolling T1 Context has a generator")
 	}
 }
