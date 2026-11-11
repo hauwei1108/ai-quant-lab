@@ -158,6 +158,73 @@ func TestMultiDayContextDeclaresOvernightStressUpToTheAggregateCap(t *testing.T)
 	}
 }
 
+// A Context names its entry kind, its frozen signal config and, for a
+// signal_runtime strategy, the generator rule; every part is bounded, the
+// entry must sit in its lane, and a generator belongs only to signal_runtime.
+func TestContextEntryAndGeneratorRuleAreBoundedToTheLane(t *testing.T) {
+	base := PortfolioRuntimeContext{
+		SchemaVersion: 1, ContextID: "tmf-portfolio-runtime", Version: "1.0.0", TaskID: "fixture", Mode: "development", Status: "rehearsal", Product: "TMF",
+		StrategyID: "tmf-fixture-long", StrategyVersion: "0.1.0", StrategyStage: "provisional_paper", Lane: multidaypaper.MultiDayLane, ExecutionSession: multidaypaper.DaySession,
+		MaximumContracts: 1, PlannedLossTWD: 3960, RoundTripCostsTWD: 160, StopDistancePoints: 380, MaximumHoldingDays: 20,
+		RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, HeldRegimes: []string{"Bull"}, RegimeThreshold: .6, OvernightStressTWD: 17130,
+		WeekendHolding: true, WeekendStressLossTWD: 17130, WeekendEvidenceID: "evidence",
+		OperationalReleaseID: "paper-release", StrategyStateReference: PortfolioEvidenceRef{Path: "strategies/state/x.json", SHA256: strings.Repeat("a", 64)}, RepositoryEvidence: []PortfolioEvidenceRef{{Path: "workspace/evidence.yaml", SHA256: strings.Repeat("b", 64)}},
+		Simulation: true, BrokerOrders: false, AutomationInitialState: "PAUSED", LiveEffect: "none",
+	}
+	config := &PortfolioEvidenceRef{Path: "workspace/research/signal.yaml", SHA256: strings.Repeat("c", 64)}
+	rule := &PortfolioGeneratorRule{ExpiryRule: ExpiryRuleClipHolding, FlatReason: "no_breakout", MinimumExpiryTradingDays: 3}
+	accepted := []func(*PortfolioRuntimeContext){
+		func(c *PortfolioRuntimeContext) {},
+		func(c *PortfolioRuntimeContext) {
+			c.Entry, c.SignalConfig, c.Generator = EntrySignalRuntime, config, rule
+		},
+		func(c *PortfolioRuntimeContext) {
+			c.Entry, c.SignalConfig, c.Generator = EntrySignalRuntime, config, &PortfolioGeneratorRule{ExpiryRule: ExpiryRuleWindowAfterHolding, FlatReason: "deviation_not_extreme", MinimumExpiryTradingDays: 3, ContractCheck: ContractCheckBasisFrontMonth}
+		},
+		func(c *PortfolioRuntimeContext) { c.Entry, c.SignalConfig = EntryMonthEndGenerator, config },
+	}
+	for i, mutate := range accepted {
+		value := base
+		mutate(&value)
+		if err := value.validate(true); err != nil {
+			t.Fatalf("accepted shape %d rejected: %v", i, err)
+		}
+	}
+	rejected := map[string]func(*PortfolioRuntimeContext){
+		"entry_without_config":    func(c *PortfolioRuntimeContext) { c.Entry = EntryMonthEndGenerator },
+		"config_without_entry":    func(c *PortfolioRuntimeContext) { c.SignalConfig = config },
+		"generator_without_entry": func(c *PortfolioRuntimeContext) { c.Generator = rule },
+		"unknown_entry":           func(c *PortfolioRuntimeContext) { c.Entry, c.SignalConfig = "new_generator", config },
+		"day_entry_in_multi_day":  func(c *PortfolioRuntimeContext) { c.Entry, c.SignalConfig = EntryOpeningWeakness, config },
+		"signal_runtime_no_rule":  func(c *PortfolioRuntimeContext) { c.Entry, c.SignalConfig = EntrySignalRuntime, config },
+		"month_end_with_rule": func(c *PortfolioRuntimeContext) {
+			c.Entry, c.SignalConfig, c.Generator = EntryMonthEndGenerator, config, rule
+		},
+		"bad_expiry_rule": func(c *PortfolioRuntimeContext) {
+			c.Entry, c.SignalConfig, c.Generator = EntrySignalRuntime, config, &PortfolioGeneratorRule{ExpiryRule: "someday", FlatReason: "no_breakout", MinimumExpiryTradingDays: 3}
+		},
+		"bad_flat_reason": func(c *PortfolioRuntimeContext) {
+			c.Entry, c.SignalConfig, c.Generator = EntrySignalRuntime, config, &PortfolioGeneratorRule{ExpiryRule: ExpiryRuleClipHolding, FlatReason: "PRIVATE SECRET", MinimumExpiryTradingDays: 3}
+		},
+		"zero_expiry_days": func(c *PortfolioRuntimeContext) {
+			c.Entry, c.SignalConfig, c.Generator = EntrySignalRuntime, config, &PortfolioGeneratorRule{ExpiryRule: ExpiryRuleClipHolding, FlatReason: "no_breakout"}
+		},
+		"bad_contract_check": func(c *PortfolioRuntimeContext) {
+			c.Entry, c.SignalConfig, c.Generator = EntrySignalRuntime, config, &PortfolioGeneratorRule{ExpiryRule: ExpiryRuleClipHolding, FlatReason: "no_breakout", MinimumExpiryTradingDays: 3, ContractCheck: "any"}
+		},
+		"bad_config_sha": func(c *PortfolioRuntimeContext) {
+			c.Entry, c.SignalConfig = EntryMonthEndGenerator, &PortfolioEvidenceRef{Path: "workspace/research/signal.yaml", SHA256: "short"}
+		},
+	}
+	for name, mutate := range rejected {
+		value := base
+		mutate(&value)
+		if value.validate(true) == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+}
+
 func TestCheckedInTurnOfMonthRehearsalContextBindsTheFrozenMultiDayAdmission(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {

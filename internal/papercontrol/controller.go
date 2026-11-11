@@ -29,6 +29,7 @@ type Outcome struct {
 
 type StepResult struct {
 	Kind        string `json:"kind"`
+	StrategyID  string `json:"strategy_id,omitempty"`
 	Status      string `json:"status"`
 	Reason      string `json:"reason,omitempty"`
 	Session     string `json:"session,omitempty"`
@@ -247,8 +248,8 @@ func (c *Controller) tick(ctx context.Context) (Outcome, error) {
 		}
 		copy := work
 		anchor = &copy
-		step, err := c.runWork(ctx, work, p.Binding)
-		out.Steps = append(out.Steps, step)
+		steps, err := c.runWork(ctx, work, p.Binding)
+		out.Steps = append(out.Steps, steps...)
 		if err != nil {
 			return out, err
 		}
@@ -271,8 +272,8 @@ func (c *Controller) tick(ctx context.Context) (Outcome, error) {
 				if work.Independent || work.Session != anchor.Session || work.TradingDate != anchor.TradingDate || (work.Kind != "close" && work.Kind != "finalize") || completed[workIdentity(work)] {
 					continue
 				}
-				step, err := c.runWork(ctx, work, next.Binding)
-				out.Steps = append(out.Steps, step)
+				steps, err := c.runWork(ctx, work, next.Binding)
+				out.Steps = append(out.Steps, steps...)
 				if err != nil {
 					return out, err
 				}

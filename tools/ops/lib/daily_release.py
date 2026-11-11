@@ -32,11 +32,18 @@ BINDINGS = {
 }
 
 # The entry kinds the Runtime already runs, each in its lane. A roster line
-# with any other kind is a new generator (plan B2/B3), not a roster change.
+# with any other kind is a new generator (plan B3), not a roster change.
 ENTRY_LANES = {
     "runtime_selection": "day", "night_signal": "day", "opening_weakness": "day",
     "month_end_generator": "multi_day", "signal_runtime": "multi_day",
 }
+# A signal_runtime line declares how the Runtime re-derives its entry around
+# the frozen rule (plan B2): the expiry rule and the rule's own no-entry
+# reason, and for a basis rule the contract check. The Runtime and the Host
+# read these from the strategy Context; neither names the strategy in source.
+GENERATOR_EXPIRY_RULES = ("window_after_holding", "clip_holding")
+GENERATOR_CONTRACT_CHECKS = ("basis_front_month",)
+GENERATOR_MINIMUM_EXPIRY_TRADING_DAYS = 3
 REGIMES = ("Bull", "Bear", "Sideway")
 # The Owner's ceilings (Decision 2026-11-01): the roster restates them and may
 # not raise them; a higher cap is a new Decision and a change here.
@@ -50,6 +57,7 @@ DECISION_CEILINGS = {
 MULTI_DAY_MAXIMUM_PLANNED_LOSS_TWD = 6000
 DAY_RULE_EXIT_SCHEDULE = {"entry_at": "09:01", "exit_at": "13:40", "settlement_exit_at": "13:25", "backstop_exit_at": "13:43", "protective_stop_poll_seconds": 60}
 _IDENTIFIER = __import__("re").compile(r"^[a-z0-9][a-z0-9-]{0,127}$")
+_REASON = __import__("re").compile(r"^[a-z][a-z0-9_]{0,63}$")
 _VERSION = __import__("re").compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
 
@@ -72,19 +80,25 @@ def load_roster(root: Path) -> dict:
         raise ValueError("paper roster lists no strategy")
     strategies, seen = [], set()
     for row in rows:
-        allowed = {"strategy_id", "version", "lane", "entry", "held_regimes"} | ({"signal_config"} if isinstance(row, dict) and row.get("entry") == "night_signal" else set())
+        entry = row.get("entry") if isinstance(row, dict) else None
+        allowed = {"strategy_id", "version", "lane", "entry", "held_regimes"} | ({"signal_config"} if entry == "night_signal" else set()) | ({"generator"} if entry == "signal_runtime" else set())
         if not isinstance(row, dict) or set(row) != allowed:
             raise ValueError("paper roster line has an unexpected shape")
-        strategy_id, version, lane, entry, regimes = row["strategy_id"], row["version"], row["lane"], row["entry"], row["held_regimes"]
+        strategy_id, version, lane, regimes = row["strategy_id"], row["version"], row["lane"], row["held_regimes"]
         if (not isinstance(strategy_id, str) or not _IDENTIFIER.match(strategy_id) or not isinstance(version, str) or not _VERSION.match(version)
                 or ENTRY_LANES.get(entry) != lane or not isinstance(regimes, list) or not regimes or any(item not in REGIMES for item in regimes) or len(set(regimes)) != len(regimes)):
             raise ValueError("paper roster line is invalid")
         if entry == "night_signal" and (not isinstance(row.get("signal_config"), str) or not row["signal_config"].startswith("workspace/research/")):
             raise ValueError("paper roster night strategy has no frozen signal config")
+        line = {"strategy_id": strategy_id, "version": version, "lane": lane, "entry": entry, "held_regimes": list(regimes)}
+        if entry == "night_signal":
+            line["signal_config"] = row["signal_config"]
+        if entry == "signal_runtime":
+            line["generator"] = generator_rule(row.get("generator"))
         if strategy_id in seen:
             raise ValueError("paper roster lists a strategy twice")
         seen.add(strategy_id)
-        strategies.append({"strategy_id": strategy_id, "version": version, "lane": lane, "entry": entry, "held_regimes": list(regimes), **({"signal_config": row["signal_config"]} if entry == "night_signal" else {})})
+        strategies.append(line)
     nights = [item for item in strategies if item["entry"] == "night_signal"]
     if len(nights) != 1:
         raise ValueError("paper roster must name exactly one night strategy")
@@ -111,6 +125,22 @@ def load_roster(root: Path) -> dict:
         "multi_day": [item for item in strategies if item["lane"] == "multi_day"],
         "day_rules": [item for item in strategies if item["entry"] == "opening_weakness"],
     }
+
+
+def generator_rule(raw) -> dict:
+    """The frozen entry rule of one signal_runtime roster line, in the shape
+    the strategy Context carries: both the Runtime (strategy-ready, open) and
+    the Host read it there. Raises ValueError on any shape problem."""
+    if not isinstance(raw, dict) or not {"expiry_rule", "flat_reason"} <= set(raw) <= {"expiry_rule", "flat_reason", "contract_check"}:
+        raise ValueError("paper roster signal_runtime line has no complete generator rule")
+    expiry_rule, flat_reason, contract_check = raw["expiry_rule"], raw["flat_reason"], raw.get("contract_check")
+    if (expiry_rule not in GENERATOR_EXPIRY_RULES or not isinstance(flat_reason, str) or not _REASON.match(flat_reason)
+            or "contract_check" in raw and contract_check not in GENERATOR_CONTRACT_CHECKS):
+        raise ValueError("paper roster generator rule is invalid")
+    rule = {"expiry_rule": expiry_rule, "flat_reason": flat_reason, "minimum_expiry_trading_days": GENERATOR_MINIMUM_EXPIRY_TRADING_DAYS}
+    if contract_check:
+        rule["contract_check"] = contract_check
+    return rule
 
 
 def portfolio_limits(root: Path) -> dict:
@@ -174,13 +204,14 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
         state_path = f"strategies/state/{strategy_id}/{version}.json"
         library_path = f"strategies/library/{strategy_id}/{version}.yaml"
         signal = profile.get("signal_config", {})
-        if not isinstance(signal, dict) or not isinstance(signal.get("path"), str):
+        if not isinstance(signal, dict) or not isinstance(signal.get("path"), str) or repository_ref(signal["path"])["sha256"] != signal.get("sha256"):
             raise ValueError("daily portfolio signal binding is unavailable")
         active = {
             "portfolio_runtime_context_schema_version": 1, "context_id": "tmf-portfolio-runtime", "version": "1.0.0",
             "task_id": "portfolio-" + hashlib.sha256(f"{strategy_id}@{version}".encode()).hexdigest()[:24],
             "mode": "paper", "status": "active", "product": "TMF", "strategy_id": strategy_id, "strategy_version": version,
-            "strategy_stage": stage, "lane": "day", "execution_session": "day", "maximum_contracts": 1,
+            "strategy_stage": stage, "entry": "runtime_selection", "signal_config_reference": {"path": signal["path"], "sha256": signal.get("sha256")},
+            "lane": "day", "execution_session": "day", "maximum_contracts": 1,
             "planned_loss_twd": int(loss), "round_trip_costs_twd": float(costs), "stop_distance_points": stop,
             "maximum_holding_trading_days": 1, "regime_policy": "ignore_after_entry", "held_regimes": list(declared["runtime_selection"][(strategy_id, version)]),
             "regime_confidence_threshold": 0.7, "overnight_stress_twd": 0, "weekend_holding": False,
@@ -202,7 +233,8 @@ def prepare(root: Path, original: dict, roster: dict, release_id: str, image: st
     night_context = {
         "portfolio_runtime_context_schema_version": 1, "context_id": "tmf-portfolio-runtime", "version": "1.0.0",
         "task_id": "portfolio-night-price-shock", "mode": "paper", "status": "active", "product": "TMF",
-        "strategy_id": night_id, "strategy_version": night_version, "strategy_stage": "experimental_paper", "lane": "day",
+        "strategy_id": night_id, "strategy_version": night_version, "strategy_stage": "experimental_paper",
+        "entry": "night_signal", "signal_config_reference": dict(night_config), "lane": "day",
         "execution_session": "night", "maximum_contracts": 1, "planned_loss_twd": 4000, "round_trip_costs_twd": 160.0,
         "stop_distance_points": 384.0, "maximum_holding_trading_days": 1, "regime_policy": "ignore_after_entry",
         "held_regimes": list(declared["night"]["held_regimes"]), "regime_confidence_threshold": 0.7, "overnight_stress_twd": 4000.0,
@@ -276,11 +308,16 @@ def multi_day_context(root: Path, release_id: str, strategy_id: str, version: st
             or type(overnight) is not int or overnight != assessment.get("overnight_stress_twd") or not loss <= overnight <= 20000
             or not 0.6 <= risk.get("regime_confidence_threshold", 0) <= 0.85):
         raise ValueError("multi-day contract differs from its frozen admission")
+    entry = declaration["entry"]
+    if entry not in ("month_end_generator", "signal_runtime"):
+        raise ValueError("multi-day roster line names an entry the Runtime has no generator for")
     return {
         "portfolio_runtime_context_schema_version": 1, "context_id": "tmf-portfolio-runtime", "version": "1.0.0",
         "task_id": "portfolio-" + hashlib.sha256(f"{strategy_id}@{version}".encode()).hexdigest()[:24],
         "mode": "paper", "status": "active", "product": "TMF", "strategy_id": strategy_id, "strategy_version": version,
-        "strategy_stage": "provisional_paper", "lane": "multi_day", "execution_session": "day", "maximum_contracts": 1,
+        "strategy_stage": "provisional_paper", "entry": entry, "signal_config_reference": dict(signal_ref),
+        **({"generator": dict(declaration["generator"])} if entry == "signal_runtime" else {}),
+        "lane": "multi_day", "execution_session": "day", "maximum_contracts": 1,
         "planned_loss_twd": loss, "round_trip_costs_twd": float(costs), "stop_distance_points": float(stop),
         "maximum_holding_trading_days": holding["maximum_trading_days"], "regime_policy": "ignore_after_entry", "held_regimes": list(declaration["held_regimes"]),
         "regime_confidence_threshold": float(risk["regime_confidence_threshold"]), "overnight_stress_twd": float(overnight), "weekend_holding": True,
@@ -327,7 +364,8 @@ def day_rule_context(root: Path, release_id: str, strategy_id: str, version: str
         "portfolio_runtime_context_schema_version": 1, "context_id": "tmf-portfolio-runtime", "version": "1.0.0",
         "task_id": "portfolio-" + hashlib.sha256(f"{strategy_id}@{version}".encode()).hexdigest()[:24],
         "mode": "paper", "status": "active", "product": "TMF", "strategy_id": strategy_id, "strategy_version": version,
-        "strategy_stage": "provisional_paper", "lane": "day", "execution_session": "day", "maximum_contracts": 1,
+        "strategy_stage": "provisional_paper", "entry": declaration["entry"], "signal_config_reference": dict(signal_ref),
+        "lane": "day", "execution_session": "day", "maximum_contracts": 1,
         "planned_loss_twd": loss, "round_trip_costs_twd": float(costs), "stop_distance_points": float(stop),
         "maximum_holding_trading_days": 1, "regime_policy": "ignore_after_entry", "held_regimes": list(declaration["held_regimes"]),
         "regime_confidence_threshold": float(risk["regime_confidence_threshold"]), "overnight_stress_twd": 0, "weekend_holding": False,

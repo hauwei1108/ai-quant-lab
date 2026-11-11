@@ -354,7 +354,7 @@ func previewDailyRoster(ctx context.Context, root, db, beforeDate string) (agent
 				continue
 			}
 			// A multi-day lane strategy is never a day roster member: its entry
-			// is the Portfolio's own month-end work, not the 08:15 selection.
+			// is the Portfolio's own multi-day entry work, not the 08:15 selection.
 			if lane, laneErr := strategyDefinitionLane(filepath.Join(root, "strategies", "library", id, v+".yaml")); laneErr == nil && lane == string(multidaypaper.MultiDayLane) {
 				rejected = append(rejected, map[string]string{"strategy": id + "@" + v, "reason": "multi_day_lane_not_daily"})
 				continue

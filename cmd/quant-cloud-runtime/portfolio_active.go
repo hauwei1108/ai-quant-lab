@@ -245,61 +245,16 @@ func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, pro
 		}
 		return executePortfolioDayOpen(ctx, config, program, []portfolioDailyLeg{{strategy: strategy, slot: slot, signal: signal}}, newBroker)
 	}
-	if strategy.Lane == multidaypaper.MultiDayLane && strategy.StrategyID == turnOfMonthStrategyID {
-		// The Host's signal file asserts a month end; the Runtime re-derives
-		// it and the long-only side before any Broker or Risk call, so a
-		// forged or stale signal cannot open this frozen rule.
-		if err := turnOfMonthGenerator(strategy); err != nil {
-			return nil, notSubmitted("multi_day_entry_not_eligible", err)
-		}
-		contractID, _, reason, err := turnOfMonthEntry(config.RepositoryRoot, signal.TradingDate, config.Now(), strategy)
-		if err != nil {
-			return nil, notSubmitted("multi_day_entry_not_eligible", err)
-		}
-		if reason != "" || signal.Side != agentpaperexecution.Buy || signal.ContractID != contractID {
-			if reason == "" {
-				reason = "signal_contradicts_frozen_rule"
-			}
-			return nil, notSubmitted("multi_day_entry_not_eligible", fmt.Errorf("%s", reason))
-		}
-	}
-	if strategy.Lane == multidaypaper.MultiDayLane && strategy.StrategyID == basisDeviationStrategyID {
-		// The Host ran the frozen basis rule; the Runtime re-derives the
-		// long-only side, the front contract and its expiry before any Broker
-		// or Risk call.
-		if err := basisDeviationGenerator(strategy); err != nil {
-			return nil, notSubmitted("multi_day_entry_not_eligible", err)
-		}
-		contractID, _, reason, err := basisDeviationEntry(config.RepositoryRoot, signal.TradingDate, config.Now(), strategy)
-		if err != nil {
-			return nil, notSubmitted("multi_day_entry_not_eligible", err)
-		}
-		if reason != "" || signal.Side != agentpaperexecution.Buy || signal.ContractID != contractID {
-			if reason == "" {
-				reason = "signal_contradicts_frozen_rule"
-			}
-			return nil, notSubmitted("multi_day_entry_not_eligible", fmt.Errorf("%s", reason))
-		}
-	}
 	holding := 0
-	if strategy.Lane == multidaypaper.MultiDayLane && strategy.StrategyID == channelBreakoutStrategyID {
-		// The Host ran the frozen breakout rule; the Runtime re-derives the
-		// long-only side, the front contract, its expiry and the holding
-		// clock before any Broker or Risk call.
-		if err := channelBreakoutGenerator(strategy); err != nil {
-			return nil, notSubmitted("multi_day_entry_not_eligible", err)
+	if strategy.Lane == multidaypaper.MultiDayLane {
+		// The Host froze the Runtime's readiness and ran the frozen rule; the
+		// Runtime re-derives the entry kind, the long-only side, the front
+		// contract, its expiry and the holding clock before any Broker or
+		// Risk call, so a forged or stale signal cannot open a frozen rule.
+		var err error
+		if holding, err = verifyMultiDaySignal(config, strategy, signal); err != nil {
+			return nil, err
 		}
-		contractID, _, days, reason, err := channelBreakoutEntry(config.RepositoryRoot, signal.TradingDate, config.Now(), strategy)
-		if err != nil {
-			return nil, notSubmitted("multi_day_entry_not_eligible", err)
-		}
-		if reason != "" || signal.Side != agentpaperexecution.Buy || signal.ContractID != contractID {
-			if reason == "" {
-				reason = "signal_contradicts_frozen_rule"
-			}
-			return nil, notSubmitted("multi_day_entry_not_eligible", fmt.Errorf("%s", reason))
-		}
-		holding = days
 	}
 	calendar, err := loadPortfolioCalendar(config.RepositoryRoot, signal.TradingDate)
 	if err != nil {

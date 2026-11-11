@@ -23,16 +23,24 @@ var portfolioVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 var portfolioIdentifierPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 
 type PortfolioRuntimeContext struct {
-	SchemaVersion          int                        `json:"portfolio_runtime_context_schema_version"`
-	ContextID              string                     `json:"context_id"`
-	Version                string                     `json:"version"`
-	TaskID                 string                     `json:"task_id"`
-	Mode                   string                     `json:"mode"`
-	Status                 string                     `json:"status"`
-	Product                string                     `json:"product"`
-	StrategyID             string                     `json:"strategy_id"`
-	StrategyVersion        string                     `json:"strategy_version"`
-	StrategyStage          string                     `json:"strategy_stage"`
+	SchemaVersion   int    `json:"portfolio_runtime_context_schema_version"`
+	ContextID       string `json:"context_id"`
+	Version         string `json:"version"`
+	TaskID          string `json:"task_id"`
+	Mode            string `json:"mode"`
+	Status          string `json:"status"`
+	Product         string `json:"product"`
+	StrategyID      string `json:"strategy_id"`
+	StrategyVersion string `json:"strategy_version"`
+	StrategyStage   string `json:"strategy_stage"`
+	// Entry names how the strategy takes its lot (rules/paper-roster.yaml
+	// "entry"); SignalConfig is its frozen Signal Runtime config and Generator
+	// the frozen entry rule a signal_runtime strategy's Runtime readiness and
+	// open re-derive. The Host reads the three from the Runtime's readiness
+	// answer, so no strategy of these kinds is named in Host or Runtime source.
+	Entry                  string                     `json:"entry,omitempty"`
+	SignalConfig           *PortfolioEvidenceRef      `json:"signal_config_reference,omitempty"`
+	Generator              *PortfolioGeneratorRule    `json:"generator,omitempty"`
 	Lane                   multidaypaper.Lane         `json:"lane"`
 	ExecutionSession       multidaypaper.Session      `json:"execution_session"`
 	MaximumContracts       int                        `json:"maximum_contracts"`
@@ -64,6 +72,72 @@ type PortfolioRuntimeContext struct {
 type PortfolioEvidenceRef struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
+}
+
+// The roster's entry kinds (rules/paper-roster.yaml), each in its lane.
+const (
+	EntryRuntimeSelection  = "runtime_selection"
+	EntryNightSignal       = "night_signal"
+	EntryOpeningWeakness   = "opening_weakness"
+	EntryMonthEndGenerator = "month_end_generator"
+	EntrySignalRuntime     = "signal_runtime"
+)
+
+// The generator's expiry rules and contract checks (rules/paper-roster.yaml).
+const (
+	ExpiryRuleWindowAfterHolding = "window_after_holding"
+	ExpiryRuleClipHolding        = "clip_holding"
+	ContractCheckBasisFrontMonth = "basis_front_month"
+)
+
+// PortfolioGeneratorRule is one signal_runtime strategy's frozen entry rule
+// around the Signal Runtime: how the front contract's expiry bounds the
+// entry and the holding clock, the rule's own no-entry reason, and whether
+// the signal's basis contract must be the Runtime's front month.
+type PortfolioGeneratorRule struct {
+	ExpiryRule               string `json:"expiry_rule"`
+	FlatReason               string `json:"flat_reason"`
+	MinimumExpiryTradingDays int    `json:"minimum_expiry_trading_days"`
+	ContractCheck            string `json:"contract_check,omitempty"`
+}
+
+var portfolioReasonPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
+func entryLane(entry string) (multidaypaper.Lane, bool) {
+	switch entry {
+	case EntryRuntimeSelection, EntryNightSignal, EntryOpeningWeakness:
+		return multidaypaper.DayLane, true
+	case EntryMonthEndGenerator, EntrySignalRuntime:
+		return multidaypaper.MultiDayLane, true
+	}
+	return "", false
+}
+
+// validateEntry checks the entry kind against the lane and the generator
+// rule against the entry kind. An absent entry is allowed (a Context written
+// before plan B2); a present one must be complete.
+func (c PortfolioRuntimeContext) validateEntry() error {
+	if c.Entry == "" {
+		if c.Generator != nil || c.SignalConfig != nil {
+			return ErrInvalidRequest
+		}
+		return nil
+	}
+	lane, known := entryLane(c.Entry)
+	if !known || lane != c.Lane || c.SignalConfig == nil || c.SignalConfig.Path == "" || !sha256Pattern.MatchString(c.SignalConfig.SHA256) {
+		return ErrInvalidRequest
+	}
+	if c.Entry != EntrySignalRuntime {
+		if c.Generator != nil {
+			return ErrInvalidRequest
+		}
+		return nil
+	}
+	rule := c.Generator
+	if rule == nil || rule.ExpiryRule != ExpiryRuleWindowAfterHolding && rule.ExpiryRule != ExpiryRuleClipHolding || !portfolioReasonPattern.MatchString(rule.FlatReason) || rule.MinimumExpiryTradingDays < 1 || rule.MinimumExpiryTradingDays > 10 || rule.ContractCheck != "" && rule.ContractCheck != ContractCheckBasisFrontMonth {
+		return ErrInvalidRequest
+	}
+	return nil
 }
 
 type PortfolioSignal struct {
@@ -128,7 +202,11 @@ func loadPortfolioRuntimeContext(path, repositoryRoot string, rehearsal bool) (P
 	if json.Unmarshal(stateRaw, &state) != nil || state.StrategyID != value.StrategyID || state.Version != value.StrategyVersion || state.Stage != value.StrategyStage {
 		return PortfolioRuntimeContext{}, ErrInvalidRequest
 	}
-	for _, evidence := range value.RepositoryEvidence {
+	evidence := value.RepositoryEvidence
+	if value.SignalConfig != nil {
+		evidence = append(append([]PortfolioEvidenceRef(nil), evidence...), *value.SignalConfig)
+	}
+	for _, evidence := range evidence {
 		clean := filepath.ToSlash(filepath.Clean(evidence.Path))
 		if clean != evidence.Path || !strings.HasPrefix(clean, "workspace/") && !strings.HasPrefix(clean, "rules/") && !strings.HasPrefix(clean, "strategies/library/") || !sha256Pattern.MatchString(evidence.SHA256) {
 			return PortfolioRuntimeContext{}, ErrInvalidRequest
@@ -248,7 +326,7 @@ func (c PortfolioRuntimeContext) validate(rehearsal bool) error {
 	if c.RegimePolicy == multidaypaper.ExitOutsideHeldRegimes && len(c.HeldRegimes) == 0 || c.WeekendHolding && (c.WeekendStressLossTWD < c.PlannedLossTWD || c.WeekendEvidenceID == "") || !c.WeekendHolding && (c.WeekendStressLossTWD != 0 || c.WeekendEvidenceID != "") || c.RollAllowed && (c.RollMaximumCostTWD <= 0 || c.RollEvidenceID == "") || !c.RollAllowed && (c.RollMaximumCostTWD != 0 || c.RollEvidenceID != "") {
 		return ErrInvalidRequest
 	}
-	return nil
+	return c.validateEntry()
 }
 
 func readStrictPortfolioJSON(path string, maximum int64) ([]byte, error) {

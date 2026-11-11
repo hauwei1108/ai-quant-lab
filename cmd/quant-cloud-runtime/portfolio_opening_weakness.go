@@ -125,14 +125,14 @@ func openingWeaknessReady(ctx context.Context, config portfolioActiveConfig) (ma
 	if err != nil {
 		return nil, err
 	}
-	result := monthEndSignalResult{Status: "cash", StrategyID: strategy.StrategyID, StrategyVersion: strategy.StrategyVersion, TradingDate: config.TradingDate, Simulation: true, LiveEffect: "none"}
+	result := multiDayReadyResult{Status: "cash", StrategyID: strategy.StrategyID, StrategyVersion: strategy.StrategyVersion, TradingDate: config.TradingDate, Simulation: true, LiveEffect: "none"}
 	contractID, reason, err := openingWeaknessEntry(config.RepositoryRoot, config.TradingDate, config.Now())
 	if err != nil {
 		return nil, err
 	}
 	if reason != "" {
 		result.Reason = reason
-		return monthEndOutput(result)
+		return multiDayOutput(result)
 	}
 	result.ContractID = contractID
 	store, err := opsruntime.OpenReadOnly(ctx, config.DBPath)
@@ -167,7 +167,7 @@ func openingWeaknessReady(ctx context.Context, config portfolioActiveConfig) (ma
 		result.Reason = "day_lane_full"
 	}
 	if result.Reason != "" {
-		return monthEndOutput(result)
+		return multiDayOutput(result)
 	}
 	accepted, acceptedFound, err := store.AcceptedDailyDecision(ctx, config.TradingDate, agentpaper.PhasePremarket)
 	if err != nil {
@@ -176,15 +176,15 @@ func openingWeaknessReady(ctx context.Context, config portfolioActiveConfig) (ma
 	var proposal agentpaper.DailyProposal
 	if !acceptedFound || len(accepted.ProposalBytes) == 0 || json.Unmarshal(accepted.ProposalBytes, &proposal) != nil || proposal.TradingDate != config.TradingDate || proposal.Regime == nil {
 		result.Reason = "regime_unavailable"
-		return monthEndOutput(result)
+		return multiDayOutput(result)
 	}
 	regime := proposal.Regime
 	if !slices.Contains(strategy.HeldRegimes, regime.Direction) || regime.Confidence < strategy.RegimeThreshold || regime.Confidence > 1 {
 		result.Reason = "regime_not_eligible"
-		return monthEndOutput(result)
+		return multiDayOutput(result)
 	}
 	result.Status, result.Regime, result.RegimeConfidence = "ready", regime.Direction, regime.Confidence
-	return monthEndOutput(result)
+	return multiDayOutput(result)
 }
 
 func hasDayPosition(ledger opsruntime.PortfolioLedger, strategy agentpaperexecution.PortfolioRuntimeContext) bool {

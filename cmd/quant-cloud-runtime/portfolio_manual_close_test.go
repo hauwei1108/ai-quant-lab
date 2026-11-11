@@ -40,6 +40,10 @@ func manualCloseBothLanesFixture(t *testing.T) *lifecycleFixture {
 	strategy.StrategyID, strategy.TaskID = "fixture-multi", "fixture-multi-paper"
 	strategy.Lane, strategy.MaximumHoldingDays = multidaypaper.MultiDayLane, 3
 	strategy.PlannedLossTWD, strategy.StopDistancePoints, strategy.OvernightStressTWD = 5960, 580, 6000
+	strategy.Entry = agentpaperexecution.EntrySignalRuntime
+	strategy.Generator = &agentpaperexecution.PortfolioGeneratorRule{ExpiryRule: agentpaperexecution.ExpiryRuleWindowAfterHolding, FlatReason: "fixture_flat", MinimumExpiryTradingDays: 3}
+	signalConfig := publish("strategies/library/fixture-multi/signal-config.json", map[string]any{"strategy_id": "fixture-multi"})
+	strategy.SignalConfig = &signalConfig
 	strategy.StrategyStateReference = publish("strategies/state/fixture-multi/1.0.0.json", map[string]any{"strategy_id": strategy.StrategyID, "version": "1.0.0", "stage": "experimental_paper"})
 	program.StrategyContexts = append(program.StrategyContexts, publish("workspace/automation/runtime-control/contexts/strategy-multi.json", strategy))
 	writeCommandJSON(t, f.config.ProgramContextPath, program)

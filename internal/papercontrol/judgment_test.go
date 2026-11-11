@@ -62,7 +62,7 @@ func TestMultiDayWorksRecordOneJudgmentPerStrategy(t *testing.T) {
 
 func TestMultiDayCashAndUnknownTerminalsAreRecordedAsSuch(t *testing.T) {
 	p := newMonthEndFixture(t)
-	p.answer = map[string]any{"status": "cash", "reason": "expiry_too_close", "strategy_id": "tmf-turn-of-month-long", "strategy_version": "0.1.0", "trading_date": "2026-11-30", "broker_order_created": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
+	p.answer = multiDayCashAnswer("tmf-turn-of-month-long", "month_end_generator", "2026-11-30", "expiry_too_close")
 	if _, err := p.tick(); err != nil {
 		t.Fatal(err)
 	}
@@ -85,14 +85,15 @@ func TestMultiDayCashAndUnknownTerminalsAreRecordedAsSuch(t *testing.T) {
 	if len(kept) != 1 || kept[0]["strategy_id"] != "tmf-turn-of-month-long" || kept[0]["reason"] != "entry_terminal_unknown" || kept[0]["entered"] != false || kept[0]["cause"] != "tick_failed" || kept[0]["raw_signal"] != "long" {
 		t.Fatalf("control judgments=%v", kept)
 	}
-	// A readiness failure leaves a row with an unknown version, not no row.
+	// A readiness failure leaves a row under the version the Runtime's
+	// listing named, not no row.
 	p = newMonthEndFixture(t)
 	p.signalFailure = true
 	if _, err := p.tick(); err != nil {
 		t.Fatal(err)
 	}
 	e1 = judgmentOf(t, p.f.judgments, "tmf-turn-of-month-long")
-	if e1["strategy-version"] != judgmentVersionUnset || e1["reason"] != "portfolio_runtime_failed" || e1["entered"] != "false" {
+	if e1["strategy-version"] != "0.1.0" || e1["reason"] != "portfolio_runtime_failed" || e1["entered"] != "false" {
 		t.Fatalf("ready-failure judgment=%v", e1)
 	}
 }
