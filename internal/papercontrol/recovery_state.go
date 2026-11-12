@@ -401,7 +401,7 @@ func (r *Recovery) resumeIntent(ctx context.Context, binding recoveryObject) (re
 		return nil, fail("recovery_gate_present")
 	}
 	// Deployment.hold writes an empty Gate. Only the Owner-approved
-	// complete-recovery path (paused, flat and reconciled below) may remove
+	// complete-recovery path (paused, flat or carrying only the ledger's multi-day lots, and reconciled below) may remove
 	// it, as the retired Bash complete-recovery did; resume still refuses it.
 	text := strings.TrimSpace(string(raw))
 	if text == "go_paper_safety_in_progress" || text == "" && r.completingRecovery {

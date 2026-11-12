@@ -67,6 +67,9 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(0) {
 			return c.recovery.CompleteRecovery(ctx)
 		}
+		if count(1) && values[0] == "carried" {
+			return c.recovery.CompleteCarriedRecovery(ctx)
+		}
 	case "replay-entry":
 		if count(1) {
 			return c.ReplayEntry(ctx, values[0])

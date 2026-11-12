@@ -261,9 +261,9 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 - `deactivate`：停用交易 timers。
 - `safe-close`：先擋新風險並暫停 Paper 排程，經既有 Risk／Broker 出口取消並歸零 Day 與 MultiDay lane，再核對 canonical reconcile 與真實 Snapshot 的零部位、零活動與零未知委託。只有原 producer 已終止、沒有 pending、綁定未變時才退休自己的活動 Context；部分成功與未知結果保留 Context 與 Gate 並回報失敗。
 - `recovery-order <client_order_id>`：所有交易 timers 安全暫停時，確認一筆精確 `agent-paper-replay-*` 模擬委託；仍掛單時只取消該單，已成交時回報失敗並改走安全平倉。
-- `portfolio-recover <base64url 請求>`：Owner 批准的 Portfolio 恢復。`mode=verify` 在交易 timers 停用時重新查真實零部位、零活動／未知委託與 canonical reconcile，不改 Gate 或 timers；`mode=resume` 只在同一批准範圍與完整安全證據成立時啟用唯一 Portfolio tick timer。`mode=repair` 與 `recover-repair` 是已成交日盤委託的成對修復。請求效期最多 10 分鐘，欄位以 `internal/papercontrol/recovery.go` 為準。
+- `portfolio-recover <base64url 請求>`：Owner 批准的 Portfolio 恢復。`mode=verify` 在交易 timers 停用時重新查真實零部位（或只留著與帳本相符的多日部位）、零活動／未知委託與 canonical reconcile，不改 Gate 或 timers；`mode=resume` 只在同一批准範圍與完整安全證據成立時啟用唯一 Portfolio tick timer。`mode=repair` 與 `recover-repair` 是已成交日盤委託的成對修復。請求效期最多 10 分鐘，欄位以 `internal/papercontrol/recovery.go` 為準。
 - `recover-stale-context`：所有交易 timers 安全暫停、活動 Runtime Context 已移除、即時確認零部位後，移除失敗殘留的 Broker／Market Context；無法證明零部位時保留並失敗。
-- `complete-recovery`：只在完成 Broker 安全確認後清除 Recovery Gate；Paper／Live 不會因此啟動，恢復交易另用 `migrate-daily`。Agent 可經指令單執行，條件是 `recovery-status` 顯示 0 部位、0 活動／未知委託且對帳成功，執行後在對話回報原因與結果（`workspace/decisions/2026-10-28-agent-host-commands.md` 第 6 項）。
+- `complete-recovery`：只在完成 Broker 安全確認後清除 Recovery Gate；Paper／Live 不會因此啟動，恢復交易另用 `migrate-daily`。Agent 可經指令單執行，條件是 `recovery-status` 顯示 0 部位、0 活動／未知委託且對帳成功，執行後在對話回報原因與結果（`workspace/decisions/2026-10-28-agent-host-commands.md` 第 6 項）。帳戶只留著多日策略的部位時（當日那格是空的、永豐部位等於帳本的多日部位、沒有掛單或狀態不明的委託、對帳成功），Owner 在主機執行 `sudo aiql-agent-paper complete-recovery carried` 也能清除 Gate，不必先平倉；不帶 `carried` 的 `complete-recovery`（Agent 指令單只能送這一種）仍要求完全空手，主機也不會自動解（`workspace/plans/2026-11-12-batch1-stop-self-locking.md` 第 2 步）。
 - `heal`：watchdog 每五分鐘執行。Paper container、Host Broker 或 socket 不健康時重啟 Host Broker 與同一 exact image 的 Paper container；先以非阻塞方式取得 tick 鎖，tick 進行中延到下一輪；Recovery Gate 存在或 Runtime 已留下 `<db>.chain-invalid.json` 時不重啟容器。
 - `stop <paper|live|development>`、`start <paper|development>`：停止 Paper 要先安全暫停、閒置、沒有 Gate，且取得 tick 鎖；停止 Live skeleton 什麼都不等。Owner 的 `stop paper` 會在 `/var/lib/aiql-host/paper.stopped-by-owner` 記下被停的那個容器 ID 與它停止的時刻（從未啟動的容器記 docker 的零時刻）。只有同一個容器仍停在那個時刻、而且沒有 Recovery Gate 時，watchdog 與 `heal` 才不重啟它，watchdog 也不把它當成不健康告警；Paper 之後又跑過（safe-close、手動啟動）、被其他原因再停一次、或被重建，紀錄就不再對應，照常 heal 與告警，heal 重啟 Paper 後移除這筆舊紀錄；docker 無法確認時 `heal` 不動作、watchdog 告警。`status` 的 `paper_stopped_by_owner` 是 `absent`、`honoured`（生效中）、`gated`（紀錄對應但 Recovery Gate 存在，watchdog 告警）、`stale`（紀錄指的是之前的容器或那次停止）或 `unknown`。`start paper`、重建 Paper 的發布或 safe-close 重啟 Paper 時清掉這筆紀錄。Live 不能用 `start` 啟動。
 
@@ -302,7 +302,7 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 ## Recovery
 
 - 已知發布失敗由同一次 Go transaction 安全回復；未知 mutation 先保留 Gate 與 pending，由固定恢復入口證明原執行已終止，不自動覆蓋。
-- Recovery Gate 只阻止 Paper 啟動、timers 與新風險，不阻止修復程式安裝。Gate 存在時 watchdog 不重啟 Paper，先以 `recovery-status` 驗證零部位、完成 Broker Reconcile，最後才 `complete-recovery`。
+- Recovery Gate 只阻止 Paper 啟動、timers 與新風險，不阻止修復程式安裝。Gate 存在時 watchdog 不重啟 Paper，先以 `recovery-status` 驗證零部位（或只留著與帳本相符的多日部位）、完成 Broker Reconcile，最後才 `complete-recovery`。
 - Owner 明確批准的當日暫停修復用 `migrate-daily <release-id>/paused-repair-YYYY-MM-DD`；夜盤資料或 Signal 接線的修復用 `<release-id>/paused-night-repair-YYYY-MM-DD`。`paused-repair` 與 `paused-validation` 的日期必須是當日台北日期；`paused-night-repair` 的日期是夜盤輸入的交易日（通常是上一個完成的交易日，最多 7 天前）。切換前所有 Paper timers 已 disabled／inactive、服務閒置、Paper healthy、Live stopped。它們不補送錯過的進場，也不改變 Risk 或策略權限。
 - `/run/aiql-secrets` 是 tmpfs，重開機即清空；`aiql-boot-secrets.service` 在 docker 與 Host Broker 之前重建它。沒有它，`--restart unless-stopped` 的 Paper container 起不來，Paper 維持 fail closed 直到 `refresh-secrets`。
 - 磁碟備份是 DLM 每日快照，換機與災難回復見「AWS EC2 主機」。從備份回復後 Paper 保持停止，直到 Reconciliation 完成。
