@@ -41,6 +41,12 @@ type InputSnapshot struct {
 	LiveEffect              string               `json:"live_effect"`
 }
 
+// PaperPosition is the verified account as the day's decision sees it.
+// Contracts is the signed holding the decision itself could add risk to. A
+// daily-roster input reports the day lane, so it is zero while the account
+// carries only the ledger's multi-day lots (the capture proves the Broker's
+// net equals them before it writes zero); the profit and loss fields stay
+// whole-account.
 type PaperPosition struct {
 	Verified              bool      `json:"verified"`
 	AsOf                  time.Time `json:"as_of"`

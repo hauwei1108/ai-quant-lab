@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -370,6 +371,9 @@ func (d *Deployment) hold(ctx context.Context) error {
 	}
 	return first
 }
+
+// verifyFlat requires a flat account with no active or unknown order. It is
+// the check for paths that never run with a position.
 func (d *Deployment) verifyFlat(ctx context.Context) error {
 	snapshot, err := d.recovery.snapshot(ctx)
 	if err != nil || snapshot["safe_for_resume"] != true {
@@ -378,10 +382,46 @@ func (d *Deployment) verifyFlat(ctx context.Context) error {
 	return nil
 }
 
+// verifySettled is the release-switch form of verifyFlat: the account is flat,
+// or it holds exactly the ledger's multi-day lots with the day lane empty and
+// no order outstanding. A switch does not close or
+// touch a carried lot; the lot's strategy keeps its own stop and holding
+// clock under the release that ends up active. Any other holding is the same
+// unsafe terminal as before.
+func (d *Deployment) verifySettled(ctx context.Context) error {
+	_, err := d.settledLots(ctx)
+	return err
+}
+
+// settledLots is verifySettled with the carried multi-day lots (none when the
+// account is flat).
+func (d *Deployment) settledLots(ctx context.Context) ([]multidaypaper.Position, error) {
+	snapshot, err := d.recovery.snapshot(ctx)
+	if err == nil && snapshot["safe_for_resume"] == true {
+		return nil, nil
+	}
+	if err == nil {
+		if lots, carried := d.recovery.carriedMultiDayLots(ctx, snapshot); carried {
+			return lots, nil
+		}
+	}
+	return nil, &deploymentUnsafe{code: "paper_broker_terminal_unknown", details: deploymentFlatDetails(snapshot, err)}
+}
+
 // requireFlatBeforePause refuses a deployment while a position or an
 // active/unknown order exists, before any timer, Gate or pending mutation.
 // The post-pause verifyFlat remains the authoritative unsafe check.
 func (d *Deployment) requireFlatBeforePause(ctx context.Context) error {
+	return d.settledBeforePause(ctx, false)
+}
+
+// requireSettledBeforePause is requireFlatBeforePause for a release switch: a
+// carried multi-day lane (see verifySettled) does not refuse the switch.
+func (d *Deployment) requireSettledBeforePause(ctx context.Context) error {
+	return d.settledBeforePause(ctx, true)
+}
+
+func (d *Deployment) settledBeforePause(ctx context.Context, allowCarried bool) error {
 	snapshot, err := d.recovery.snapshot(ctx)
 	var failure *Failure
 	if errors.As(err, &failure) {
@@ -390,7 +430,7 @@ func (d *Deployment) requireFlatBeforePause(ctx context.Context) error {
 	if err != nil {
 		return fail("paper_flat_precheck_unavailable")
 	}
-	if snapshot["safe_for_resume"] != true {
+	if snapshot["safe_for_resume"] != true && !(allowCarried && d.recovery.carriedMultiDayOnly(ctx, snapshot)) {
 		return &Failure{Code: "paper_not_flat_before_pause", Details: deploymentFlatDetails(snapshot, nil)}
 	}
 	return nil
