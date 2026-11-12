@@ -2,6 +2,7 @@ package papercontrol
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -197,6 +198,14 @@ func TestOpeningWeaknessCashDaysNeverOpenAndNeverStopThePoll(t *testing.T) {
 				if _, err := os.Stat(p.windowPath()); !os.IsNotExist(err) {
 					t.Fatal("a failed window request left its artifact")
 				}
+				page, err := readControlEvents(p.c.cfg, p.c.recovery.now().Format(time.DateOnly), 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, _ := json.Marshal(page["events"])
+				if !strings.Contains(string(raw), `"stage":"portfolio.opening_weakness_signal.window"`) || !strings.Contains(string(raw), `"error_code":"opening_window_incomplete"`) || !strings.Contains(string(raw), `"tool_exit_code":4`) || strings.Contains(string(raw), "PRIVATE") {
+					t.Fatalf("control events: %s", raw)
+				}
 			}
 		})
 	}
@@ -248,5 +257,27 @@ func TestOpeningWeaknessExitRunsAfterThePollFrom1340(t *testing.T) {
 	p.closeAnswer["strategy_id"] = "tmf-turn-of-month-long"
 	if _, err := p.tick(); err == nil {
 		t.Fatal("a close answer for another strategy was accepted")
+	}
+}
+
+// Only the Tool's own fixed reasons are named; anything else is a fixed token.
+func TestOpeningWindowFailureCodeIsAFixedVocabulary(t *testing.T) {
+	for _, tc := range []struct {
+		envelope recoveryObject
+		err      error
+		want     string
+	}{
+		{recoveryObject{"error": map[string]any{"code": "opening_window_bar_missing"}}, fail("host_tool_failed"), "opening_window_bar_missing"},
+		{recoveryObject{"error": map[string]any{"code": "internal_error"}}, fail("host_tool_failed"), "internal_error"},
+		{recoveryObject{"error": map[string]any{"code": "market_data_service_error"}}, fail("host_tool_failed"), "market_data_service_error"},
+		{recoveryObject{"error": map[string]any{"code": "PRIVATE_SECRET"}}, fail("host_tool_failed"), "opening_window_tool_error_other"},
+		{recoveryObject{"error": map[string]any{"code": 7}}, fail("host_tool_failed"), "opening_window_tool_error_other"},
+		{recoveryObject{"status": "ok"}, fail("host_tool_failed"), "host_tool_failed"},
+		{nil, fail("host_tool_response_missing"), "host_tool_response_missing"},
+		{nil, errors.New("PRIVATE"), "opening_window_tool_failed"},
+	} {
+		if got := openingWindowFailureCode(tc.envelope, tc.err); got != tc.want {
+			t.Fatalf("%v %v: %s", tc.envelope, tc.err, got)
+		}
 	}
 }
