@@ -1,6 +1,6 @@
 ---
 name: paper-status
-description: 唯讀判讀Paper 主機：請 Owner 在主機執行 aiql-agent-paper status 等唯讀命令並貼回，判讀 Host Broker、Container、Paper timers、服務結果與告警。問 Paper、Runtime 或服務是否正常時使用；不改狀態。
+description: 唯讀判讀Paper 主機：經指令單執行 status 等唯讀動作（不可用時請 Owner 執行並貼回），判讀 Host Broker、Container、Paper timers、服務結果與告警。問 Paper、Runtime 或服務是否正常時使用；不改狀態。
 model: sonnet
 effort: medium
 allowed-tools:
@@ -23,9 +23,9 @@ Paper 在 AWS 台北的專用 EC2 Linux 主機運行（`docs/operations/paper-ho
 
 執行 `python -I -B .claude/skills/triage-alert/scripts/taipei_now.py`，輸出的時間記為 `analysis_as_of`。重點涉及告警、Incident 或事件先後時，讀 `.claude/skills/triage-alert/SKILL.md`，依其時間序列分類；來源時間、時區或先後無法驗證的結論標 `UNKNOWN`，不把預定執行當成已啟動。
 
-## 2. 請 Owner 執行
+## 2. 取得主機狀態
 
-一次列出需要的命令與用途：
+`status` 與 `timeline` 由 Agent 經指令單執行。指令單不可用或需要 journalctl 時，一次列出需要的命令與用途，請 Owner 執行並貼回：
 
 - `sudo aiql-agent-paper status`：完整狀態。最後一行是結果 JSON。
 - 需要某交易日事件時：`sudo aiql-agent-paper timeline YYYY-MM-DD`，依 `next_offset` 用 `YYYY-MM-DD/OFFSET` 續讀到 null；`event_count` 是全日事件數，單頁不能代表整日。`/signal` 可唯讀讀原始訊號；`/control`（可接 `/OFFSET`）讀 Host 控制事件：每個失敗步驟的 `stage`、`error_code`、`tool_exit_code` 與去敏後的 `rejection_stage`／`stderr_tokens`，08:15 判斷失敗時先看這裡；`/judgments`（可接 `/OFFSET`）只列當日每個 roster 策略的判斷：`strategy_id`、`raw_signal`／`effective_signal`、`entered`、`reason`（`signal_not_triggered`、`not_evaluated`、`entry_filled`…）、`artifact_sha256`，問「某策略今天為什麼沒進」先看這裡；不用 `/report`（它會查券商並寫入 SQLite）。

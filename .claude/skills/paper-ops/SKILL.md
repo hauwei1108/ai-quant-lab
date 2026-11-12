@@ -76,8 +76,8 @@ effort: xhigh
 ## Paper 權限邊界
 
 - Agent 可自主啟用、暫停、替換與淘汰 Experimental Paper 策略，以及跨 Session 持倉的條件，以 `rules/strategy-lifecycle.md` 為準；跨 Session 自主權不是通用豁免，缺少該策略版本的跨 Session 規則與證據時維持原歸零邊界。擴大商品、Session、硬上限、Paper／Live 權限屬 Owner 決定（`rules/decision-change-control.md`）。
-- 會改變 Paper 狀態的主機動作（啟用、切換、安裝、遷移、恢復）：白名單內的由 Agent 在 Owner 於對話中核准該次後經 SSM 指令單執行，Owner 專屬的（`portfolio-recover`、`recover-release`、`start` 等）由 Agent 寫出精確指令與預期結果、Owner 在主機執行。降低風險的 `aiql-agent-paper safe-close`／`deactivate` 不等任何確認或其他步驟。
-- 正式 Runtime 發布交給 Owner 的 `/deploy`，本 skill 不自行發布。主機動作、timer 與參數以 `docs/operations/paper-host.md` 為準。
+- 會改變 Paper 狀態的主機動作（啟用、切換、安裝、遷移、恢復）：白名單內的由 Agent 經 SSM 指令單執行。Paper 階段的換版、解鎖並重開排程、換版失敗的收尾，符合 `workspace/decisions/2026-11-12-paper-stage-agent-authority.md` 第一節的條件時 Agent 自己做、事後回報，不符合時先由 Owner 在對話中核准該次。Owner 專屬的（`start` 等，以及還沒進指令單的 `portfolio-recover`、`recover-release`）由 Agent 寫出精確指令與預期結果、Owner 在主機執行。降低風險的 `aiql-agent-paper safe-close`／`deactivate` 不等任何確認或其他步驟。
+- 正式 Runtime 發布照 `deploy` skill 的程序：由 Owner 的 `/deploy` 發起，或 Paper 階段符合上述決定第一節第 3 項條件時由 Agent 自己換版。主機動作、timer 與參數以 `docs/operations/paper-host.md` 為準。
 
 ## 完成回報
 
