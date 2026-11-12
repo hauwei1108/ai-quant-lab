@@ -41,7 +41,7 @@ allowed-tools:
 - Replay 殘留掛單：Agent 經指令單（或 Owner 在主機）執行 `recovery-order <client_order_id>`，只會取消該單。
 - 這些動作不等 Audit、成本或 Email 問題處理完。
 - Host 容器 Watchdog 只能偵測、以同一 exact digest 重建 Paper 容器與告警；ops 週期 Watchdog 只標記與告警（兩者的邊界見 `.claude/rules/paper-runtime.md`）。分流流程不得啟動投資 Agent、選策略、呼叫 Risk、存取秘密、重送委託或建立新風險。
-- 清除 Recovery Gate（`complete-recovery`）不屬於分流；Agent 只在 `workspace/decisions/2026-11-12-paper-stage-agent-authority.md` 第一節第 2 項的條件全部成立時經指令單執行，並回報原因與結果，其餘先問 Owner。
+- 清除 Recovery Gate（`complete-recovery`）不屬於分流；Agent 只在 `workspace/decisions/2026-11-12-paper-stage-agent-authority.md` 第一節第 2 項已經生效、而且條件全部成立時經指令單執行，並回報原因與結果；其餘先問 Owner。
 - 正式告警由 Go 控制面寫成去識別的本機告警檔（`/var/lib/aiql-host/alerts/`）與 journal 行，容器在跑時另在 Runtime SQLite 留 `local_recorded` 回執；分流不從本機或 Connector 補寄。通知 Connector 的重寄與更正規則以 `.claude/rules/tools-cli.md`「通知」為準。
 
 ## 修復之後

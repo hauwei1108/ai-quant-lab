@@ -50,7 +50,7 @@ Agent 撰寫的 artifact 使用繁體中文，包含唯一識別碼、建立時�
 
 ## 交易日檢討
 
-1. 證據以 Paper 主機的 append-only SQLite 為準，經 `paper-status` 請 Owner 取得；每個策略的成績先看 Dashboard 策略頁（來源是帳本每一筆已平倉的 1 口）。以被檢討交易日實際綁定的 Release 與 Context 為準；本機 `workspace/` 的執行產物不是 Paper 證據。
+1. 證據以 Paper 主機的 append-only SQLite 為準，經 `paper-status` 取得；每個策略的成績先看 Dashboard 策略頁（來源是帳本每一筆已平倉的 1 口）。以被檢討交易日實際綁定的 Release 與 Context 為準；本機 `workspace/` 的執行產物不是 Paper 證據。
 2. 分開評估投資結果、策略品質、執行品質與流程遵循；Tool Gap、資料問題與違規分開列出。
 3. 單日盈虧不能判定策略或 Agent 有效；它只是 Observation，不得直接成為規則。
 4. 實際 Exposure 涉及夜盤時，分開檢查日盤訊號、夜盤成交、跨午夜的交易日映射、Context 規定的歸零時點與零部位、短方子樣本及共用帳戶損益；不得與日盤週期混成一筆證據。

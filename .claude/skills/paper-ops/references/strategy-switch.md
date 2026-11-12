@@ -19,7 +19,7 @@ Owner 要求更換、加入、停用 Paper 策略，或指定某天不交易時�
 | 類型 | 入口 | 分流 |
 | --- | --- | --- |
 | 某交易日整天不交易（cash） | Agent 經指令單執行 `select-strategy <請求>`（Owner 也可在主機執行 `aiql-agent-paper select-strategy <請求>`）：`selection_mode` 為 `manual`、策略為 `cash`、目標 `trial_date`（只評估單一策略或交回名單的模式已退役，會被拒絕）。只寫 SQLite，不部署、不停排程；須在當日 08:15 訊號前寫入 | 只降低風險；Agent 經指令單執行並回報 |
-| 名單新增同能力策略（TMF 日盤、相同硬上限） | 依 `rules/experimental-paper-fast-path.md`「開盤前由 Agent 選策略的模式」全部條件；單日 Trial 已退役，新策略直接加入名單 | 快速通道；只有交易 Runtime Source 改變才重建 image |
+| 名單新增同能力策略（TMF 日盤、相同硬上限） | 依 `rules/experimental-paper-fast-path.md`「開盤前由 Agent 選策略的模式」全部條件；單日 Trial 已退役，新策略直接加入名單。第 2 批驗收之前不加新策略、不改策略參數，除非 Owner 當次明說（`workspace/decisions/2026-11-12-paper-stage-agent-authority.md` 第六節第 4 條） | 快速通道；只有交易 Runtime Source 改變才重建 image |
 | 新 Runtime 或新 Program 版本 | Owner 的 `/deploy`，或 Paper 階段符合 `workspace/decisions/2026-11-12-paper-stage-agent-authority.md` 第一節第 3 項條件時由 Agent 自己換版（建置映像（研究機 `build-paper` → `import-release`，或本機） → `prepare-daily` → `migrate-daily`） | SKILL.md 的計畫性暫停與同任務恢復適用 |
 | 增加商品／Session、提高硬上限、允許盤中換策略、改變 Risk／Broker／Execution 行為 | 不在本文件處理 | 完整 Operational Release，見 [operational-release.md](operational-release.md) |
 

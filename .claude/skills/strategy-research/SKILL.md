@@ -21,7 +21,7 @@ effort: high
 
 - 本機可以用不含秘密、不需帳戶能力的歷史資料快速回測，只供探索與淘汰。本機結果不得授予 Strategy 升級、Qualification、Signal、Paper、Risk、Broker 或 Live 權限。
 - 準備進入正式 Strategy Library 或 Experimental Paper 的候選，必須以完全相同的凍結資料契約、參數、成本與樣本切分在 Paper 主機的 Development 環境重跑。只有 Development 結果可以作為正式 Qualification Evidence。
-- 重跑由 Owner 在主機以 `aiql-agent-paper run-tool <請求>` 執行；Agent 寫出精確請求。Artifact 以同一途徑執行 `backtest export` 取回，並核對原始檔 SHA-256。
+- 重跑由 Agent 經指令單以 `run-tool <請求>` 執行（指令單不可用時，Agent 寫出精確請求，由 Owner 在主機以 `aiql-agent-paper run-tool <請求>` 執行）。Artifact 以同一途徑執行 `backtest export` 取回，並核對原始檔 SHA-256。
 - 本機探索的 Run 明細與研究中間稿不是正式紀錄，不逐檔提交。試驗紀錄見 [references/trials.md](references/trials.md)。
 
 ## 流程
