@@ -179,7 +179,11 @@ func (c *Controller) openOpeningWeakness(ctx context.Context, work paperday.Port
 		if err := os.Remove(windowHost); err != nil && !os.IsNotExist(err) {
 			return signalCash("opening_window_path_invalid")
 		}
-		if _, _, _, err := c.paperHostTool(ctx, "market", "opening-window", "--product", "TX", "--contract", code, "--date", day, "--through", openingWeaknessThrough, "--context", nightMarketContext, "--format", "json", "--output", windowContainer); err != nil {
+		if _, failed, exit, err := c.paperHostTool(ctx, "market", "opening-window", "--product", "TX", "--contract", code, "--date", day, "--through", openingWeaknessThrough, "--context", nightMarketContext, "--format", "json", "--output", windowContainer); err != nil {
+			// The control record keeps why the window was unavailable: on
+			// 2026-11-12 the first live read failed and nothing said which
+			// of the Tool's reasons it was.
+			c.recovery.emit(openingWeaknessEvent+".window", openingWindowFailureCode(failed, err), exit, nil)
 			// Only this request owns the newly written failure artifact.
 			_ = os.Remove(windowHost)
 			return signalCash("opening_window_unavailable")
@@ -266,4 +270,18 @@ func (c *Controller) closeOpeningWeakness(ctx context.Context, work paperday.Por
 		return step, fail("opening_weakness_close_invalid")
 	}
 	return step, nil
+}
+
+// openingWindowFailureCode names why `market opening-window` failed, from a
+// fixed vocabulary only: the Tool's message and any other text never reach the
+// control record.
+func openingWindowFailureCode(envelope recoveryObject, err error) string {
+	known := strings.Fields("opening_window_through_invalid opening_window_incomplete opening_window_value_invalid opening_window_ohlc_invalid opening_window_not_unique opening_window_bar_missing opening_window_date_not_current context_required invalid_context realtime_market_context_not_approved secret_unavailable sdk_unavailable market_data_service_error internal_error contract_not_found contract_delivery_month_invalid product_contracts_not_found session_kbars_invalid")
+	if failure, ok := envelope["error"].(map[string]any); ok {
+		if code, ok := failure["code"].(string); ok && recoveryHas(known, code) {
+			return code
+		}
+		return "opening_window_tool_error_other"
+	}
+	return safeReason(err, "opening_window_tool_failed")
 }
