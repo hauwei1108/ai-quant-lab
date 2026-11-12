@@ -100,6 +100,12 @@ func (f *lifecycleFixture) acceptEntry(t *testing.T, side agentpaperexecution.Si
 
 	var proposal agentpaper.DailyProposal
 	read(proposalPath, &proposal)
+	if f.realCapture {
+		if err = os.Remove(inputPath); err != nil {
+			t.Fatal(err)
+		}
+		input, proposal.InputSHA256 = f.capturePremarket(t, contextPath, inputPath, input.MarketBundleSHA256)
+	}
 	var market agentpaper.MarketEvidenceRoot
 	for _, root := range input.MarketRoots {
 		if root.Path == agentpaper.ActiveDailyRegimeMarketRoot {

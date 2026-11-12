@@ -237,3 +237,33 @@ func TestLimitsRejectAnAccountThatIsNotTheSumOfBothLanes(t *testing.T) {
 		t.Fatalf("the current single multi-day lot limits were rejected: %v", err)
 	}
 }
+
+// The day lane is free only when the Broker holds exactly the multi-day lots:
+// same contract, same side, same count, and no day lot in the book.
+func TestCarriesOnlyMultiDayRequiresTheExactMultiDayLane(t *testing.T) {
+	lot := func(lane Lane, contract string, side Side) Position {
+		return Position{PositionID: string(lane) + contract + string(side), Lane: lane, ContractID: contract, Side: side, Contracts: 1}
+	}
+	carried := Book{MultiDay: []Position{lot(MultiDayLane, "TMF202611", Long)}}
+	for name, c := range map[string]struct {
+		book Book
+		net  map[string]int
+		want bool
+	}{
+		"flat book, flat account":     {Book{}, nil, true},
+		"exactly the carried lot":     {carried, map[string]int{"TMF202611": 1}, true},
+		"two carried lots, one month": {Book{MultiDay: []Position{lot(MultiDayLane, "TMF202611", Long), {PositionID: "second", Lane: MultiDayLane, ContractID: "TMF202611", Side: Long, Contracts: 1}}}, map[string]int{"TMF202611": 2}, true},
+		"one lot more":                {carried, map[string]int{"TMF202611": 2}, false},
+		"one lot fewer":               {carried, nil, false},
+		"opposite side":               {carried, map[string]int{"TMF202611": -1}, false},
+		"another delivery month":      {carried, map[string]int{"TMF202612": 1}, false},
+		"extra month beside it":       {carried, map[string]int{"TMF202611": 1, "TMF202612": 1}, false},
+		"unknown holding, flat book":  {Book{}, map[string]int{"TMF202611": 1}, false},
+		"day lot beside carried lot":  {Book{Day: []Position{lot(DayLane, "TMF202611", Long)}, MultiDay: carried.MultiDay}, map[string]int{"TMF202611": 2}, false},
+		"day lot only":                {Book{Day: []Position{lot(DayLane, "TMF202611", Long)}}, map[string]int{"TMF202611": 1}, false},
+	} {
+		if got := c.book.CarriesOnlyMultiDay(c.net); got != c.want {
+			t.Errorf("%s: got %v want %v", name, got, c.want)
+		}
+	}
+}

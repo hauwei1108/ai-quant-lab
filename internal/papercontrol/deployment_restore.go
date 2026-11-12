@@ -67,7 +67,7 @@ func (d *Deployment) restoreConfiguration(ctx context.Context, before, owned rec
 	if err = d.applyConfiguration(ctx); err != nil {
 		return err
 	}
-	if err = d.verifyFlat(ctx); err != nil {
+	if err = d.verifySettled(ctx); err != nil {
 		return err
 	}
 	for path, value := range recoveryMap(before["contexts"]) {

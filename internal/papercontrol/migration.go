@@ -2,6 +2,7 @@ package papercontrol
 
 import (
 	"context"
+	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -173,7 +174,7 @@ func (d *Deployment) Migrate(ctx context.Context, value string) (DeploymentResul
 	if err = d.idle(ctx); err != nil {
 		return nil, err
 	}
-	if err = d.requireFlatBeforePause(ctx); err != nil {
+	if err = d.requireSettledBeforePause(ctx); err != nil {
 		return nil, err
 	}
 	saved := repairWithout(before)
@@ -218,7 +219,7 @@ func (d *Deployment) applyMigration(ctx context.Context, metadata recoveryObject
 	if err := d.pause(ctx); err != nil {
 		return err
 	}
-	if err := d.verifyFlat(ctx); err != nil {
+	if err := d.verifySettled(ctx); err != nil {
 		return err
 	}
 	var err error
@@ -305,7 +306,7 @@ func (d *Deployment) restoreMigration(ctx context.Context, before, owned recover
 	if err := d.pause(ctx); err != nil {
 		return err
 	}
-	if err := d.verifyFlat(ctx); err != nil {
+	if err := d.verifySettled(ctx); err != nil {
 		return err
 	}
 	image, err := deploymentRead(filepath.Join(d.deployments, "paper.current"), 4096)
@@ -349,7 +350,8 @@ func (d *Deployment) verifyPausedTerminal(ctx context.Context, metadata recovery
 	if err := d.idle(ctx); err != nil {
 		return err
 	}
-	if err := d.verifyFlat(ctx); err != nil {
+	lots, err := d.settledLots(ctx)
+	if err != nil {
 		return err
 	}
 	release, err := d.ops(ctx, nil, "release", "verify", "--release-id", recoveryString(metadata, "release_id"))
@@ -373,11 +375,43 @@ func (d *Deployment) verifyPausedTerminal(ctx context.Context, metadata recovery
 		if err != nil {
 			return err
 		}
-		if value["status"] != expected || value["release_id"] != metadata["release_id"] || value["program_sha256"] != recoveryMap(metadata["portfolio_program_reference"])["sha256"] || recoveryFlat(value) != nil || value["simulation"] != true || value["live_effect"] != "none" {
+		if value["status"] != expected || value["release_id"] != metadata["release_id"] || value["program_sha256"] != recoveryMap(metadata["portfolio_program_reference"])["sha256"] || recoveryLanes(value, len(lots) > 0) != nil || value["simulation"] != true || value["live_effect"] != "none" {
 			return unsafeDeployment("paper_paused_reconcile_terminal_unknown")
 		}
 	}
+	if err = d.carriedLotsOwned(ctx, program, lots); err != nil {
+		return err
+	}
 	return d.idle(ctx)
+}
+
+// carriedLotsOwned requires every carried multi-day lot to belong to a
+// multi-day strategy of the Program that is about to run: only that
+// strategy's Context can poll the lot's stop and close it. A Program without
+// it is a known failure, so the switch restores the release that owns the lot.
+func (d *Deployment) carriedLotsOwned(ctx context.Context, program string, lots []multidaypaper.Position) error {
+	if len(lots) == 0 {
+		return nil
+	}
+	listing, err := d.runtimeCall(ctx, "paper-portfolio", "multi-day-strategies", "--task-context", program, "--trading-date", d.recovery.now().Format(time.DateOnly))
+	if err != nil {
+		return err
+	}
+	rows, ok := listing["strategies"].([]any)
+	if listing["status"] != "observed" || !ok || listing["simulation"] != true || listing["live_effect"] != "none" {
+		return fail("paper_carried_lot_strategy_unknown")
+	}
+	owned := map[[2]string]bool{}
+	for _, row := range rows {
+		item := recoveryMap(row)
+		owned[[2]string{recoveryString(item, "strategy_id"), recoveryString(item, "strategy_version")}] = true
+	}
+	for _, lot := range lots {
+		if lot.StrategyID == "" || !owned[[2]string{lot.StrategyID, lot.StrategyVersion}] {
+			return fail("paper_carried_lot_strategy_absent")
+		}
+	}
+	return nil
 }
 
 // Prepare materializes the daily candidate (candidate_daily.go). It cannot

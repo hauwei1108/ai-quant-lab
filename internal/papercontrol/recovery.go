@@ -256,10 +256,17 @@ func (r *Recovery) execute(ctx context.Context, mode, encoded string) (RecoveryR
 		r.projectRuntimeTerminal(result)
 		return result, nil
 	}
+	// Only a release switch's own resume, re-enabling the timers it paused,
+	// may carry multi-day lots (verifySettled). Every other resume, verify and
+	// complete still requires a flat account.
+	carried := false
 	if snapshot["safe_for_resume"] != true {
-		return nil, fail("broker_not_flat_or_orders_unknown")
+		if mode != "resume" || !r.approvedDeploymentResume || !r.carriedResume || !r.carriedMultiDayOnly(ctx, snapshot) {
+			return nil, fail("broker_not_flat_or_orders_unknown")
+		}
+		carried = true
 	}
-	if err = recoveryFlat(status); err != nil {
+	if err = recoveryLanes(status, carried); err != nil {
 		return nil, err
 	}
 	session := "day"
@@ -281,7 +288,7 @@ func (r *Recovery) execute(ctx context.Context, mode, encoded string) (RecoveryR
 	if reconciled["status"] != "reconciled" || reconciled["simulation"] != true || reconciled["live_effect"] != "none" {
 		return nil, fail("canonical_reconcile_failed")
 	}
-	if err = recoveryFlat(reconciled); err != nil {
+	if err = recoveryLanes(reconciled, carried); err != nil {
 		return nil, err
 	}
 	after, status, err = r.bindings(ctx)
@@ -291,7 +298,7 @@ func (r *Recovery) execute(ctx context.Context, mode, encoded string) (RecoveryR
 	if err = recoverySame(before, after); err != nil {
 		return nil, err
 	}
-	if err = recoveryFlat(status); err != nil {
+	if err = recoveryLanes(status, carried); err != nil {
 		return nil, err
 	}
 	if _, err = r.request(encoded, mode, after); err != nil {

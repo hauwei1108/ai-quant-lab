@@ -189,7 +189,7 @@ func (d *Deployment) Upgrade(ctx context.Context, bundleRoot, configSource strin
 			return nil, fail("paper_upgrade_trial_active")
 		}
 	}
-	if err = d.requireFlatBeforePause(ctx); err != nil {
+	if err = d.requireSettledBeforePause(ctx); err != nil {
 		return nil, err
 	}
 	saved := repairWithout(before)
@@ -221,7 +221,7 @@ func (d *Deployment) Upgrade(ctx context.Context, bundleRoot, configSource strin
 		if !upgradeBindingMatches(request.before, after) {
 			return unsafeDeployment("paper_upgrade_source_changed")
 		}
-		if err = d.verifyFlat(ctx); err != nil {
+		if err = d.verifySettled(ctx); err != nil {
 			return err
 		}
 		if _, err = installer.InstallBundle(ctx, bundleRoot, configSource); err != nil {
@@ -266,7 +266,7 @@ func (d *Deployment) rollbackUpgrade(ctx context.Context, installer *Installer, 
 	if err := d.idle(ctx); err != nil {
 		return err
 	}
-	if err := d.verifyFlat(ctx); err != nil {
+	if err := d.verifySettled(ctx); err != nil {
 		return err
 	}
 	pending, err := d.pending()
