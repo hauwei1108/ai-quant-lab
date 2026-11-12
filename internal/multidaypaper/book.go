@@ -292,6 +292,16 @@ func (book Book) NetByContract() map[string]int {
 	return net
 }
 
+// CarriesOnlyMultiDay reports whether a verified Broker net is exactly this
+// book's multi-day lane: the day lane holds nothing and every contract's net
+// (count and side) equals the multi-day lots'. A flat book matches only a flat
+// account. It is the one definition of "the day lane is free while multi-day
+// lots are carried" (Owner plan workspace/plans/2026-11-12-batch1-stop-self-locking.md,
+// step 1); one lot more, one lot fewer or the opposite side never matches.
+func (book Book) CarriesOnlyMultiDay(brokerNet map[string]int) bool {
+	return len(book.Day) == 0 && equalNet(book.NetByContract(), brokerNet)
+}
+
 // DayNetByContract is the day lane's own net; multi-day lots are excluded.
 func (book Book) DayNetByContract() map[string]int {
 	net := map[string]int{}

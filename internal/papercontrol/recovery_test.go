@@ -61,6 +61,9 @@ type recoveryFixture struct {
 	judgments     []map[string]string
 	brokerFailure *Failure
 	brokerTimeout bool
+	// ledger is the Runtime's answer to `paper-portfolio ledger`; nil keeps
+	// the command unexpected, as it is for an account that never held a lot.
+	ledger recoveryObject
 }
 
 const recoveryTestImage = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -250,7 +253,10 @@ func (f *recoveryFixture) run(ctx context.Context, c Command) (CommandResult, er
 		if f.reconcileFail {
 			return CommandResult{ExitCode: 1, Stderr: []byte("PRIVATE_SECRET")}, nil
 		}
-		return recoveryTestObject(recoveryObject{"status": "reconciled", "day_lane_flat": true, "multi_day_held": false, "pending_order": false, "simulation": true, "live_effect": "none"}), nil
+		return recoveryTestObject(recoveryObject{"status": "reconciled", "day_lane_flat": true, "multi_day_held": f.ledger != nil && f.multiHeld, "pending_order": false, "simulation": true, "live_effect": "none"}), nil
+	}
+	if f.ledger != nil && decisionCommand(c.Args, "paper-portfolio") == "ledger" {
+		return recoveryTestObject(recoveryObject{"status": "observed", "portfolio_ledger": f.ledger, "transaction_authority": false, "simulation": true, "live_effect": "none"}), nil
 	}
 	if strings.Contains(text, "paper-portfolio ledger-program") {
 		return recoveryTestObject(recoveryObject{"status": "not_initialized", "transaction_authority": false, "simulation": true, "live_effect": "none"}), nil

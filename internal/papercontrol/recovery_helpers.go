@@ -49,12 +49,15 @@ type Recovery struct {
 	runtimeGeneration                                      string
 	runtimeCommandStamp                                    *recoveryGateStamp
 	approvedDeploymentResume                               bool
-	completingRecovery                                     bool
-	approvedDeploymentGate                                 *recoveryGateStamp
-	beforeGateRemoval                                      func(recoveryObject, *recoveryGateStamp) error
-	abortGateRemoval                                       func() error
-	repairOperation                                        recoveryObject
-	repairProcessStopped                                   func(recoveryObject) (bool, error)
+	// carriedResume is set only while a release switch re-enables the timers
+	// it paused: that resume may carry the ledger's multi-day lots.
+	carriedResume          bool
+	completingRecovery     bool
+	approvedDeploymentGate *recoveryGateStamp
+	beforeGateRemoval      func(recoveryObject, *recoveryGateStamp) error
+	abortGateRemoval       func() error
+	repairOperation        recoveryObject
+	repairProcessStopped   func(recoveryObject) (bool, error)
 }
 
 func NewRecovery(cfg Config) (*Recovery, error) {

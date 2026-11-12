@@ -17,6 +17,20 @@ import (
 func manualCloseBothLanesFixture(t *testing.T) *lifecycleFixture {
 	t.Helper()
 	f := newLifecycleFixture(t, agentpaperexecution.Buy)
+	strategy := f.addMultiDayStrategy(t)
+	f.cli(t, "open", 0)
+	writeCommandJSON(t, f.config.SignalPath, agentpaperexecution.PortfolioSignal{SchemaVersion: 1, StrategyID: strategy.StrategyID, StrategyVersion: strategy.StrategyVersion, TradingDate: f.config.TradingDate, ContractID: "TMF202610", Side: agentpaperexecution.Buy, ObservedAt: f.at.Add(-time.Minute), Regime: "Sideway", RegimeConfidence: .8, Simulation: true, LiveEffect: "none"})
+	f.cli(t, "open", 0)
+	if f.submissions() != 2 || len(f.ledger(t).State.Book().Day) == 0 || len(f.ledger(t).State.Book().MultiDay) == 0 {
+		t.Fatal("both lanes were not opened through actual CLI")
+	}
+	return f
+}
+
+// addMultiDayStrategy appends a signal-runtime multi-day strategy (three
+// holding days) to the fixture's program and returns its Context.
+func (f *lifecycleFixture) addMultiDayStrategy(t *testing.T) agentpaperexecution.PortfolioRuntimeContext {
+	t.Helper()
 	var program agentpaperexecution.PortfolioProgramContext
 	raw, err := os.ReadFile(f.config.ProgramContextPath)
 	if err != nil || json.Unmarshal(raw, &program) != nil {
@@ -47,13 +61,7 @@ func manualCloseBothLanesFixture(t *testing.T) *lifecycleFixture {
 	strategy.StrategyStateReference = publish("strategies/state/fixture-multi/1.0.0.json", map[string]any{"strategy_id": strategy.StrategyID, "version": "1.0.0", "stage": "experimental_paper"})
 	program.StrategyContexts = append(program.StrategyContexts, publish("workspace/automation/runtime-control/contexts/strategy-multi.json", strategy))
 	writeCommandJSON(t, f.config.ProgramContextPath, program)
-	f.cli(t, "open", 0)
-	writeCommandJSON(t, f.config.SignalPath, agentpaperexecution.PortfolioSignal{SchemaVersion: 1, StrategyID: strategy.StrategyID, StrategyVersion: strategy.StrategyVersion, TradingDate: f.config.TradingDate, ContractID: "TMF202610", Side: agentpaperexecution.Buy, ObservedAt: f.at.Add(-time.Minute), Regime: "Sideway", RegimeConfidence: .8, Simulation: true, LiveEffect: "none"})
-	f.cli(t, "open", 0)
-	if f.submissions() != 2 || len(f.ledger(t).State.Book().Day) == 0 || len(f.ledger(t).State.Book().MultiDay) == 0 {
-		t.Fatal("both lanes were not opened through actual CLI")
-	}
-	return f
+	return strategy
 }
 
 func TestPortfolioCloseAllCLI(t *testing.T) {

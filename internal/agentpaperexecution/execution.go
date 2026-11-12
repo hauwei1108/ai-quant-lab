@@ -288,7 +288,13 @@ func retryBrokerSnapshot(ctx context.Context, operation func() (AccountSnapshot,
 
 func validSnapshot(snapshot AccountSnapshot, at time.Time) bool {
 	total := snapshotContractCount(snapshot)
-	return snapshot.Verified && !snapshot.AsOf.IsZero() && !snapshot.AsOf.After(at) && at.Sub(snapshot.AsOf) <= 15*time.Minute && snapshot.EquityTWD > 0 && snapshot.AccountHighWaterTWD >= paperrisk.TMFCapitalTWD && snapshot.AvailableMarginTWD >= 0 && snapshot.AvailableMarginTWD <= snapshot.EquityTWD && snapshot.Position >= -1 && snapshot.Position <= 1 && total == int(math.Abs(float64(snapshot.Position))) && total <= 1
+	return verifiedAccount(snapshot, at) && snapshot.Position >= -1 && snapshot.Position <= 1 && total == int(math.Abs(float64(snapshot.Position))) && total <= 1
+}
+
+// verifiedAccount is the part of validSnapshot that does not depend on how
+// many lots the account holds: a fresh verified read with sane capital.
+func verifiedAccount(snapshot AccountSnapshot, at time.Time) bool {
+	return snapshot.Verified && !snapshot.AsOf.IsZero() && !snapshot.AsOf.After(at) && at.Sub(snapshot.AsOf) <= 15*time.Minute && snapshot.EquityTWD > 0 && snapshot.AccountHighWaterTWD >= paperrisk.TMFCapitalTWD && snapshot.AvailableMarginTWD >= 0 && snapshot.AvailableMarginTWD <= snapshot.EquityTWD
 }
 
 func snapshotContractCount(snapshot AccountSnapshot) int {

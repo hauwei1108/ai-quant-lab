@@ -118,6 +118,10 @@ func (d *Deployment) activateDaily(ctx context.Context, metadata recoveryObject,
 	if recoveryExists(d.gate) {
 		return unsafeDeployment("paper_recovery_required")
 	}
+	// The switch itself was allowed to carry multi-day lots (verifySettled);
+	// re-enabling the timers it paused is the one resume that may carry them.
+	d.recovery.carriedResume = true
+	defer func() { d.recovery.carriedResume = false }()
 	return d.resumeApproved(ctx)
 }
 func (d *Deployment) resumeApproved(ctx context.Context) error {

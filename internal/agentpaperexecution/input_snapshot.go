@@ -33,12 +33,20 @@ type AgentInputConfig struct {
 	DBPath                string
 	CashOnlyReason        string
 	FailedMarketRoots     []string
+	// HostTool replaces the Broker transport in tests; production leaves it
+	// nil and reads through the Host Broker gateway.
+	HostTool HostToolRunner
 }
 
 type inputSnapshotBrokerFactory func(ShioajiBrokerConfig) (*ShioajiBroker, error)
 
 func CaptureAgentPaperInput(ctx context.Context, config AgentInputConfig) (agentpaper.InputSnapshot, string, error) {
-	return captureAgentPaperInput(ctx, config, NewShioajiBroker)
+	return captureAgentPaperInput(ctx, config, func(value ShioajiBrokerConfig) (*ShioajiBroker, error) {
+		if config.HostTool != nil {
+			value.HostTool = config.HostTool
+		}
+		return NewShioajiBroker(value)
+	})
 }
 
 func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBroker inputSnapshotBrokerFactory) (result agentpaper.InputSnapshot, checksum string, err error) {
@@ -46,6 +54,7 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 		config.Now = time.Now
 	}
 	stage := "configuration"
+	carriedContracts := 0
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("input capture %s: %w", stage, err)
@@ -62,7 +71,7 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 			for _, root := range result.MarketRoots {
 				count += root.FileCount
 			}
-			event.Details = map[string]any{"market_file_count": count, "market_root_count": len(result.MarketRoots)}
+			event.Details = map[string]any{"market_file_count": count, "market_root_count": len(result.MarketRoots), "carried_multi_day_contracts": carriedContracts}
 		}
 		config.OperationLog.Record(event)
 	}()
@@ -103,22 +112,36 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 		return agentpaper.InputSnapshot{}, "", errors.Join(ErrBrokerStateUnknown, err)
 	}
 	now = config.Now().In(agentTaipei())
-	if !validSnapshot(position, now) || !position.OrdersVerified || position.ActiveOrderCount != 0 || position.UnknownOrderCount != 0 {
+	if !verifiedAccount(position, now) || !position.OrdersVerified || position.ActiveOrderCount != 0 || position.UnknownOrderCount != 0 {
 		return agentpaper.InputSnapshot{}, "", ErrBrokerStateUnknown
 	}
-	stage = "market_evidence"
+	// dayContracts is what the input reports as the Paper position: the lots
+	// that today's day-lane decision could add risk to.
+	dayContracts := position.Position
 	var store *opsruntime.Store
-	failedRoots := append([]string(nil), config.FailedMarketRoots...)
 	if contextValue.IsDailySelection() {
 		if config.DBPath == "" {
 			return agentpaper.InputSnapshot{}, "", ErrInvalidRequest
 		}
+		stage = "market_evidence"
 		store, err = opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
 		if err != nil {
 			return agentpaper.InputSnapshot{}, "", err
 		}
 		defer store.Close()
+		// The daily roster shares the account with the multi-day lane. The day
+		// lane is free only when the Broker holds exactly the ledger's
+		// multi-day lots; any other holding is an unknown account.
+		stage = "broker_snapshot"
+		if carriedContracts, err = carriedMultiDayContracts(ctx, store, position); err != nil {
+			return agentpaper.InputSnapshot{}, "", err
+		}
+		dayContracts = 0
+	} else if !validSnapshot(position, now) {
+		return agentpaper.InputSnapshot{}, "", ErrBrokerStateUnknown
 	}
+	stage = "market_evidence"
+	failedRoots := append([]string(nil), config.FailedMarketRoots...)
 	failed, err := agentpaper.FailedMarketRootSet(contextValue.MarketEvidenceRoots(), failedRoots)
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", err
@@ -164,8 +187,8 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 		MarketRoots:        marketRoots,
 		FailedMarketRoots:  failedRoots,
 		MarketBundleSHA256: config.MarketBundleSHA256,
-		Position:           agentpaper.PaperPosition{Verified: true, AsOf: position.AsOf, Contracts: position.Position, DailyRealizedPNLTWD: position.DailyRealizedPNLTWD, DailyUnrealizedPNLTWD: position.DailyUnrealizedPNLTWD, IdentifiersRedacted: true},
-		NewRiskPermitted:   config.Phase == agentpaper.PhasePremarket && position.Position == 0,
+		Position:           agentpaper.PaperPosition{Verified: true, AsOf: position.AsOf, Contracts: dayContracts, DailyRealizedPNLTWD: position.DailyRealizedPNLTWD, DailyUnrealizedPNLTWD: position.DailyUnrealizedPNLTWD, IdentifiersRedacted: true},
+		NewRiskPermitted:   config.Phase == agentpaper.PhasePremarket && dayContracts == 0,
 		Simulation:         true, LiveEffect: "none",
 	}
 	if contextValue.IsDailySelection() {
@@ -204,7 +227,7 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 				cashReason = "manual_cash"
 			}
 			snapshot.CashOnlyReason = cashReason
-			snapshot.NewRiskPermitted = cashReason == "" && position.Position == 0
+			snapshot.NewRiskPermitted = cashReason == "" && dayContracts == 0
 		}
 	}
 	if config.Phase != agentpaper.PhasePremarket {
@@ -229,6 +252,41 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	}
 	value := sha256.Sum256(raw)
 	return snapshot, hex.EncodeToString(value[:]), nil
+}
+
+// carriedMultiDayContracts proves that a daily input's account holds nothing
+// in the day lane: the Broker's net per contract equals the ledger's multi-day
+// lots (count, side and delivery month), no day lot exists and no order intent
+// is pending. It returns how many multi-day contracts are carried. One lot
+// more, one lot fewer, the opposite side, an offsetting pair or a holding the
+// ledger does not know is ErrBrokerStateUnknown, as every non-flat account was
+// before multi-day lots could stay overnight (issue #279).
+func carriedMultiDayContracts(ctx context.Context, store *opsruntime.Store, position AccountSnapshot) (int, error) {
+	gross := 0
+	for _, net := range position.NetByContract {
+		if net < 0 {
+			net = -net
+		}
+		gross += net
+	}
+	if gross != position.CurrentTotalContracts {
+		return 0, ErrBrokerStateUnknown
+	}
+	ledger, found, err := store.PortfolioLedger(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !found {
+		if gross != 0 {
+			return 0, ErrBrokerStateUnknown
+		}
+		return 0, nil
+	}
+	book := ledger.State.Book()
+	if ledger.Pending != nil || book.Validate() != nil || !book.CarriesOnlyMultiDay(position.NetByContract) {
+		return 0, ErrBrokerStateUnknown
+	}
+	return gross, nil
 }
 
 func agentInputStrategy(root string, contextValue agentpaper.ExecutionContext) (agentpaper.StrategyBinding, error) {

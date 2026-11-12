@@ -151,7 +151,7 @@ Paper 主機是 arm64，研究機是 amd64：Go 與前端在原生速度編譯�
 1. 建好之後才產生預簽網址（15 分鐘內有效）：PUT 給研究機、GET 給 Paper 主機，key 為 `transfers/paper/builds/<commit12>/runtime-image.tar.gz` 與 `host-control.tar.gz`。
 2. 開機研究機，`build-paper <commit>`：只接受 `origin/main` 上的 commit；在 `/opt/ai-quant-lab-research/paper-builds/<commit12>` 建 worktree，以 `build-runtime-image.sh --platform linux/arm64 --tag aiql-paper-runtime:<commit12>` 建映像，以 Dockerfile 的 `host-control` target 建控制包（研究機不需要 Go），保留兩個檔案並回傳 `image_id`、`image_sha256`、`bundle_sha256`。建置 log 在 `<commit12>.out/build.log`。建置比預簽網址的效期（連接器最多 15 分鐘）長，所以上傳另外一次呼叫：`build-paper <commit>:{"schema_version":1,"image_url":<PUT>,"bundle_url":<PUT>}` 上傳已建好的檔案（還沒建就先建），上傳後刪掉映像壓縮檔。閒置計時器的規則同研究工作。
 3. Paper 主機 `import-release <commit>:<請求>`（見上）。
-4. 刪掉 bucket 上 `transfers/paper/builds/<commit12>/`。安裝控制包或換版仍要 Owner 對該次動作的核准，且 Paper 要空手。
+4. 刪掉 bucket 上 `transfers/paper/builds/<commit12>/`。安裝控制包或換版仍要 Owner 對該次動作的核准；換版時帳戶要空手，或只留著帳本上的多日部位（見下方「切換」）。
 
 只更新 Dashboard 時：研究機 `build-dashboard <commit>`（worktree 在 `dashboard-builds/<commit12>`，以 Dockerfile 的 `dashboard` target 建 `aiql-dashboard:<commit12>`，只接受 `org.aiql.component=dashboard`、`linux/arm64` 的結果），再以 `build-dashboard <commit>:{"schema_version":1,"image_url":<PUT dashboard-image.tar.gz>}` 上傳，Paper 主機 `import-dashboard <commit>:<請求>`，最後刪掉 bucket 上的物件。
 
@@ -225,7 +225,7 @@ Dashboard 另行建置與安裝：Agent 走研究機的 `build-dashboard` 與 Pa
 
    活動 Context 已被 safe-close 移除時，在 JSON 加上 `source_release_id`（前一個候選的 Release ID）。預期 `status=portfolio_candidate_prepared`、`paper_changed=false`。
 
-5. 切換：`sudo aiql-agent-paper migrate-daily <release-id>`，任何時間都可以執行（2026-10-29 Owner 決定拿掉 08:15–13:59 的時窗）；程式仍要求空手、沒有活動或未知委託、沒有 Gate 與 pending 操作。盤中切換時，當天已接受的盤前決策綁定舊 Release，新 Runtime 不會依它進場，Dashboard 的當日執行證據會因 Release 不同顯示 unknown（08:15–08:35 舊版還沒接受決策就切換時，新版會自己做盤前決策並可能正常進場）；若當天有選到策略，建議仍等收盤後再切。成功時 `status=portfolio_paper_configured`、`timers_enabled_active=true`；`<release-id>/paused-validation-YYYY-MM-DD` 成功時是 `portfolio_paper_configured_paused` 且 timers 保持 disabled。`runtime_started` 與 `full_cycle_completed` 一律是 `not_observed`。
+5. 切換：`sudo aiql-agent-paper migrate-daily <release-id>`，任何時間都可以執行（2026-10-29 Owner 決定拿掉 08:15–13:59 的時窗）；程式仍要求沒有活動或未知委託、沒有 Gate 與 pending 操作，帳戶則要空手，或只留著多日策略的部位：當日那一格是空的，而且券商各月份的淨部位（口數與方向）等於帳本上多日策略的部位（多一口、少一口、方向相反都拒絕，回 `paper_not_flat_before_pause`）。留倉部位不會被平掉，換版後由新版的同一個策略繼續看停損與持有天數；新版的 Program 沒有那個策略時換版失敗（`paper_carried_lot_strategy_absent`）並回到原版。換版失敗而留下 Gate 時，帶著部位的解鎖仍只有 Owner 能做。盤中切換時，當天已接受的盤前決策綁定舊 Release，新 Runtime 不會依它進場，Dashboard 的當日執行證據會因 Release 不同顯示 unknown（08:15–08:35 舊版還沒接受決策就切換時，新版會自己做盤前決策並可能正常進場）；若當天有選到策略，建議仍等收盤後再切。成功時 `status=portfolio_paper_configured`、`timers_enabled_active=true`；`<release-id>/paused-validation-YYYY-MM-DD` 成功時是 `portfolio_paper_configured_paused` 且 timers 保持 disabled。`runtime_started` 與 `full_cycle_completed` 一律是 `not_observed`。
 6. 再一次 `status` 核對，然後更新 `workspace/releases/paper-current.yaml`（schema 2：`installed: true`、`release_id`、`source_sha`、`runtime_image.image_id`、`runtime_image.platform`、`host_bundle_sha256`、`installed_at`）並 commit、push。
 
 其他發布：

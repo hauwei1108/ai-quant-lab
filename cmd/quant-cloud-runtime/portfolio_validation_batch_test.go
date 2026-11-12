@@ -31,6 +31,9 @@ type lifecycleFixture struct {
 	ctx                             context.Context
 	cancel                          context.CancelFunc
 	interruptStatus                 bool
+	// realCapture makes acceptEntry replace the prepared premarket input with
+	// one the production capture writes from the fixture's Broker and ledger.
+	realCapture bool
 }
 
 // The quote transport is synthetic. Orders, Risk authorizations, Snapshot bytes,
