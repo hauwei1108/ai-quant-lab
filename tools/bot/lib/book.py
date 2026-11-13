@@ -29,11 +29,15 @@ KINDS = ("judgment", "entry", "exit", "skip", "error")
 class Position:
     side: str
     contract: str
+    delivery_month: str
     contracts: int
     entry_price: float
+    stop_price: float
     entry_at: str
     trading_date: str
-    last_trading_date: str
+    # 進場那一刻的當盤最高與最低：之後只有比它更高（更低）的新極值才算進場後發生的。
+    session_high_at_entry: float | None
+    session_low_at_entry: float | None
 
 
 class Book:
@@ -111,11 +115,14 @@ class Book:
         return Position(
             side=data["side"],
             contract=data["contract"],
+            delivery_month=data["delivery_month"],
             contracts=data["contracts"],
             entry_price=data["fill_price"],
+            stop_price=data["stop_price"],
             entry_at=last["at"],
             trading_date=last["trading_date"],
-            last_trading_date=data.get("last_trading_date", ""),
+            session_high_at_entry=data.get("session_high_at_entry"),
+            session_low_at_entry=data.get("session_low_at_entry"),
         )
 
     def judged(self, trading_date: str) -> bool:

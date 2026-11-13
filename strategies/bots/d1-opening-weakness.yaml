@@ -21,5 +21,9 @@ plugin_settings:
   signal_config: workspace/research/cycles/research-20261104-batch-8/d1-paper-signal-0.1.0.yaml
   through: "09:00"
   entry_time: "09:01"
+  # 凍結規則：只在 09:01 那一分鐘進場，晚了當天空手、不補單。bot 每分鐘第 5 秒
+  # 判斷一次，這 120 秒（到 09:03:00 前）是判斷與報價的處理時間，和舊 Paper
+  # Runtime 給的寬限相同；成交時已經超過就記成當天沒進場。
+  entry_grace_seconds: 120
   exit_time: "13:40"
   settlement_exit_time: "13:25"

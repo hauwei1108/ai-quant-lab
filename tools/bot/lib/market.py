@@ -1,17 +1,25 @@
 """行情：bot 只讀行情，不查帳、不下單。
 
-正式環境走主機上既有的 Host Broker gateway（Unix socket），由它帶著永豐金鑰
-去跑 Market Tool 的唯讀命令；bot 自己不碰金鑰，也不直接呼叫 Shioaji。
+bot 向主機上的行情服務（`market serve`）要報價。那個服務持有一條永豐的唯讀
+行情連線，所有 bot 共用，登入次數與查詢頻率也由它自己限制；bot 不碰金鑰、
+不登入永豐，也碰不到舊 Paper 的 broker 通道。bot 能問的只有兩件事：某商品
+某交割月份現在的報價，以及當天的開盤區間。
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
 from typing import Any, Protocol
+
+# 回應超過這個大小就不是行情服務的回應（開盤區間三十根 K 棒不到十 KB）。
+MAX_RESPONSE_BYTES = 1024 * 1024
+_CODE = re.compile(r"[a-z][a-z0-9_]{1,63}")
+_CONTRACT = re.compile(r"[A-Z0-9]{2,20}")
+_ROOTS = {"TX": "TXF", "TMF": "TMF"}
 
 
 class MarketUnavailable(Exception):
@@ -24,32 +32,22 @@ class MarketUnavailable(Exception):
 
 @dataclass(frozen=True)
 class Quote:
-    contract: str
+    contract: str  # 永豐的明確契約代碼，例如 TMFL6
+    delivery_month: str
     last: float
     bid: float | None
     ask: float | None
+    # 當盤到這一刻為止的最高與最低；拿不到或和成交價矛盾時是 None。
+    high: float | None
+    low: float | None
     observed_at: str
 
 
-@dataclass(frozen=True)
-class Contract:
-    code: str
-    delivery_month: str
-    last_trading_date: str
-
-
 class Market(Protocol):
-    def contracts(self, product: str, day: date) -> list[Contract]: ...
-    def quote(self, product: str, contract: str, max_age_seconds: int) -> Quote: ...
-    def opening_window(self, contract: str, day: date, through: str, name: str) -> Path: ...
+    def quote(self, product: str, delivery_month: str, max_age_seconds: int) -> Quote: ...
 
-
-def front_contract(contracts: list[Contract], day: date) -> Contract:
-    """最近月：最後交易日不早於今天的那些裡面，交割月最小的一個。"""
-    live = [item for item in contracts if item.last_trading_date and item.last_trading_date.replace("/", "-") >= day.isoformat()]
-    if not live:
-        raise MarketUnavailable("front_contract_unavailable")
-    return min(live, key=lambda item: (item.delivery_month, item.code))
+    def opening_window(self, product: str, delivery_month: str, day: date, through: str) -> dict[str, Any]:
+        """回傳 Market Tool 的 opening-window envelope（整份，給訊號程式當證據）。"""
 
 
 def _positive(value: Any) -> float | None:
@@ -58,105 +56,89 @@ def _positive(value: Any) -> float | None:
     return float(value)
 
 
-class GatewayMarket:
-    def __init__(
-        self,
-        *,
-        socket_path: str | None = None,
-        context: str | None = None,
-        gateway_realtime_dir: str | None = None,
-        local_realtime_dir: str | None = None,
-        timeout_seconds: float = 45.0,
-    ) -> None:
-        env = os.environ
-        self.socket_path = socket_path or env.get("AIQL_BOT_GATEWAY_SOCKET", "/run/aiql-broker/broker.sock")
-        self.context = context or env.get("AIQL_BOT_MARKET_CONTEXT", "/opt/aiql/workspace/automation/agent-paper-market-context.json")
-        # gateway 認的路徑與 bot 自己看到的路徑可以不同（bot 不在 Paper 容器裡時）。
-        self.gateway_dir = (gateway_realtime_dir or env.get("AIQL_BOT_REALTIME_DIR_GATEWAY", "/opt/aiql/workspace/data/market/realtime")).rstrip("/")
-        self.local_dir = Path(local_realtime_dir or env.get("AIQL_BOT_REALTIME_DIR_LOCAL", self.gateway_dir))
+class ServiceMarket:
+    def __init__(self, *, socket_path: str | None = None, timeout_seconds: float = 40.0) -> None:
+        self.socket_path = socket_path or os.environ.get("AIQL_BOT_MARKET_SOCKET", "/run/aiql-market/market.sock")
         self.timeout = timeout_seconds
 
-    def _call(self, command: str, arguments: list[str], output_name: str) -> dict[str, Any]:
-        request = {
-            "schema_version": 1,
-            "tool": "market",
-            "arguments": [command, *arguments, "--context", self.context, "--format", "json", "--output", f"{self.gateway_dir}/{output_name}"],
-        }
+    def _ask(self, request: dict[str, Any]) -> dict[str, Any]:
+        """送一個請求，回傳狀態是 ok 的 envelope；其餘一律是 MarketUnavailable。"""
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
                 client.settimeout(self.timeout)
                 client.connect(self.socket_path)
-                client.sendall(json.dumps(request, ensure_ascii=False).encode("utf-8") + b"\n")
-                chunks = []
+                client.sendall(json.dumps({"schema_version": 1, **request}, separators=(",", ":")).encode("utf-8") + b"\n")
+                chunks, size = [], 0
                 while True:
                     chunk = client.recv(65536)
                     if not chunk:
                         break
+                    size += len(chunk)
+                    if size > MAX_RESPONSE_BYTES:
+                        raise MarketUnavailable("market_service_response_invalid")
                     chunks.append(chunk)
-            response = json.loads(b"".join(chunks).decode("utf-8"))
         except socket.timeout as exc:
-            raise MarketUnavailable(f"market_{command.replace('-', '_')}_timeout") from exc
-        except (OSError, ValueError) as exc:
-            raise MarketUnavailable("market_gateway_unreachable") from exc
-        envelope: dict[str, Any] | None = None
-        for line in reversed(str(response.get("stdout", "")).strip().splitlines()):
-            try:
-                candidate = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(candidate, dict):
-                envelope = candidate
-                break
-        if envelope is None:
-            raise MarketUnavailable(f"market_{command.replace('-', '_')}_failed")
-        if response.get("exit_code") != 0 or envelope.get("status") != "ok":
+            raise MarketUnavailable("market_service_timeout") from exc
+        except OSError as exc:
+            raise MarketUnavailable("market_service_unreachable") from exc
+        try:
+            envelope = json.loads(b"".join(chunks).decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise MarketUnavailable("market_service_response_invalid") from exc
+        if not isinstance(envelope, dict) or envelope.get("tool") != "market":
+            raise MarketUnavailable("market_service_response_invalid")
+        status = envelope.get("status")
+        if status == "stale":
+            raise MarketUnavailable("quote_stale")
+        if status != "ok":
             error = envelope.get("error") if isinstance(envelope.get("error"), dict) else {}
-            code = error.get("code") if isinstance(error.get("code"), str) else None
-            if envelope.get("status") == "stale":
-                code = "quote_stale"
-            raise MarketUnavailable(code or f"market_{command.replace('-', '_')}_failed")
+            code = error.get("code")
+            raise MarketUnavailable(code if isinstance(code, str) and _CODE.fullmatch(code) else "market_service_failed")
         data = envelope.get("data")
-        if not isinstance(data, dict) or data.get("read_only") is not True or data.get("order_effect") != "none":
-            raise MarketUnavailable(f"market_{command.replace('-', '_')}_invalid")
-        return data
+        if envelope.get("command") != request["command"] or not isinstance(data, dict) or data.get("read_only") is not True or data.get("order_effect") != "none":
+            raise MarketUnavailable("market_service_response_invalid")
+        return envelope
 
-    def contracts(self, product: str, day: date) -> list[Contract]:
-        data = self._call("contracts", ["--product", product], f"bot-{product.lower()}-contracts-{day.isoformat()}.json")
-        rows = data.get("contracts")
-        if data.get("product") != product or not isinstance(rows, list):
-            raise MarketUnavailable("market_contracts_invalid")
-        return [
-            Contract(code=str(row.get("code", "")), delivery_month=str(row.get("delivery_month", "")), last_trading_date=str(row.get("last_trading_date", "")))
-            for row in rows
-            if isinstance(row, dict)
-        ]
-
-    def quote(self, product: str, contract: str, max_age_seconds: int) -> Quote:
-        data = self._call(
-            "quote",
-            ["--product", product, "--contract", contract, "--max-age-seconds", str(max_age_seconds)],
-            f"bot-quote-{contract.lower()}.json",
-        )
-        observation = data.get("observation")
-        if not isinstance(observation, dict) or observation.get("contract") != contract or observation.get("fresh") is not True:
+    def quote(self, product: str, delivery_month: str, max_age_seconds: int) -> Quote:
+        envelope = self._ask({"command": "quote", "product": product, "delivery_month": delivery_month, "max_age_seconds": max_age_seconds})
+        observation = envelope["data"].get("observation")
+        if (
+            not isinstance(observation, dict)
+            or observation.get("product") != product
+            or observation.get("delivery_month") != delivery_month
+            or observation.get("fresh") is not True
+            or not isinstance(observation.get("contract"), str)
+            or not _CONTRACT.fullmatch(observation["contract"])
+        ):
             raise MarketUnavailable("quote_invalid")
         last = _positive(observation.get("last"))
         if last is None:
             raise MarketUnavailable("quote_price_invalid")
+        high, low = _positive(observation.get("high")), _positive(observation.get("low"))
         return Quote(
-            contract=contract,
+            contract=observation["contract"],
+            delivery_month=delivery_month,
             last=last,
             bid=_positive(observation.get("bid_price")),
             ask=_positive(observation.get("ask_price")),
+            high=high if high is not None and high >= last else None,
+            low=low if low is not None and low <= last else None,
             observed_at=str(observation.get("observed_at", "")),
         )
 
-    def opening_window(self, contract: str, day: date, through: str, name: str) -> Path:
-        data = self._call(
-            "opening-window",
-            ["--product", "TX", "--contract", contract, "--date", day.isoformat(), "--through", through],
-            name,
+    def opening_window(self, product: str, delivery_month: str, day: date, through: str) -> dict[str, Any]:
+        envelope = self._ask(
+            {"command": "opening-window", "product": product, "delivery_month": delivery_month, "date": day.isoformat(), "through": through}
         )
-        if data.get("completed") is not True or data.get("date") != day.isoformat() or data.get("contract") != contract:
+        data = envelope["data"]
+        if (
+            data.get("product") != product
+            or data.get("delivery_month") != delivery_month
+            or data.get("canonical_contract") != _ROOTS.get(product, "") + delivery_month
+            or data.get("date") != day.isoformat()
+            or data.get("through") != through
+            or data.get("completed") is not True
+            or data.get("account_queries") is not False
+        ):
             raise MarketUnavailable("opening_window_invalid")
-        return self.local_dir / name
+        return envelope

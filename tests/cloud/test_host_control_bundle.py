@@ -79,6 +79,28 @@ class HostControlBundleTests(unittest.TestCase):
                     self.assertEqual(manifest["files"][member.name], hashlib.sha256(actual).hexdigest())
             self.assertFalse({"portfolio_recovery.py", "portfolio_repair.py", "paper_switch.py", "daily_release.py"} & set(archive.getnames()))
 
+    def test_bundle_files_are_exactly_the_ones_the_installer_installs(self):
+        # The Go installer refuses a bundle whose file set is not its own list
+        # (install_bundle_source_scope_invalid), so a file added on one side
+        # only would be a failed upgrade on the host.
+        sources = [path for path in sorted((ROOT / "internal/papercontrol").glob("*.go")) if not path.name.endswith("_test.go")]
+        install = (ROOT / "internal/papercontrol/install.go").read_text(encoding="utf-8")
+        literal = re.search(r"^var installBundleSources = map\[string\]string\{(.+)\}$", install, re.M)
+        self.assertIsNotNone(literal)
+
+        def constant(name):
+            pattern = re.compile(r'^\s*(?:const\s+)?' + re.escape(name) + r'\s*=\s*"([^"]+)"\s*$', re.M)
+            found = {value for path in sources for value in pattern.findall(path.read_text(encoding="utf-8"))}
+            self.assertEqual(len(found), 1, name)
+            return found.pop()
+
+        installed = set()
+        for entry in literal.group(1).split(", "):
+            key = entry.split(":", 1)[0].strip()
+            installed.add(key[1:-1] if key.startswith('"') else constant(key))
+        self.assertEqual(installed, set(bundle.FILES) - {"install-control"})
+        self.assertIn("aiql-bot-market.service", installed)
+
     def test_bundle_target_follows_the_binary_architecture(self):
         for arch in ("amd64", "arm64"):
             with patch.object(bundle, "compile_binary", side_effect=AssertionError("unit test must inject binary")):

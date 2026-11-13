@@ -1,25 +1,34 @@
 """D1 開盤弱勢放空（tmf-day-session-opening-weakness-short）。
 
-規則本身不寫在這裡：訊號由回測用的同一份 Signal Runtime
-（`backtest signal`）依凍結設定算出，這個檔只負責在 09:01 把當天的 TX
-開盤區間取回來交給它，並照凍結的時間出場。
+訊號本身不寫在這裡：由回測用的同一份 Signal Runtime（`backtest signal`）依
+凍結設定算出。這個檔只做凍結規則裡屬於執行的部分
+（strategies/library/tmf-day-session-opening-weakness-short/0.1.0.yaml）：
+
+- 契約：當天的近月，結算日當天起用次月；訊號用同一個月份的 TX。
+- 進場：09:01 起的進場時段內判斷一次；過了時段就是當天空手，不補單。
+- 出場：13:40，月結算日 13:25；日內策略不留倉。
+- 沒有 Regime 門檻（凍結規則：Regime 只記錄、不擋進場）。
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
-from datetime import datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 from ..book import Position
+from ..calendar import CalendarUnknown, TradingCalendar
 from ..config import BotConfig, ConfigError
-from ..market import Market, MarketUnavailable, front_contract
+from ..market import Market, MarketUnavailable
 from . import EntryDecision
 
 ROOT = Path(os.environ.get("AIQL_REPOSITORY_ROOT") or Path(__file__).resolve().parents[4])
+TAIPEI = ZoneInfo("Asia/Taipei")
 
 FLAT_REASONS = {
     "prior_close_not_below_ma",
@@ -30,6 +39,7 @@ FLAT_REASONS = {
     "signal_contract_changed",
     "market_closed",
 }
+_CODE = re.compile(r"[a-z][a-z0-9_]{1,63}")
 
 SignalRunner = Callable[[list[str]], tuple[int, str]]
 
@@ -59,35 +69,56 @@ def _clock(settings: dict[str, Any], key: str) -> time:
 
 
 class OpeningWeakness:
-    def __init__(self, config: BotConfig, *, signal_runner: SignalRunner | None = None) -> None:
+    def __init__(
+        self,
+        config: BotConfig,
+        calendar: TradingCalendar,
+        *,
+        realtime_dir: str | Path | None = None,
+        signal_runner: SignalRunner | None = None,
+    ) -> None:
         settings = config.plugin_settings
-        self.config = config
+        self.config, self.calendar = config, calendar
         self.entry_time = _clock(settings, "entry_time")
         self.exit_time = _clock(settings, "exit_time")
         self.settlement_exit_time = _clock(settings, "settlement_exit_time")
+        grace = settings.get("entry_grace_seconds")
+        if isinstance(grace, bool) or not isinstance(grace, int) or not 1 <= grace <= 600:
+            raise ConfigError("bot_config_invalid", "plugin_settings.entry_grace_seconds 必須是 1 至 600 的整數")
+        self.entry_grace = timedelta(seconds=grace)
         self.through = str(settings.get("through", ""))
         self.signal_config = str(settings.get("signal_config", ""))
         if not self.through or not self.signal_config:
             raise ConfigError("bot_config_invalid", "plugin_settings 缺少 through 或 signal_config")
+        # 訊號程式只收受治理的 realtime 目錄裡的開盤區間；bot 在主機上跑時，
+        # 這個目錄是 bot 自己的（不是舊 Paper 的那一個）。
+        self.realtime_dir = Path(realtime_dir or ROOT / "workspace" / "data" / "market" / "realtime")
         self._run = signal_runner or _run_signal
 
-    def entry_due(self, now: datetime) -> bool:
-        # 只在進場那一分鐘判斷；晚了就是今天不做，不補單。
-        return now.hour == self.entry_time.hour and now.minute == self.entry_time.minute
+    def entry_window(self, day: date) -> tuple[datetime, datetime]:
+        opens = datetime.combine(day, self.entry_time, tzinfo=TAIPEI)
+        return opens, opens + self.entry_grace
+
+    def _save_window(self, envelope: dict[str, Any], day: date) -> Path:
+        path = self.realtime_dir / f"bot-{self.config.name}-opening-window-{day.isoformat()}.json"
+        self.realtime_dir.mkdir(parents=True, exist_ok=True)
+        staged = path.with_name(path.name + ".tmp")
+        staged.write_text(json.dumps(envelope, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+        os.replace(staged, path)
+        return path
 
     def decide_entry(self, now: datetime, market: Market) -> EntryDecision:
         day = now.date()
         try:
-            tmf = front_contract(market.contracts("TMF", day), day)
-            tx = front_contract(market.contracts("TX", day), day)
-        except MarketUnavailable as exc:
-            return EntryDecision(None, f"contracts_unavailable:{exc.code}")
-        if tx.delivery_month != tmf.delivery_month:
-            return EntryDecision(None, "signal_contract_changed")
+            month = self.calendar.front_delivery_month(day)
+        except CalendarUnknown:
+            return EntryDecision(None, "expiry_unverified")
         try:
-            window = market.opening_window(tx.code, day, self.through, f"bot-{self.config.name}-opening-window-{day.isoformat()}.json")
+            window = self._save_window(market.opening_window("TX", month, day, self.through), day)
         except MarketUnavailable as exc:
-            return EntryDecision(None, f"opening_window_unavailable:{exc.code}")
+            return EntryDecision(None, f"opening_window_unavailable:{exc.code}", retry=True)
+        except OSError:
+            return EntryDecision(None, "opening_window_unwritable", retry=True)
         code, stdout = self._run(
             [
                 "signal",
@@ -119,8 +150,8 @@ class OpeningWeakness:
             return EntryDecision(None, "signal_failed")
         if code != 0 or envelope.get("status") != "ok":
             error = envelope.get("error") if isinstance(envelope.get("error"), dict) else {}
-            detail = error.get("code") if isinstance(error.get("code"), str) else "unknown"
-            return EntryDecision(None, f"signal_failed:{detail}")
+            detail = error.get("code")
+            return EntryDecision(None, f"signal_failed:{detail if isinstance(detail, str) and _CODE.fullmatch(detail) else 'unknown'}")
         data = envelope.get("data") if isinstance(envelope.get("data"), dict) else {}
         signal = data.get("signal") if isinstance(data.get("signal"), dict) else {}
         if (
@@ -129,20 +160,30 @@ class OpeningWeakness:
             or signal.get("as_of") != day.isoformat()
         ):
             return EntryDecision(None, "signal_invalid")
-        evidence = {"raw_signal": signal.get("raw_signal"), "decision_reason": signal.get("decision_reason"), "signal_contract": signal.get("signal_contract")}
+        evidence = {
+            "raw_signal": signal.get("raw_signal"),
+            "decision_reason": signal.get("decision_reason"),
+            "signal_contract": signal.get("signal_contract"),
+            "front_delivery_month": month,
+        }
         if signal.get("raw_signal") == "flat":
             reason = signal.get("decision_reason")
             return EntryDecision(None, reason if reason in FLAT_REASONS else "signal_invalid", evidence=evidence)
-        if signal.get("raw_signal") != "short" or signal.get("decision_reason") != "signal_short" or signal.get("signal_contract") != "TXF" + tmf.delivery_month:
+        # 訊號契約必須是近月那個月份的 TX；不是就當成訊號無效，不進場。
+        if signal.get("raw_signal") != "short" or signal.get("decision_reason") != "signal_short" or signal.get("signal_contract") != "TXF" + month:
             return EntryDecision(None, "signal_invalid", evidence=evidence)
-        return EntryDecision("short", "signal_short", contract=tmf.code, last_trading_date=tmf.last_trading_date.replace("/", "-"), evidence=evidence)
+        return EntryDecision("short", "signal_short", delivery_month=month, evidence=evidence)
 
     def exit_reason(self, now: datetime, position: Position) -> str | None:
-        day = now.date().isoformat()
-        if position.trading_date != day:
+        day = now.date()
+        if position.trading_date != day.isoformat():
             # 日內策略不留倉；bot 在出場時間沒醒著，醒來第一件事就是出場。
             return "late_exit"
-        settlement = position.last_trading_date == day
+        try:
+            settlement = self.calendar.settlement_date(day.year, day.month) == day
+        except CalendarUnknown:
+            # 查不到是不是結算日時用較早的那個出場時間。
+            settlement = True
         due = self.settlement_exit_time if settlement else self.exit_time
         if now.time().replace(second=0, microsecond=0) >= due:
             return "settlement_exit" if settlement else "strategy_exit"

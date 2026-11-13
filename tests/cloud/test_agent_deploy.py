@@ -393,6 +393,20 @@ class DocumentCommandTests(unittest.TestCase):
         refused = self.run_document("portfolio-recover", "x")
         self.assertEqual((refused.returncode, refused.stdout), (2, ""))
 
+    def test_bot_actions_reach_the_paper_control_with_one_bot_or_nothing(self) -> None:
+        # workspace/decisions/2026-11-13-bot-host-actions-and-market-service.md
+        bot = "d1-opening-weakness"
+        self.assertEqual(self.run_document("bot-start", bot).stdout, f"aiql-agent-paper bot-start {bot}\n")
+        self.assertEqual(self.run_document("bot-stop", bot).stdout, f"aiql-agent-paper bot-stop {bot}\n")
+        self.assertEqual(self.run_document("bot-status", "").stdout, "aiql-agent-paper bot-status\n")
+        for action, argument in (("bot-start", ""), ("bot-stop", ""), ("bot-status", bot)):
+            refused = self.run_document(action, argument)
+            self.assertEqual((refused.returncode, refused.stdout), (2, ""), action)
+        # The list has these three and no other bot action.
+        for action in ("bot-run", "bot-restart", "bot-logs", "bot-exec", "bot"):
+            refused = self.run_document(action, bot)
+            self.assertEqual((refused.returncode, refused.stdout), (2, ""), action)
+
 
 if __name__ == "__main__":
     unittest.main()

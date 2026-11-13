@@ -12,10 +12,12 @@ import (
 )
 
 // The Host Broker gateway runs on the host as aiql-broker and holds the only
-// Shioaji session. Its code, tools and workspace are copied out of the exact
-// local Runtime image, so the Broker always matches the Paper container it
-// serves. This is the Go owner of what the CloudFormation template used to
-// write as /usr/local/bin/aiql-install-host-broker.
+// Shioaji session that can query the account or send an order (the strategy
+// bots' read-only market data session is a separate service, see bots.go). Its
+// code, tools and workspace are copied out of the exact local Runtime image, so
+// the Broker always matches the Paper container it serves. This is the Go owner
+// of what the CloudFormation template used to write as
+// /usr/local/bin/aiql-install-host-broker.
 const hostBrokerUnit = "aiql-host-broker.service"
 
 // Test seams: the listening probe reads /proc/net/unix, the waits sleep, and

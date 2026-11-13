@@ -1,7 +1,7 @@
 # Bot CLI
 
 一個策略一個 bot 的 dry run。每個 bot 只跑一個策略、自己一本帳、在本機用真實行情模擬成交。
-決定書：`workspace/decisions/2026-11-13-one-bot-per-strategy-dry-run.md`。
+決定書：`workspace/decisions/2026-11-13-one-bot-per-strategy-dry-run.md`、`workspace/decisions/2026-11-13-bot-host-actions-and-market-service.md`。
 
 在 Repository 根目錄以 `.\bot.cmd` 呼叫；以下省略 Windows 啟動器前綴。
 
@@ -15,23 +15,35 @@ bot summary --state-root <dir>
 ## 邊界
 
 - bot 沒有送單、查帳、取消或 Live 能力；設定檔的 `mode` 只接受 `simulation`，其他值以 `bot_mode_unsupported` 拒絕。實單要經過下單閘門（Risk 加 Broker Tool），那一層另提方案。
-- 行情只經 Host Broker gateway 的唯讀 Market 命令（`contracts`、`quote`、`opening-window`）；bot 不讀金鑰、不直接呼叫 Shioaji。
+- 行情只向主機上的行情服務（`market serve`，見 `tools/market/CLI.md`「行情服務」）要：某商品某交割月份現在的報價，以及當天的開盤區間。bot 不讀金鑰、不登入永豐、不呼叫 Shioaji，也不連 Host Broker gateway（那條通道上有下單命令）。socket 預設 `/run/aiql-market/market.sock`，可用環境變數 `AIQL_BOT_MARKET_SOCKET` 指到別處。
 - 訊號由回測同一份 Signal Runtime（`backtest signal`）依凍結設定算出，bot 不另寫一份規則。
 - 每個策略固定 1 口，停損點數換算的損失不得超過 `maximum_planned_loss_twd`。
 
 ## 命令
 
-- `tick`：跑一次判斷。持有中先看停損，再問策略要不要出場；空手且到了策略的進場那一分鐘才判斷進場，一天只判斷一次，晚了不補單。`--dry-run` 只回報會記什麼（`would_record`），不寫帳本。
-- `run`：常駐，每分鐘第 5 秒跑一次 `tick`。單次出錯只記一筆 `error`，下一分鐘照常跑。
-- `status`：一個 bot 的筆數、損益、持倉、最近五次判斷。
+- `tick`：跑一次判斷。持有中先看停損，再問策略要不要出場；空手時只在策略的進場時段內判斷進場。`--dry-run` 只回報會記什麼（`would_record`），不寫帳本。`--now` 是重播：整個 tick（包含「判斷做完時幾點」）都用那個時間。
+- `run`：常駐，每分鐘第 5 秒跑一次 `tick`，每次寫一筆心跳（`heartbeat.json`）。單次出錯只記一筆 `error`，下一分鐘照常跑。收到 SIGTERM 時做完手上的 tick 就結束（`stopped_by_signal: true`）。有事發生的 tick 先各印一行 JSON，最後一行才是結果 envelope。
+- `status`：一個 bot 的筆數、損益、持倉（含停損價）、最近五次判斷、最近一次讀不到行情的時間與原因（`last_skip`），以及常駐行程是否還活著（`running`：最近 180 秒內有心跳；`last_tick_at`、`last_tick`）。
 - `summary`：資料夾下所有 bot 的總表。`total_pnl_twd_sum_of_bots` 是各 bot 相加，不是同一個期貨帳戶的損益（真帳戶多空會互抵）。
 
 ## 行為
 
-- 行情讀不到：空手時當天記一筆有原因的「不做」；持有中記一筆 `skip`，下一分鐘再試，恢復後用當下的價處理停損與出場。沒有自動鎖。
-- 唯一的鎖：在 `--state-dir` 放一個名為 `STOP` 的檔。有它就不進新場；已經持有的照常停損與出場。
+- 進場時段：策略給一個時段 `[開始, 結束)`。時段前不問行情；時段內行情暫時讀不到就記一筆 `skip`，下一分鐘再試；判斷與報價做完時已經超過時段，或時段過了還沒有結論，就記下當天沒進場與原因（`outside_entry_minute`，或時段內最後一次讀不到行情的原因），不補單。一天只會有一個結論。
+- 持有中行情讀不到：記一筆 `skip`（同一個原因連續發生只記第一筆），下一分鐘再試，恢復後用當下的價處理停損與出場。沒有自動鎖。
+- 唯一的鎖：在 `--state-dir` 放一個名為 `STOP` 的檔。有它就不進新場；已經持有的照常停損與出場。主機上怎麼放見 `docs/operations/paper-host.md`「策略 bot」。
 - 模擬成交：買進用賣價（沒有或比成交價有利時用成交價）加 `slippage_points`，賣出用買價減 `slippage_points`，另扣每口單邊 `fee_twd_per_side`。
-- 沒有那一年的官方休市表時當天記 `calendar_unknown`，不進場。
+- 停損每分鐘看一次，兩個條件任一成立就算觸及：現在的成交價已經越過停損價；或進場當天、當盤創了比進場那一刻更高（做多是更低）的新極值而且越過停損價（兩次 tick 之間碰到又回來的也算）。成交價不會比停損價好：價格還在停損價之外就用當下的價，已經回來就用停損價，都再讓 `slippage_points`。出場事件的 `stop_seen_by` 記是哪個條件看到的。停損先於策略的時間出場。
+- 換月照官方休市表：月結算日是當月第三個週三，休市就順延到下一個交易日；結算日當天起近月就是下一個月份。持有中報價的契約和進場時不同就不使用那個報價。
+- 沒有那一年的官方休市表時當天記 `calendar_unknown`，不進場；近月的結算日查不到時記 `expiry_unverified`，不進場。
+- 策略的出場時間 bot 沒醒著：醒來第一個讀得到行情的 tick 就出場；已經跨日記 `late_exit`。
+
+## D1（`opening_weakness`）和研究、舊 Paper 的差別
+
+- 進場價：研究用 09:01 那根分鐘棒的開盤價；bot 用判斷當下的買價再讓滑價，判斷在 09:01:05 之後。
+- 進場期限：凍結規則是 09:01 那一分鐘；`entry_grace_seconds: 120` 是判斷與報價的處理時間（到 09:03:00 前），和舊 Paper Runtime 的寬限相同。
+- Regime：凍結規則寫明 Regime 只記錄、不擋進場；bot 沒有 AI，也不套 Regime 門檻。舊 Paper 在 Regime 不可用或不適用時不進場。
+- 停損：研究用分鐘棒最高價判斷、以停損價成交；bot 一分鐘看一次，用成交價與當盤最高判斷，成交價同上。
+- 每日資料：訊號程式讀 TX 日線。bot 自己不同步資料，資料夾由啟動它的那一層掛進來（主機上是舊 Paper 的行情資料夾，唯讀）。
 
 ## 輸出與 Exit Code
 
@@ -43,13 +55,19 @@ stdout 最後一行是 JSON envelope：`schema_version`、`tool`、`command`、`
 | 0 | 成功（包含「今天不做」與「這一分鐘讀不到行情」） |
 | 2 | 設定檔或參數無效（`bot_config_*`、`bot_mode_unsupported`、`bot_plugin_unknown`、`now_invalid`） |
 
+行情讀不到的原因寫在 `skip` 與判斷紀錄裡，例如 `quote_unavailable:market_service_unreachable`、`quote_unavailable:quote_stale`、`opening_window_unavailable:market_login_backoff`；冒號後面是行情服務或 Market Tool 的錯誤碼。行情服務的 Context 還沒有 Owner 確認的永豐連線數時，每一個行情請求都是 `market_login_not_approved`（主機的 `bot-start` 在這種時候不開 bot）。
+
 ## 副作用
 
-只寫 `--state-dir/book.sqlite`（只能新增，UPDATE 與 DELETE 由 trigger 拒絕）。經 gateway 讀行情時，Market Tool 會在 realtime 目錄寫 `bot-*.json`。
+- `--state-dir/book.sqlite`：帳本，只能新增，UPDATE 與 DELETE 由 trigger 拒絕。
+- `--state-dir/heartbeat.json`：`run` 每個 tick 覆寫一次，只有時間與那次的結果。
+- D1 把當天的開盤區間存成 `workspace/data/market/realtime/bot-<名稱>-opening-window-<日期>.json`（訊號程式只收這個目錄裡的檔），一天一個，每次判斷都重新向行情服務要、重新寫。
+- 在主機上 bot 的容器檔案系統是唯讀的：寫得到的只有 `--state-dir`（主機上那個 bot 自己的資料夾）、上面那個 `realtime` 目錄與 `/tmp`，後兩個只在容器的記憶體裡，容器重啟就清空。
+
 不存秘密、帳號或券商憑證。
 
 ## 加一個策略
 
-1. 在 `tools/bot/lib/strategies/` 加一個檔，實作 `entry_due`、`decide_entry`、`exit_reason` 三個方法，並在 `load_strategy` 登記。
+1. 在 `tools/bot/lib/strategies/` 加一個檔，實作 `entry_window`、`decide_entry`、`exit_reason` 三個方法，並在 `load_strategy` 登記。
 2. 在 `strategies/bots/` 加一個設定檔。
 3. 開一個新的 bot；其他 bot 不用動。
