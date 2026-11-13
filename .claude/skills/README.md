@@ -11,7 +11,7 @@
 | `plan-change` | 模型自動 | 新需求或範圍變更的方案、能力盤點、估工與 Owner 提問 | 新建 |
 | `paper-ops` | 模型自動 | Paper 策略切換、計畫性暫停與恢復、Release 分流、完成欄位 | 新建 |
 | `triage-alert` | 模型自動 | 告警與 Incident 的台北時間、事件先後與交易安全影響 | 新建，附 `taipei_now.py` |
-| `paper-status` | 模型自動 | 唯讀判讀Paper 主機狀態（Owner 執行唯讀命令並貼回） | 由 `check-ai-quant-lab-aws-status` 改名 |
+| `paper-status` | 模型自動 | 唯讀判讀Paper 主機狀態（經指令單執行唯讀動作，不可用時請 Owner 執行並貼回） | 由 `check-ai-quant-lab-aws-status` 改名 |
 | `deploy` | Owner `/deploy` | 建置、發布、失敗回復與排程變更（`references/schedules.md`） | 由 `deploy-ai-quant-lab-cloud-runtime` 改名 |
 | `live-readiness` | Owner `/live-readiness` | 第一次 Live 建議的證據判定 | 新建 |
 
