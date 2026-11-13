@@ -73,6 +73,8 @@ jobs:
             value=$(jq -r ".${pair%%:*}" <<< "$creds")
             echo "::add-mask::$value"
             echo "${pair##*:}=$value" >> "$GITHUB_ENV"
+            # GITHUB_ENV only reaches the later steps; the identity check below runs in this one.
+            export "${pair##*:}=$value"
           done
           aws sts get-caller-identity --query Arn --output text
       - name: Start the research host

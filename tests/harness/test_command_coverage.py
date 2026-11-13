@@ -241,6 +241,16 @@ class CommandCoverageTests(unittest.TestCase):
         for name in retired:
             self.assertFalse((directory / name).exists(), name)
 
+    def test_host_command_holds_the_role_in_the_step_that_assumes_it(self):
+        # First real run, 2026-11-13: the role was assumed, then the same step's identity check ran
+        # without credentials (NoCredentials), because $GITHUB_ENV only reaches the later steps.
+        text = (REPO / ".github" / "workflows" / "host-command.yml").read_text(encoding="utf-8")
+        assume = text.split("- name: Assume the host-command role", 1)[1].split("      - name:", 1)[0]
+        export = 'export "${pair##*:}=$value"'
+        self.assertIn('>> "$GITHUB_ENV"', assume)
+        self.assertIn(export, assume, "the assume step must export the role's credentials into its own shell")
+        self.assertLess(assume.index(export), assume.index("aws sts get-caller-identity"))
+
     def test_r3_cov_3_pass_workflows_are_read_only(self):
         directory = REPO / ".github" / "workflows"
         passing = sorted(name for name, cls in self.guard.WORKFLOWS.items() if cls == "PASS")
