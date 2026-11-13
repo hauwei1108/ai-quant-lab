@@ -134,10 +134,13 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 		// multi-day lots; any other holding is an unknown account.
 		stage = "broker_snapshot"
 		if carriedContracts, err = carriedMultiDayContracts(ctx, store, position); err != nil {
+			// The Broker answered and the account is not the ledger's.
+			DisputeAccount(AccountReconciledPath(config.DBPath))
 			return agentpaper.InputSnapshot{}, "", err
 		}
 		dayContracts = 0
 	} else if !validSnapshot(position, now) {
+		DisputeAccount(AccountReconciledPath(config.DBPath))
 		return agentpaper.InputSnapshot{}, "", ErrBrokerStateUnknown
 	}
 	stage = "market_evidence"

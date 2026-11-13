@@ -73,7 +73,17 @@ func TestCarriedMultiDayLotRunsAWholeDay(t *testing.T) {
 	if _, _, err := f.tryCapturePremarket(f.config.SelectionContextPath, filepath.Join(f.root, "fixture", "day-lot.input.json"), accepted.MarketBundleSHA256); !errors.Is(err, agentpaperexecution.ErrBrokerStateUnknown) {
 		t.Fatalf("a held day lot was reported as a free day lane: %v", err)
 	}
+	// A capture that refuses the account also withdraws the reconciled marker
+	// (the flat-outage rule must not trust the account until the next read
+	// that reconciles), and the poll's reconciling read writes it back.
+	marker := agentpaperexecution.AccountReconciledPath(f.config.DBPath)
+	if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the refused capture left the reconciled marker: %v", err)
+	}
 	f.poll(t, false)
+	if _, err := os.Lstat(marker); err != nil {
+		t.Fatalf("the reconciling poll did not restore the marker: %v", err)
+	}
 	if book = f.ledger(t).State.Book(); len(book.Day) != 1 || len(book.MultiDay) != 1 {
 		t.Fatal("risk poll changed a healthy book")
 	}

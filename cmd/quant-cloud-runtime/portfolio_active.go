@@ -685,7 +685,7 @@ func activePortfolioRuntime(ctx context.Context, config portfolioActiveConfig, p
 		config.OperationLog.Record(operationlog.Event{Mode: "paper", TradingDate: date.Format(time.DateOnly), CycleID: cycleID,
 			Component: "broker", Stage: "broker.snapshot_read", Status: status, ErrorCode: code, OccurredAt: config.Now(), Details: details})
 	}
-	caller, err := agentpaperexecution.NewPortfolioCaller(agentpaperexecution.PortfolioCallerConfig{ReleaseID: program.OperationalReleaseID, CycleID: cycleID, SourceSHA256: program.SHA256(), Broker: broker, Store: store, Now: config.Now, ObserveSnapshotRead: observeRead, AccountDoubtPath: config.DBPath + ".account-doubt.json"})
+	caller, err := agentpaperexecution.NewPortfolioCaller(agentpaperexecution.PortfolioCallerConfig{ReleaseID: program.OperationalReleaseID, CycleID: cycleID, SourceSHA256: program.SHA256(), Broker: broker, Store: store, Now: config.Now, ObserveSnapshotRead: observeRead, AccountReconciledPath: agentpaperexecution.AccountReconciledPath(config.DBPath)})
 	if err != nil {
 		_ = store.Close()
 		cleanupPortfolioBroker(broker, &err)

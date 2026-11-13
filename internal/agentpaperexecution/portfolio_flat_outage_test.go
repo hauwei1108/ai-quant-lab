@@ -405,7 +405,7 @@ func TestAReadThatSucceedsAndDisagreesStillFailsClosed(t *testing.T) {
 // A read that answers and disagrees with the flat ledger, or that fails for a
 // reason other than an outage, leaves the account in doubt. The ledger still
 // looks flat (a disagreeing read is never written to it), so without the
-// doubt record the failure-safety that follows would skip on a timeout and
+// reconciled marker the failure-safety that follows would skip on a timeout and
 // remove its own Gate. It must fail, and keep failing, until a read
 // reconciles again.
 func TestAnOutageAfterADisagreeingReadIsNotSkipped(t *testing.T) {
@@ -424,9 +424,9 @@ func TestAnOutageAfterADisagreeingReadIsNotSkipped(t *testing.T) {
 	} {
 		now := time.Date(2026, 11, 10, 10, 0, 0, 0, taipei())
 		store, broker, _ := flatOutageFixture(t, &now, nil)
-		doubt := t.TempDir() + "/runtime.sqlite3.account-doubt.json"
+		doubt := t.TempDir() + "/runtime.sqlite3.account-reconciled.json"
 		newRuntime := func() *PortfolioRuntime {
-			caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "agent-paper-20261105", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return now }, AccountDoubtPath: doubt})
+			caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "agent-paper-20261105", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return now }, AccountReconciledPath: doubt})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -440,7 +440,7 @@ func TestAnOutageAfterADisagreeingReadIsNotSkipped(t *testing.T) {
 			t.Fatalf("%s: the triggering poll did not fail: %+v", name, result)
 		}
 		// Each step below is its own process on the host: a new caller, the
-		// same record on disk.
+		// same marker on disk.
 		broker.snapshots, broker.reads = nil, twoTimeouts()
 		if result, err := newRuntime().CloseDay(context.Background(), PortfolioDayClose{Reason: "safety_flatten"}); err == nil || result.State == FlatBrokerUnavailable {
 			t.Fatalf("%s: failure-safety close was skipped while in doubt: %+v err=%v", name, result, err)
@@ -482,5 +482,21 @@ func TestOpenDayIsNotReportedUnsubmittedAfterAnEarlierLegReachedTheBroker(t *tes
 	}
 	if !noLegReachedTheBroker([]PortfolioLegResult{{Slot: 1, State: "held"}, {Slot: 2, ClientOrderID: "cycle-day-entry-2"}}, 1) {
 		t.Fatal("a leg without an order identity counted as an order")
+	}
+}
+
+// With the marker configured and missing (a new host, or a marker that could
+// not be written), the account has not been proved reconciled: an outage is
+// not skipped even though the ledger looks flat.
+func TestAnOutageWithoutTheReconciledMarkerIsNotSkipped(t *testing.T) {
+	now := time.Date(2026, 11, 10, 13, 43, 0, 0, taipei())
+	store, broker, _ := flatOutageFixture(t, &now, twoTimeouts())
+	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "agent-paper-20261105", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return now }, AccountReconciledPath: t.TempDir() + "/runtime.sqlite3.account-reconciled.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, _ := NewPortfolioRuntime(caller)
+	if result, err := runtime.CloseDay(context.Background(), PortfolioDayClose{Reason: "safety_flatten"}); err == nil {
+		t.Fatalf("an unproved account was skipped: %+v", result)
 	}
 }
