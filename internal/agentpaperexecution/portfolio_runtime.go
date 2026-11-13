@@ -134,7 +134,7 @@ func (r *PortfolioRuntime) Open(ctx context.Context, input PortfolioOpenCommand)
 	if result.Decision.ReasonCode() != "" {
 		observed.RiskDecision = &result.Decision
 	}
-	return observed, err
+	return observed, r.entryNotAttempted(ctx, input.ClientOrderID, err)
 }
 
 // RehearseOpen stops at the immutable Broker authorization boundary. It proves
@@ -226,6 +226,10 @@ func (r *PortfolioRuntime) OpenDay(ctx context.Context, input PortfolioDayOpen) 
 			for _, index := range indexes {
 				results[index].State = "not_attempted"
 			}
+			if before, flat := r.FlatBrokerOutage(ctx, virtualErr); flat {
+				// A virtual pair never reaches the Broker's order book.
+				return finish(before, errors.Join(ErrFlatBrokerUnavailable, virtualErr))
+			}
 			return finish(virtual.Ledger, virtualErr)
 		}
 		ledger = virtual.Ledger
@@ -242,6 +246,10 @@ func (r *PortfolioRuntime) OpenDay(ctx context.Context, input PortfolioDayOpen) 
 		}
 		if executed.Ledger.Revision != 0 {
 			ledger = executed.Ledger
+		}
+		if notAttempted := r.entryNotAttempted(ctx, clientOrderID, executeErr); errors.Is(notAttempted, ErrFlatBrokerUnavailable) {
+			results[index].State, results[index].ClientOrderID = "not_attempted", ""
+			return finish(ledger, notAttempted)
 		}
 		if executeErr != nil || executed.State == "submitted" || executed.State == "unknown" {
 			// A resting or unknown order keeps the single pending slot; later
@@ -417,8 +425,14 @@ func (r *PortfolioRuntime) CloseDay(ctx context.Context, input PortfolioDayClose
 		return runtimeResult("recovery_required", ledger, false), err
 	}
 	if len(ledger.State.Book().Day) == 0 {
+		before := ledger
 		ledger, err = r.caller.ReconcileAccount(ctx)
 		if err != nil {
+			if flatBrokerReadOutage(before, err) {
+				// Nothing is held and nothing is pending: there is nothing to
+				// flatten, and the unanswered read is not a failed close.
+				return runtimeResult(FlatBrokerUnavailable, before, false), nil
+			}
 			return runtimeResult("recovery_required", ledger, false), err
 		}
 	}
@@ -592,8 +606,14 @@ func (r *PortfolioRuntime) EndSession(ctx context.Context, input PortfolioSessio
 		return runtimeResult("recovery_required", ledger, false), err
 	}
 	if len(ledger.State.Book().Day) == 0 {
+		before := ledger
 		ledger, err = r.caller.ReconcileAccount(ctx)
 		if err != nil {
+			if flatBrokerReadOutage(before, err) {
+				// The close is not recorded: the finalize wake repeats and
+				// records it once the Broker answers.
+				return runtimeResult(FlatBrokerUnavailable, before, false), nil
+			}
 			return runtimeResult("recovery_required", ledger, false), err
 		}
 	}
@@ -692,13 +712,23 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 		return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, nil
 	}
 	before := ledger
+	if verified := before.State.LastVerifiedAt; flatLedger(before) && !verified.After(now) && !verified.Before(window.OpenAt) && now.Sub(verified) < multidaypaper.VerifiedSnapshotHeartbeat {
+		// A flat account has no stop to watch: it is read once per snapshot
+		// heartbeat within the session, not every minute. Entries, closes and
+		// reconciliations always read the Broker themselves.
+		decision.Action = "flat_verified_recently"
+		decision.Reasons = []string{"flat_account_verified_within_heartbeat"}
+		decision.BlockNewRisk = true
+		decision.NextCheckAt = verified.Add(multidaypaper.VerifiedSnapshotHeartbeat)
+		return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, before, false)}, nil
+	}
 	ledger, broker, account, at, err := r.caller.sync(ctx, false)
 	if err != nil {
-		if flatBrokerReadOutage(before, err, window.OpenAt, r.caller.config.Now()) {
+		if flatBrokerReadOutage(before, err) {
 			// A flat account with no pending order has nothing to protect: a
-			// transient Broker read outage blocks new risk for this minute and
-			// the next poll reads again instead of failing the tick closed.
-			decision.Action = "broker_unavailable_flat"
+			// Broker read outage blocks new risk for this minute and the next
+			// poll reads again instead of failing the tick closed.
+			decision.Action = FlatBrokerUnavailable
 			decision.Reasons = []string{"broker_snapshot_unavailable"}
 			decision.BlockNewRisk = true
 			return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, before, false)}, nil
@@ -796,30 +826,26 @@ func validPortfolioSessionClose(input PortfolioSessionClose) bool {
 	}
 }
 
-// flatBrokerOutageLimit bounds how long a flat account may go without a
-// verified Broker read, counted from the later of the last verified read and
-// the session open. Past it the poll fails closed so the outage is surfaced.
-const flatBrokerOutageLimit = 2 * multidaypaper.VerifiedSnapshotHeartbeat
+// FlatBrokerUnavailable is the state of an operation that was skipped because
+// the account is flat and the Broker did not answer (Owner decision
+// workspace/decisions/2026-11-12-paper-stage-agent-authority.md, section 5
+// rule 1). Nothing was sent, cancelled or recorded; the next due attempt reads
+// again. It is never a verified reconciliation.
+const FlatBrokerUnavailable = "broker_unavailable_flat"
 
-// flatBrokerReadOutage reports whether a risk poll's sync failed only because
-// the Broker snapshot read timed out or lost its connection (including a retry
-// that ran out of its budget after such a failure) while the ledger
-// held no position, no pending order and last verified a flat account, within
-// flatBrokerOutageLimit. Any other failure, or any exposure, still fails the
-// poll closed.
-func flatBrokerReadOutage(ledger opsruntime.PortfolioLedger, err error, sessionOpen, now time.Time) bool {
-	var read *brokerSnapshotReadError
-	if !errors.As(err, &read) || !snapshotReadOutage(read.err) {
-		return false
-	}
-	if ledger.Pending != nil || len(ledger.State.Book().Positions()) != 0 || ledger.State.LastVerifiedAccount == nil || ledger.State.LastVerifiedAt.IsZero() {
-		return false
-	}
-	since := ledger.State.LastVerifiedAt
-	if sessionOpen.After(since) {
-		since = sessionOpen
-	}
-	if now.Sub(since) > flatBrokerOutageLimit {
+// ErrFlatBrokerUnavailable is returned by an entry that did not start because
+// the account is flat and the Broker did not answer: no order intent exists
+// and the Broker has never seen the entry's order identity. The day simply
+// has no entry.
+var ErrFlatBrokerUnavailable = errors.New("flat account: broker snapshot unavailable, entry not attempted")
+
+// flatLedger is the rule's definition of flat, all three at once: the ledger
+// holds no lot in either lane, no order intent is pending, and the last
+// verified Broker read showed no position. A verified read never carries an
+// active or unknown order (portfolioAccountSnapshot), so that last read was
+// zero lots and zero working orders.
+func flatLedger(ledger opsruntime.PortfolioLedger) bool {
+	if ledger.Revision == 0 || ledger.Pending != nil || len(ledger.State.Book().Positions()) != 0 || ledger.State.LastVerifiedAccount == nil || ledger.State.LastVerifiedAt.IsZero() || !ledger.State.LastVerifiedAccount.Reconciled {
 		return false
 	}
 	for _, net := range ledger.State.LastVerifiedAccount.NetByContract {
@@ -828,6 +854,44 @@ func flatBrokerReadOutage(ledger opsruntime.PortfolioLedger, err error, sessionO
 		}
 	}
 	return true
+}
+
+// flatBrokerReadOutage reports whether a sync failed only because the Broker
+// snapshot read timed out or lost its connection (including a retry that ran
+// out of its budget after such a failure) while the ledger was flat. An
+// authentication failure, invalid data, a read that succeeded and disagreed
+// with the ledger, or any exposure is never an outage and still fails closed.
+func flatBrokerReadOutage(ledger opsruntime.PortfolioLedger, err error) bool {
+	var read *brokerSnapshotReadError
+	return errors.As(err, &read) && snapshotReadOutage(read.err) && flatLedger(ledger)
+}
+
+// FlatBrokerOutage reports whether err is a Broker read outage over the
+// stored flat ledger, and returns that ledger. Callers that reconcile outside
+// the Runtime's own operations use it to skip instead of failing.
+func (r *PortfolioRuntime) FlatBrokerOutage(ctx context.Context, err error) (opsruntime.PortfolioLedger, bool) {
+	if r == nil || err == nil {
+		return opsruntime.PortfolioLedger{}, false
+	}
+	ledger, found, loadErr := r.caller.config.Store.PortfolioLedger(ctx)
+	if loadErr != nil || !found || !flatBrokerReadOutage(ledger, err) {
+		return opsruntime.PortfolioLedger{}, false
+	}
+	return ledger, true
+}
+
+// entryNotAttempted turns an entry's failure into ErrFlatBrokerUnavailable
+// when it is proven that nothing started: the failure is a Broker read outage,
+// the stored ledger is still flat with no intent, and the Broker has never
+// seen this entry's order identity. Any other failure is returned unchanged.
+func (r *PortfolioRuntime) entryNotAttempted(ctx context.Context, clientOrderID string, err error) error {
+	if err == nil || clientOrderID == "" || r.caller.config.Broker.KnownOrder(clientOrderID) {
+		return err
+	}
+	if _, flat := r.FlatBrokerOutage(ctx, err); !flat {
+		return err
+	}
+	return errors.Join(ErrFlatBrokerUnavailable, err)
 }
 
 func runtimeResult(state string, ledger opsruntime.PortfolioLedger, aged bool) PortfolioRuntimeResult {

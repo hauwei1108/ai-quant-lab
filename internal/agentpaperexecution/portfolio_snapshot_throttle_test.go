@@ -11,10 +11,11 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 )
 
-// A flat account polled every minute must not grow the append-only chain by
-// one snapshot per minute: only a changed fact, a raised high-water or the
-// heartbeat appends. Every poll still reads the Broker.
-func TestPollRiskAppendsSnapshotOnlyWhenAccountChangesOrHeartbeatElapses(t *testing.T) {
+// A flat account is read once per snapshot heartbeat within the session, not
+// every minute (Owner decision 2026-11-12, section 5 rule 1): a poll inside
+// the heartbeat answers from the ledger without a Broker read, and the read
+// after the heartbeat appends.
+func TestPollRiskReadsAFlatAccountOncePerHeartbeat(t *testing.T) {
 	now := time.Date(2026, 10, 21, 10, 0, 0, 0, taipei())
 	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{AccountHighWaterTWD: 370_000}}}
 	broker := &portfolioBrokerFixture{}
@@ -26,38 +27,46 @@ func TestPollRiskAppendsSnapshotOnlyWhenAccountChangesOrHeartbeatElapses(t *test
 	calendar := loadAgentCalendar(t)
 	reads := 0
 	broker.onSnapshot = func() { reads++ }
-	// The verified Paper equity is fixed capital plus ledger P&L, so a flat
-	// ledger's equity never moves between polls; the observable account facts
-	// that can change while flat are the Broker's active stop conditions.
-	poll := func(stops []string, wantRevision uint64, why string) {
+	poll := func(wantAction string, wantReads int, wantRevision uint64, why string) {
 		t.Helper()
-		snapshot := portfolioSnapshot(now, 370_000, nil)
-		snapshot.ActiveStopConditions = stops
-		broker.snapshots = []AccountSnapshot{snapshot}
+		broker.snapshots = []AccountSnapshot{portfolioSnapshot(now, 370_000, nil)}
 		result, err := runtime.PollRisk(context.Background(), PortfolioRiskPoll{Session: multidaypaper.DaySession, TradingDate: "2026-10-21", Calendar: &calendar})
-		if err != nil || result.Decision.Action != "flat" || result.Runtime.Revision != wantRevision || store.ledger.Revision != wantRevision {
-			t.Fatalf("%s: result=%+v err=%v ledger revision=%d", why, result, err, store.ledger.Revision)
-		}
-		if len(broker.snapshots) != 0 {
-			t.Fatalf("%s: the poll did not read the Broker", why)
+		if err != nil || result.Decision.Action != wantAction || !result.Runtime.DayLaneFlat || result.Runtime.PendingOrder || result.Runtime.Revision != wantRevision || store.ledger.Revision != wantRevision || reads != wantReads {
+			t.Fatalf("%s: result=%+v err=%v ledger revision=%d reads=%d", why, result, err, store.ledger.Revision, reads)
 		}
 	}
-	poll(nil, 8, "first observation records")
-	if store.ledger.State.LastVerifiedAccount == nil || !store.ledger.State.LastVerifiedAt.Equal(now) {
-		t.Fatalf("recorded observation missing: %+v", store.ledger.State)
-	}
+	poll("flat", 1, 8, "first observation reads and records")
+	verified := now
 	now = now.Add(time.Minute)
-	poll(nil, 8, "unchanged account within the heartbeat does not append")
+	poll("flat_verified_recently", 1, 8, "a minute later answers from the ledger")
+	now = verified.Add(multidaypaper.VerifiedSnapshotHeartbeat - time.Second)
+	poll("flat_verified_recently", 1, 8, "just inside the heartbeat still answers from the ledger")
+	now = verified.Add(multidaypaper.VerifiedSnapshotHeartbeat)
+	poll("flat", 2, 9, "the heartbeat reads and appends")
 	now = now.Add(time.Minute)
-	poll([]string{"daily_loss_limit"}, 9, "a changed account fact appends")
+	poll("flat_verified_recently", 2, 9, "the next minute answers from the ledger again")
+	// A verification from before this session's open never stands in for a
+	// read in this session.
+	store.ledger.State.LastVerifiedAt = time.Date(2026, 10, 21, 8, 40, 0, 0, taipei())
+	now = time.Date(2026, 10, 21, 8, 46, 0, 0, taipei())
+	poll("flat", 3, 9, "the first poll of a session reads")
+}
+
+// A held lot is still read every minute: the throttle is for a flat account
+// only.
+func TestPollRiskReadsAHeldAccountEveryMinute(t *testing.T) {
+	now := time.Date(2026, 10, 21, 10, 0, 0, 0, taipei())
+	contract := "TMF202611"
+	held := multidaypaper.AccountSnapshot{SnapshotID: "verified", CapturedAt: now, Reconciled: true, NetByContract: map[string]int{contract: 1}}
+	multi := portfolioHeldPosition("multi-position", multidaypaper.MultiDayLane, "multi-strategy", contract, 6_000, now.AddDate(0, 0, -3), 20)
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{multi}, AccountHighWaterTWD: 370_000, LastVerifiedAccount: &held, LastVerifiedAt: now}}}
+	broker := &outageBroker{portfolioBrokerFixture: &portfolioBrokerFixture{}, reads: []error{snapshotTimeout("orders_refresh"), snapshotTimeout("orders_refresh")}}
 	now = now.Add(time.Minute)
-	poll([]string{"daily_loss_limit"}, 9, "unchanged account after the change does not append")
-	now = now.Add(multidaypaper.VerifiedSnapshotHeartbeat)
-	poll([]string{"daily_loss_limit"}, 10, "heartbeat appends")
-	now = now.Add(time.Minute)
-	poll(nil, 11, "a cleared account fact appends")
-	if reads != 6 {
-		t.Fatalf("every poll must read the Broker: reads=%d", reads)
+	runtime := outageRuntime(t, store, broker, &now)
+	calendar := loadAgentCalendar(t)
+	result, err := runtime.PollRisk(context.Background(), PortfolioRiskPoll{Session: multidaypaper.DaySession, TradingDate: "2026-10-21", Calendar: &calendar})
+	if !errors.Is(err, ErrBrokerStateUnknown) || result.Decision.Action == "flat_verified_recently" || len(broker.reads) != 0 {
+		t.Fatalf("held poll=%+v err=%v reads left=%d", result, err, len(broker.reads))
 	}
 }
 
@@ -133,8 +142,12 @@ func TestPollRiskAppendsTheSnapshotThatDemandsAReconciliation(t *testing.T) {
 		// The evaluation time: the reading is now older than the poll interval.
 		return captured.Add(75 * time.Second)
 	}
-	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{AccountHighWaterTWD: 370_000}}}
-	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{portfolioSnapshot(start, 370_000, nil)}}
+	// A held lot is read every minute; a flat account inside the heartbeat is
+	// not read at all.
+	contract := "TMF202611"
+	multi := portfolioHeldPosition("multi-position", multidaypaper.MultiDayLane, "multi-strategy", contract, 6_000, start.AddDate(0, 0, -3), 20)
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{multi}, AccountHighWaterTWD: 370_000}}}
+	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{portfolioSnapshot(start, 370_000, map[string]int{contract: 1})}}
 	broker.onSnapshot = func() {
 		reads++
 		if reads == 2 {
@@ -148,10 +161,10 @@ func TestPollRiskAppendsTheSnapshotThatDemandsAReconciliation(t *testing.T) {
 	runtime, _ := NewPortfolioRuntime(caller)
 	calendar := loadAgentCalendar(t)
 	poll := PortfolioRiskPoll{Session: multidaypaper.DaySession, TradingDate: "2026-10-21", Calendar: &calendar}
-	if result, err := runtime.PollRisk(context.Background(), poll); err != nil || result.Decision.Action != "flat" || store.ledger.Revision != 8 {
+	if result, err := runtime.PollRisk(context.Background(), poll); err != nil || result.Decision.Action != "hold" || store.ledger.Revision != 8 {
 		t.Fatalf("first poll result=%+v err=%v revision=%d", result, err, store.ledger.Revision)
 	}
-	broker.snapshots = []AccountSnapshot{portfolioSnapshot(captured, 370_000, nil)}
+	broker.snapshots = []AccountSnapshot{portfolioSnapshot(captured, 370_000, map[string]int{contract: 1})}
 	result, err := runtime.PollRisk(context.Background(), poll)
 	if !errors.Is(err, ErrBrokerStateUnknown) || result.Decision.Action != "reconcile_required" {
 		t.Fatalf("result=%+v err=%v", result, err)

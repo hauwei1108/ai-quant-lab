@@ -226,6 +226,11 @@ func (c *Controller) runTrackedRuntime(ctx context.Context, action string, comma
 				_ = c.markRuntimeUnknown(intent, "result_unknown")
 				return CommandResult{ExitCode: 1}, err
 			}
+			if terminal["code"] == flatBrokerUnavailable {
+				// Flat account, Broker unanswered, order identity never
+				// created: the day has no entry and nothing failed.
+				return CommandResult{ExitCode: 1}, fail("portfolio_open_" + flatBrokerUnavailable)
+			}
 			return CommandResult{ExitCode: 1}, fail("portfolio_open_not_submitted")
 		}
 	}
@@ -311,6 +316,10 @@ func (c *Controller) openRuntime(ctx context.Context, deadline time.Time, action
 	base := []string{"exec", c.cfg.Paper, "/opt/aiql/bin/entrypoint", "quant-cloud-runtime", "paper-portfolio", action, "--environment", "paper", "--repository-root", "/opt/aiql", "--db", "/var/lib/aiql/runtime.sqlite3", "--task-context", c.recovery.program}
 	result, err := c.runTrackedRuntime(ctx, action, Command{Name: "docker", Args: append(base, args...), Timeout: 170 * time.Second, AdmissionDeadline: deadline})
 	if err != nil {
+		if safeReason(err, "") == "portfolio_open_"+flatBrokerUnavailable {
+			c.noteFlatOutage(ctx, "open")
+			return recoveryObject{"status": flatBrokerUnavailable, "order_submission_attempted": false, "simulation": true, "live_effect": "none"}, nil
+		}
 		return nil, err
 	}
 	if result.ExitCode != 0 {

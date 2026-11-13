@@ -508,12 +508,22 @@ func (c *Controller) Safety(ctx context.Context) (Outcome, error) {
 	}
 	// A close response can be lost; reconciliation is the next safe action.
 	var reconcileErr error
+	flatSkipped := false
 	if recoveryDate.MatchString(day) {
 		var result recoveryObject
 		result, reconcileErr = c.recovery.runtime(ctx, "reconcile", "--session", session, "--trading-date", day)
 		if reconcileErr == nil && (result["day_lane_flat"] != true || result["pending_order"] != false || result["simulation"] != true || result["live_effect"] != "none") {
 			reconcileErr = fail("safety_terminal_unverified")
 		}
+		// A flat account whose Broker does not answer has nothing to flatten
+		// and nothing to verify against: safety is skipped, not failed, and
+		// its own Gate is removed below. An unknown entry command still keeps
+		// the Gate through gateErr.
+		flatSkipped = reconcileErr == nil && flatOutage(result)
+	}
+	if flatSkipped {
+		out.Status, out.Reason = "safety_skipped", flatBrokerUnavailable
+		c.noteFlatOutage(ctx, "safety")
 	}
 	if err == nil {
 		err = reconcileErr
@@ -530,6 +540,9 @@ func (c *Controller) Safety(ctx context.Context) (Outcome, error) {
 			return out, gateErr
 		}
 		out.Status, out.Reason = "safety_verified_paused", "active_program_unavailable"
+		if flatSkipped {
+			out.Status = "safety_skipped_paused"
+		}
 		return out, nil
 	}
 	if err == nil {

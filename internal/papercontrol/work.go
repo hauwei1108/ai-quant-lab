@@ -59,18 +59,34 @@ func (c *Controller) runOne(ctx context.Context, work paperday.PortfolioWork, b 
 	case paperday.OpeningWeaknessCloseKind:
 		return c.closeOpeningWeakness(ctx, work)
 	case "poll-risk":
-		_, err := c.recovery.runtime(ctx, "poll-risk", args...)
+		value, err := c.recovery.runtime(ctx, "poll-risk", args...)
+		if err == nil && flatOutage(value) {
+			step.Status = flatBrokerUnavailable
+			c.noteFlatOutage(ctx, "poll")
+		}
 		return step, err
 	case "close":
 		if work.CloseReason != "session_end" && work.CloseReason != "safety_flatten" {
 			return step, fail("control_close_reason_invalid")
 		}
-		_, err := c.recovery.runtime(ctx, "close-day", append(args, "--close-reason", work.CloseReason)...)
+		value, err := c.recovery.runtime(ctx, "close-day", append(args, "--close-reason", work.CloseReason)...)
+		if err == nil && flatOutage(value) {
+			step.Status = flatBrokerUnavailable
+			c.noteFlatOutage(ctx, "close")
+		}
 		return step, err
 	case "finalize":
 		value, err := c.recovery.runtime(ctx, "close-session", args...)
 		if err != nil {
 			return step, err
+		}
+		if flatOutage(value) {
+			// The close is not recorded and nothing is cleaned: the finalize
+			// wake repeats within its window and records it once the Broker
+			// answers.
+			step.Status = flatBrokerUnavailable
+			c.noteFlatOutage(ctx, "finalize")
+			return step, nil
 		}
 		if work.Session == "night" {
 			if value["status"] != "session_closed" || value["day_lane_flat"] != true || value["pending_order"] != false {
@@ -120,8 +136,15 @@ func (c *Controller) nightInputCash(ctx context.Context, work paperday.Portfolio
 
 func (c *Controller) openNight(ctx context.Context, work paperday.PortfolioWork, b Binding) (StepResult, error) {
 	step := StepResult{Kind: work.Kind, Session: "night", TradingDate: work.TradingDate, Status: "succeeded"}
-	if _, err := c.recovery.runtime(ctx, "reconcile", "--session", "night", "--trading-date", work.TradingDate); err != nil {
+	reconciled, err := c.recovery.runtime(ctx, "reconcile", "--session", "night", "--trading-date", work.TradingDate)
+	if err != nil {
 		return step, err
+	}
+	if flatOutage(reconciled) {
+		// No verified account state, so no entry tonight.
+		step.Status, step.Reason = "not_opened", flatBrokerUnavailable
+		c.noteFlatOutage(ctx, "night-open")
+		return step, nil
 	}
 	signalDate := work.ScheduledAt.In(paperday.Taipei()).Format(time.DateOnly)
 	produced, err := c.capability(ctx, "night-signal", 8*time.Minute, signalDate, work.TradingDate)

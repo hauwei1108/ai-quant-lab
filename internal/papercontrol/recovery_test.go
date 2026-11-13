@@ -268,6 +268,10 @@ func (f *recoveryFixture) run(ctx context.Context, c Command) (CommandResult, er
 		f.judgments = append(f.judgments, judgmentArgs(c.Args))
 		return recoveryTestObject(recoveryObject{"status": "recorded", "live_effect": "none"}), nil
 	}
+	if c.Name == "systemd-cat" && strings.Join(c.Args, " ") == "-t aiql-alert -p err" {
+		// The alert's journal line; the file under alerts/ is the record.
+		return CommandResult{}, nil
+	}
 	f.t.Fatalf("unexpected command %s", text)
 	return CommandResult{}, nil
 }

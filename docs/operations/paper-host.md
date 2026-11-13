@@ -297,6 +297,8 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 
 所有交易服務以 ExecStopPost 派出終態收集器；收集器驗證原 InvocationID、systemd Result 與實際退出碼，觀察結果進 journal，服務自己的事件已在 SQLite。CLI、Dashboard 與告警共用 session 觀察模型；缺少 Host 終態或實際委託、成交、歸零證據時，不能回報完整週期完成。
 
+空手時查不到永豐（帳本 0 口、沒有等待中的委託、上一次讀到永豐是 0 口 0 掛單，而這次讀帳戶逾時或斷線）不會上鎖也不會提早收盤：那一步略過、下一次再試，進場那一分鐘遇到就是當天不進場。`status` 的未確認告警會多一則 `broker`／`flat-<步驟>`（`poll`、`close`、`finalize`、`open`、`night-open`、`safety`，severity `attention`、category `external`，同一步驟一天一則），`timeline <日期>/control` 有每一次的 `portfolio.broker`／`broker_unavailable_flat`。盤後結算被略過時當日的收盤紀錄要等永豐回應後的下一次結算才寫入；整個結算時段都讀不到，當天就沒有收盤紀錄。有部位時讀不到永豐，照舊走 failure-safety。空手時例行檢查每 15 分鐘才讀一次永豐。
+
 每日 EOD 或 failure-safety 在歸零與對帳成功後，才以最長 30 秒的唯讀 `trade-report` 追加當日 Simulation 成交、費稅與損益；報告失敗不改變已完成的安全結果。
 
 ## Recovery

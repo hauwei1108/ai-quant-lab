@@ -52,6 +52,17 @@ type portfolioNotSubmittedError struct {
 func (e *portfolioNotSubmittedError) Error() string { return e.err.Error() }
 func (e *portfolioNotSubmittedError) Unwrap() error { return e.err }
 
+// flatEntryNotAttempted is the one failure after the Runtime took over an
+// entry that is still a proven pre-submission terminal: the account is flat,
+// the Broker did not answer and no order identity exists. The Host records
+// that the day has no entry instead of an unknown command.
+func flatEntryNotAttempted(err error) error {
+	if errors.Is(err, agentpaperexecution.ErrFlatBrokerUnavailable) {
+		return notSubmitted(agentpaperexecution.FlatBrokerUnavailable, err)
+	}
+	return err
+}
+
 func notSubmitted(code string, err error) error {
 	return &portfolioNotSubmittedError{code: code, err: err}
 }
@@ -196,7 +207,7 @@ func executePortfolioDayOpen(ctx context.Context, config portfolioActiveConfig, 
 	// unknown to the Host.
 	result, err := runtime.OpenDay(ctx, agentpaperexecution.PortfolioDayOpen{TradingDate: tradingDate, Calendar: &calendar, Legs: dayLegs, ObservationSHA256: entry.SHA256(), MaximumDayContracts: limits.MaximumDayContracts})
 	if err != nil {
-		return nil, err
+		return nil, flatEntryNotAttempted(err)
 	}
 	at := config.Now()
 	legOutput := make([]map[string]any, 0, len(result.Legs))
@@ -307,7 +318,7 @@ func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, pro
 	// unknown to the Host.
 	result, err := runtime.Open(ctx, agentpaperexecution.PortfolioOpenCommand{ClientOrderID: clientOrderID, TradingDate: signal.TradingDate, Calendar: &calendar, Risk: request})
 	if err != nil {
-		return nil, err
+		return nil, flatEntryNotAttempted(err)
 	}
 	extra := map[string]any{
 		"strategy_id": strategy.StrategyID, "strategy_version": strategy.StrategyVersion, "lane": strategy.Lane,
@@ -369,6 +380,14 @@ func reconcilePortfolio(ctx context.Context, config portfolioActiveConfig) (map[
 	})
 }
 
+// flatBrokerUnavailable is the output of a reconciliation that was skipped
+// because the account is flat and the Broker did not answer. Its status is
+// never "reconciled": every caller that needs a verified account keeps
+// refusing it.
+func flatBrokerUnavailable(ledger opsruntime.PortfolioLedger) agentpaperexecution.PortfolioRuntimeResult {
+	return agentpaperexecution.PortfolioRuntimeResult{State: agentpaperexecution.FlatBrokerUnavailable, Revision: ledger.Revision, DayLaneFlat: true, MultiDayHeld: false, PendingOrder: false, LiveEffect: "none"}
+}
+
 func reconcilePortfolioWithBroker(ctx context.Context, config portfolioActiveConfig, newBroker portfolioBrokerFactory) (output map[string]any, resultErr error) {
 	program, err := loadPortfolioConfig(config, true)
 	if err != nil || newBroker == nil {
@@ -386,6 +405,9 @@ func reconcilePortfolioWithBroker(ctx context.Context, config portfolioActiveCon
 	defer cleanupPortfolioBroker(broker, &resultErr)
 	ledger, err := runtime.Reconcile(ctx)
 	if err != nil {
+		if stored, flat := runtime.FlatBrokerOutage(ctx, err); flat {
+			return activePortfolioOutput(program, flatBrokerUnavailable(stored), map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate}), nil
+		}
 		return nil, err
 	}
 	return activePortfolioOutput(program, agentpaperexecution.PortfolioRuntimeResult{State: "reconciled", Revision: ledger.Revision, DayLaneFlat: len(ledger.State.Book().Day) == 0, MultiDayHeld: len(ledger.State.Book().MultiDay) > 0, PendingOrder: ledger.Pending != nil, LiveEffect: "none"}, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate}), nil
@@ -457,6 +479,9 @@ func closePortfolioDayWithBroker(ctx context.Context, config portfolioActiveConf
 		// ownership and pending orders until the real account reconciles.
 		ledger, err = runtime.Reconcile(ctx)
 		if err != nil {
+			if stored, flat := runtime.FlatBrokerOutage(ctx, err); flat {
+				return activePortfolioOutput(program, flatBrokerUnavailable(stored), map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate, "session": session, "close_reason": config.CloseReason}), nil
+			}
 			return nil, err
 		}
 		dayLots = portfolioDayClosePositions(ledger)

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -31,6 +32,9 @@ type lifecycleFixture struct {
 	ctx                             context.Context
 	cancel                          context.CancelFunc
 	interruptStatus                 bool
+	// brokerSilent makes every account snapshot read end as a dropped
+	// connection, the way a Broker that does not answer looks to the Runtime.
+	brokerSilent bool
 	// realCapture makes acceptEntry replace the prepared premarket input with
 	// one the production capture writes from the fixture's Broker and ledger.
 	realCapture bool
@@ -65,6 +69,9 @@ func (f *lifecycleFixture) deliveryMonth() string {
 func (f *lifecycleFixture) Run(ctx context.Context, tool string, args ...string) (hosttool.Result, error) {
 	if tool != "broker" {
 		return hosttool.Result{}, fmt.Errorf("unexpected transport: %s", tool)
+	}
+	if f.brokerSilent && args[0] == "simulation-snapshot" {
+		return hosttool.Result{}, fmt.Errorf("synthetic Broker did not answer: %w", io.ErrUnexpectedEOF)
 	}
 	if f.interruptStatus && args[0] == "execution-status" && f.submissions() > 0 {
 		f.cancel()
