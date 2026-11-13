@@ -236,6 +236,9 @@ func (d *Deployment) Upgrade(ctx context.Context, bundleRoot, configSource strin
 			err = d.clearPending()
 		}
 		if err == nil {
+			// Nothing of the upgrade can fail or roll back any more, so the
+			// LINE check may start. No other path of an upgrade starts it.
+			installer.startLineNotify(ctx)
 			return upgradeEcho(DeploymentResult{"status": "paper_upgrade_applied", "paper_was_active": before["paper_was_active"], "timers_enabled_active": before["paper_was_active"], "host_bundle_sha256": request.bundle, "release_id": target["release_id"], "image_digest": target["image_digest"], "idempotent_replay": false, "transaction_authority": false, "live_effect": "none"}, target), nil
 		}
 		if pending, _ := d.pending(); d.committed(pending) {

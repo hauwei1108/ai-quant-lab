@@ -313,6 +313,13 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(1) {
 			return c.AcknowledgeAlerts(ctx, values[0])
 		}
+	case "line-notify":
+		// The LINE timer's minute check ("run"), and the Owner's "status" and
+		// "test". It pushes to LINE only: it takes none of the control or
+		// trading locks and ignores a Recovery Gate, which it reports.
+		if count(1) {
+			return c.LineNotify(ctx, values[0])
+		}
 	}
 	return nil, fail("control_arguments_invalid")
 }

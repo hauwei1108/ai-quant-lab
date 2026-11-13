@@ -94,6 +94,30 @@ func (c *Controller) dashboardRead(ctx context.Context, argument string) (any, e
 }
 
 func dashboardReadSocket(ctx context.Context, socket, target string, part int) (any, error) {
+	body, status, err := dashboardReadBody(ctx, socket, target)
+	if err != nil {
+		return nil, err
+	}
+	if part < 0 && len(body) <= dashboardReadMaxBody {
+		return map[string]any{"path": target, "status": "ok", "http_status": status, "body": json.RawMessage(body)}, nil
+	}
+	parts := (len(body) + dashboardReadPartSize - 1) / dashboardReadPartSize
+	digest := sha256.Sum256(body)
+	result := map[string]any{"path": target, "status": "parts", "http_status": status, "bytes": len(body), "parts": parts, "sha256": hex.EncodeToString(digest[:])}
+	if part < 0 {
+		return result, nil
+	}
+	if part >= parts {
+		return nil, fail("argument_invalid")
+	}
+	result["status"], result["part"] = "part", part
+	result["base64"] = base64.StdEncoding.EncodeToString(body[part*dashboardReadPartSize : min(len(body), (part+1)*dashboardReadPartSize)])
+	return result, nil
+}
+
+// dashboardReadBody is the one GET every reader of the read API shares. It
+// returns the whole body, bounded and checked to be JSON, with the HTTP status.
+func dashboardReadBody(ctx context.Context, socket, target string) ([]byte, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	client := &http.Client{Transport: &http.Transport{
@@ -104,36 +128,22 @@ func dashboardReadSocket(ctx context.Context, socket, target string, part int) (
 	}}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://read-api"+target, nil)
 	if err != nil {
-		return nil, fail("argument_invalid")
+		return nil, 0, fail("argument_invalid")
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, fail("dashboard_read_unavailable")
+		return nil, 0, fail("dashboard_read_unavailable")
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(response.Body, dashboardReadMaxTotal+1))
 	if err != nil {
-		return nil, fail("dashboard_read_unavailable")
+		return nil, 0, fail("dashboard_read_unavailable")
 	}
 	if len(body) > dashboardReadMaxTotal {
-		return nil, fail("dashboard_read_response_too_large")
+		return nil, 0, fail("dashboard_read_response_too_large")
 	}
 	if !json.Valid(body) {
-		return nil, fail("dashboard_read_response_invalid")
+		return nil, 0, fail("dashboard_read_response_invalid")
 	}
-	if part < 0 && len(body) <= dashboardReadMaxBody {
-		return map[string]any{"path": target, "status": "ok", "http_status": response.StatusCode, "body": json.RawMessage(body)}, nil
-	}
-	parts := (len(body) + dashboardReadPartSize - 1) / dashboardReadPartSize
-	digest := sha256.Sum256(body)
-	result := map[string]any{"path": target, "status": "parts", "http_status": response.StatusCode, "bytes": len(body), "parts": parts, "sha256": hex.EncodeToString(digest[:])}
-	if part < 0 {
-		return result, nil
-	}
-	if part >= parts {
-		return nil, fail("argument_invalid")
-	}
-	result["status"], result["part"] = "part", part
-	result["base64"] = base64.StdEncoding.EncodeToString(body[part*dashboardReadPartSize : min(len(body), (part+1)*dashboardReadPartSize)])
-	return result, nil
+	return body, response.StatusCode, nil
 }

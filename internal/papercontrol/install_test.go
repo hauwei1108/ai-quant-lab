@@ -27,6 +27,7 @@ type installFixture struct {
 	syntaxBad                     bool
 	startFailure                  string // the unit whose next `systemctl start` activates it yet exits non-zero, once
 	stopIgnored                   string // a unit whose `systemctl stop` returns 0 but leaves it active
+	refused                       string // a unit whose `systemctl enable` and `restart` exit non-zero and change nothing
 	revision, selfRevision        string
 	reloads                       int
 	binary                        []byte
@@ -183,7 +184,7 @@ func (p *installFixture) run(_ context.Context, c Command) (CommandResult, error
 			code = 4
 		}
 		return CommandResult{ExitCode: code, Stdout: []byte(strings.Join(blocks, "\n\n"))}, nil
-	case "enable", "disable", "start", "stop":
+	case "enable", "disable", "start", "stop", "restart":
 		name := c.Args[len(c.Args)-1]
 		if path, _ := p.i.target("/etc/systemd/system/" + name); !recoveryExists(path) {
 			// systemd: "Unit file <name> does not exist." and exit 1.
@@ -193,6 +194,9 @@ func (p *installFixture) run(_ context.Context, c Command) (CommandResult, error
 		if state == nil {
 			state = map[string]string{"UnitFileState": "disabled", "ActiveState": "inactive"}
 			p.states[name] = state
+		}
+		if name == p.refused && (c.Args[0] == "enable" || c.Args[0] == "restart") {
+			return CommandResult{ExitCode: 1, Stderr: []byte("Failed to " + c.Args[0] + " unit.")}, nil
 		}
 		if c.Args[0] == "start" && name == p.startFailure {
 			p.startFailure = ""
@@ -204,7 +208,7 @@ func (p *installFixture) run(_ context.Context, c Command) (CommandResult, error
 			state["UnitFileState"] = "enabled"
 		case "disable":
 			state["UnitFileState"] = "disabled"
-		case "start":
+		case "start", "restart":
 			state["ActiveState"] = "active"
 		case "stop":
 			if name != p.stopIgnored {

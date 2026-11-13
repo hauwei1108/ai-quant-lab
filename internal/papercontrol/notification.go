@@ -18,7 +18,8 @@ func (c *Controller) Alert(ctx context.Context, component string) (Outcome, erro
 // Notify records one de-identified alert locally: a JSON file under the host
 // state directory, the same line in the journal, and, while the Paper container
 // answers, a receipt in Runtime SQLite that keeps the same alert from being
-// recorded twice on one trading day. There is no outbound delivery.
+// recorded twice on one trading day. It sends nothing out itself; the LINE
+// push reads the recorded files later (line_notify.go).
 func (c *Controller) Notify(ctx context.Context, component, status string) (Outcome, error) {
 	if !recoveryHas([]string{"premarket", "session", "eod", "review", "market-closed"}, component) || !recoveryHas([]string{"ready", "runtime", "fallback", "safe", "closed", "attention", "failed"}, status) {
 		return Outcome{}, fail("notification_component_invalid")

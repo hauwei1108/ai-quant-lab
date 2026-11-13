@@ -16,6 +16,7 @@ Paper 主機（Owner 的 Linux 機器）上的秘密只來自 root 專用目錄 
 
 - `aiql-agent-paper refresh-secrets`（開機時由 `aiql-boot-secrets.service` 執行，Owner 改檔後手動再執行）把 Shioaji 金鑰與 FinMind token 複製到 tmpfs `/run/aiql-secrets`，owner 是各自的讀者（Shioaji 金鑰 `aiql-broker`、FinMind token Runtime 使用者）；結果只回報每個檔 `present`／`missing`／`invalid`，不回顯值。Shioaji 金鑰的來源檔被刪除時同時撤掉 tmpfs 的舊副本（與重開機相同），所以撤換金鑰後一次 refresh 就生效；來源檔存在但不合格（symlink、空白、超過 4 KiB、讀取途中被換掉）時保留舊副本繼續服務並回 `invalid`，由 Owner 修檔。FinMind token 的副本不由 refresh 撤掉：執行中的 Paper 容器以 bind mount 掛著它，少了掛載來源容器就起不來；要移除就先停容器再刪 tmpfs 檔，或重開機。Host Broker gateway 從 tmpfs 讀 Shioaji 金鑰；Paper 容器只 bind mount `FINMIND_TOKEN`。
 - `DASHBOARD_CLOUDFLARE_ACCESS` 由 root 的啟動程序在用到時讀檔，只經 stdin 交給 Dashboard 容器，不進 argv，也不進 journal。Dashboard 不持有任何登入秘密：登入由 Cloudflare Access 完成，Dashboard 只用 Access 公開的憑證驗證每個請求的 JWT（`workspace/decisions/2026-10-30-dashboard-cloudflare-access.md`）。
+- LINE 通知的 `LINE_CHANNEL_TOKEN` 與 `LINE_OWNER_ID`（`workspace/decisions/2026-11-13-line-notification.md`）同樣由 Owner 親自放在這個目錄。它們不經 `refresh-secrets`、不複製到 tmpfs、不進任何容器、子程序、argv 或 journal：root 的控制程式 `aiql-agent-paper line-notify` 每分鐘檢查時讀檔（所以刪檔後一分鐘內停發），值只留在那一次檢查的記憶體裡，只用在對 LINE 發送網址的那一個請求，不寫進它的狀態檔。指令只回報每個檔 `present`／`missing`／`invalid`。`line-notify` 不進 Agent 的主機指令單。缺檔或不合格時不發任何訊息，其他能力不受影響。
 - 檔案缺少時對應能力 fail closed：沒有 Shioaji 金鑰則 Broker 不可用（`refresh-secrets` 回 `secrets_unavailable`，Paper 容器不建立）、沒有 FinMind token 則新建的 Paper 容器不掛載它、只能 cash（已掛載它的既有容器重開機後起不來，補檔並 `refresh-secrets` 後再重啟）、沒有 `DASHBOARD_CLOUDFLARE_ACCESS` 則 Dashboard 不啟動。沒有任何服務會自行取得或產生秘密。
 - 互動式開發 Agent 不得讀取、列印或複製這個目錄與 tmpfs 的內容；外洩只能由 Owner 撤銷重發。
 

@@ -124,6 +124,52 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn('test -e "$host_broker_required"', self.host_control_script)
 
 
+    def test_line_notification_is_a_separate_push_only_unit(self) -> None:
+        service = (ROOT / "deploy/host/aiql-line-notify.service").read_text(encoding="utf-8")
+        timer = (ROOT / "deploy/host/aiql-line-notify.timer").read_text(encoding="utf-8")
+        for line in ("Type=oneshot", "ExecStart=/usr/local/bin/aiql-agent-paper line-notify run", "TimeoutStartSec=90s", "Nice=10", "IOSchedulingClass=idle"):
+            self.assertIn(line + "\n", service)
+        # Second 40 of every minute, away from the trading tick at second 0.
+        for line in ("OnCalendar=*:*:40", "AccuracySec=1s", "WantedBy=timers.target"):
+            self.assertIn(line + "\n", timer)
+        # Nothing hangs off the notifier and it hangs off nothing: no unit waits
+        # for it, restarts with it or runs because it failed, and systemd hands
+        # it no secret (the program reads the Owner's two files itself).
+        for relation in ("OnFailure=", "OnSuccess=", "Requires=", "BindsTo=", "PartOf=", "Before=", "Conflicts=",
+                         "ExecStartPre=", "ExecStartPost=", "ExecStopPost=", "Restart=", "Environment", "LoadCredential"):
+            self.assertNotIn(relation, service + timer, relation)
+        for path in sorted((ROOT / "deploy/host").iterdir()):
+            if path.is_file() and not path.name.startswith("aiql-line-notify"):
+                self.assertNotIn("line-notify", path.read_text(encoding="utf-8"), path.name)
+        # The trading units are written by Go. Only line_notify.go spells the
+        # unit names and the two secret file names: no generated unit names the
+        # notifier, the files are never copied to the tmpfs the containers
+        # mount, and nothing passes them to a container or to the Host Broker.
+        sources = {path.name: path.read_text(encoding="utf-8") for path in sorted((ROOT / "internal/papercontrol").glob("*.go")) if not path.name.endswith("_test.go")}
+        for literal in ("aiql-line-notify", "LINE_CHANNEL_TOKEN", "LINE_OWNER_ID"):
+            self.assertEqual([name for name, text in sources.items() if literal in text], ["line_notify.go"], literal)
+        for path in (ROOT / "deploy/container/Dockerfile", ROOT / "deploy/container/entrypoint.sh", ROOT / "deploy/host-broker/gateway.py",
+                     ROOT / "deploy/host/aiql-agent-deploy", ROOT / "deploy/aws-host/template.yaml"):
+            text = path.read_text(encoding="utf-8")
+            for literal in ("LINE_CHANNEL_TOKEN", "LINE_OWNER_ID", "line-notify"):
+                self.assertNotIn(literal, text, f"{path.name}: {literal}")
+        # The bundle ships both units and only the timer is ever started, in
+        # two places: a plain install after its commit, and a paired upgrade
+        # as the last step of its normal path. A paired install by itself, a
+        # rollback and the paths that finish an interrupted upgrade (which
+        # change no scheduler) never start it.
+        build = (ROOT / "scripts/build-host-control.py").read_text(encoding="utf-8")
+        self.assertIn('"aiql-line-notify.service", "aiql-line-notify.timer"', build)
+        install = sources["install.go"]
+        self.assertIn('lineNotifyService: "/etc/systemd/system/" + lineNotifyService, lineNotifyTimer: "/etc/systemd/system/" + lineNotifyTimer', install)
+        self.assertIn('if intent.PairedRequest == "" && intent.Scope == "bundle" {\n\t\ti.startLineNotify(ctx)\n', install)
+        self.assertLess(install.index('intent.Phase = "committed"'), install.index("i.startLineNotify(ctx)"))
+        upgrade = sources["deployment_upgrade.go"]
+        self.assertLess(upgrade.index("err = d.clearPending()"), upgrade.index("installer.startLineNotify(ctx)"))
+        self.assertEqual({name: text.count("startLineNotify(ctx)") for name, text in sources.items() if "startLineNotify(ctx)" in text},
+                         {"install.go": 1, "deployment_upgrade.go": 1})
+        self.assertIn('case "line-notify":', (ROOT / "internal/papercontrol/execute.go").read_text(encoding="utf-8"))
+
     def test_image_is_non_root_multi_arch_ready_and_never_embeds_secret_values(self) -> None:
         self.assertIn("GOARCH=$TARGETARCH", self.dockerfile)
         self.assertIn("USER 10001:10001", self.dockerfile)

@@ -1,0 +1,8 @@
+[Unit]
+Description=Check once a minute whether AI Quant Lab Paper has something to push to LINE
+[Timer]
+# Second 40 of every minute, away from the trading tick at second 0.
+OnCalendar=*:*:40
+AccuracySec=1s
+[Install]
+WantedBy=timers.target

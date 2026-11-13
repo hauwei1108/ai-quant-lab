@@ -8,7 +8,7 @@ Paper Runtime 在一台 ai-quant-lab 專用的 Linux 主機上運行（Linux 或
 - 資料在 `/srv/aiql/{paper,live,development}`（Runtime SQLite、workspace、exports）。版本指標在 `/srv/aiql/deployments/*.current`。主機狀態在 `/var/lib/aiql-host`：Recovery Gate `RECOVERY_REQUIRES_RECONCILIATION`、控制鎖、交易 tick 鎖 `portfolio-runtime.lock`、告警 `alerts/`。
 - 映像身分是本機建置的 Docker image ID `sha256:<64hex>`（`docker image inspect --format '{{.Id}}'`）。沒有 registry、不 pull；所有建立容器的路徑都用 `--pull never`。
 - 容器 log 用 `--log-driver journald`：`journalctl CONTAINER_NAME=aiql-operational`。systemd 單元用 `journalctl -u <unit>`。決策、Risk、委託、成交、歸零與對帳的正式證據只在 append-only SQLite。
-- 告警寫成去識別 JSON 到 `/var/lib/aiql-host/alerts/`，同時以 `systemd-cat -t aiql-alert -p err` 進 journal；Paper container 在跑時另在 SQLite 記 `local_recorded`。每則告警帶 `severity`（`info`＝正常判斷或安全收盤的通知，例如盤前 `runtime` 是「判斷以 runtime 模式接受」；`attention`＝待檢視；`failure`＝fallback 或失敗）與 `category`（`external`＝券商或資料源故障、`data`＝市場輸入缺或不可用、`program`＝自家程式、`none`＝info），failure 另附當日 `control_failures`。`status` 列出未確認的告警（含 severity／category），`acknowledge-alerts [<檔名>]` 確認到指定的一則。沒有對外推播。
+- 告警寫成去識別 JSON 到 `/var/lib/aiql-host/alerts/`，同時以 `systemd-cat -t aiql-alert -p err` 進 journal；Paper container 在跑時另在 SQLite 記 `local_recorded`。每則告警帶 `severity`（`info`＝正常判斷或安全收盤的通知，例如盤前 `runtime` 是「判斷以 runtime 模式接受」；`attention`＝待檢視；`failure`＝fallback 或失敗）與 `category`（`external`＝券商或資料源故障、`data`＝市場輸入缺或不可用、`program`＝自家程式、`none`＝info），failure 另附當日 `control_failures`。`status` 列出未確認的告警（含 severity／category），`acknowledge-alerts [<檔名>]` 確認到指定的一則。失敗類的告警另外用 LINE 推給 Owner（見「LINE 通知」）；告警檔與 journal 仍是完整紀錄，確認告警不影響 LINE。
 - Host 控制事件：控制程式看到的每一步失敗（stage、公開錯誤碼、工具 exit code、固定詞彙的 details，例如 Runtime 拒絕盤前決策的 `rejection_stage`／`rejection_strategy_id`、stderr 最後三行裡只含英文字母與底線的詞 `stderr_tokens`，含數字的識別碼、路徑、位址與 `key=value` 整段略過）、盤前 fallback，以及換版演練失敗的那一步（stage `rehearsal.<步驟>`，details 帶 `rehearsal_code` 與 Runtime 的 `rejection_stage`／`rejection_strategy_id`；同一組 token 也進 `release` 告警的 `outcome`），去敏後寫成 `/var/lib/aiql-host/control-events/<YYYY-MM-DD>.jsonl`（每日上限 1 MiB），以 `timeline <YYYY-MM-DD>/control[/OFFSET]` 讀；同一事件仍進 journal。原文、路徑、秘密不進檔。
 - 每個 Runtime container 固定 `AIQL_TRANSACTION_AUTHORITY=false` 與 `AIQL_LIVE_EFFECT=none`。映像建置或安裝不是 Paper／Live、Risk 或 Broker 的授權。
 
@@ -25,6 +25,7 @@ Owner 親自放置 root 專用目錄 `/etc/aiql/secrets`（0700），每個檔 0
 
 - 開機時 `aiql-boot-secrets.service` 以 `aiql-agent-paper refresh-secrets` 把 Shioaji 金鑰與 FinMind token 複製到 tmpfs `/run/aiql-secrets`；改檔後由 Owner 手動再執行一次。結果只回報每個檔 `present`／`missing`／`invalid`。
 - 缺檔時對應能力 fail closed：沒有 Shioaji 金鑰則 Broker 不可用，沒有 FinMind token 則只能 cash，沒有 `DASHBOARD_CLOUDFLARE_ACCESS` 則 Dashboard 不啟動。
+- LINE 通知的 `LINE_CHANNEL_TOKEN` 與 `LINE_OWNER_ID` 也放這個目錄（0400）。它們不經 `refresh-secrets`、不複製到 tmpfs，也不給任何容器：root 的控制程式每分鐘檢查時讀檔，值只用在對 LINE 發送的那一個請求。少一個檔就不發任何訊息，其他功能不受影響。
 - Agent 不讀、不印、不複製這些值。秘密進入任何非秘密通道就視為外洩，由 Owner 撤銷重發。
 
 ## AWS EC2 主機
@@ -199,7 +200,7 @@ Owner 依序執行。每一步的輸出都先看 `status` 與 `error_code`，失
    ```
 
 4. **主機帳號與目錄**：`sudo ./aiql-agent-paper bootstrap-host --config host-control.conf`。建立群組 `aiql-runtime`（10001）、使用者 `aiql-broker`（10002）與目錄權限；可重複執行，不碰容器、單元、秘密或指標。
-5. **安裝控制面**：`sudo bash ./install-control host-control.conf`。安裝 `aiql-agent-paper`、systemd 單元（watchdog、boot secrets、Host Broker 與 Plan 產生的交易單元）與設定檔 `/etc/aiql/host-control.conf`。交易 timers 維持 disabled。
+5. **安裝控制面**：`sudo bash ./install-control host-control.conf`。安裝 `aiql-agent-paper`、systemd 單元（watchdog、boot secrets、Host Broker、LINE 通知與 Plan 產生的交易單元）與設定檔 `/etc/aiql/host-control.conf`。交易 timers 維持 disabled。
 6. **秘密進 tmpfs**：`sudo aiql-agent-paper refresh-secrets`。
 7. **第一個 Paper**：`sudo aiql-agent-paper bootstrap <image> <第一份 daily Context 的絕對路徑>`（兩個參數都必填）。它從映像抽出並啟動 Host Broker、以模擬帳戶驗證 Shioaji、安裝 Context、啟動 Paper container、建立 Live skeleton、寫指標。已有 Paper 的主機會被拒絕，所以沒有 Context 的安裝無法補救，命令直接回 `bootstrap_context_required`；之後的映像走下方的發布。
 
@@ -251,9 +252,10 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 
 ### 狀態與觀察
 
-- `status`：控制包與 binary sha256、Host Broker（active、release）、Paper／Live／Development container 的狀態與 health、Live skeleton 是否停止、交易與輔助單元的 load／enabled／active 與最後結果、Dashboard 健康、未確認告警。只有活動 Release 的完整交易 timer set 全部 `disabled` 加 `inactive` 才是安全暫停；缺失、混用或讀取失敗回報 `unknown`。
+- `status`：控制包與 binary sha256、Host Broker（active、release）、Paper／Live／Development container 的狀態與 health、Live skeleton 是否停止、交易與輔助單元的 load／enabled／active 與最後結果、Dashboard 健康、未確認告警、LINE 通知上次檢查的時間與當日、當月已發則數（`line_notify`，只讀它自己的狀態檔，不開秘密檔）。只有活動 Release 的完整交易 timer set 全部 `disabled` 加 `inactive` 才是安全暫停；缺失、混用或讀取失敗回報 `unknown`。
 - `logs <paper|live|development> <行數>`：容器 log 的最後幾行（1 到 9999）；也可直接 `journalctl CONTAINER_NAME=<容器>`。
 - `timeline <YYYY-MM-DD>`：去敏的一日時間線；依 `next_offset` 用 `YYYY-MM-DD/OFFSET` 續讀到 null。`event_count` 是全日事件數，單頁不能代表整日。單筆超過 12KB 的事件只保留身分、階段、結果與完整事件的雜湊與大小。`YYYY-MM-DD/signal` 以唯讀方式讀已接受盤前決策的原始訊號與未進場原因。`YYYY-MM-DD/report` 會查券商並追加 SQLite，不是唯讀。`YYYY-MM-DD/control[/OFFSET]` 讀 Host 控制事件（見上方「Host 控制事件」），同樣依 `next_offset` 續讀。`YYYY-MM-DD/judgments[/OFFSET]` 只讀該日的每策略判斷（stage `paper.strategy_judgment`，獨立分頁，不混進主時間線）。兩種列：`phase: premarket` 是 08:15 的日盤候選各一筆，由 Runtime 在接受盤前決策時寫（fallback 的日子也寫，`reason` 為 `not_evaluated` 並帶 `fallback_reason`；進了 Decision 的腿是 `decision_leg`，這一列永遠 `entered: false`，因為單還沒下）；`phase: entry` 是各策略進場分鐘的結果，由 Host 在該分鐘的 tick 全部做完、釋放交易鎖之後才經 Runtime `paper-day record-judgment` 寫入：08:47 `open-daily` 的每一條腿一筆（`entry_filled`／`entry_submitted`／`entry_held` 為 `entered: true`，Risk 拒絕帶原因碼）、E1／T1／B1／D1 各一筆（現金原因或進場結果；`entry_terminal_unknown` 永遠不算進場）。每筆只有固定 token：`strategy_id`、`strategy_version`（Runtime 連名單都答不出來時為 `unknown`）、`lane`、`phase`、`raw_signal`／`effective_signal`（long／short／flat）、`entered`、`reason`、`signal_id`、`artifact_sha256`、`source`。寫入不在任何交易路徑上：tick 以錯誤結束（例如委託終態不明，接著跑失敗歸零）時不進容器，改把同一組 token 寫成 Host control 事件 `portfolio.strategy_judgment`／`strategy_judgment_unrecorded`（`cause: tick_failed`），寫入失敗亦同（`cause: record_failed`）；兩者都不改交易結果。同一分鐘手動重跑 tick 會多一列。
+- `line-notify status`、`line-notify test`：只由 Owner 在主機執行（會讀 `/etc/aiql/secrets`，不進 Agent 指令單）。`status` 回報兩個 LINE 檔各是 `present`／`missing`／`invalid` 與計數；`test` 發一則測試訊息。`line-notify run` 是 timer 每分鐘執行的檢查。見「LINE 通知」。
 - `recovery-status`：所有 Paper 交易 timers 安全暫停時，以獨立的唯讀 Simulation Context 讀取去識別的部位與委託總數後立即移除；不送委託、不清除 Gate。
 
 ### 降低風險與恢復
@@ -298,6 +300,27 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 所有交易服務以 ExecStopPost 派出終態收集器；收集器驗證原 InvocationID、systemd Result 與實際退出碼，觀察結果進 journal，服務自己的事件已在 SQLite。CLI、Dashboard 與告警共用 session 觀察模型；缺少 Host 終態或實際委託、成交、歸零證據時，不能回報完整週期完成。
 
 每日 EOD 或 failure-safety 在歸零與對帳成功後，才以最長 30 秒的唯讀 `trade-report` 追加當日 Simulation 成交、費稅與損益；報告失敗不改變已完成的安全結果。
+
+## LINE 通知
+
+依 `workspace/decisions/2026-11-13-line-notification.md`，主機把重要的事推到 Owner 的 LINE（和台股網格共用同一個官方帳號，每則開頭是「【台指期】」）。只發不收：聊天室裡打字，台指期不會回。
+
+- **三種訊息。** 出事當下一則（安全鎖鎖上或解開、提早收盤、換版失敗、盤前判斷失敗或改用備援、盤中檢查失敗、安全收盤沒有完成、主機健康檢查沒過與恢復；同一次檢查看到的合成一則）。每個交易日 08:35 一則「今天能不能交易」（盤前判斷還沒有結果時等到 08:45；裡面的「主機檢查正常」代表 `aiql-watchdog.timer` 開著、開機後跑完過、最後一次是成功；最後一次失敗寫「主機健康檢查沒過」，排程停著或還沒跑過寫「主機健康檢查讀不到結果」）。收盤後 14:35 起一則當日報告（平倉筆數與淨損益、新進場與留倉口數、當天的警示、安全鎖與排程；帳還沒結出來時最晚 15:05 發，換版進行中最晚 16:00 發）。休市日不發例行兩則。
+- **上限。** 同一種告警一天只即時發一次；一天最多 20 則；當月已發 60 則就停例行兩則，80 則就全停（兩個數字是暫定，等 Owner 看過 LINE 後台再定）。超過 6 小時沒發出去的告警不再即時發，收盤報告會列當天全部的警示。
+- **發不出去時。** 主機連不上 LINE（`line_unreachable`）：不算次數，每分鐘再試到連得上。LINE 明確拒絕（`line_unauthorized`、`line_limit_reached`、`line_request_rejected`、`line_unexpected_status`）：下一分鐘再試，3 次後放棄。送出去了但不知道 LINE 收到沒有（`line_no_answer`、`line_server_error`）：當成已發並計入則數一次，用同一個重送鍵再試，3 次後放棄。檢查在送出途中被中斷（主機重開、程式被停）時，下一次檢查也把那一則當成不知道 LINE 收到沒有。放棄的訊息不補發，上鎖通知也一樣；08:35 那一則與收盤報告仍會寫安全鎖鎖著。
+- **怎麼跑。** `aiql-line-notify.timer` 每分鐘第 40 秒執行 `aiql-agent-paper line-notify run`，一次最多 50 秒。它每次讀兩個 LINE 檔、告警檔、安全鎖檔、紀錄鏈無效與換版進行中的標記檔、watchdog 與交易排程的 systemd 狀態、Dashboard 唯讀資料與 Runtime 行事曆；不呼叫券商、不拿交易鎖，只寫自己的狀態檔 `/var/lib/aiql-host/line-notify/state.json` 與鎖檔 `/var/lib/aiql-host/line-notify.lock`。它不屬於交易 timer set，暫停或恢復 Paper 不會動它。發不出去不影響交易；`journalctl -u aiql-line-notify.service` 看每次檢查的結果（只有計數與失敗類別，沒有訊息內文）。
+- **Owner 設定一次。** 在主機把網格 bot 的 channel token 與自己的 LINE 使用者 ID 各存成一個檔。第一行出現 `token:` 時貼上 channel token 再按 Enter，第二行出現 `user id:` 時貼上使用者 ID 再按 Enter；畫面不會顯示貼上的內容，值也不會留在指令紀錄裡：
+
+  ```bash
+  sudo bash -c 'read -rsp "token: " v; echo; umask 277; printf "%s\n" "$v" > /etc/aiql/secrets/LINE_CHANNEL_TOKEN'
+  sudo bash -c 'read -rsp "user id: " v; echo; umask 277; printf "%s\n" "$v" > /etc/aiql/secrets/LINE_OWNER_ID'
+  sudo aiql-agent-paper line-notify test
+  ```
+
+  第三行回 `"sent":1` 而且 LINE 收到「【台指期】測試訊息」就完成；之後一分鐘內會再收到一則「LINE 通知接上了」。回 `"status":"not_configured"` 時看 `files` 哪一個不是 `present`；回 `"send_error":"line_unauthorized"` 是 token 不對，`line_request_rejected` 多半是使用者 ID 不對，`line_unreachable` 是主機連不上 LINE。不要在 LINE 後台按「重新發行」token，那會讓網格的通知失效。
+- **timer 什麼時候打開。** 單獨安裝有變更的 Host 控制包（`install-control`）時，安裝提交後打開。成對升級（`upgrade-paired`）要整個升級正常完成才打開；失敗回滾不打開，由清理或復原路徑收尾的升級（`paper_commit_cleanup_completed`、`upgrade-paired-recover`）也不打開，因為那兩條路徑不改任何排程。沒被打開時由 Owner 執行 `sudo systemctl enable --now aiql-line-notify.timer`，或等下一次安裝有變更的控制包。打開失敗不影響安裝結果，`status` 的單元列表看得到它的狀態。
+- **停發。** 刪掉 `/etc/aiql/secrets/LINE_CHANNEL_TOKEN`，一分鐘內生效，網格不受影響。要連檢查都關掉用 `sudo systemctl disable --now aiql-line-notify.timer`；下次安裝有變更的 Host 控制包或成對升級正常完成時會再打開它，所以長期停發請用刪檔。退回沒有這個功能的舊控制包時，舊安裝程式不認得這個 timer，它會留在主機上每分鐘失敗一次（只在它自己的 journal），這時也執行這一行 `disable`。
+- **Agent 看得到什麼。** `status` 的 `line_notify`：上一次檢查時兩個檔是不是都能用（`configured`，只有是或否）、上次檢查時間、當日與當月已發則數、最後一次發送失敗的類別。Agent 不讀兩個 LINE 檔，也不經指令單執行 `line-notify`。
 
 ## Recovery
 
