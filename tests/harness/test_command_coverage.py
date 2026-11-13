@@ -246,10 +246,14 @@ class CommandCoverageTests(unittest.TestCase):
         # without credentials (NoCredentials), because $GITHUB_ENV only reaches the later steps.
         text = (REPO / ".github" / "workflows" / "host-command.yml").read_text(encoding="utf-8")
         assume = text.split("- name: Assume the host-command role", 1)[1].split("      - name:", 1)[0]
-        export = 'export "${pair##*:}=$value"'
-        self.assertIn('>> "$GITHUB_ENV"', assume)
-        self.assertIn(export, assume, "the assume step must export the role's credentials into its own shell")
-        self.assertLess(assume.index(export), assume.index("aws sts get-caller-identity"))
+        # Both lines have to be whole, uncommented lines inside the loop: an export after `done` would
+        # only carry the last value, and the identity check would fail the same way.
+        loop, after_loop = assume.split("for pair in ", 1)[1].split("\n          done\n", 1)
+        lines = [line.strip() for line in loop.splitlines()]
+        self.assertIn('echo "${pair##*:}=$value" >> "$GITHUB_ENV"', lines)
+        self.assertIn('export "${pair##*:}=$value"', lines,
+                      "the assume step must export the role's credentials into its own shell")
+        self.assertIn("aws sts get-caller-identity", after_loop)
 
     def test_r3_cov_3_pass_workflows_are_read_only(self):
         directory = REPO / ".github" / "workflows"
