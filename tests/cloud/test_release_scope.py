@@ -21,6 +21,12 @@ class ReleaseScopeTests(unittest.TestCase):
             "cmd/quant-paper-control/main.go": "host_control_bundle",
             "deploy/host/paper_candidate.py": "host_control_bundle",
             "deploy/host/aiql-line-notify.timer": "host_control_bundle",
+            # The bots run from the Runtime image; their market data service's unit
+            # ships in the host control bundle and its launcher in the image.
+            "tools/bot/lib/engine.py": "runtime_image",
+            "strategies/bots/d1-opening-weakness.yaml": "runtime_image",
+            "deploy/host-broker/market_service.py": "runtime_image",
+            "deploy/host/aiql-bot-market.service": "host_control_bundle",
             "frontend/src/page.tsx": "dashboard_image",
             "tools/backtest/lib/candidate.py": "development_only",
             ".github/workflows/cloud-operations.yml": "control_plane_review",

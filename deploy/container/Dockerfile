@@ -192,11 +192,11 @@ COPY --chown=aiql:aiql strategies ./strategies
 COPY --chown=aiql:aiql workspace ./workspace
 COPY --chown=aiql:aiql rules ./rules
 COPY --chown=root:root scripts/check-paper.py ./scripts/check-paper.py
-COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/snapshot_worker.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/
+COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/snapshot_worker.py deploy/host-broker/market_service.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/
 COPY --from=host-python-deps --chown=root:root /wheelhouse/ /opt/aiql/host-broker/wheelhouse/
 COPY --from=runtime-go-build --chown=aiql:aiql /out/ /opt/aiql/bin/
 COPY --chown=aiql:aiql deploy/container/entrypoint.sh /opt/aiql/bin/entrypoint
-RUN sed -i 's/\r$//' /opt/aiql/bin/entrypoint /opt/aiql/host-broker/gateway.py /opt/aiql/host-broker/requirements.txt && \
+RUN sed -i 's/\r$//' /opt/aiql/bin/entrypoint /opt/aiql/host-broker/gateway.py /opt/aiql/host-broker/market_service.py /opt/aiql/host-broker/requirements.txt && \
     chmod 0755 /opt/aiql/bin/entrypoint /opt/aiql/bin/quant-* /opt/aiql/host-broker/gateway.py
 
 ENV PATH="/opt/venv/bin:/opt/aiql/bin:${PATH}" \

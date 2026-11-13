@@ -2,7 +2,7 @@
 
 目標：台指期每個策略各自一個 bot 做 dry run（本機模擬成交、各自記帳、互不影響），Owner 可以用「加一個設定檔、開一個 bot」加策略；完成條件是 7 個策略各有一個 bot 在主機上連續跑滿 5 個交易日、每天都有判斷紀錄，而且沒有任何一個 bot 的問題停掉其他 bot。
 
-決定書：`workspace/decisions/2026-11-13-one-bot-per-strategy-dry-run.md`。給 Owner 看的方案文件：https://claude.ai/artifact/DCcUD7RDWaLpr3Tfs2Zw3W 。
+決定書：`workspace/decisions/2026-11-13-one-bot-per-strategy-dry-run.md`、`workspace/decisions/2026-11-13-bot-host-actions-and-market-service.md`（bot 上主機的三個動作與行情服務）。給 Owner 看的方案文件：https://claude.ai/artifact/DCcUD7RDWaLpr3Tfs2Zw3W 。
 
 ## 三層
 
@@ -14,19 +14,20 @@
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
-| 1a | bot 骨架（設定、帳本、模擬成交、停損、STOP 檔、CLI）＋ D1 外掛＋測試 | 本 PR |
-| 1b | bot 上主機：常駐服務、和 gateway 的權限、每日資料同步的依賴、主機指令單 | 未做 |
+| 1a | bot 骨架（設定、帳本、模擬成交、停損、STOP 檔、CLI）＋ D1 外掛＋測試 | PR #289 已合併 |
+| 1b | bot 上主機：唯讀行情服務（`market serve`）、主機的開、關、查 bot 三個動作、指令單範本 | 程式已寫好；還沒裝上主機（要一次收盤後的 `upgrade-paired` 與指令單更新） |
 | 2 | 其餘 6 個策略的外掛與設定檔；總表進 Dashboard；LINE 通知改接 bot | 未做 |
 | 3 | 新舊並行 5 個交易日；之後問 Owner 要不要關現行 Paper，並清掉不再用的程式 | 未做 |
 | 4 | 下單閘門與 Live 前的下單路徑驗收（另提方案） | 未做 |
 
-## 1b 要先查清楚的事
+## 1b 查核結果（2026-11-13）
 
-- bot 在主機上用哪個執行環境：`backtest signal` 需要 Paper 映像裡的 Python 套件，主機 gateway 的 venv 是否足夠是 `UNKNOWN`。候選做法是用同一個映像另開容器跑 bot（掛 gateway 的 socket、行情資料夾與 bot 自己的資料夾）。
-- D1 的訊號要讀 TX 日線，現在由現行 Paper 盤前的 `market data ensure` 同步。並行期間 bot 依賴它；關掉現行 Paper 之前 bot 要有自己的同步。
-- gateway 是單執行緒，7 個 bot 每分鐘各讀一次報價會排隊；持有中的 bot 才需要每分鐘讀，空手的 bot 只在自己的進場時間讀。上線後量一次實際耗時。
-- gateway 的 `--context` 與 `--output` 路徑限制：bot 用現有的唯讀行情 Context，輸出檔名以 `bot-` 開頭，不和現行 Paper 的檔相撞。
-- D1 的 `market opening-window` 在 11/12、11/13 都以 `internal_error` 失敗（PR #284 加了紀錄，11/16 看原因）。bot 用同一個命令，這個 bug 不修，D1 的 bot 也會每天記「讀不到開盤區間」。
+- 執行環境：bot 用主機現行的 Runtime 映像另開容器（`aiql-bot-<名稱>`），不用 gateway 的 venv；容器沒有網路、秘密與 gateway 的 socket，檔案系統唯讀，主機上只寫得到自己的資料夾。
+- 行情不走 Host Broker gateway。原本寫的「共用現有的行情讀取」查核後行不通：gateway 每讀一次報價就重新登入永豐一次（永豐同一個人最多 5 條連線、每天登入 1000 次，額度和 Owner 其他程式共用）；gateway 一次只服務一個請求，而且是現行 Paper 送單與停損的通道；它的行情命令靠 Paper 當天建立的檔案。Owner 同意改成主機上一個常駐的唯讀行情服務，登入一次給所有 bot 共用（`tools/market/CLI.md`「行情服務」）。
+- D1 的訊號要讀 TX 日線，現在由現行 Paper 盤前的 `market data ensure` 同步。並行期間 bot 唯讀掛載 Paper 的行情資料夾；關掉現行 Paper 之前 bot 要有自己的同步。
+- D1 的 `market opening-window` 在現行 Paper 每天都以 `internal_error` 失敗（PR #284 加了紀錄，11/16 看原因）。行情服務用同一段程式，這個 bug 不修，D1 的 bot 也會每天記「讀不到開盤區間」。
+- 開第一個 bot 之前，要向 Owner 確認他其他使用永豐的程式佔了幾條連線。程式也照這一條擋：行情服務的 Context 沒有那個數字與記錄它的 Decision 時，服務不登入、`bot-start` 不開 bot。Owner 回覆後另開 PR 填 Context，隨下一次換版生效。
+- `safety-reviewer` 找到的問題與處理：bot 可寫資料夾裡的子目錄原本另外掛進容器，容器把它換成連結後重啟就能寫到主機別處（用真的 Docker 重現），改成記憶體目錄、主機上只給帳本一個資料夾；容器改成唯讀檔案系統；bot 與行情服務加上記憶體與行程上限、處理器權重低於 Paper；`bot-status` 只轉交 bot 回報裡的數字與代碼；開盤區間請求限制時間範圍與每日總次數；只有 Market Tool 自己的錯誤碼會傳給 bot；服務啟動當下就比對現行版本。只寫進說明、沒有改程式的：金鑰或啟動檔不在時服務每 10 秒重啟一次、`bot-start` 的「換版做到一半」只在開始時看一次、一個不送請求的連線會讓其他 bot 各多等最多 5 秒。沒做的：開盤區間的次數不跨重啟保存、服務不向永豐查自己的用量。
 
 ## 其餘策略的外掛（階段 2 的估計難度）
 
@@ -40,4 +41,8 @@
 ## 驗證
 
 - 1a：`python -B -m unittest tools/bot/tests/test_bot.py`、`python -B -m unittest discover -s tests/harness`、`go test ./tests/repositoryhygiene/...`。
-- 沒走過的層：真實 gateway 讀行情、真實 `backtest signal`、主機常駐，都是 `not_observed`，1b 上主機後補。
+- 1b：`python -B -m unittest tools.bot.tests.test_bot tools.market.tests.test_service tools.market.tests.test_serve_command tests.cloud.test_market_service_launcher tests.cloud.test_deployment_contract tests.cloud.test_agent_deploy tests.cloud.test_release_scope`、`go test ./internal/papercontrol/... ./cmd/...`。
+- 容器的參數在 session 內用真的 Docker 跑過（替身映像：`python:3.14-slim` 加上這個 repo 的 `tools`、`strategies`、`rules`，不是正式的 Runtime 映像）：設定檢查對得上、bot 跑得起來並把帳本寫進主機資料夾、其他地方都寫不進去、看不到 Paper 的 `realtime`、STOP 與 `docker stop` 都有效。
+- 行情服務也在 session 內實際跑過一次：真的 `market serve` 行程、真的 Shioaji SDK 1.7.7（只載入，Context 沒有連線數所以不登入）、真的 Unix socket；bot 容器經唯讀掛載的 socket 目錄問到服務，09:01 與 09:02 記 `opening_window_unavailable:market_login_not_approved`、09:03 記當天不進場，帳本以 10001 寫進主機資料夾；SIGTERM 後服務收掉 socket，沒有留下登入次數檔。
+- 測試強度：把 `internal/papercontrol/bots.go` 與指令分派一處一處改壞 94 處、把 `tools/market/lib/service.py` 與 `market serve` 改壞 108 處，每一處都要有測試失敗；行情服務原本有 12 處沒被抓到，補測試後都抓到，剩 1 處改了不影響行為（磁碟上的負數次數本來就不會低於本行程自己數的）。
+- 沒走過的層：行情服務真的登入永豐讀報價、正式 Runtime 映像裡的 bot、容器裡真的跑 `backtest signal`、journald 的 log、主機常駐與重開機，都是 `not_observed`，裝上主機後的第一個交易日補。

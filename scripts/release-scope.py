@@ -20,14 +20,14 @@ RUNTIME = (
     "internal/runtime/", "internal/runtimecycle/",
     "internal/runtimeintegration/", "internal/multidaypaper/", "internal/paperselection/",
     "internal/tradingcalendar/", "tools/market/", "tools/strategy/", "tools/ops/",
-    "strategies/", "deploy/host-broker/",
+    "tools/bot/", "strategies/", "deploy/host-broker/",
 )
 HOST = (
     "cmd/quant-paper-control/", "internal/papercontrol/",
     "deploy/host/paper_candidate.py",
     "deploy/host/aiql-watchdog", "deploy/host/aiql-agent-deploy", "deploy/host/install-control",
     "deploy/host/aiql-line-notify",
-    "deploy/host/historical_market.py",
+    "deploy/host/historical_market.py", "deploy/host/aiql-bot-market.service",
     "scripts/build-host-control.py",
 )
 DASHBOARD = ("frontend/", "cmd/aiql-dashboard/", "internal/dashboard/",

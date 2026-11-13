@@ -304,6 +304,9 @@ Resources:
   # Build imports and control installs go through the fixed aiql-agent-deploy
   # script (research-host builds of main commits only; Dashboard images go on
   # through release-dashboard). No shell, no secrets, no secret refresh, no Live staging.
+  # bot-start, bot-stop and bot-status manage only the simulation bots' own
+  # containers and the read-only market data service they share
+  # (workspace/decisions/2026-11-13-bot-host-actions-and-market-service.md).
   AgentPaperOpsDocument:
     Type: AWS::SSM::Document
     Properties:
@@ -350,6 +353,9 @@ Resources:
               - portfolio-rehearse
               - replay-entry
               - night-probe
+              - bot-start
+              - bot-stop
+              - bot-status
           argument:
             type: String
             default: ""
@@ -372,6 +378,8 @@ Resources:
                 - '  install|recover-stale-context|night-probe) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" ;;'
                 - '  release-development|stop|recovery-order|select-strategy|prepare-input|rehearse|portfolio-rehearse|replay-entry) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;'
                 - '  logs) case "$argument" in *?:?*) ;; *) echo argument_required >&2; exit 2 ;; esac; exec /usr/local/bin/aiql-agent-paper logs "${argument%%:*}" "${argument#*:}" ;;'
+                - '  bot-status) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper bot-status ;;'
+                - '  bot-start|bot-stop) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;'
                 - '  *) echo action_not_allowed >&2; exit 2 ;;'
                 - esac
       Tags:

@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import signal
 import sys
-import time
+import threading
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -24,7 +26,7 @@ from tools.bot.lib.book import Book  # noqa: E402
 from tools.bot.lib.calendar import TradingCalendar  # noqa: E402
 from tools.bot.lib.config import BotConfig, ConfigError, load_config  # noqa: E402
 from tools.bot.lib.engine import Engine  # noqa: E402
-from tools.bot.lib.market import GatewayMarket  # noqa: E402
+from tools.bot.lib.market import ServiceMarket  # noqa: E402
 from tools.bot.lib.strategies import load_strategy  # noqa: E402
 
 TOOL_NAME = "bot"
@@ -61,21 +63,54 @@ def parse_now(value: str | None) -> datetime:
     return parsed.astimezone(TAIPEI) if parsed.tzinfo else parsed.replace(tzinfo=TAIPEI)
 
 
-def build_engine(config: BotConfig, state_dir: Path, *, dry_run: bool) -> tuple[Engine, Book]:
+def build_engine(config: BotConfig, state_dir: Path, *, dry_run: bool, clock: Callable[[], datetime] | None = None) -> tuple[Engine, Book]:
+    calendar = TradingCalendar(ROOT / "rules" / "calendars")
+    strategy = load_strategy(config, calendar)
     book = Book(state_dir / "book.sqlite", dry_run=dry_run)
-    engine = Engine(config, book, GatewayMarket(), load_strategy(config), TradingCalendar(ROOT / "rules" / "calendars"), state_dir)
-    return engine, book
+    return Engine(config, book, ServiceMarket(), strategy, calendar, state_dir, clock=clock), book
+
+
+HEARTBEAT = "heartbeat.json"
+# 常駐的 bot 每分鐘寫一次心跳；超過這麼久沒寫就當作沒在跑。
+HEARTBEAT_ALIVE_SECONDS = 180
+
+
+def write_heartbeat(state_dir: Path, at: datetime, action: str, reason: str) -> None:
+    """心跳只是給 status 看 bot 還活著，寫不進去不影響交易判斷。"""
+    try:
+        staged = state_dir / (HEARTBEAT + ".tmp")
+        staged.write_text(json.dumps({"at": at.isoformat(), "action": action, "reason": reason}, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(staged, state_dir / HEARTBEAT)
+    except OSError:
+        pass
+
+
+def read_heartbeat(state_dir: Path, now: datetime) -> dict[str, Any]:
+    try:
+        raw = json.loads((state_dir / HEARTBEAT).read_text(encoding="utf-8"))
+        at = datetime.fromisoformat(raw["at"])
+        age = int((now - at).total_seconds())
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"running": False, "last_tick_at": None}
+    return {
+        "running": 0 <= age <= HEARTBEAT_ALIVE_SECONDS,
+        "last_tick_at": raw["at"],
+        "last_tick_age_seconds": age,
+        "last_tick": {"action": raw.get("action"), "reason": raw.get("reason")},
+    }
 
 
 def summarize(config_name: str | None, state_dir: Path) -> dict[str, Any]:
     path = state_dir / "book.sqlite"
+    heartbeat = read_heartbeat(state_dir, datetime.now(TAIPEI))
     if not path.exists():
-        return {"name": config_name or state_dir.name, "book": "missing", "trades": 0, "pnl_twd": 0, "position": None, "stopped": (state_dir / "STOP").exists()}
+        return {"name": config_name or state_dir.name, "book": "missing", "trades": 0, "pnl_twd": 0, "position": None, "stopped": (state_dir / "STOP").exists(), **heartbeat}
     book = Book(path, dry_run=True)
     try:
         trades = book.trades()
         position = book.position()
         judgments = book.events(kind="judgment", limit=5)
+        skips = book.events(kind="skip", limit=1)
         latest = book.events(limit=1)
         return {
             "name": config_name or state_dir.name,
@@ -83,10 +118,15 @@ def summarize(config_name: str | None, state_dir: Path) -> dict[str, Any]:
             "trades": len(trades),
             "wins": sum(1 for trade in trades if trade["payload"]["pnl_twd"] > 0),
             "pnl_twd": sum(trade["payload"]["pnl_twd"] for trade in trades),
-            "position": None if position is None else {"side": position.side, "contract": position.contract, "entry_price": position.entry_price, "entry_at": position.entry_at},
+            "position": None
+            if position is None
+            else {"side": position.side, "contract": position.contract, "entry_price": position.entry_price, "stop_price": position.stop_price, "entry_at": position.entry_at},
             "recent_judgments": [{"trading_date": item["trading_date"], "entered": item["payload"].get("entered"), "reason": item["payload"].get("reason")} for item in judgments],
+            # 最近一次「行情讀不到」是什麼時候、什麼原因。
+            "last_skip": {"at": skips[-1]["at"], "reason": skips[-1]["payload"].get("reason")} if skips else None,
             "last_event_at": latest[-1]["at"] if latest else None,
             "stopped": (state_dir / "STOP").exists(),
+            **heartbeat,
         }
     finally:
         book.close()
@@ -94,9 +134,11 @@ def summarize(config_name: str | None, state_dir: Path) -> dict[str, Any]:
 
 def command_tick(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     config = load_config(args.config)
-    engine, book = build_engine(config, Path(args.state_dir), dry_run=args.dry_run)
+    now = parse_now(args.now)
+    # 指定 --now 是重播：整個 tick 都活在那個時間，不混進現在的時鐘。
+    engine, book = build_engine(config, Path(args.state_dir), dry_run=args.dry_run, clock=(lambda: now) if args.now else None)
     try:
-        result = engine.tick(parse_now(args.now))
+        result = engine.tick(now)
         return envelope("tick", data={"name": config.name, "dry_run": args.dry_run, "result": result.as_dict(), "would_record": book.pending, **SAFETY}), 0
     finally:
         book.close()
@@ -106,31 +148,40 @@ def command_run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     """常駐：每分鐘第 5 秒跑一次 tick。任何錯誤都記下來，下一分鐘照常跑。"""
     config = load_config(args.config)
     state_dir = Path(args.state_dir)
+    # 在容器裡 bot 是 1 號行程，沒裝處理器的 SIGTERM 會被忽略；裝了才能在
+    # `docker stop` 時跑完手上這個 tick 就結束。
+    stopping = threading.Event()
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, lambda *_: stopping.set())
     ticks = 0
-    while args.max_ticks is None or ticks < args.max_ticks:
+    while not stopping.is_set() and (args.max_ticks is None or ticks < args.max_ticks):
         now = datetime.now(TAIPEI)
         engine, book = None, None
+        action, reason = "error", ""
         try:
             engine, book = build_engine(config, state_dir, dry_run=False)
             result = engine.tick(now)
+            action, reason = result.action, result.reason
             if result.action not in ("idle", "holding"):
                 print(json.dumps({"at": now.isoformat(), "name": config.name, **result.as_dict()}, ensure_ascii=False), flush=True)
         except Exception as exc:  # noqa: BLE001 - 一個 tick 出錯不能讓 bot 停下來
-            print(json.dumps({"at": now.isoformat(), "name": config.name, "action": "error", "reason": type(exc).__name__}, ensure_ascii=False), flush=True)
+            reason = type(exc).__name__
+            print(json.dumps({"at": now.isoformat(), "name": config.name, "action": "error", "reason": reason}, ensure_ascii=False), flush=True)
             try:
                 if book is not None:
-                    book.append(now, now.date().isoformat(), "error", {"exception_type": type(exc).__name__})
+                    book.append(now, now.date().isoformat(), "error", {"exception_type": reason})
             except Exception:  # noqa: BLE001
                 pass
         finally:
             if book is not None:
                 book.close()
+        write_heartbeat(state_dir, now, action, reason)
         ticks += 1
         if args.max_ticks is not None and ticks >= args.max_ticks:
             break
         upcoming = (datetime.now(TAIPEI) + timedelta(minutes=1)).replace(second=5, microsecond=0)
-        time.sleep(max(1.0, (upcoming - datetime.now(TAIPEI)).total_seconds()))
-    return envelope("run", data={"name": config.name, "ticks": ticks, **SAFETY}), 0
+        stopping.wait(max(1.0, (upcoming - datetime.now(TAIPEI)).total_seconds()))
+    return envelope("run", data={"name": config.name, "ticks": ticks, "stopped_by_signal": stopping.is_set(), **SAFETY}), 0
 
 
 def command_status(args: argparse.Namespace) -> tuple[dict[str, Any], int]:

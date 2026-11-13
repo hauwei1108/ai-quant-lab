@@ -18,6 +18,7 @@ tools:
       - quote
       - opening-observation
       - opening-window
+      - serve
       - contracts
       - session-evidence
       - margin
@@ -574,6 +575,7 @@ tools:
         - opening-observation
         - opening-window
         - session-evidence
+        - serve
       source: sinopac_shioaji
       environment: production_market_data
       account_queries: false
@@ -596,6 +598,44 @@ tools:
         later_bar_access: ignored
         account_queries: false
         order_effect: none
+      market_service:
+        command: serve
+        purpose: one_shared_read_only_session_for_strategy_bots
+        transport: unix_socket_one_json_line_per_connection
+        requests: [quote, opening-window, status]
+        request_selects: product_and_delivery_month_only
+        explicit_contract_lookup: once_per_taipei_date_excluding_r1_r2
+        artifact: none
+        state_file: logins_json_date_and_count_only
+        login: on_first_request
+        login_requires_context_connection_budget: owner_other_programs_count_and_owner_confirmation_decision
+        shioaji_connections_per_person_limit: 5
+        shioaji_connections_counted_for_host_broker: 2
+        shioaji_connections_counted_for_this_service: 1
+        without_connection_budget: starts_answers_status_and_refuses_market_requests_with_market_login_not_approved
+        idle_logout_seconds_default: 600
+        session_maximum_hours: 8
+        logout_at_taipei_date_change: true
+        daily_login_limit_default: 40
+        daily_login_limit_maximum: 200
+        login_counted_before_attempt: true
+        failed_login_pause_seconds: [30, 600]
+        broker_requests_admitted_per_minute_maximum: 30
+        quote_reuse_seconds: 2
+        opening_window_through_range_taipei: ["08:46", "09:15"]
+        opening_window_attempts_per_request_per_day_maximum: 6
+        opening_window_attempts_all_requests_per_day_maximum: 12
+        opening_window_attempt_counts: in_memory_reset_on_restart
+        empty_snapshots_before_new_session: 3
+        hung_call_exit_seconds: 120
+        daily_restart_taipei: "06:00"
+        ends_when_release_link_is_not_its_own_release: true
+        passes_on_error_codes_of: market_tool_errors_only
+        account_queries: false
+        subscribe_trade: false
+        order_effect: none
+        strategy_decision: false
+        host_observation: not_observed
       external_contract_list: verified_2026-07-25
       external_fresh_quote: pending_next_open_session
       complete_day_session:
@@ -2649,9 +2689,14 @@ tools:
   bot:
     contract: tools/bot/CLI.md
     status: implemented_not_deployed
-    implementation: one_bot_per_strategy_dry_run_local_simulated_fills_from_read_only_market_quotes_append_only_sqlite_book_per_bot
+    implementation: one_bot_per_strategy_dry_run_local_simulated_fills_from_the_read_only_market_service_append_only_sqlite_book_per_bot
     launcher: bot.cmd
     decision: workspace/decisions/2026-11-13-one-bot-per-strategy-dry-run.md
+    host_decision: workspace/decisions/2026-11-13-bot-host-actions-and-market-service.md
+    market_source: market_serve_unix_socket_quote_and_opening_window_only
+    host_broker_gateway_access: false
+    shioaji_login: false
+    host_observation: not_observed
     commands:
       - tick
       - run

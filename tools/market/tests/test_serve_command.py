@@ -1,0 +1,544 @@
+"""`market serve`: the Tool side of the market service.
+
+The service core is tested in ``test_service``. These tests cover what the
+Tool adds: finding the dated contract of a delivery month, running the real
+``quote`` and ``opening-window`` commands on the shared session without an
+Artifact, and the command's own argument checks.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import tempfile
+import unittest
+from datetime import date, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from tools.market.lib import service
+from tools.market.tests.test_market_cli import complete_day_kbars, market_cli
+
+APPROVED_CONTEXT = (
+    "status: active\nrealtime_market_data:\n  source: sinopac_shioaji\n  environment: production_market_data\n"
+    "  read_only_login_approved: true\n  account_queries: false\n  trading: false\n  subscribe_trade: false\n"
+)
+# The same Context once it records what the Owner said about the broker's connections.
+CONFIRMED_CONNECTIONS = (
+    "shioaji_connection_budget:\n  owner_other_programs: 1\n"
+    "  owner_confirmation: workspace/decisions/2026-11-16-owner-shioaji-connections.md\n"
+)
+MONDAY_0901 = datetime(2026, 11, 16, 9, 1, 2, tzinfo=market_cli.TAIPEI)
+
+
+def line(**fields) -> bytes:
+    return json.dumps({"schema_version": 1, **fields}).encode("utf-8") + b"\n"
+
+
+def snapshot(code: str, *, close: float = 22010.0, at: datetime | None = None) -> SimpleNamespace:
+    observed = at or market_cli.datetime.now(market_cli.TAIPEI)
+    return SimpleNamespace(
+        code=code, ts=int(observed.timestamp() * 1_000_000_000), open=22000, high=22020, low=21980, close=close,
+        average_price=22005, buy_price=close - 1, buy_volume=3, sell_price=close + 1, sell_volume=4, volume=1, total_volume=100,
+    )
+
+
+class Group:
+    """A product's contracts: iterable, and addressable by code."""
+
+    def __init__(self, *contracts: SimpleNamespace) -> None:
+        self.items = list(contracts)
+
+    def __iter__(self):
+        return iter(self.items)
+
+    def __getitem__(self, code: str) -> SimpleNamespace:
+        for contract in self.items:
+            if contract.code == code:
+                return contract
+        raise KeyError(code)
+
+
+class LegacyApi:
+    """The older SDK shape: contract groups that carry their delivery month."""
+
+    def __init__(self) -> None:
+        self.tmf = Group(
+            SimpleNamespace(code="TMFR1", delivery_month="202612"),
+            SimpleNamespace(code="TMFR2", delivery_month="202701"),
+            SimpleNamespace(code="TMFL6", delivery_month="202612"),
+            SimpleNamespace(code="TMFA7", delivery_month="202701"),
+        )
+        self.txf = Group(
+            SimpleNamespace(code="TXFR1", delivery_month="202612"),
+            SimpleNamespace(code="TXFL6", delivery_month="202612"),
+            SimpleNamespace(code="TXFA7", delivery_month="202701"),
+        )
+        self.Contracts = SimpleNamespace(Futures=SimpleNamespace(TMF=self.tmf, TXF=self.txf))
+        self.snapshot_calls: list[str] = []
+        self.kbars_calls: list[str] = []
+        self.kbars_failure: BaseException | None = None
+        self.empty_snapshots = False
+
+    def snapshots(self, contracts, timeout):
+        self.snapshot_calls.extend(contract.code for contract in contracts)
+        return [] if self.empty_snapshots else [snapshot(contract.code) for contract in contracts]
+
+    def kbars(self, contract, start, end, timeout):
+        self.kbars_calls.append(contract.code)
+        if self.kbars_failure is not None:
+            raise self.kbars_failure
+        return complete_day_kbars(date.fromisoformat(start))
+
+
+class LightweightApi:
+    """Shioaji 1.7: contracts are looked up, and the month comes from ``info``."""
+
+    def __init__(self, codes: dict[str, str]) -> None:
+        self.months = codes
+        self.listed: list[str] = []
+        self.contracts = SimpleNamespace(futures=self.futures, info=self.info, get=self.get)
+
+    def futures(self, root: str):
+        self.listed.append(root)
+        return [SimpleNamespace(code=code) for code in self.months if code.startswith(root)]
+
+    def info(self, contract):
+        month = self.months[contract.code]
+        if month == "broken":
+            raise RuntimeError("no metadata")
+        return SimpleNamespace(code=contract.code, delivery_month=month)
+
+    def get(self, code: str):
+        return SimpleNamespace(code=code)
+
+
+class ExplicitMonthContractTest(unittest.TestCase):
+    def test_it_finds_the_dated_contract_and_skips_the_rolling_aliases(self) -> None:
+        api = LegacyApi()
+        self.assertEqual(market_cli.explicit_month_contract_code(api, "TMF", "202612"), "TMFL6")
+        self.assertEqual(market_cli.explicit_month_contract_code(api, "TMF", "202701"), "TMFA7")
+        self.assertEqual(market_cli.explicit_month_contract_code(api, "TX", "202612"), "TXFL6")
+
+    def test_it_reads_the_month_from_contract_metadata_on_the_newer_sdk(self) -> None:
+        api = LightweightApi({"TXFR1": "202612", "TXFL6": "202612", "TXFA7": "202701", "TXFB7": "broken", "TMFL6": "202612"})
+        self.assertEqual(market_cli.explicit_month_contract_code(api, "TX", "202612"), "TXFL6")
+        self.assertEqual(api.listed, ["TXF"])
+
+    def test_no_contract_or_two_contracts_for_a_month_is_an_error(self) -> None:
+        api = LegacyApi()
+        for month in ("202703", "203001"):
+            with self.assertRaises(market_cli.CliError) as raised:
+                market_cli.explicit_month_contract_code(api, "TMF", month)
+            self.assertEqual(raised.exception.error_code, "contract_not_found")
+        api.tmf.items.append(SimpleNamespace(code="TMFL6X", delivery_month="202612"))
+        with self.assertRaises(market_cli.CliError) as raised:
+            market_cli.explicit_month_contract_code(api, "TMF", "202612")
+        self.assertEqual(raised.exception.error_code, "contract_not_found")
+
+    def test_a_code_of_an_unexpected_shape_is_never_returned(self) -> None:
+        for code in ("tmf l6; rm", "TMFL6\n", "", None, "X" * 21):
+            with self.subTest(code=code):
+                api = LegacyApi()
+                api.tmf.items[:] = [SimpleNamespace(code=code, delivery_month="202612")]
+                with self.assertRaises(market_cli.CliError) as raised:
+                    market_cli.explicit_month_contract_code(api, "TMF", "202612")
+                self.assertEqual(raised.exception.error_code, "contract_not_found")
+
+
+class ServeFixture(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.data_root = self.root / "workspace" / "data" / "market"
+        self.context = self.root / "workspace" / "context" / "bot-market-data.json"
+        self.context.parent.mkdir(parents=True)
+        self.context.write_text(APPROVED_CONTEXT, encoding="utf-8")
+        originals = (market_cli.REPOSITORY_ROOT, market_cli.DATA_ROOT, market_cli.REALTIME_ROOT)
+
+        def restore() -> None:
+            market_cli.REPOSITORY_ROOT, market_cli.DATA_ROOT, market_cli.REALTIME_ROOT = originals
+
+        self.addCleanup(restore)
+        market_cli.REPOSITORY_ROOT = self.root
+        market_cli.DATA_ROOT = self.data_root
+        market_cli.REALTIME_ROOT = self.data_root / "realtime"
+        self.now = MONDAY_0901
+        clock = patch.object(market_cli, "current_time", side_effect=lambda: self.now)
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def files_written(self) -> list[str]:
+        return sorted(str(path.relative_to(self.root)) for path in self.root.rglob("*") if path.is_file() and path != self.context)
+
+
+class ServeHandlersTest(ServeFixture):
+    """The whole service without a socket: real limit, session and commands, a stand-in SDK."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.api = LegacyApi()
+        self.logins = 0
+        self.logouts = 0
+        self.login_failure: BaseException | None = None
+        self.monotonic = 5000.0
+        self.budget = service.LoginBudget(self.root / "state" / "logins.json", 5, today=lambda: self.now.date(), clock=lambda: self.monotonic)
+        self.session = service.MarketSession(
+            self.factory,
+            self.budget,
+            keeps_session=lambda exc: isinstance(exc, (market_cli.CliError, service.ServiceError))
+            and exc.error_code not in market_cli.SERVE_SESSION_FAILURE_CODES,
+            today=lambda: self.now.date(),
+            clock=lambda: self.monotonic,
+            log=lambda *_args, **_fields: None,
+        )
+        self.service = service.MarketService(
+            self.session, self.budget, market_cli.serve_handlers(str(self.context)), envelope=market_cli.make_envelope,
+            tool_errors=(market_cli.CliError,),
+            guard_seconds=None, today=lambda: self.now.date(), clock=lambda: self.monotonic, log=lambda *_args, **_fields: None,
+        )
+
+    @contextlib.contextmanager
+    def factory(self):
+        if self.login_failure is not None:
+            raise self.login_failure
+        self.logins += 1
+        try:
+            yield self.api, "1.7.7"
+        finally:
+            self.logouts += 1
+
+    def ask(self, **fields) -> dict:
+        return json.loads(self.service.handle(line(**fields)))
+
+    def test_the_service_accepts_exactly_the_window_ends_the_tool_reads(self) -> None:
+        # The Tool finds a wrong end only after its kbars query; the service refuses it before.
+        self.assertEqual(service.OPENING_WINDOW_FIRST_THROUGH, market_cli.OPENING_WINDOW_FIRST_BAR.strftime("%H:%M"))
+        self.assertEqual(service.OPENING_WINDOW_LATEST_THROUGH, market_cli.OPENING_WINDOW_LATEST_THROUGH.strftime("%H:%M"))
+        for through in ("08:45", "09:16"):
+            answer = self.ask(command="opening-window", product="TX", delivery_month="202612", date="2026-11-16", through=through)
+            self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("request_invalid", {"field": "through"}))
+        self.assertEqual((self.logins, self.api.kbars_calls), (0, []))
+
+    def test_a_quote_names_a_month_and_comes_back_without_an_artifact(self) -> None:
+        answer = self.ask(command="quote", product="TMF", delivery_month="202612", max_age_seconds=15)
+        self.assertEqual((answer["tool"], answer["command"], answer["status"], answer["error"]), ("market", "quote", "ok", None))
+        data = answer["data"]
+        observation = data["observation"]
+        self.assertEqual(
+            (observation["product"], observation["contract"], observation["delivery_month"], observation["canonical_contract"]),
+            ("TMF", "TMFL6", "202612", "TMF202612"),
+        )
+        self.assertEqual((observation["last"], observation["bid_price"], observation["ask_price"], observation["high"], observation["low"]), (22010.0, 22009.0, 22011.0, 22020.0, 21980.0))
+        self.assertTrue(observation["fresh"])
+        self.assertIsNone(data["artifact"])
+        self.assertEqual((data["read_only"], data["subscribe_trade"], data["order_effect"]), (True, False, "none"))
+        self.assertEqual(answer["evidence"][0]["path"], str(self.context.resolve()))
+        self.assertEqual(self.files_written(), ["state/logins.json"])
+
+    def test_the_contract_list_is_read_once_a_day_and_one_login_serves_every_request(self) -> None:
+        listed: list[str] = []
+        original = market_cli.futures_contracts
+
+        def counting(api, product):
+            listed.append(product)
+            return original(api, product)
+
+        with patch.object(market_cli, "futures_contracts", side_effect=counting):
+            for _ in range(3):
+                self.assertEqual(self.ask(command="quote", product="TMF", delivery_month="202612", max_age_seconds=15)["status"], "ok")
+                self.monotonic += 60
+            self.assertEqual(self.ask(command="quote", product="TX", delivery_month="202612", max_age_seconds=15)["data"]["observation"]["contract"], "TXFL6")
+            self.assertEqual(listed, ["TMF", "TX"])
+            self.now = datetime(2026, 11, 17, 9, 1, 2, tzinfo=market_cli.TAIPEI)
+            self.service.tick()
+            self.assertEqual(self.ask(command="quote", product="TMF", delivery_month="202612", max_age_seconds=15)["status"], "ok")
+            self.assertEqual(listed, ["TMF", "TX", "TMF"])
+        self.assertEqual(self.api.snapshot_calls, ["TMFL6", "TMFL6", "TMFL6", "TXFL6", "TMFL6"])
+        self.assertEqual((self.logins, self.budget.used()), (2, 1))  # the second login is the new day's first
+
+    def test_an_opening_window_is_the_commands_own_answer_kept_for_the_day(self) -> None:
+        request = {"command": "opening-window", "product": "TX", "delivery_month": "202612", "date": "2026-11-16", "through": "09:00"}
+        answer = self.ask(**request)
+        self.assertEqual((answer["command"], answer["status"]), ("opening-window", "ok"))
+        data = answer["data"]
+        self.assertEqual((data["product"], data["contract"], data["canonical_contract"], data["date"], data["through"]), ("TX", "TXFL6", "TXF202612", "2026-11-16", "09:00"))
+        self.assertEqual((data["bar_count"], data["first_bar_at"], data["last_bar_at"]), (15, "2026-11-16T08:46:00+08:00", "2026-11-16T09:00:00+08:00"))
+        self.assertEqual((data["completed"], data["read_only"], data["account_queries"], data["subscribe_trade"], data["order_effect"]), (True, True, False, False, "none"))
+        self.assertIsNone(data["artifact"])
+        self.assertRegex(data["bars_sha256"], r"^[a-f0-9]{64}$")
+        self.monotonic += 1800
+        self.assertEqual(self.ask(**request), answer)
+        self.assertEqual(self.api.kbars_calls, ["TXFL6"])
+        self.assertEqual(self.files_written(), ["state/logins.json"])
+
+    def test_an_opening_window_asked_too_early_is_refused_by_the_command(self) -> None:
+        self.now = datetime(2026, 11, 16, 9, 0, 59, tzinfo=market_cli.TAIPEI)
+        answer = self.ask(command="opening-window", product="TX", delivery_month="202612", date="2026-11-16", through="09:00")
+        self.assertEqual(answer["error"]["code"], "opening_window_incomplete")
+        self.assertTrue(self.session.is_open)
+
+    def test_a_month_with_no_contract_is_an_error_that_keeps_the_session(self) -> None:
+        answer = self.ask(command="quote", product="TMF", delivery_month="202703", max_age_seconds=15)
+        self.assertEqual(answer["error"]["code"], "contract_not_found")
+        self.assertTrue(self.session.is_open)
+        self.assertEqual(self.api.snapshot_calls, [])
+
+    def test_a_refused_login_reaches_the_caller_under_its_own_code_on_both_requests(self) -> None:
+        self.login_failure = market_cli.CliError(6, "market_data_service_error", "永豐即時行情服務呼叫失敗", {"exception_type": "TimeoutError"})
+        first = self.ask(command="quote", product="TMF", delivery_month="202612", max_age_seconds=15)
+        self.assertEqual((first["error"]["code"], first["error"]["details"]), ("market_data_service_error", {"exception_type": "TimeoutError"}))
+        self.login_failure = None
+        for request in (
+            {"command": "quote", "product": "TMF", "delivery_month": "202612", "max_age_seconds": 15},
+            {"command": "opening-window", "product": "TX", "delivery_month": "202612", "date": "2026-11-16", "through": "09:00"},
+        ):
+            answer = self.ask(**request)
+            self.assertEqual(answer["error"]["code"], "market_login_backoff", request["command"])
+            self.assertEqual(answer["error"]["details"], {"retry_after_seconds": 31})
+        self.assertEqual((self.logins, self.budget.used()), (0, 1))
+
+    def test_a_refused_login_inside_the_command_is_not_reported_as_an_unexpected_failure(self) -> None:
+        request = {"command": "opening-window", "product": "TX", "delivery_month": "202612", "date": "2026-11-16", "through": "09:15"}
+        self.now = datetime(2026, 11, 16, 9, 16, 5, tzinfo=market_cli.TAIPEI)
+        self.assertEqual(self.ask(command="quote", product="TX", delivery_month="202612", max_age_seconds=15)["status"], "ok")
+        self.session.close("test")  # the month's contract is known, the session is gone
+        self.budget.limit = 1
+        answer = self.ask(**request)
+        self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("market_login_limit_reached", {"limit": 1}))
+
+    def test_an_unexpected_sdk_failure_names_its_step_and_replaces_the_session(self) -> None:
+        self.api.kbars_failure = AttributeError("PRIVATE sdk message")
+        raw = self.service.handle(line(command="opening-window", product="TX", delivery_month="202612", date="2026-11-16", through="09:00"))
+        answer = json.loads(raw)
+        self.assertEqual(answer["error"]["code"], "internal_error")
+        self.assertEqual(answer["error"]["details"], {"failure_stage": "kbars_request", "exception_type": "AttributeError"})
+        self.assertNotIn(b"PRIVATE", raw)
+        self.assertFalse(self.session.is_open)
+        self.assertEqual(self.logouts, 1)
+
+    def test_three_empty_snapshots_replace_the_session(self) -> None:
+        self.api.empty_snapshots = True
+        for _ in range(3):
+            self.assertEqual(self.ask(command="quote", product="TMF", delivery_month="202612", max_age_seconds=15)["error"]["code"], "quote_unavailable")
+            self.monotonic += 5
+        self.assertFalse(self.session.is_open)
+
+    def test_a_request_can_not_name_a_contract_an_output_or_another_command(self) -> None:
+        for request in (
+            {"command": "quote", "product": "TMF", "delivery_month": "202612", "max_age_seconds": 15, "output": "x.json"},
+            {"command": "quote", "product": "TMF", "contract": "TMFR1", "max_age_seconds": 15},
+            {"command": "contracts", "product": "TMF"},
+            {"command": "session-evidence"},
+        ):
+            self.assertEqual(self.ask(**request)["status"], "error")
+        self.assertEqual((self.logins, self.api.snapshot_calls, self.files_written()), (0, [], []))
+
+
+class CommandContractTest(ServeFixture):
+    """What changed in the two CLI commands must not change the CLI."""
+
+    def args(self, **fields) -> SimpleNamespace:
+        return SimpleNamespace(context=str(self.context), **fields)
+
+    def session(self, api):
+        @contextlib.contextmanager
+        def manager():
+            yield api, "1.7.7"
+
+        return manager
+
+    def test_the_cli_still_refuses_an_empty_output_path(self) -> None:
+        api = LegacyApi()
+        with patch.object(market_cli, "realtime_market_session", side_effect=self.session(api)):
+            with self.assertRaises(market_cli.CliError) as quote:
+                market_cli.command_quote(self.args(product="TMF", contract="TMFL6", max_age_seconds=15, output=""))
+            with self.assertRaises(market_cli.CliError) as window:
+                market_cli.command_opening_window(self.args(product="TX", contract="TXFL6", date="2026-11-16", through="09:00", output=""))
+        self.assertEqual((quote.exception.error_code, window.exception.error_code), ("quote_output_not_allowed", "quote_output_not_allowed"))
+        self.assertEqual((api.snapshot_calls, api.kbars_calls), ([], []))
+
+    def test_the_cli_parser_still_requires_an_output_for_both_commands(self) -> None:
+        parser = market_cli.build_parser()
+        for arguments in (
+            ["quote", "--product", "TMF", "--contract", "TMFL6", "--context", "c"],
+            ["opening-window", "--product", "TX", "--contract", "TXFL6", "--date", "2026-11-16", "--through", "09:00", "--context", "c"],
+        ):
+            with self.assertRaises(market_cli.CliError) as raised:
+                parser.parse_args(arguments)
+            self.assertEqual(raised.exception.error_code, "invalid_input")
+
+    def test_the_cli_logs_in_by_itself_and_names_its_artifact(self) -> None:
+        api = LegacyApi()
+        output = self.data_root / "realtime" / "quote.json"
+        with patch.object(market_cli, "realtime_market_session", side_effect=self.session(api)) as login:
+            envelope, exit_code = market_cli.command_quote(self.args(product="TMF", contract="TMFL6", max_age_seconds=15, output=str(output)))
+        self.assertEqual((exit_code, envelope["data"]["artifact"], login.call_count), (0, str(output.resolve()), 1))
+
+
+class CommandServeTest(ServeFixture):
+    def args(self, **overrides) -> SimpleNamespace:
+        values = {
+            "context": str(self.context), "socket": "/run/aiql-market/market.sock", "socket_gid": 10001, "state_dir": "/var/lib/aiql-market",
+            "daily_login_limit": 40, "idle_seconds": 600, "restart_when_changed": "/opt/aiql/host-broker/current", "check": True, "format": "json",
+        }
+        values.update(overrides)
+        return SimpleNamespace(**values)
+
+    def test_check_describes_the_service_without_logging_in_or_listening(self) -> None:
+        with patch.object(market_cli, "realtime_market_session", side_effect=AssertionError("no login")), patch.object(
+            market_cli, "require_shioaji_secrets", side_effect=AssertionError("no secret read")
+        ), patch.object(market_cli.market_service, "serve", side_effect=AssertionError("no socket")):
+            envelope, exit_code = market_cli.command_serve(self.args())
+        self.assertEqual((exit_code, envelope["command"], envelope["status"]), (0, "serve", "ok"))
+        self.assertEqual(
+            envelope["data"],
+            {
+                "source": "sinopac_shioaji", "source_environment": "production_market_data",
+                "socket": "/run/aiql-market/market.sock", "state_dir": "/var/lib/aiql-market",
+                "daily_login_limit": 40, "idle_seconds": 600, "requests": ["opening-window", "quote", "status"],
+                # This Context does not say how many connections the Owner's other programs hold.
+                "login_approved": False,
+                "shioaji_connections": {
+                    "limit_per_person": 5, "host_broker": 2, "market_service": 1,
+                    "owner_other_programs": None, "owner_confirmation": None, "login_approved": False,
+                },
+                "read_only": True, "account_queries": False, "subscribe_trade": False, "order_effect": "none",
+                "checked": True, "started": False,
+            },
+        )
+        self.assertEqual(envelope["evidence"][0]["type"], "task_context")
+
+    def test_the_login_needs_the_owners_recorded_count_of_other_connections(self) -> None:
+        decision = "workspace/decisions/2026-11-16-owner-shioaji-connections.md"
+        cases = [
+            # (owner_other_programs, owner_confirmation, approved)
+            ("0", decision, True), ("1", decision, True), ("2", decision, True),
+            # Three more would leave the Host Broker's two and this one no room within five.
+            ("3", decision, False), ("5", decision, False), ("40", decision, False),
+            ("-1", decision, False), ("1.0", decision, False), ("true", decision, False), ("'1'", decision, False), ("null", decision, False),
+            # A number nobody recorded the Owner saying is not a confirmation.
+            ("1", "null", False), ("1", "''", False), ("1", "true", False), ("1", "notes/owner-said-so.md", False),
+            ("1", "workspace/decisions/../context/x.md", False), ("1", "workspace/decisions/2026-11-16-owner.txt", False),
+        ]
+        for others, confirmation, approved in cases:
+            with self.subTest(others=others, confirmation=confirmation):
+                self.context.write_text(
+                    APPROVED_CONTEXT + f"shioaji_connection_budget:\n  owner_other_programs: {others}\n  owner_confirmation: {confirmation}\n",
+                    encoding="utf-8",
+                )
+                data = market_cli.command_serve(self.args())[0]["data"]
+                self.assertIs(data["login_approved"], approved)
+                self.assertIs(data["shioaji_connections"]["login_approved"], approved)
+        for block in ("", "shioaji_connection_budget: 1\n", "shioaji_connection_budget: [1]\n", "shioaji_connection_budget: {}\n"):
+            with self.subTest(block=block):
+                self.context.write_text(APPROVED_CONTEXT + block, encoding="utf-8")
+                self.assertIs(market_cli.command_serve(self.args())[0]["data"]["login_approved"], False)
+        self.assertEqual(
+            (market_cli.SHIOAJI_CONNECTIONS_PER_PERSON, market_cli.HOST_BROKER_CONNECTIONS, market_cli.MARKET_SERVICE_CONNECTIONS), (5, 2, 1)
+        )
+
+    def test_the_context_must_approve_read_only_market_data(self) -> None:
+        for change in ("status: active", "read_only_login_approved: true", "account_queries: false", "trading: false", "environment: production_market_data"):
+            with self.subTest(change=change):
+                self.context.write_text(APPROVED_CONTEXT.replace(change, change.split(":")[0] + ": other"), encoding="utf-8")
+                with self.assertRaises(market_cli.CliError) as raised:
+                    market_cli.command_serve(self.args())
+                self.assertEqual(raised.exception.error_code, "realtime_market_context_not_approved")
+        with self.assertRaises(market_cli.CliError) as raised:
+            market_cli.command_serve(self.args(context=""))
+        self.assertEqual(raised.exception.error_code, "context_required")
+
+    def test_paths_and_limits_are_checked_before_anything_starts(self) -> None:
+        cases = [
+            ({"socket": "market.sock"}, "serve_path_invalid"),
+            ({"state_dir": "state"}, "serve_path_invalid"),
+            ({"restart_when_changed": "current"}, "serve_path_invalid"),
+            ({"daily_login_limit": 0}, "serve_login_limit_invalid"),
+            ({"daily_login_limit": 201}, "serve_login_limit_invalid"),
+            ({"idle_seconds": 59}, "serve_idle_invalid"),
+            ({"idle_seconds": 3601}, "serve_idle_invalid"),
+            ({"socket_gid": -1}, "serve_socket_gid_invalid"),
+        ]
+        with patch.object(market_cli.market_service, "serve", side_effect=AssertionError("no socket")):
+            for overrides, code in cases:
+                with self.subTest(overrides=overrides):
+                    with self.assertRaises(market_cli.CliError) as raised:
+                        market_cli.command_serve(self.args(check=False, **overrides))
+                    self.assertEqual(raised.exception.error_code, code)
+
+    def test_without_the_broker_keys_it_stops_before_listening(self) -> None:
+        with patch.dict(os.environ, {}, clear=False), patch.object(market_cli.market_service, "serve", side_effect=AssertionError("no socket")):
+            os.environ.pop("SHIOAJI_API_KEY", None)
+            os.environ.pop("SHIOAJI_SECRET_KEY", None)
+            with self.assertRaises(market_cli.CliError) as raised:
+                market_cli.command_serve(self.args(check=False))
+        self.assertEqual(raised.exception.error_code, "secret_unavailable")
+
+    def test_it_serves_with_the_given_limit_idle_time_and_socket(self) -> None:
+        seen: dict = {}
+
+        def fake_serve(served, session, socket_path, *, socket_gid=None, watched_link=None, started_from=None):
+            seen.update(service=served, session=session, socket_path=socket_path, socket_gid=socket_gid, watched_link=watched_link, started_from=started_from)
+            return "terminated"
+
+        state_dir = self.root / "var" / "state"
+        with patch.object(market_cli, "require_shioaji_secrets", return_value=("k", "s")), patch.object(
+            market_cli, "quiet_import_shioaji", return_value=SimpleNamespace(__version__="1.7.7")
+        ), patch.object(market_cli.market_service, "serve", side_effect=fake_serve):
+            envelope, exit_code = market_cli.command_serve(
+                self.args(check=False, state_dir=str(state_dir), daily_login_limit=7, idle_seconds=120, restart_when_changed=None, socket_gid=None)
+            )
+        self.assertEqual((exit_code, envelope["data"]["started"], envelope["data"]["stopped"]), (0, True, "terminated"))
+        self.assertNotIn("checked", envelope["data"])
+        self.assertEqual((seen["socket_path"], seen["socket_gid"], seen["watched_link"], seen["started_from"]), (Path("/run/aiql-market/market.sock"), None, None, None))
+        session = seen["session"]
+        self.assertIsInstance(session, service.MarketSession)
+        self.assertIsInstance(seen["service"], service.MarketService)
+        # The Tool's own errors are passed on to a caller; nothing else is.
+        self.assertEqual(seen["service"]._tool_errors, (service.ServiceError, market_cli.CliError))
+        # Without the Owner's recorded count the service runs but never logs in.
+        self.assertIs(session.login_approved, False)
+        self.assertIs(envelope["data"]["login_approved"], False)
+        self.assertEqual((session._budget.path, session._budget.limit, session._idle_seconds), (state_dir / "logins.json", 7, 120.0))
+        self.assertIs(session._factory, market_cli.realtime_market_session)
+        keeps = session._keeps_session
+        self.assertTrue(keeps(market_cli.CliError(4, "quote_unavailable", "x")))
+        self.assertTrue(keeps(service.ServiceError("market_service_busy", "x")))
+        self.assertFalse(keeps(market_cli.CliError(6, "market_data_service_error", "x")))
+        self.assertFalse(keeps(RuntimeError("x")))
+        self.assertFalse(keeps(KeyboardInterrupt()))
+        self.assertFalse(state_dir.exists(), "nothing is written before the first login")
+
+    def test_a_confirmed_context_lets_it_log_in_and_the_release_link_is_compared_with_its_own_code(self) -> None:
+        self.context.write_text(APPROVED_CONTEXT + CONFIRMED_CONNECTIONS, encoding="utf-8")
+        seen: dict = {}
+
+        def fake_serve(served, session, socket_path, **options):
+            seen.update(session=session, **options)
+            return "release_changed"
+
+        with patch.object(market_cli, "require_shioaji_secrets", return_value=("k", "s")), patch.object(
+            market_cli, "quiet_import_shioaji", return_value=SimpleNamespace(__version__="1.7.7")
+        ), patch.object(market_cli.market_service, "serve", side_effect=fake_serve):
+            envelope, _ = market_cli.command_serve(self.args(check=False, state_dir=str(self.root / "var" / "state")))
+        self.assertIs(seen["session"].login_approved, True)
+        self.assertEqual(
+            envelope["data"]["shioaji_connections"],
+            {"limit_per_person": 5, "host_broker": 2, "market_service": 1, "owner_other_programs": 1,
+             "owner_confirmation": "workspace/decisions/2026-11-16-owner-shioaji-connections.md", "login_approved": True},
+        )
+        # Not where the link points by now: the release this process's code is in.
+        self.assertEqual((seen["watched_link"], seen["started_from"]), (Path("/opt/aiql/host-broker/current"), market_cli.REPOSITORY_ROOT))
+
+    def test_the_parser_offers_serve_with_safe_defaults(self) -> None:
+        args = market_cli.build_parser().parse_args(["serve", "--context", "c", "--socket", "/s", "--state-dir", "/d"])
+        self.assertIs(args.handler, market_cli.command_serve)
+        self.assertEqual((args.daily_login_limit, args.idle_seconds, args.socket_gid, args.restart_when_changed, args.check), (40, 600, None, None, False))
+
+
+if __name__ == "__main__":
+    unittest.main()

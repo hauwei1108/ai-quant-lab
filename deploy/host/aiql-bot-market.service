@@ -1,0 +1,56 @@
+[Unit]
+Description=AI Quant Lab read-only market data service for the strategy bots
+# One process holds one read-only Shioaji market-data session and answers the
+# bots' quote and opening-window requests over a Unix socket. It never queries
+# an account and has no order path, and it is not the Host Broker gateway: the
+# bots cannot reach the gateway's socket at all. Its code is the exact Runtime
+# image's copy under /opt/aiql/host-broker/current, installed by
+# `aiql-agent-paper install-host-broker`. `aiql-agent-paper bot-start` enables
+# and starts it; stopping the last bot disables it again.
+#
+# The bot containers bind mount /run/aiql-market, and /run is empty after a
+# reboot: docker does not create a missing mount source, so the directory has
+# to exist before docker starts the containers again. Type=exec makes "started"
+# mean the runtime directories exist and the launcher is running.
+After=network-online.target aiql-boot-secrets.service
+Wants=network-online.target
+Before=docker.service
+
+[Service]
+Type=exec
+User=aiql-broker
+Group=aiql-runtime
+SupplementaryGroups=aiql-broker
+WorkingDirectory=/opt/aiql/host-broker/current
+ExecStart=/usr/bin/python3 -B /opt/aiql/host-broker/current/market_service.py
+# aiql-market holds only the socket and is what the bot containers mount;
+# aiql-market-log holds the SDK log and is mounted nowhere. Both are kept
+# across restarts so a running bot's mount still sees the new socket.
+RuntimeDirectory=aiql-market aiql-market-log
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+StateDirectory=aiql-market
+StateDirectoryMode=0700
+# The service ends itself on a new release and once a day; always start it again.
+Restart=always
+RestartSec=10
+TimeoutStopSec=60
+# A dry run beside Paper: when the host is short of processor or memory this
+# service gives way before the Host Broker gateway and the Paper container,
+# and a leak ends this process, not the host's memory. A container with
+# docker's default processor shares gets a weight of 39 or of 100, depending
+# on the runc that converts it; 20 is below both and below a unit's default.
+CPUWeight=20
+OOMScoreAdjust=500
+MemoryMax=768M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+MemoryDenyWriteExecute=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

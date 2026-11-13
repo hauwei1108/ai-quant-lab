@@ -1,8 +1,10 @@
 [Unit]
 Description=AI Quant Lab host-native Shioaji Tool gateway
 # The gateway serves the Paper container over a Unix socket and holds the only
-# Shioaji session on the host. Its code is the exact Runtime image's copy under
-# /opt/aiql/host-broker/current, installed by `aiql-agent-paper install-host-broker`.
+# Shioaji session on the host that can query the account or send an order (the
+# strategy bots' read-only market data session is aiql-bot-market.service). Its
+# code is the exact Runtime image's copy under /opt/aiql/host-broker/current,
+# installed by `aiql-agent-paper install-host-broker`.
 After=network-online.target docker.service
 Wants=network-online.target
 

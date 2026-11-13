@@ -1,0 +1,23 @@
+{
+  "context_id": "bot-market-data",
+  "version": "1.0.0",
+  "task_id": "bot-market-data",
+  "status": "active",
+  "purpose": "read-only market data for the one-bot-per-strategy dry run; the market service (market serve) is its only user",
+  "decision": "workspace/decisions/2026-11-13-bot-host-actions-and-market-service.md",
+  "realtime_market_data": {
+    "source": "sinopac_shioaji",
+    "environment": "production_market_data",
+    "read_only_login_approved": true,
+    "account_queries": false,
+    "trading": false,
+    "subscribe_trade": false
+  },
+  "shioaji_connection_budget": {
+    "owner_other_programs": null,
+    "owner_confirmation": null
+  },
+  "trading": false,
+  "order_effect": "none",
+  "live_effect": "none"
+}

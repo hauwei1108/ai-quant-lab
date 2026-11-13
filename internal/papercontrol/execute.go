@@ -279,6 +279,18 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(1) {
 			return c.RunTool(ctx, values[0])
 		}
+	case "bot-start":
+		if count(1) {
+			return BotStart(ctx, c.cfg, values[0])
+		}
+	case "bot-stop":
+		if count(1) {
+			return BotStop(ctx, c.cfg, values[0])
+		}
+	case "bot-status":
+		if count(0) {
+			return BotStatus(ctx, c.cfg)
+		}
 	case "run-host-tool":
 		if count(1) {
 			return c.RunHostTool(ctx, values[0])

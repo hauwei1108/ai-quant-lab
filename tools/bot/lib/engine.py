@@ -4,21 +4,29 @@
 - 行情讀不到 = 這一分鐘沒有新價，記一筆 skip，下一分鐘再來。沒有自動鎖。
 - 唯一的鎖是 Owner 在 bot 的資料夾放一個 STOP 檔：有它就不進新場，
   已經持有的照常停損與出場。
+- 進場只在策略的進場時段內。時段內行情暫時讀不到會在下一分鐘再試；
+  時段一過就記下「今天沒進場」與原因，不補單。
 - 成交在本機模擬：買進用賣價（沒有就用成交價）再加滑價，賣出用買價再減滑價，
   另扣每口單邊手續費。bot 沒有任何送單能力。
+- 停損每分鐘看一次，兩個條件任一成立就算觸及：現在的成交價已經越過停損價，
+  或進場後當盤創了新的最高（做多是最低）而且越過停損價。成交價不會比停損價好，
+  和研究用分鐘 K 棒最高價判停損、以停損價成交的算法一致。
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 from .book import Book, Position
 from .calendar import CalendarUnknown, TradingCalendar
 from .config import BotConfig
 from .market import Market, MarketUnavailable, Quote
 from .strategies import Strategy
+
+TAIPEI = ZoneInfo("Asia/Taipei")
 
 
 @dataclass
@@ -38,10 +46,45 @@ def fill_price(quote: Quote, action: str, slippage: float) -> float:
     return (quote.bid if quote.bid and quote.bid <= quote.last else quote.last) - slippage
 
 
+def stop_touched(position: Position, quote: Quote, *, entry_day: bool) -> str | None:
+    """停損有沒有被觸及；回傳是哪一個條件看到的。
+
+    當盤最高（最低）可能是進場前留下的，所以只認比進場那一刻更高（更低）的
+    新極值，而且只在進場當天用：隔天的當盤極值和進場那一刻的不能比。進場時
+    拿不到當盤極值，或已經不是進場當天，就只看每分鐘的成交價。
+    """
+    if position.side == "short":
+        if quote.last >= position.stop_price:
+            return "last"
+        before = position.session_high_at_entry
+        if entry_day and before is not None and quote.high is not None and quote.high > before and quote.high >= position.stop_price:
+            return "session_high"
+        return None
+    if quote.last <= position.stop_price:
+        return "last"
+    before = position.session_low_at_entry
+    if entry_day and before is not None and quote.low is not None and quote.low < before and quote.low <= position.stop_price:
+        return "session_low"
+    return None
+
+
 class Engine:
-    def __init__(self, config: BotConfig, book: Book, market: Market, strategy: Strategy, calendar: TradingCalendar, state_dir: str | Path) -> None:
+    def __init__(
+        self,
+        config: BotConfig,
+        book: Book,
+        market: Market,
+        strategy: Strategy,
+        calendar: TradingCalendar,
+        state_dir: str | Path,
+        *,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
         self.config, self.book, self.market, self.strategy, self.calendar = config, book, market, strategy, calendar
         self.state_dir = Path(state_dir)
+        # tick 收到的 now 是這一分鐘開始判斷的時間；clock 是判斷做完那一刻的時間，
+        # 用來確認成交還落在進場時段內。
+        self.clock = clock or (lambda: datetime.now(TAIPEI))
 
     def stopped(self) -> bool:
         return (self.state_dir / "STOP").exists()
@@ -56,31 +99,44 @@ class Engine:
                 return TickResult("idle", "not_trading_day")
         except CalendarUnknown:
             return self._judge_once(now, day, "calendar_unknown")
-        if not self.strategy.entry_due(now) or self.book.judged(day):
+        if self.book.judged(day):
             return TickResult("idle", "waiting")
+        opens, closes = self.strategy.entry_window(now.date())
+        if now < opens:
+            return TickResult("idle", "waiting")
+        if now >= closes:
+            return self._window_closed(now, day)
         if self.stopped():
             return self._judge_once(now, day, "stopped_by_owner")
         decision = self.strategy.decide_entry(now, self.market)
         if decision.side is None:
+            if decision.retry:
+                return self._skip(now, day, decision.reason, phase="entry")
             self.book.append(now, day, "judgment", {"entered": False, "reason": decision.reason, "evidence": decision.evidence})
             return TickResult("flat", decision.reason)
+        fill = self.config.fill
         try:
-            quote = self.market.quote(self.config.product, decision.contract, self.config.fill.quote_max_age_seconds)
+            quote = self.market.quote(self.config.product, decision.delivery_month, fill.quote_max_age_seconds)
         except MarketUnavailable as exc:
-            reason = f"quote_unavailable:{exc.code}"
-            self.book.append(now, day, "judgment", {"entered": False, "reason": reason, "signal": decision.side, "evidence": decision.evidence})
-            return TickResult("flat", reason)
-        price = fill_price(quote, "sell" if decision.side == "short" else "buy", self.config.fill.slippage_points)
-        stop = price + self.config.protective_stop_points if decision.side == "short" else price - self.config.protective_stop_points
+            return self._skip(now, day, f"quote_unavailable:{exc.code}", phase="entry")
+        if self.clock() >= closes:
+            # 判斷與報價花掉的時間把這一筆推到進場時段之外：當天空手，不補單。
+            self.book.append(now, day, "judgment", {"entered": False, "reason": "outside_entry_minute", "signal": decision.side, "evidence": decision.evidence})
+            return TickResult("flat", "outside_entry_minute")
+        short = decision.side == "short"
+        price = fill_price(quote, "sell" if short else "buy", fill.slippage_points)
+        stop = price + self.config.protective_stop_points if short else price - self.config.protective_stop_points
         self.book.append(now, day, "judgment", {"entered": True, "reason": decision.reason, "signal": decision.side, "evidence": decision.evidence})
         entry = {
             "side": decision.side,
-            "contract": decision.contract,
+            "contract": quote.contract,
+            "delivery_month": decision.delivery_month,
             "contracts": self.config.maximum_contracts,
             "fill_price": price,
             "stop_price": stop,
+            "session_high_at_entry": quote.high,
+            "session_low_at_entry": quote.low,
             "quote": {"last": quote.last, "bid": quote.bid, "ask": quote.ask, "observed_at": quote.observed_at},
-            "last_trading_date": decision.last_trading_date,
             "simulated": True,
         }
         self.book.append(now, day, "entry", entry)
@@ -91,43 +147,59 @@ class Engine:
             self.book.append(now, day, "judgment", {"entered": False, "reason": reason, "evidence": {}})
         return TickResult("flat", reason)
 
+    def _window_closed(self, now: datetime, day: str) -> TickResult:
+        """進場時段過了還沒有結論：今天沒進場，原因是時段內最後一次讀不到行情的那個，否則是 bot 來晚了。"""
+        waiting = [event for event in self.book.events(kind="skip", trading_date=day) if event["payload"].get("phase") == "entry"]
+        reason = waiting[-1]["payload"]["reason"] if waiting else "outside_entry_minute"
+        self.book.append(now, day, "judgment", {"entered": False, "reason": reason, "entry_window_closed": True, "evidence": {}})
+        return TickResult("flat", reason)
+
+    def _skip(self, now: datetime, day: str, reason: str, *, phase: str) -> TickResult:
+        latest = self.book.events(limit=1)
+        # 連續同一個原因只記第一筆，免得帳本被同一件事灌滿。
+        if not latest or latest[-1]["kind"] != "skip" or latest[-1]["payload"].get("reason") != reason or latest[-1]["payload"].get("phase") != phase:
+            self.book.append(now, day, "skip", {"reason": reason, "phase": phase})
+        return TickResult("skipped", reason)
+
     def _manage(self, now: datetime, day: str, position: Position) -> TickResult:
         fill = self.config.fill
         try:
-            quote = self.market.quote(self.config.product, position.contract, fill.quote_max_age_seconds)
+            quote = self.market.quote(self.config.product, position.delivery_month, fill.quote_max_age_seconds)
+            if quote.contract != position.contract:
+                raise MarketUnavailable("quote_contract_changed")
         except MarketUnavailable as exc:
             # 持有中讀不到價：記下來，下一分鐘再試。恢復後用當下的價處理停損與出場。
-            reason = f"quote_unavailable:{exc.code}"
-            latest = self.book.events(limit=1)
-            # 連續讀不到只記第一筆，免得帳本被同一件事灌滿。
-            if not latest or latest[-1]["kind"] != "skip" or latest[-1]["payload"].get("reason") != reason:
-                self.book.append(now, day, "skip", {"reason": reason, "holding": True})
-            return TickResult("skipped", f"quote_unavailable:{exc.code}")
+            return self._skip(now, day, f"quote_unavailable:{exc.code}", phase="holding")
         short = position.side == "short"
-        stop = position.entry_price + self.config.protective_stop_points if short else position.entry_price - self.config.protective_stop_points
-        reason = None
-        if (short and quote.last >= stop) or (not short and quote.last <= stop):
-            reason = "protective_stop"
+        touched = stop_touched(position, quote, entry_day=position.trading_date == day)
+        reason = "protective_stop" if touched else self.strategy.exit_reason(now, position)
         if reason is None:
-            reason = self.strategy.exit_reason(now, position)
-        if reason is None:
-            return TickResult("holding", "", {"last": quote.last, "stop_price": stop})
-        price = fill_price(quote, "buy" if short else "sell", fill.slippage_points)
+            return TickResult("holding", "", {"last": quote.last, "stop_price": position.stop_price})
+        if touched:
+            # 停損的成交價不會比停損價好：價格還在停損價之外就用當下的價，已經回來就用停損價。
+            market_price = fill_price(quote, "buy" if short else "sell", 0.0)
+            base = max(position.stop_price, market_price) if short else min(position.stop_price, market_price)
+            price = base + fill.slippage_points if short else base - fill.slippage_points
+        else:
+            price = fill_price(quote, "buy" if short else "sell", fill.slippage_points)
         points = (position.entry_price - price) if short else (price - position.entry_price)
         fees = 2 * fill.fee_twd_per_side * position.contracts
         exit_event = {
             "side": position.side,
             "contract": position.contract,
+            "delivery_month": position.delivery_month,
             "contracts": position.contracts,
             "reason": reason,
             "entry_price": position.entry_price,
             "entry_at": position.entry_at,
             "entry_trading_date": position.trading_date,
+            "stop_price": position.stop_price,
+            "stop_seen_by": touched,
             "fill_price": price,
             "points": points,
             "fees_twd": fees,
             "pnl_twd": points * fill.point_value_twd * position.contracts - fees,
-            "quote": {"last": quote.last, "bid": quote.bid, "ask": quote.ask, "observed_at": quote.observed_at},
+            "quote": {"last": quote.last, "bid": quote.bid, "ask": quote.ask, "high": quote.high, "low": quote.low, "observed_at": quote.observed_at},
             "simulated": True,
         }
         self.book.append(now, day, "exit", exit_event)

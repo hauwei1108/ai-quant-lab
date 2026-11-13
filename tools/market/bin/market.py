@@ -48,6 +48,7 @@ from tools.market.lib import fee_projection
 from tools.market.lib import sources as market_sources
 from tools.market.lib import taifex_backup
 from tools.market.lib import resilient_store
+from tools.market.lib import service as market_service
 
 _runtime_root_value = os.environ.get("AIQL_MARKET_RUNTIME_ROOT")
 if _runtime_root_value:
@@ -8674,7 +8675,8 @@ def completed_opening_window(
     }
 
 
-def command_opening_window(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+def command_opening_window(args: argparse.Namespace, *, session_provider=None) -> tuple[dict[str, Any], int]:
+    # ``session_provider`` and a missing ``--output``: see command_quote.
     # 2026-11-12 and 11-13: the first live reads ended as a bare internal_error.
     # An unexpected failure now names the step and the exception class only;
     # the SDK message, the request and the traceback stay out.
@@ -8683,7 +8685,7 @@ def command_opening_window(args: argparse.Namespace) -> tuple[dict[str, Any], in
         if not args.context:
             raise CliError(2, "context_required", "開盤區間必須提供活動任務 Context")
         _, context_path, context_hash = require_read_only_shioaji_context(args.context)
-        output_path = realtime_output_path(args.output)
+        output_path = realtime_output_path(args.output) if args.output is not None else None
         product = args.product.upper()
         contract_code = args.contract.upper()
         trading_date = parse_date(args.date, "交易日期")
@@ -8695,7 +8697,7 @@ def command_opening_window(args: argparse.Namespace) -> tuple[dict[str, Any], in
         if trading_date != evaluated_at.date():
             raise CliError(2, "opening_window_date_not_current", "開盤區間只接受當前台北交易日")
         stage = "session_login"
-        with realtime_market_session() as (api, sdk_version):
+        with (session_provider or realtime_market_session)() as (api, sdk_version):
             stage = "contract_lookup"
             contract = resolve_futures_contract(api, product, contract_code)
             stage = "kbars_request"
@@ -8724,7 +8726,7 @@ def command_opening_window(args: argparse.Namespace) -> tuple[dict[str, Any], in
                     "timezone": "Asia/Taipei",
                     "completed": True,
                     "evaluated_at": evaluated_at.isoformat(),
-                    "artifact": str(output_path),
+                    "artifact": str(output_path) if output_path is not None else None,
                     "read_only": True,
                     "account_queries": False,
                     "subscribe_trade": False,
@@ -9579,7 +9581,10 @@ def command_data_reconcile(args: argparse.Namespace) -> tuple[dict[str, Any], in
     return envelope, exit_code
 
 
-def command_quote(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+def command_quote(args: argparse.Namespace, *, session_provider=None) -> tuple[dict[str, Any], int]:
+    # ``session_provider`` is the market service's shared session; the CLI
+    # leaves it out and logs in for this one call. Only the service passes no
+    # ``--output``: its answer goes to the caller and leaves no Artifact.
     if not args.context:
         raise CliError(2, "context_required", "即時行情必須提供活動任務Context")
     context, context_path, context_hash = require_read_only_shioaji_context(
@@ -9601,8 +9606,8 @@ def command_quote(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         raise CliError(2, "contract_invalid", "必須提供明確期貨契約代碼")
     if args.max_age_seconds < 1 or args.max_age_seconds > 300:
         raise CliError(2, "max_age_invalid", "最大資料年齡必須介於1至300秒")
-    output_path = realtime_output_path(args.output)
-    with realtime_market_session() as (api, sdk_version):
+    output_path = realtime_output_path(args.output) if args.output is not None else None
+    with (session_provider or realtime_market_session)() as (api, sdk_version):
         contract = resolve_futures_contract(api, product, contract_code)
         output = io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
@@ -9668,7 +9673,7 @@ def command_quote(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "source_environment": "production_market_data",
             "sdk_version": sdk_version,
             "observation": observation,
-            "artifact": str(output_path),
+            "artifact": str(output_path) if output_path is not None else None,
             "read_only": True,
             "subscribe_trade": False,
             "order_effect": "none",
@@ -9738,6 +9743,194 @@ def command_contracts(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             }
         ],
     ), 0
+
+
+# A Tool error that names the data service itself means the shared session is
+# no longer usable; every other Tool error keeps it.
+SERVE_SESSION_FAILURE_CODES = frozenset({"market_data_service_error"})
+
+
+def explicit_month_contract_code(api: Any, product: str, delivery_month: str) -> str:
+    """Return the code of the one dated contract of a delivery month.
+
+    The R1/R2 aliases carry the same delivery month as the contract they
+    follow, so they are skipped, the way ``contracts`` lists a product.
+    """
+    matches = []
+    for candidate in futures_contracts(api, product):
+        code = str(object_value(candidate, "code") or "")
+        if not re.fullmatch(r"[A-Z0-9]{2,20}", code) or re.search(r"R[12]$", code):
+            continue
+        try:
+            info = futures_contract_info(api, candidate)
+        except CliError:
+            continue
+        if str(object_value(info, "delivery_month") or "") == delivery_month:
+            matches.append(code)
+    if len(matches) != 1:
+        raise CliError(4, "contract_not_found", "找不到唯一的指定月份期貨契約")
+    return matches[0]
+
+
+def serve_handlers(context: str) -> dict[str, Callable[[dict[str, Any], Callable[[], Any]], tuple[dict[str, Any], int]]]:
+    """The service's two broker requests, each run through the real CLI command.
+
+    A request names a product and a delivery month; the dated contract is
+    looked up once a day and the command then revalidates everything exactly
+    as it does for the CLI. Nothing is written: the answer is the envelope.
+    """
+    parser = build_parser()
+    codes: dict[tuple[str, str, str], str] = {}
+
+    def tool_session(provider: Callable[[], Any]) -> Callable[[], Any]:
+        # The service refuses a login in its own error type (limit reached,
+        # pause after a failure). The commands pass a CliError through as it
+        # is and would report anything else as an unexpected failure.
+        @contextmanager
+        def session():
+            with contextlib.ExitStack() as stack:
+                try:
+                    held = stack.enter_context(provider())
+                except market_service.ServiceError as exc:
+                    raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+                yield held
+
+        return session
+
+    def month_code(product: str, delivery_month: str, session: Callable[[], Any]) -> str:
+        key = (current_time().date().isoformat(), product, delivery_month)
+        if key not in codes:
+            with session() as (api, _):
+                found = explicit_month_contract_code(api, product, delivery_month)
+            for stale in [item for item in codes if item[0] != key[0]]:
+                del codes[stale]
+            codes[key] = found
+        return codes[key]
+
+    def quote(request: dict[str, Any], provider: Callable[[], Any]) -> tuple[dict[str, Any], int]:
+        session = tool_session(provider)
+        code = month_code(request["product"], request["delivery_month"], session)
+        args = parser.parse_args(
+            ["quote", "--product", request["product"], "--contract", code, "--max-age-seconds", str(request["max_age_seconds"]),
+             "--context", context, "--format", "json", "--output", "unused"]
+        )
+        args.output = None
+        return command_quote(args, session_provider=session)
+
+    def opening_window(request: dict[str, Any], provider: Callable[[], Any]) -> tuple[dict[str, Any], int]:
+        session = tool_session(provider)
+        code = month_code(request["product"], request["delivery_month"], session)
+        args = parser.parse_args(
+            ["opening-window", "--product", request["product"], "--contract", code, "--date", request["date"], "--through", request["through"],
+             "--context", context, "--format", "json", "--output", "unused"]
+        )
+        args.output = None
+        return command_opening_window(args, session_provider=session)
+
+    return {"quote": quote, "opening-window": opening_window}
+
+
+# The broker allows one person five connections, one per api.login(), shared
+# with everything else the Owner runs. On the Paper host the Host Broker can
+# hold two at once (a command's own login and the snapshot worker's session);
+# the market service holds one.
+SHIOAJI_CONNECTIONS_PER_PERSON = 5
+HOST_BROKER_CONNECTIONS = 2
+MARKET_SERVICE_CONNECTIONS = 1
+
+
+def shioaji_connection_budget(context: dict[str, Any]) -> dict[str, Any]:
+    """Whether the Context records that the Owner's other programs leave the service a connection.
+
+    The service may log in only when the Context carries the number of
+    connections the Owner's programs outside this host hold, names the
+    Decision that records the Owner saying so, and that number plus this
+    host's own stays within the broker's limit. Anything else (absent, not a
+    whole number, too many) is not approved: the service then runs, answers
+    its status and refuses every login.
+    """
+    declared = context.get("shioaji_connection_budget")
+    declared = declared if isinstance(declared, dict) else {}
+    others = declared.get("owner_other_programs")
+    confirmation = declared.get("owner_confirmation")
+    counted = isinstance(others, int) and not isinstance(others, bool) and others >= 0
+    recorded = (
+        isinstance(confirmation, str)
+        and re.fullmatch(r"workspace/decisions/[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.md", confirmation) is not None
+    )
+    return {
+        "limit_per_person": SHIOAJI_CONNECTIONS_PER_PERSON,
+        "host_broker": HOST_BROKER_CONNECTIONS,
+        "market_service": MARKET_SERVICE_CONNECTIONS,
+        "owner_other_programs": others if counted else None,
+        "owner_confirmation": confirmation if recorded else None,
+        "login_approved": bool(
+            counted
+            and recorded
+            and others + HOST_BROKER_CONNECTIONS + MARKET_SERVICE_CONNECTIONS <= SHIOAJI_CONNECTIONS_PER_PERSON
+        ),
+    }
+
+
+def command_serve(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    """Run the read-only market service until it is stopped.
+
+    One production market-data session is shared by every caller of the Unix
+    socket. No account query, no order, no Artifact; the only file it writes
+    is its own count of today's logins.
+    """
+    if not args.context:
+        raise CliError(2, "context_required", "行情服務必須提供活動任務 Context")
+    context, context_path, context_hash = require_read_only_shioaji_context(args.context)
+    connections = shioaji_connection_budget(context)
+    socket_path = Path(args.socket)
+    state_dir = Path(args.state_dir)
+    watched = Path(args.restart_when_changed) if args.restart_when_changed else None
+    if not socket_path.is_absolute() or not state_dir.is_absolute() or (watched is not None and not watched.is_absolute()):
+        raise CliError(2, "serve_path_invalid", "行情服務的 socket、狀態目錄與監看路徑必須是絕對路徑")
+    if not 1 <= args.daily_login_limit <= 200:
+        raise CliError(2, "serve_login_limit_invalid", "每日登入上限必須介於 1 至 200")
+    if not 60 <= args.idle_seconds <= 3600:
+        raise CliError(2, "serve_idle_invalid", "閒置登出秒數必須介於 60 至 3600")
+    if args.socket_gid is not None and not 0 <= args.socket_gid <= 2_000_000:
+        raise CliError(2, "serve_socket_gid_invalid", "socket 群組無效")
+    data = {
+        "source": "sinopac_shioaji",
+        "source_environment": "production_market_data",
+        "socket": str(socket_path),
+        "state_dir": str(state_dir),
+        "daily_login_limit": args.daily_login_limit,
+        "idle_seconds": args.idle_seconds,
+        "requests": sorted(market_service.REQUEST_FIELDS),
+        "login_approved": connections["login_approved"],
+        "shioaji_connections": connections,
+        "read_only": True,
+        "account_queries": False,
+        "subscribe_trade": False,
+        "order_effect": "none",
+    }
+    evidence = [{"type": "task_context", "path": str(context_path), "sha256": context_hash}]
+    if args.check:
+        return make_envelope("serve", data={**data, "checked": True, "started": False}, evidence=evidence), 0
+    # Fail at start, not at the first request, when the host cannot log in at all.
+    require_shioaji_secrets()
+    quiet_import_shioaji()
+    budget = market_service.LoginBudget(state_dir / "logins.json", args.daily_login_limit)
+    session = market_service.MarketSession(
+        realtime_market_session,
+        budget,
+        keeps_session=lambda exc: isinstance(exc, (CliError, market_service.ServiceError)) and exc.error_code not in SERVE_SESSION_FAILURE_CODES,
+        login_approved=connections["login_approved"],
+        idle_seconds=float(args.idle_seconds),
+    )
+    service = market_service.MarketService(session, budget, serve_handlers(str(context_path)), envelope=make_envelope, tool_errors=(CliError,))
+    # The link is compared with the release this code runs from, not with where
+    # it points by now: it may already have moved while this process started.
+    stopped = market_service.serve(
+        service, session, socket_path, socket_gid=args.socket_gid, watched_link=watched,
+        started_from=REPOSITORY_ROOT if watched is not None else None,
+    )
+    return make_envelope("serve", data={**data, "started": True, "stopped": stopped}, evidence=evidence), 0
 
 
 def command_margin(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
@@ -9975,6 +10168,18 @@ def build_parser() -> argparse.ArgumentParser:
     opening_window.add_argument("--format", choices=("json", "text"), default="json")
     opening_window.add_argument("--output", required=True, help="不可變開盤區間 Artifact 路徑")
     opening_window.set_defaults(handler=command_opening_window, command_label="opening-window")
+
+    serve = commands.add_parser("serve", help="常駐的唯讀行情服務：一個永豐行情連線供策略 bot 共用")
+    serve.add_argument("--context", required=True, help="活動任務Context路徑")
+    serve.add_argument("--socket", required=True, help="服務監聽的 Unix socket 絕對路徑")
+    serve.add_argument("--socket-gid", type=int, help="socket 的群組；省略則不變更")
+    serve.add_argument("--state-dir", required=True, help="保存每日登入次數的目錄")
+    serve.add_argument("--daily-login-limit", type=int, default=40)
+    serve.add_argument("--idle-seconds", type=int, default=600)
+    serve.add_argument("--restart-when-changed", help="這個連結指向的不是這份程式所在的 release 時結束，讓 supervisor 以新版重啟")
+    serve.add_argument("--check", action="store_true", help="只驗證 Context 與參數，不登入、不開 socket")
+    serve.add_argument("--format", choices=("json", "text"), default="json")
+    serve.set_defaults(handler=command_serve, command_label="serve")
 
     contracts = commands.add_parser("contracts", help="列出商品的明確到期期貨契約")
     contracts.add_argument("--product", choices=("TX", "TMF"), required=True)

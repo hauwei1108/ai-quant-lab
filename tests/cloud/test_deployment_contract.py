@@ -299,7 +299,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
                                    "import-release", "import-dashboard", "install-control", "upgrade-paired", "upgrade-paired-recover",
                                    "release-development", "logs", "stop", "install", "recover-stale-context",
                                    "recovery-order", "select-strategy", "prepare-input", "rehearse",
-                                   "portfolio-rehearse", "replay-entry", "night-probe"])
+                                   "portfolio-rehearse", "replay-entry", "night-probe",
+                                   "bot-start", "bot-stop", "bot-status"])
         # SSM compiles allowedPattern as a Go regexp, which rejects repeat counts over 1000.
         self.assertIn('allowedPattern: "^[A-Za-z0-9_.:/=-]*$"', template)
         self.assertIsNone(re.search(r"allowedPattern: [^\n]*\{\d*,?\d{4,}\}", template))
@@ -321,6 +322,14 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("  install|recover-stale-context|night-probe) test -z \"$argument\"", template)
         self.assertIn("  release-development|stop|recovery-order|select-strategy|prepare-input|rehearse|portfolio-rehearse|replay-entry) test -n \"$argument\"", template)
         self.assertIn('exec /usr/local/bin/aiql-agent-paper logs "${argument%%:*}" "${argument#*:}"', template)
+        # 2026-11-13 (workspace/decisions/2026-11-13-bot-host-actions-and-market-service.md): the three
+        # actions for the simulation bots. Start and stop always name one bot; status takes nothing.
+        self.assertIn('  bot-status) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper bot-status ;;', template)
+        self.assertIn('  bot-start|bot-stop) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;', template)
+        # Every dispatch line names its actions: no line gained an action beside the two above.
+        dispatch = [line for line in template.splitlines() if line.startswith("                - '  ") and ") " in line]
+        self.assertEqual(len(dispatch), 9)
+        self.assertEqual(sorted(name for line in dispatch[:-1] for name in line.split("'  ", 1)[1].split(")", 1)[0].split("|")), sorted(allowed))
         deploy = (ROOT / "deploy/host/aiql-agent-deploy").read_text(encoding="utf-8")
         self.assertIn('merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main', deploy)
         self.assertIn("fail image_archive_mismatch", deploy)
