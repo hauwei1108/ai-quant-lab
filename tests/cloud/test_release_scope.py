@@ -20,6 +20,7 @@ class ReleaseScopeTests(unittest.TestCase):
             "internal/papercontrol/controller.go": "host_control_bundle",
             "cmd/quant-paper-control/main.go": "host_control_bundle",
             "deploy/host/paper_candidate.py": "host_control_bundle",
+            "deploy/host/aiql-line-notify.timer": "host_control_bundle",
             "frontend/src/page.tsx": "dashboard_image",
             "tools/backtest/lib/candidate.py": "development_only",
             ".github/workflows/cloud-operations.yml": "control_plane_review",

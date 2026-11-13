@@ -26,6 +26,7 @@ HOST = (
     "cmd/quant-paper-control/", "internal/papercontrol/",
     "deploy/host/paper_candidate.py",
     "deploy/host/aiql-watchdog", "deploy/host/aiql-agent-deploy", "deploy/host/install-control",
+    "deploy/host/aiql-line-notify",
     "deploy/host/historical_market.py",
     "scripts/build-host-control.py",
 )

@@ -35,6 +35,7 @@ func newUpgradeFixtureScope(t *testing.T, now time.Time, night string, changedSc
 		p.prepareDaily()
 	}
 	upgradeScopeFixture(t, p, changedScope)
+	p.f.bundleInstall = true
 	host := newInstallFixture(t)
 	root := p.f.r.cfg.Root
 	p.d.systemd = filepath.Join(root, "etc/systemd/system")

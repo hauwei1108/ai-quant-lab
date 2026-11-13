@@ -72,7 +72,7 @@ type installBuild struct {
 // it only ever runs at boot, and disabled again when a rollback removes it.
 const bootSecretsUnit = "aiql-boot-secrets.service"
 
-var installBundleSources = map[string]string{"aiql-agent-paper": "/usr/local/bin/aiql-agent-paper", "market_input_diagnostics.py": "/usr/local/bin/market_input_diagnostics.py", "paper_candidate.py": "/usr/local/bin/paper_candidate.py", "historical_market.py": "/usr/local/bin/historical_market.py", "paper_signal_evidence.py": "/usr/local/bin/paper_signal_evidence.py", "aiql-watchdog": "/usr/local/bin/aiql-watchdog", "aiql-agent-deploy": "/usr/local/bin/aiql-agent-deploy", "aiql-watchdog.service": "/etc/systemd/system/aiql-watchdog.service", "aiql-watchdog.timer": "/etc/systemd/system/aiql-watchdog.timer", bootSecretsUnit: "/etc/systemd/system/" + bootSecretsUnit, hostBrokerUnit: "/etc/systemd/system/" + hostBrokerUnit, "paper-day-plan-4.0.0.yaml": InstalledDailyPlan, "host-control-build.json": "/usr/local/lib/aiql/paper-control/host-control-build.json"}
+var installBundleSources = map[string]string{"aiql-agent-paper": "/usr/local/bin/aiql-agent-paper", "market_input_diagnostics.py": "/usr/local/bin/market_input_diagnostics.py", "paper_candidate.py": "/usr/local/bin/paper_candidate.py", "historical_market.py": "/usr/local/bin/historical_market.py", "paper_signal_evidence.py": "/usr/local/bin/paper_signal_evidence.py", "aiql-watchdog": "/usr/local/bin/aiql-watchdog", "aiql-agent-deploy": "/usr/local/bin/aiql-agent-deploy", "aiql-watchdog.service": "/etc/systemd/system/aiql-watchdog.service", "aiql-watchdog.timer": "/etc/systemd/system/aiql-watchdog.timer", bootSecretsUnit: "/etc/systemd/system/" + bootSecretsUnit, hostBrokerUnit: "/etc/systemd/system/" + hostBrokerUnit, lineNotifyService: "/etc/systemd/system/" + lineNotifyService, lineNotifyTimer: "/etc/systemd/system/" + lineNotifyTimer, "paper-day-plan-4.0.0.yaml": InstalledDailyPlan, "host-control-build.json": "/usr/local/lib/aiql/paper-control/host-control-build.json"}
 var installRetired = []string{"/usr/local/bin/aiql-host", "/usr/local/bin/aiql-paper-tools", "/usr/local/bin/portfolio_recovery.py", "/usr/local/bin/portfolio_repair.py", "/usr/local/bin/paper_switch.py", "/usr/local/bin/daily_release.py", "/usr/local/bin/aiql-agent-paper-service", "/etc/aiql/agent-paper.env", "/usr/local/bin/aiql-agent-paper-log-uploader", "/var/lib/aiql-host/agent-paper-log-version", "/usr/local/lib/aiql/paper-control/paper-day-plan-3.0.0.yaml"}
 var installRetiredPortfolio = []string{"day-open", "day-risk", "day-close", "day-finalize", "night-open", "night-risk", "night-close", "night-finalize"}
 
@@ -386,6 +386,9 @@ func (i *Installer) install(ctx context.Context, scope string, files map[string]
 	if err = i.save(intent); err != nil {
 		return result, err
 	}
+	if intent.PairedRequest == "" && intent.Scope == "bundle" {
+		i.startLineNotify(ctx)
+	}
 	for _, value := range files {
 		if value.Remove {
 			result.RetiredRemoved++
@@ -406,6 +409,42 @@ func (i *Installer) install(ctx context.Context, scope string, files map[string]
 		result.Status = "paper_units_installed"
 	}
 	return result, nil
+}
+
+// startLineNotify turns on the LINE check (line_notify.go) once a bundle
+// install is final. A plain install is final at its commit, above. A paired
+// upgrade is final only when the whole upgrade has finished on its normal path
+// (Deployment.Upgrade, after clearPending): until then its migration can still
+// fail and roll the install back, so a rollback never finds the check running
+// and never has an enable to undo; it removes the units like any other unit
+// that did not exist before the install.
+//
+// The paths that finish an upgrade after an interruption (cleanupCommitted,
+// RecoverUpgrade) change no scheduler at all, the Owner's later pause
+// included, so they do not start the check either. The next bundle does, or
+// the Owner enabling the timer by hand (docs/operations/paper-host.md).
+//
+// Every install that changes the bundle enables and restarts the timer, so a
+// start that was refused once is made up by the next release. That also turns
+// a timer the Owner disabled back on: the lasting way to stop the pushes is to
+// remove the token file (docs/operations/paper-host.md).
+//
+// The check carries no trading duty, so this is best effort: a host that
+// cannot enable or start it is installed all the same, `status` shows the
+// unit, and nothing here can fail or roll back the install.
+func (i *Installer) startLineNotify(ctx context.Context) {
+	if path, err := i.target("/etc/systemd/system/" + lineNotifyTimer); err != nil || !installRegular(path) {
+		return
+	}
+	for _, verb := range []string{"enable", "restart"} {
+		_, _ = hostRun(ctx, i.cfg, "install_line_notify_unavailable", 30*time.Second, "systemctl", verb, lineNotifyTimer)
+	}
+}
+
+// installRegular reports whether path is a regular file, not a link to one.
+func installRegular(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 // paperIdleUnits are the Paper timers and services that are all inactive, with

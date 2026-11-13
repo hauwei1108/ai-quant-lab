@@ -44,6 +44,10 @@ func (c *Controller) Status(ctx context.Context) (RecoveryResult, error) {
 	// The host half (containers, units, Dashboard, control identity) is read
 	// whatever the Runtime observation concluded.
 	state["host"] = c.hostStatus(ctx)
+	// What the LINE notification's last run recorded: whether it is set up,
+	// its counters and its last send failure. The Owner's LINE files are not
+	// opened here.
+	state["line_notify"] = lineNotifyStatus(c.cfg)
 	state["code_fixed"] = "UNKNOWN" // source deployment alone cannot prove a fix
 	state["control_plane_verified"], state["runtime_started"], state["full_cycle_completed"] = false, false, false
 	if state["status"] != "observed" {

@@ -1,0 +1,21 @@
+[Unit]
+Description=AI Quant Lab Paper LINE notification (push only, no trading authority)
+# One short run: read the alert spool, the lock file and the read-only
+# Dashboard projection, then push at most a few messages to the Owner's LINE
+# chat (workspace/decisions/2026-11-13-line-notification.md). It takes none of
+# the trading locks, never calls the Broker and changes no Paper state; a
+# failed run only leaves a line in this unit's journal. Without the Owner's
+# LINE files in /etc/aiql/secrets it sends nothing.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aiql-agent-paper line-notify run
+# The program ends each run within 50 seconds; this backstops a run that hangs
+# anyway. A run that is cut short loses nothing: the next one sends again
+# under the same LINE retry key.
+TimeoutStartSec=90s
+# Notification is asynchronous governance: it yields to everything else.
+Nice=10
+IOSchedulingClass=idle

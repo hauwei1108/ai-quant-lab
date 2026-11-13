@@ -16,10 +16,10 @@ import (
 // The Owner's alert record is local. Every alert is one de-identified JSON file
 // under <StateDir>/alerts until `acknowledge-alerts` moves it to
 // alerts/acknowledged, and the same JSON reaches the journal at err priority
-// through systemd-cat (`journalctl -t aiql-alert -p err`). There is no outbound
-// delivery; a push channel (mail, messaging) is a separate Owner decision.
-// Nothing here holds trading locks or changes a result: a sink failure is
-// reported, never retried into trading.
+// through systemd-cat (`journalctl -t aiql-alert -p err`). Nothing here sends
+// anything out: the LINE push (line_notify.go) is a separate reader of these
+// files, on its own timer. Nothing here holds trading locks or changes a
+// result: a sink failure is reported, never retried into trading.
 const (
 	alertsDirectory          = "alerts"
 	alertsAcknowledged       = "acknowledged"

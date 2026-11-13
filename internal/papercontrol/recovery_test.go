@@ -64,6 +64,14 @@ type recoveryFixture struct {
 	// ledger is the Runtime's answer to `paper-portfolio ledger`; nil keeps
 	// the command unexpected, as it is for an account that never held a lot.
 	ledger recoveryObject
+	// lineUnit records every systemctl call but `show` that names a LINE
+	// notification unit. Only a Host bundle install may make one: pausing,
+	// resuming, switching or recovering Paper never touches the check, and a
+	// test on this fixture proves it when it ends. A paired upgrade installs
+	// a bundle, so its fixture sets bundleInstall and that proof is off; the
+	// tests of the upgrade and of its recovery read lineUnit themselves.
+	lineUnit      []string
+	bundleInstall bool
 }
 
 const recoveryTestImage = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -82,6 +90,11 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 	f.write("paper/runtime/agent-paper-runtime-context.json", recoveryCanonical(recoveryObject{"daily_context_schema_version": 1, "mode": "paper", "status": "active", "operational_release_id": "fixture-release", "exact_image_digest": f.image, "not_before": f.now.Add(-24 * time.Hour).Format(time.RFC3339), "expires_at": f.now.Add(24 * time.Hour).Format(time.RFC3339)}))
 	f.write("paper/workspace/automation/runtime-control/contexts/fixture-release-portfolio-program.json", []byte(`{"task_id":"fixture-portfolio"}`))
 	f.write("paper/workspace/automation/agent-paper-broker-context.json", []byte(`{"task_id":"fixture-portfolio","trading":true}`))
+	t.Cleanup(func() {
+		if !f.bundleInstall && len(f.lineUnit) != 0 {
+			t.Errorf("only a Host bundle install may touch the LINE check: %v", f.lineUnit)
+		}
+	})
 	return f
 }
 func (f *recoveryFixture) write(path string, raw []byte) {
@@ -126,6 +139,9 @@ func adapterRoute(t *testing.T) {
 }
 func (f *recoveryFixture) run(ctx context.Context, c Command) (CommandResult, error) {
 	f.calls = append(f.calls, c)
+	if c.Name == "systemctl" && len(c.Args) > 0 && c.Args[0] != "show" && strings.Contains(strings.Join(c.Args, " "), "aiql-line-notify") {
+		f.lineUnit = append(f.lineUnit, strings.Join(c.Args, " "))
+	}
 	if f.before != nil {
 		f.before(c)
 	}
@@ -157,6 +173,11 @@ func (f *recoveryFixture) run(ctx context.Context, c Command) (CommandResult, er
 	}
 	if c.Name == "systemctl" && c.Args[0] == "is-active" {
 		return str("active")
+	}
+	if c.Name == "systemctl" && len(c.Args) == 2 && c.Args[1] == lineNotifyTimer {
+		// The LINE check is no trading unit: a bundle install starting it
+		// leaves the Paper timers this fixture models as they are.
+		return str("")
 	}
 	if c.Name == "systemctl" && (c.Args[0] == "enable" || c.Args[0] == "disable") {
 		f.active = c.Args[0] == "enable"
