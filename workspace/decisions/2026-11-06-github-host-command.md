@@ -42,3 +42,22 @@ Paper 本身在主機上自己跑（進出場、每分鐘風控、收尾、看�
 - 每次指令約消耗 1 分鐘 GitHub Actions 額度（等待時間計入）；與 CI 共用每月 2,000 分鐘，月底額度用完時這條路會停，改回連接器。長時間動作（研究機 `build-paper`、`sync-data`）用 `wait_minutes` 控制等待，超時只是不再等，指令在主機繼續跑。
 - Owner 的 GitHub 帳號成為能觸發主機指令的鑰匙之一（trust 綁 `actor_id`）；建議啟用兩步驟驗證。repo 為私人，job log 外人看不到；log 內容只有 Document 的輸出，Document 本身不印秘密。
 - 多個對話同時操作同一主機時，workflow 的 concurrency group 讓同主機指令排隊，不會並行。
+
+## 狀態
+
+- 2026-11-06：核准。PR #257 於 2026-11-06 16:02（台北時間）合併（merge commit `4745a79`）；依本檔 `decision_source`，合併就是核准。frontmatter 的 `status` 是合併當時留下的 `proposed`；既有 Decision 不改寫，所以沒有動，狀態以本節為準。
+- 2026-11-13：生效。Owner 於 2026-11-13 09:39（台北時間）在專案對話寫「角色我授權你幫我建」，符合「生效需要 Owner」第 2 項的「在對話中明說由 Agent 以連接器建立」。Agent 用連接器的管理員登入，以 `main`（`4490234`）上的範本與預設參數建立 stack `ai-quant-lab-github-host-command`：先建 change set，內容只有新增 `HostCommandRole` 一項，執行後 09:46 `CREATE_COMPLETE`。stack 內的範本與 Repo 的檔案逐字相同。
+
+## 驗證結果（2026-11-13，時間為台北時間）
+
+- 角色讀回：trust 的條件與範本相同；掛著 `ai-quant-lab-codex-development-boundary`；只有 inline policy `HostCommandsOnly`；`MaxSessionDuration` 3600 秒。
+- 第一次實跑 `paper` / `status`（09:47，run 43347447025）失敗。角色有換到身分（CloudTrail 有這次的 `AssumeRoleWithWebIdentity`），失敗的是 assume 步驟裡同一個 shell 的身分檢查：`$GITHUB_ENV` 只對後面的步驟生效。PR #285 修正並補了測試。
+- `paper` / `status`（10:11，run 43350315479，`main` `a839c6f`）：job `success`，指令 `Success`，summary 有完整的 `status` JSON（`release_id` `paper-aws-20261112-d1window-5870c39f`、`gate_present` false、0 口、tick timer active）。
+- `research` / `status`（10:12，run 43350463926）：job `success`，指令 `Success`，回 `{"status":"ok",…}`。
+- `crypto` / `status`：`not_observed`。`CQL-Research`（version 5）每個動作都要 40 碼的 `gitSha`，進入點程式在 crypto-quant-lab，本 Repo 看不到 `status` 會不會動到那台主機上的版本，所以沒有送。
+- 送出指令的身分：兩次都是 `assumed-role/ai-quant-lab-github-host-command/host-command-<run id>`（job log 的 `get-caller-identity`，以及 CloudTrail 在這個 session 名下的 `SendCommand` 與 `GetCommandInvocation`），不是連接器的登入。job log 裡三個臨時憑證都顯示為 `***`。
+- 連接器未登入時執行：`not_observed`。當時連接器是登入的（Owner 09:36 剛重連）；上一點說明這條路沒有用到它。
+- 負面驗證：只做了 IAM 政策模擬（`SimulatePrincipalPolicy`）。實際以這個角色的身分送出而被拒是 `not_observed`：workflow 只會送三份 Document，Agent 也拿不到這個角色的身分。模擬結果：三組 Document 與主機 `allowed`；`AWS-RunShellScript`、帳號內的其他 Document、送到其他主機、`ssm:StartSession`、`ssm:UpdateDocument`、`ssm:GetParameter`、停止或終止 Paper 主機、`iam:CreateRole`、`sts:AssumeRole` 都是 `explicitDeny`；啟動研究機 `allowed`，啟動 Paper 主機 `implicitDeny`。
+- `start-instance`：`not_observed`（研究機當時已經開著）。
+
+已知缺點記在 issue #286：`wait_minutes` 超過約 55 分鐘時 job 會失敗而且看不到結果，修好之前不要超過 55；同一台主機同時送三個以上時，等待中的那一個會被取代，所以「已知風險」第三點的「排隊」只對一個等待中的指令成立；crypto 的 sha 檢查比 Document 寬。
