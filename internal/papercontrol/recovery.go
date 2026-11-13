@@ -121,6 +121,17 @@ func (r *Recovery) snapshot(ctx context.Context) (recoveryObject, error) {
 func (r *Recovery) Inspect(ctx context.Context) (RecoveryResult, error) {
 	return r.execute(ctx, "inspect", "")
 }
+
+// CompleteCarriedRecovery is CompleteRecovery for an account that still holds
+// the ledger's multi-day lots (Owner plan
+// workspace/plans/2026-11-12-batch1-stop-self-locking.md, step 2). It is the
+// command `complete-recovery carried`; the Agent's command document accepts no
+// argument for complete-recovery, so only the Owner on the Host can run it.
+func (r *Recovery) CompleteCarriedRecovery(ctx context.Context) (RecoveryResult, error) {
+	r.carriedUnlock = true
+	defer func() { r.carriedUnlock = false }()
+	return r.CompleteRecovery(ctx)
+}
 func (r *Recovery) CompleteRecovery(ctx context.Context) (RecoveryResult, error) {
 	if !recoveryExists(r.gate) && !recoveryExists(filepath.Join(r.host, "runtime-command.pending.json")) {
 		return nil, fail("recovery_gate_missing")
@@ -256,12 +267,9 @@ func (r *Recovery) execute(ctx context.Context, mode, encoded string) (RecoveryR
 		r.projectRuntimeTerminal(result)
 		return result, nil
 	}
-	// Only a release switch's own resume, re-enabling the timers it paused,
-	// may carry multi-day lots (verifySettled). Every other resume, verify and
-	// complete still requires a flat account.
 	carried := false
 	if snapshot["safe_for_resume"] != true {
-		if mode != "resume" || !r.approvedDeploymentResume || !r.carriedResume || !r.carriedMultiDayOnly(ctx, snapshot) {
+		if !r.mayCarry(mode) || !r.carriedMultiDayOnly(ctx, snapshot) {
 			return nil, fail("broker_not_flat_or_orders_unknown")
 		}
 		carried = true
@@ -449,6 +457,22 @@ func (r *Recovery) execute(ctx context.Context, mode, encoded string) (RecoveryR
 	result["transaction_authority"] = false
 	result["missed_entries_replayed"] = false
 	return result, nil
+}
+
+// mayCarry reports whether this unlock or resume may leave multi-day lots in
+// place (Owner plan workspace/plans/2026-11-12-batch1-stop-self-locking.md,
+// steps 1 and 2). Only commands the Owner runs on the Host may: portfolio-recover
+// verify and resume, and `complete-recovery carried`, so a Gate over a carried
+// lot no longer needs the lot closed first. A plain complete-recovery, the one
+// the Agent can send, stays strictly flat. Inside a deployment only the
+// release switch's own resume may; its recovery and an image-only release
+// stay strictly flat. The lots themselves are proved by carriedMultiDayOnly
+// and the reconcile.
+func (r *Recovery) mayCarry(mode string) bool {
+	if r.approvedDeploymentResume {
+		return mode == "resume" && r.carriedResume
+	}
+	return mode == "verify" || mode == "resume" || (mode == "complete" && r.carriedUnlock)
 }
 func (r *Recovery) prepareResume(ctx context.Context, encoded string, before recoveryObject, services recoveryUnits, snapshot recoveryObject, interrupted recoveryObject) error {
 	unlock, err := r.lock(ctx, "agent-paper-safety.lock")

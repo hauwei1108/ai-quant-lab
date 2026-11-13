@@ -212,18 +212,100 @@ func TestDeploymentMigrationRefusesAProgramThatDoesNotOwnTheCarriedLot(t *testin
 	}
 }
 
-// Outside a release switch nothing changed: a resume, a verify and a
-// complete-recovery still refuse an account that carries a multi-day lot.
-func TestRecoveryStillRequiresAFlatAccountOutsideASwitch(t *testing.T) {
-	for _, mode := range []string{"verify", "resume"} {
-		t.Run(mode, func(t *testing.T) {
-			f := newRecoveryFixture(t)
-			f.carry(t, carriedLot(t, f, channelBreakoutRule.strategyID, multidaypaper.MultiDayLane, multidaypaper.Long))
-			_, err := f.r.Execute(context.Background(), f.request(mode, nil))
-			if code := PublicError(err, nil).Code; code != "broker_not_flat_or_orders_unknown" {
-				t.Fatalf("%s with a carried lot: %s", mode, code)
-			}
-		})
+// Step 2: a Gate over a carried multi-day lot is removed by complete-recovery
+// and the timers are re-enabled by resume without closing the lot first. Both
+// are commands the Owner approves each time; nothing here runs on its own.
+func TestRecoveryUnlocksAndResumesWithACarriedMultiDayLot(t *testing.T) {
+	f := newRecoveryFixture(t)
+	lot := carriedLot(t, f, channelBreakoutRule.strategyID, multidaypaper.MultiDayLane, multidaypaper.Long)
+	f.carry(t, lot)
+	f.write("host/RECOVERY_REQUIRES_RECONCILIATION", []byte("go_paper_safety_in_progress\n"))
+	original := f.override
+	f.override = func(c Command) (CommandResult, bool) {
+		if c.Name == "systemctl" && strings.Join(c.Args, " ") == "start aiql-watchdog.timer" {
+			return CommandResult{}, true
+		}
+		if original != nil {
+			return original(c)
+		}
+		return CommandResult{}, false
+	}
+	if result, err := f.r.Execute(context.Background(), f.request("verify", nil)); err != nil || result["status"] != "verified_not_resumed" {
+		t.Fatalf("verify with a carried lot: %v %v", PublicError(err, nil), result)
+	}
+	// The plain command, the only one the Agent's document can send, refuses.
+	if _, err := f.r.CompleteRecovery(context.Background()); PublicError(err, nil).Code != "broker_not_flat_or_orders_unknown" || !recoveryExists(f.r.gate) {
+		t.Fatalf("a plain complete-recovery unlocked a carried lot: %v", PublicError(err, nil))
+	}
+	result, err := f.r.CompleteCarriedRecovery(context.Background())
+	if err != nil || result["status"] != "recovery_completed_paused" || recoveryExists(f.r.gate) || f.active {
+		t.Fatalf("complete-recovery with a carried lot: %v %v", PublicError(err, nil), result)
+	}
+	result, err = f.r.Execute(context.Background(), f.request("resume", nil))
+	if err != nil || result["status"] != "portfolio_resumed" || !f.active || recoveryExists(f.r.gate) {
+		t.Fatalf("resume with a carried lot: %v %v", PublicError(err, nil), result)
+	}
+	// The lot was neither closed nor touched.
+	if f.positions != 1 || !f.multiHeld || f.dayHeld {
+		t.Fatalf("the carried lot changed: %d %v %v", f.positions, f.multiHeld, f.dayHeld)
+	}
+}
+
+// Anything but exactly the ledger's multi-day lane keeps the Gate and the
+// pause: unlock and resume refuse and change nothing.
+func TestRecoveryRefusesToUnlockAnyOtherHolding(t *testing.T) {
+	faults := map[string]struct {
+		mutate func(*recoveryFixture)
+		code   string
+	}{
+		"one_lot_more":  {func(f *recoveryFixture) { f.rows.([]any)[0].(map[string]any)["quantity"] = 2; f.positions = 2 }, "broker_not_flat_or_orders_unknown"},
+		"opposite_side": {func(f *recoveryFixture) { f.rows.([]any)[0].(map[string]any)["direction"] = "Sell" }, "broker_not_flat_or_orders_unknown"},
+		"one_lot_fewer": {func(f *recoveryFixture) { f.rows, f.positions = nil, 0 }, "portfolio_ledger_not_flat"},
+		"active_order":  {func(f *recoveryFixture) { f.activeOrders = 1 }, "broker_not_flat_or_orders_unknown"},
+		"unknown_order": {func(f *recoveryFixture) { f.unknown = 1 }, "broker_not_flat_or_orders_unknown"},
+		"pending_order": {func(f *recoveryFixture) { f.pending = true }, "portfolio_ledger_not_flat"},
+		"day_lot_too": {func(f *recoveryFixture) {
+			f.carry(f.t, carriedLot(f.t, f, channelBreakoutRule.strategyID, multidaypaper.MultiDayLane, multidaypaper.Long), carriedLot(f.t, f, "day-strategy", multidaypaper.DayLane, multidaypaper.Long))
+		}, "broker_not_flat_or_orders_unknown"},
+		"ledger_unreadable": {func(f *recoveryFixture) { f.ledger = nil; f.override = ledgerFailure }, "broker_not_flat_or_orders_unknown"},
+	}
+	for name, fault := range faults {
+		for _, mode := range []string{"complete", "resume"} {
+			t.Run(name+"/"+mode, func(t *testing.T) {
+				f := newRecoveryFixture(t)
+				f.carry(t, carriedLot(t, f, channelBreakoutRule.strategyID, multidaypaper.MultiDayLane, multidaypaper.Long))
+				fault.mutate(f)
+				var err error
+				if mode == "complete" {
+					f.write("host/RECOVERY_REQUIRES_RECONCILIATION", []byte("go_paper_safety_in_progress\n"))
+					_, err = f.r.CompleteCarriedRecovery(context.Background())
+					if !recoveryExists(f.r.gate) {
+						t.Fatal("the Gate was removed")
+					}
+				} else {
+					_, err = f.r.Execute(context.Background(), f.request("resume", nil))
+				}
+				if code := PublicError(err, nil).Code; code != fault.code {
+					t.Fatalf("got %s want %s", code, fault.code)
+				}
+				if f.active {
+					t.Fatal("the timers were enabled")
+				}
+			})
+		}
+	}
+}
+
+// A deployment's own recovery is not an Owner unlock: it still needs a flat
+// account, so a failed switch never clears its Gate over a lot by itself.
+func TestDeploymentRecoveryStillRequiresAFlatAccount(t *testing.T) {
+	f := newRecoveryFixture(t)
+	f.carry(t, carriedLot(t, f, channelBreakoutRule.strategyID, multidaypaper.MultiDayLane, multidaypaper.Long))
+	f.r.approvedDeploymentResume = true
+	for _, mode := range []string{"verify", "resume", "complete"} {
+		if f.r.mayCarry(mode) {
+			t.Fatalf("a deployment %s may carry a lot", mode)
+		}
 	}
 }
 

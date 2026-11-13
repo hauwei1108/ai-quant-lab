@@ -51,7 +51,9 @@ type Recovery struct {
 	approvedDeploymentResume                               bool
 	// carriedResume is set only while a release switch re-enables the timers
 	// it paused: that resume may carry the ledger's multi-day lots.
-	carriedResume          bool
+	carriedResume bool
+	// carriedUnlock is set only by the Owner's `complete-recovery carried`.
+	carriedUnlock          bool
 	completingRecovery     bool
 	approvedDeploymentGate *recoveryGateStamp
 	beforeGateRemoval      func(recoveryObject, *recoveryGateStamp) error
