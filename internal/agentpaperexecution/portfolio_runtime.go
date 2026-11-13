@@ -226,7 +226,7 @@ func (r *PortfolioRuntime) OpenDay(ctx context.Context, input PortfolioDayOpen) 
 			for _, index := range indexes {
 				results[index].State = "not_attempted"
 			}
-			if before, flat := r.FlatBrokerOutage(ctx, virtualErr); flat {
+			if before, flat := r.FlatBrokerOutage(ctx, virtualErr); flat && noLegReachedTheBroker(results, -1) {
 				// A virtual pair never reaches the Broker's order book.
 				return finish(before, errors.Join(ErrFlatBrokerUnavailable, virtualErr))
 			}
@@ -247,7 +247,10 @@ func (r *PortfolioRuntime) OpenDay(ctx context.Context, input PortfolioDayOpen) 
 		if executed.Ledger.Revision != 0 {
 			ledger = executed.Ledger
 		}
-		if notAttempted := r.entryNotAttempted(ctx, clientOrderID, executeErr); errors.Is(notAttempted, ErrFlatBrokerUnavailable) {
+		if notAttempted := r.entryNotAttempted(ctx, clientOrderID, executeErr); errors.Is(notAttempted, ErrFlatBrokerUnavailable) && noLegReachedTheBroker(results, index) {
+			// Only when no earlier leg of this call carries an order
+			// identity: an order that reached the Broker, even one that ended
+			// cancelled, is never reported as "nothing was submitted".
 			results[index].State, results[index].ClientOrderID = "not_attempted", ""
 			return finish(ledger, notAttempted)
 		}
@@ -278,6 +281,15 @@ func validatePortfolioDayOpen(input PortfolioDayOpen, now time.Time) error {
 		}
 	}
 	return nil
+}
+
+func noLegReachedTheBroker(results []PortfolioLegResult, except int) bool {
+	for index, result := range results {
+		if index != except && result.ClientOrderID != "" {
+			return false
+		}
+	}
+	return true
 }
 
 func hasDayLot(book multidaypaper.Book, strategyID, strategyVersion string) bool {
@@ -428,7 +440,7 @@ func (r *PortfolioRuntime) CloseDay(ctx context.Context, input PortfolioDayClose
 		before := ledger
 		ledger, err = r.caller.ReconcileAccount(ctx)
 		if err != nil {
-			if flatBrokerReadOutage(before, err) {
+			if r.flatOutage(before, err) {
 				// Nothing is held and nothing is pending: there is nothing to
 				// flatten, and the unanswered read is not a failed close.
 				return runtimeResult(FlatBrokerUnavailable, before, false), nil
@@ -609,7 +621,7 @@ func (r *PortfolioRuntime) EndSession(ctx context.Context, input PortfolioSessio
 		before := ledger
 		ledger, err = r.caller.ReconcileAccount(ctx)
 		if err != nil {
-			if flatBrokerReadOutage(before, err) {
+			if r.flatOutage(before, err) {
 				// The close is not recorded: the finalize wake repeats and
 				// records it once the Broker answers.
 				return runtimeResult(FlatBrokerUnavailable, before, false), nil
@@ -712,7 +724,7 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 		return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, nil
 	}
 	before := ledger
-	if verified := before.State.LastVerifiedAt; flatLedger(before) && !verified.After(now) && !verified.Before(window.OpenAt) && now.Sub(verified) < multidaypaper.VerifiedSnapshotHeartbeat {
+	if verified := before.State.LastVerifiedAt; flatLedger(before) && !r.caller.accountInDoubt() && !verified.After(now) && !verified.Before(window.OpenAt) && now.Sub(verified) < multidaypaper.VerifiedSnapshotHeartbeat {
 		// A flat account has no stop to watch: it is read once per snapshot
 		// heartbeat within the session, not every minute. Entries, closes and
 		// reconciliations always read the Broker themselves.
@@ -724,7 +736,7 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 	}
 	ledger, broker, account, at, err := r.caller.sync(ctx, false)
 	if err != nil {
-		if flatBrokerReadOutage(before, err) {
+		if r.flatOutage(before, err) {
 			// A flat account with no pending order has nothing to protect: a
 			// Broker read outage blocks new risk for this minute and the next
 			// poll reads again instead of failing the tick closed.
@@ -866,6 +878,15 @@ func flatBrokerReadOutage(ledger opsruntime.PortfolioLedger, err error) bool {
 	return errors.As(err, &read) && snapshotReadOutage(read.err) && flatLedger(ledger)
 }
 
+// flatOutage is flatBrokerReadOutage for an account that is not in doubt. A
+// read that answered and disagreed with the ledger, or that failed for a
+// reason other than an outage, leaves a doubt record (PortfolioCaller); until
+// a read reconciles again, a later outage is not skipped. The stored ledger
+// alone cannot say this: a disagreeing read is never written to it.
+func (r *PortfolioRuntime) flatOutage(ledger opsruntime.PortfolioLedger, err error) bool {
+	return flatBrokerReadOutage(ledger, err) && !r.caller.accountInDoubt()
+}
+
 // FlatBrokerOutage reports whether err is a Broker read outage over the
 // stored flat ledger, and returns that ledger. Callers that reconcile outside
 // the Runtime's own operations use it to skip instead of failing.
@@ -874,16 +895,19 @@ func (r *PortfolioRuntime) FlatBrokerOutage(ctx context.Context, err error) (ops
 		return opsruntime.PortfolioLedger{}, false
 	}
 	ledger, found, loadErr := r.caller.config.Store.PortfolioLedger(ctx)
-	if loadErr != nil || !found || !flatBrokerReadOutage(ledger, err) {
+	if loadErr != nil || !found || !r.flatOutage(ledger, err) {
 		return opsruntime.PortfolioLedger{}, false
 	}
 	return ledger, true
 }
 
 // entryNotAttempted turns an entry's failure into ErrFlatBrokerUnavailable
-// when it is proven that nothing started: the failure is a Broker read outage,
-// the stored ledger is still flat with no intent, and the Broker has never
-// seen this entry's order identity. Any other failure is returned unchanged.
+// when it is proven that nothing started: the failure is the Broker read that
+// precedes Risk, the order intent and the order call (sync is the only source
+// of that error), and the stored ledger is still flat with no intent. The
+// KnownOrder check is an extra refusal, not the proof: the Broker's local
+// order records are cleaned up after a reconciliation. Any other failure is
+// returned unchanged.
 func (r *PortfolioRuntime) entryNotAttempted(ctx context.Context, clientOrderID string, err error) error {
 	if err == nil || clientOrderID == "" || r.caller.config.Broker.KnownOrder(clientOrderID) {
 		return err

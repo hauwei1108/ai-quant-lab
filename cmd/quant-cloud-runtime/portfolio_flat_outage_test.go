@@ -105,3 +105,53 @@ func TestHeldAccountStillFailsWhileTheBrokerIsSilent(t *testing.T) {
 		t.Fatal("the held lot disappeared from the ledger")
 	}
 }
+
+// The safety path runs because something already failed. When that something
+// was a read that answered and disagreed with the ledger, the ledger still
+// says 0 lots; a Broker that then goes silent must not be skipped, or the
+// Host would end its safety run clean over an account nobody reconciled.
+func TestSilenceAfterADisagreeingReadIsNotSkipped(t *testing.T) {
+	f := newLifecycleFixture(t, agentpaperexecution.Buy)
+	t.Setenv("AIQL_IMAGE_DIGEST", f.config.RunningImageDigest)
+	if _, err := reconcilePortfolioWithBroker(context.Background(), f.config, f.factory); err != nil {
+		t.Fatal(err)
+	}
+	// The Broker reports a lot the ledger does not own.
+	f.update(map[string]any{"net": 1, "entry": 45000})
+	f.clock(11, 0)
+	if output, err := pollPortfolioRiskWithBroker(context.Background(), f.config, f.factory); err == nil {
+		t.Fatalf("a disagreeing read passed the poll: %v", output)
+	}
+	if ledger := f.ledger(t); len(ledger.State.Book().Day) != 0 || len(ledger.State.Book().MultiDay) != 0 || ledger.Pending != nil {
+		t.Fatal("fixture: the ledger should still look flat")
+	}
+
+	// failure-safety: the Broker stops answering.
+	f.brokerSilent = true
+	f.clock(11, 1)
+	f.config.CloseReason = "safety_flatten"
+	if output, err := closePortfolioDayWithBroker(context.Background(), f.config, f.factory); err == nil {
+		t.Fatalf("safety close was skipped over a disputed account: %v", output)
+	}
+	if output, err := reconcilePortfolioWithBroker(context.Background(), f.config, f.factory); err == nil {
+		t.Fatalf("safety reconcile was skipped over a disputed account: %v", output)
+	}
+	if _, err := openPortfolioWithBroker(context.Background(), f.config, f.factory); errors.Is(err, agentpaperexecution.ErrFlatBrokerUnavailable) {
+		t.Fatalf("entry over a disputed account was reported as a flat outage: %v", err)
+	}
+	if f.submissions() != 0 {
+		t.Fatal("an order was sent")
+	}
+
+	// Only a read that answers and agrees restores the flat rule.
+	f.brokerSilent = false
+	f.update(map[string]any{"net": 0, "entry": 0})
+	if _, err := reconcilePortfolioWithBroker(context.Background(), f.config, f.factory); err != nil {
+		t.Fatalf("reconcile after the account agreed: %v", err)
+	}
+	f.brokerSilent = true
+	output, err := reconcilePortfolioWithBroker(context.Background(), f.config, f.factory)
+	if err != nil || output["status"] != agentpaperexecution.FlatBrokerUnavailable {
+		t.Fatalf("flat outage after the account agreed: output=%v err=%v", output, err)
+	}
+}

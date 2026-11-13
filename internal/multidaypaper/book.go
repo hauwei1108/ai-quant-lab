@@ -39,8 +39,9 @@ const (
 	MaximumObservedContracts = MaximumDayPositions + MaximumMultiDayPositions
 	RiskPollInterval         = 60 * time.Second
 	// VerifiedSnapshotHeartbeat bounds how long an unchanged verified account
-	// may go without a new append-only snapshot event. Every risk poll still
-	// reads the Broker; only the unchanged repeat is not written to the chain.
+	// may go without a new append-only snapshot event, and how often a flat
+	// account is read by the risk poll. A held account is read every minute;
+	// only the unchanged repeat is not written to the chain.
 	VerifiedSnapshotHeartbeat = 15 * time.Minute
 )
 

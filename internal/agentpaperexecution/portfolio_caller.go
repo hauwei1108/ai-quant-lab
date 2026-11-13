@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"strconv"
 	"time"
 
@@ -34,6 +35,46 @@ type PortfolioCallerConfig struct {
 	Store               PortfolioLedgerStore
 	Now                 func() time.Time
 	ObserveSnapshotRead SnapshotReadObserver
+	// AccountDoubtPath is where the caller records that a Broker read
+	// answered and disagreed with the ledger, or failed for a reason other
+	// than a timeout or a lost connection. While the record stands the
+	// account is never treated as flat for the flat-outage rule; the next
+	// read that reconciles removes it. Empty keeps the doubt in memory only.
+	AccountDoubtPath string
+}
+
+// markAccountDoubt records that the account is in doubt. A record that cannot
+// be written stays in memory, so this process still fails closed.
+func (c *PortfolioCaller) markAccountDoubt(reason string) {
+	c.accountDoubt = true
+	if c.config.AccountDoubtPath == "" {
+		return
+	}
+	raw, _ := json.Marshal(map[string]any{"account_doubt_schema_version": 1, "reason": reason, "observed_at": c.config.Now().Format(time.RFC3339Nano), "transaction_authority": false, "live_effect": "none"})
+	_ = os.WriteFile(c.config.AccountDoubtPath, append(raw, '\n'), 0o600)
+}
+
+// clearAccountDoubt runs only after a read that answered and reconciled.
+func (c *PortfolioCaller) clearAccountDoubt() {
+	if c.config.AccountDoubtPath != "" {
+		if err := os.Remove(c.config.AccountDoubtPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return
+		}
+	}
+	c.accountDoubt = false
+}
+
+// accountInDoubt is true when a doubt was recorded and not yet cleared, or
+// when the record cannot be checked.
+func (c *PortfolioCaller) accountInDoubt() bool {
+	if c.accountDoubt {
+		return true
+	}
+	if c.config.AccountDoubtPath == "" {
+		return false
+	}
+	_, err := os.Lstat(c.config.AccountDoubtPath)
+	return !errors.Is(err, os.ErrNotExist)
 }
 
 // PortfolioEvaluation freezes the exact Book and Broker account observation
@@ -56,6 +97,8 @@ type PortfolioExecutionResult struct {
 // a strategy or changes a Risk decision.
 type PortfolioCaller struct {
 	config PortfolioCallerConfig
+	// accountDoubt mirrors the durable doubt record within this process.
+	accountDoubt bool
 }
 
 func NewPortfolioCaller(config PortfolioCallerConfig) (*PortfolioCaller, error) {
@@ -596,6 +639,10 @@ func (c *PortfolioCaller) pending(ctx context.Context, clientOrderID, effect str
 func (c *PortfolioCaller) sync(ctx context.Context, recordAlways bool) (opsruntime.PortfolioLedger, AccountSnapshot, multidaypaper.AccountSnapshot, time.Time, error) {
 	broker, err := snapshotForNewRisk(ctx, c.config.Broker, c.config.CycleID, c.config.ObserveSnapshotRead)
 	if err != nil {
+		if !snapshotReadOutage(err) {
+			// Authentication, invalid data, unverified orders: not an outage.
+			c.markAccountDoubt("read_failed")
+		}
 		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, errors.Join(ErrBrokerStateUnknown, &brokerSnapshotReadError{err: err})
 	}
 	at := c.config.Now()
@@ -605,6 +652,7 @@ func (c *PortfolioCaller) sync(ctx context.Context, recordAlways bool) (opsrunti
 	}
 	if !found {
 		if broker.CurrentTotalContracts != 0 || len(broker.NetByContract) != 0 {
+			c.markAccountDoubt("read_disagrees")
 			return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, ErrBrokerStateUnknown
 		}
 		initial := multidaypaper.Ledger{}
@@ -615,15 +663,22 @@ func (c *PortfolioCaller) sync(ctx context.Context, recordAlways bool) (opsrunti
 	}
 	broker, err = portfolioPaperCapital(broker, ledger.State)
 	if err != nil {
+		c.markAccountDoubt("read_disagrees")
 		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, err
 	}
 	account, err := portfolioAccountSnapshot(broker, at)
 	if err != nil {
+		// The read answered with an active or unknown order, or an account
+		// that cannot be verified.
+		c.markAccountDoubt("read_disagrees")
 		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, err
 	}
 	if _, err = ledger.State.ObserveVerifiedAccount(account, at); err != nil {
+		// The read answered and its positions are not the ledger's.
+		c.markAccountDoubt("read_disagrees")
 		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, ErrBrokerStateUnknown
 	}
+	c.clearAccountDoubt()
 	if !recordAlways && !ledger.State.VerifiedSnapshotDue(account, at, multidaypaper.VerifiedSnapshotHeartbeat) {
 		return ledger, broker, account, at, nil
 	}

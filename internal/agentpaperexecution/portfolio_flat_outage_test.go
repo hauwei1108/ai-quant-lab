@@ -401,3 +401,86 @@ func TestAReadThatSucceedsAndDisagreesStillFailsClosed(t *testing.T) {
 		t.Fatalf("mismatch poll=%+v err=%v revision=%d", result, err, store.ledger.Revision)
 	}
 }
+
+// A read that answers and disagrees with the flat ledger, or that fails for a
+// reason other than an outage, leaves the account in doubt. The ledger still
+// looks flat (a disagreeing read is never written to it), so without the
+// doubt record the failure-safety that follows would skip on a timeout and
+// remove its own Gate. It must fail, and keep failing, until a read
+// reconciles again.
+func TestAnOutageAfterADisagreeingReadIsNotSkipped(t *testing.T) {
+	credentials := &brokerToolFailure{Tool: "broker", Command: "simulation-snapshot", Code: "internal_error", snapshotDetails: map[string]any{"failure_stage": "session_login", "failure_kind": "authentication", "exception_type": "AuthError"}}
+	for name, trigger := range map[string]func(*outageBroker, time.Time){
+		"extra_lot": func(b *outageBroker, now time.Time) {
+			b.snapshots = []AccountSnapshot{portfolioSnapshot(now, 370_000, map[string]int{"TMF202611": 1})}
+		},
+		"working_order": func(b *outageBroker, now time.Time) {
+			s := portfolioSnapshot(now, 370_000, nil)
+			s.ActiveOrderCount = 1
+			b.snapshots = []AccountSnapshot{s}
+		},
+		"authentication": func(b *outageBroker, _ time.Time) { b.reads = []error{credentials} },
+		"orders_unknown": func(b *outageBroker, _ time.Time) { b.reads = []error{ErrBrokerStateUnknown} },
+	} {
+		now := time.Date(2026, 11, 10, 10, 0, 0, 0, taipei())
+		store, broker, _ := flatOutageFixture(t, &now, nil)
+		doubt := t.TempDir() + "/runtime.sqlite3.account-doubt.json"
+		newRuntime := func() *PortfolioRuntime {
+			caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "agent-paper-20261105", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return now }, AccountDoubtPath: doubt})
+			if err != nil {
+				t.Fatal(err)
+			}
+			runtime, _ := NewPortfolioRuntime(caller)
+			return runtime
+		}
+		calendar := loadAgentCalendar(t)
+		poll := PortfolioRiskPoll{Session: multidaypaper.DaySession, TradingDate: "2026-11-10", Calendar: &calendar}
+		trigger(broker, now)
+		if result, err := newRuntime().PollRisk(context.Background(), poll); err == nil {
+			t.Fatalf("%s: the triggering poll did not fail: %+v", name, result)
+		}
+		// Each step below is its own process on the host: a new caller, the
+		// same record on disk.
+		broker.snapshots, broker.reads = nil, twoTimeouts()
+		if result, err := newRuntime().CloseDay(context.Background(), PortfolioDayClose{Reason: "safety_flatten"}); err == nil || result.State == FlatBrokerUnavailable {
+			t.Fatalf("%s: failure-safety close was skipped while in doubt: %+v err=%v", name, result, err)
+		}
+		broker.reads = twoTimeouts()
+		runtime := newRuntime()
+		_, reconcileErr := runtime.Reconcile(context.Background())
+		if _, flat := runtime.FlatBrokerOutage(context.Background(), reconcileErr); reconcileErr == nil || flat {
+			t.Fatalf("%s: failure-safety reconcile was skipped while in doubt: %v", name, reconcileErr)
+		}
+		broker.reads = twoTimeouts()
+		if result, err := newRuntime().PollRisk(context.Background(), poll); err == nil {
+			t.Fatalf("%s: a poll was skipped while in doubt: %+v", name, result)
+		}
+		broker.reads = twoTimeouts()
+		if _, err := newRuntime().Open(context.Background(), PortfolioOpenCommand{ClientOrderID: "agent-paper-20261105-day-entry-1", TradingDate: "2026-11-10", Calendar: &calendar, Risk: portfolioOpenRequest(t, "TMF202611")}); err == nil || errors.Is(err, ErrFlatBrokerUnavailable) {
+			t.Fatalf("%s: an entry was reported not attempted while in doubt: %v", name, err)
+		}
+		// A read that reconciles clears the doubt; the next outage is skipped.
+		broker.reads, broker.snapshots = nil, []AccountSnapshot{portfolioSnapshot(now, 370_000, nil)}
+		if _, err := newRuntime().Reconcile(context.Background()); err != nil {
+			t.Fatalf("%s: reconciling read failed: %v", name, err)
+		}
+		now = now.Add(20 * time.Minute)
+		broker.reads = twoTimeouts()
+		if result, err := newRuntime().PollRisk(context.Background(), poll); err != nil || result.Decision.Action != FlatBrokerUnavailable {
+			t.Fatalf("%s: an outage after the reconciling read was not skipped: %+v err=%v", name, result, err)
+		}
+	}
+}
+
+// An order that reached the Broker in this call, even one that ended
+// cancelled, is never reported as "nothing was submitted" because a later
+// leg's read timed out.
+func TestOpenDayIsNotReportedUnsubmittedAfterAnEarlierLegReachedTheBroker(t *testing.T) {
+	results := []PortfolioLegResult{{Slot: 1, State: "cancelled", ClientOrderID: "cycle-day-entry-1"}, {Slot: 2, State: "not_attempted", ClientOrderID: "cycle-day-entry-2"}}
+	if noLegReachedTheBroker(results, 1) {
+		t.Fatal("a cancelled earlier leg was ignored")
+	}
+	if !noLegReachedTheBroker([]PortfolioLegResult{{Slot: 1, State: "held"}, {Slot: 2, ClientOrderID: "cycle-day-entry-2"}}, 1) {
+		t.Fatal("a leg without an order identity counted as an order")
+	}
+}

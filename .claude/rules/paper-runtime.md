@@ -22,7 +22,7 @@ paths:
 - AI Cost 超標只通知。全 Repository 的維護狀態不阻止工作。
 - Runtime、Control Plane、Dependency 或 Evidence 狀態不明時，只能記為 `unknown` 或 `failed_closed`，不得推定成功。
 - 任何失敗都不得擴大資金、Risk、Broker、Paper 或 Live 權限。
-- 空手時查不到永豐不上鎖（`workspace/decisions/2026-11-12-paper-stage-agent-authority.md` 第五節第 1 條）。「空手」是三件事同時成立：帳本 0 口、沒有等待中的委託、上一次成功讀到永豐時是 0 口 0 掛單（`agentpaperexecution.flatLedger`）。此時帳戶快照讀取逾時或斷線（只有這兩種，`snapshotReadOutage`），Runtime 回 `broker_unavailable_flat`：每分鐘檢查、13:43 與 13:44 的收盤、盤後結算、15:00 夜盤開盤對帳、failure-safety 都略過那一步、不寫帳本、下一次再試；進場那一分鐘回的是「沒有送出」的終態，當天不進場、不留狀態不明的指令。Host 每次記一筆控制事件（stage `portfolio.broker`），同一步驟同一天記一則 `broker`／`flat-<步驟>` 告警。空手的例行檢查每 15 分鐘讀一次永豐，其間由帳本回答 `flat_verified_recently`。不得放寬的部分：有部位、有掛單、認證失敗、資料異常、讀成功但和帳本對不上，都照舊失敗並走安全程序；`broker_unavailable_flat` 不是對帳成功，換版、修復、解鎖要求的 `reconciled` 不接受它；沒有讀到最新的帳戶狀態絕不送新單。
+- 空手時查不到永豐不上鎖（`workspace/decisions/2026-11-12-paper-stage-agent-authority.md` 第五節第 1 條）。「空手」是三件事同時成立：帳本 0 口、沒有等待中的委託、上一次成功讀到永豐時是 0 口 0 掛單（`agentpaperexecution.flatLedger`）。此時帳戶快照讀取逾時或斷線（只有這兩種，`snapshotReadOutage`），Runtime 回 `broker_unavailable_flat`：每分鐘檢查、13:43 與 13:44 的收盤、盤後結算、15:00 夜盤開盤對帳、failure-safety 都略過那一步、不寫帳本、下一次再試；進場那一分鐘回的是「沒有送出」的終態，當天不進場、不留狀態不明的指令。Host 每次記一筆控制事件（stage `portfolio.broker`），同一步驟同一天記一則 `broker`／`flat-<步驟>` 告警。空手的例行檢查每 15 分鐘讀一次永豐，其間由帳本回答 `flat_verified_recently`。讀到永豐而對不上帳本（或因認證、資料異常而失敗）時，Runtime 在帳本旁寫下 `<db>.account-doubt.json`；這份紀錄在的期間不算空手，之後永豐沒回應也照舊失敗，只有下一次讀成功而且對得上才刪除（`PortfolioCaller.accountInDoubt`）。不得放寬的部分：有部位、有掛單、認證失敗、資料異常、讀成功但和帳本對不上，都照舊失敗並走安全程序；`broker_unavailable_flat` 不是對帳成功，換版、修復、解鎖要求的 `reconciled` 不接受它；沒有讀到最新的帳戶狀態絕不送新單。
 
 ## Cycle 狀態語意
 
