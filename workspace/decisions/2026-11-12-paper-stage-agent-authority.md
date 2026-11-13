@@ -3,8 +3,8 @@ decision_schema_version: 1
 decision_id: paper-stage-agent-authority-20261112
 date: 2026-11-12
 owner: Repository Owner
-status: proposed
-decision_source: On 2026-11-12 the Owner wrote in the project thread "還有AWS這也是一直卡到MCP或是權限問題 在dry run 我認為這些都是期待你有最高權限去處理", answered the eight-item decision page at 15:08 Taipei with "我的決定：1A 2A 3A 4A 5A 6A 7A 8A", and at 16:53 chose "照做" on the card "照這份第一批方案與決定書內容開始做嗎？" for workspace/plans/2026-11-12-batch1-stop-self-locking.md, whose section "授權決定書的內容" lists what this file has to say. This file takes effect only when the Owner confirms its text in the thread; the confirmation is recorded under 狀態.
+status: approved
+decision_source: On 2026-11-12 the Owner wrote in the project thread "還有AWS這也是一直卡到MCP或是權限問題 在dry run 我認為這些都是期待你有最高權限去處理", answered the eight-item decision page at 15:08 Taipei with "我的決定：1A 2A 3A 4A 5A 6A 7A 8A", and at 16:53 chose "照做" on the card "照這份第一批方案與決定書內容開始做嗎？" for workspace/plans/2026-11-12-batch1-stop-self-locking.md, whose section "授權決定書的內容" lists what this file has to say. The Owner confirmed this file's text on 2026-11-13 at 09:23 Taipei by choosing "確認" on the decision card "確認這份授權決定書的文字嗎?", whose other options were "確認,但換版前仍等 CI" and "先不確認,我要改"; the confirmed text is the content of commit f9b7eed, and the confirmation is recorded under 狀態.
 supersedes_in_part:
   - items 4, 6, 7 and 8 of agent-host-commands-20261028
   - items 3 and 5 of agent-host-deploy-20261029
@@ -216,6 +216,7 @@ Owner 說一句即可收回第一到四節與第六節：另立一份決定寫�
 ## 狀態
 
 - 2026-11-12：`proposed`。本檔的文字等 Owner 在對話確認。確認之前，換版與解鎖照舊先問 Owner。
+- 2026-11-13：`approved`。Owner 於 2026-11-13 09:23（台北時間）在對話的決定卡「確認這份授權決定書的文字嗎?」選了「確認」。卡片上另有「確認，但換版前仍等 CI」的選項，Owner 沒有選，所以「和 Owner 看過的方案文字不同的地方」第 1 點照本檔生效。他確認的是 commit `f9b7eed` 的文字；之後只改了 `status`、`decision_source` 的最後一句、本節這一行，以及方案檔裡說明已經確認的一句。本檔合併進 `main` 之後生效。
 - 確認後就生效的：第一節第 1 項（讀 journal 除外）、第 3 項、第 4 項的 `upgrade-paired-recover`、第 6 項、第 7 項，以及第二、三、四、六節。
 - 第一節第 2 項：等第五節第 2 條上線，而且重開排程的動作進了指令單。
 - 第一節第 1 項的讀 journal、第 4 項的 `recover-release`、第 5 項：等各自的動作進了指令單。
