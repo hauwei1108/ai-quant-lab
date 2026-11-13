@@ -2646,6 +2646,26 @@ tools:
       preflight_scenario_source_drift: fail_closed_before_execution
       preflight_trace_scenario_path_sha_identity: exact
       tests: 70_passed_2026-08-02
+  bot:
+    contract: tools/bot/CLI.md
+    status: implemented_not_deployed
+    implementation: one_bot_per_strategy_dry_run_local_simulated_fills_from_read_only_market_quotes_append_only_sqlite_book_per_bot
+    launcher: bot.cmd
+    decision: workspace/decisions/2026-11-13-one-bot-per-strategy-dry-run.md
+    commands:
+      - tick
+      - run
+      - status
+      - summary
+    authority:
+      investment_decision: false
+      risk: false
+      broker: false
+      live: false
+    simulated_fills_only: true
+    account_queries: false
+    order_effect: none
+    live_effect: none
 automations: {}
 verification:
   status: daily_paper_release_verification_required
