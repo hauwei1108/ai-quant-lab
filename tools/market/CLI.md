@@ -499,7 +499,7 @@ Market CLI 不會把正／負斜率解讀為 long、short、Carry 優勢、Regim
 - `contracts`排除`R1`／`R2`連續契約，輸出永豐明確契約代碼、交割月份及供內部Paper Event使用的Canonical Contract。
 - `quote`必須指定永豐明確契約代碼，不替Agent選月；輸出來源時間、接收時間、`Asia/Taipei`、資料年齡、Bid／Ask及成交價。每筆輸出另包含`source_timestamp`，封存原始`ts`、數值精度與正規化方式。
 - `opening-observation` 只在台北時間 08:47 之後讀取當日指定契約已完成的 08:46 一分鐘 K 棒，輸出 OHLCV、明確交割月份與完成時間。它忽略 08:47 之後的 K 棒，不做趨勢判斷、不查帳戶且沒有委託效果；資料時間、契約或 08:46 棒無法唯一驗證即拒絕。
-- `opening-window --through HH:MM` 讀取當日指定契約從 08:46 到 `--through`（最晚 09:15）的每一根已完成一分鐘 K 棒，K 棒以結束時間標記（與研究用分鐘資料相同），只在最後一根標記後一分鐘起可用（D1 用 `--through 09:00`，09:01 讀）。更晚的 K 棒一律忽略；缺任何一根、同一分鐘兩根不同 K 棒、OHLC 無效或不是當天日期都拒絕。不做趨勢判斷、不查帳戶、沒有委託效果。
+- `opening-window --through HH:MM` 讀取當日指定契約從 08:46 到 `--through`（最晚 09:15）的每一根已完成一分鐘 K 棒，K 棒以結束時間標記（與研究用分鐘資料相同），只在最後一根標記後一分鐘起可用（D1 用 `--through 09:00`，09:01 讀）。更晚的 K 棒一律忽略；缺任何一根、同一分鐘兩根不同 K 棒、OHLC 無效或不是當天日期都拒絕。不做趨勢判斷、不查帳戶、沒有委託效果。 未預期的失敗回 `internal_error`（exit 6），`details` 只帶 `failure_stage`（`context`、`session_login`、`contract_lookup`、`kbars_request`、`contract_info`、`window_build`）與例外類別名稱 `exception_type`，不帶 SDK 訊息。
 - 數值`ts`預設依 Shioaji 文件作 Unix timestamp 解析。只有標準解析結果恰好快本機八小時、且將同一數值視為台北牆上時間後仍在既有新鮮度範圍時，才標記`source_timestamp.normalization=taipei_wall_clock_epoch_repaired`；其他未來時間或過期資料仍拒絕，絕不無條件減八小時。
 - 資料超過`--max-age-seconds`、時間晚於本機超過5秒、契約不符或價格無效時，以非零Exit Code保留異常Artifact並阻斷後續標價。
 - 輸出只能位於`workspace/data/market/realtime/`且不可覆寫。即時行情不代表Market Regime、Signal、Portfolio Decision或Risk Approval。

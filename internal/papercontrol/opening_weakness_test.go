@@ -63,7 +63,7 @@ func newOpeningFixture(t *testing.T) *openingFixture {
 			out := host(decisionArg(command.Args, "--output"))
 			_ = os.MkdirAll(filepath.Dir(out), 0o755)
 			if p.windowExit != 0 {
-				failure := recoveryCanonical(recoveryObject{"status": "error", "error": recoveryObject{"code": "opening_window_incomplete", "message": "PRIVATE_SECRET"}})
+				failure := recoveryCanonical(recoveryObject{"status": "error", "error": recoveryObject{"code": "opening_window_incomplete", "message": "PRIVATE_SECRET", "details": recoveryObject{"failure_stage": "kbars_request", "exception_type": "AttributeError", "note": "PRIVATE_NOTE"}}})
 				_ = os.WriteFile(out, failure, 0o644)
 				return CommandResult{ExitCode: p.windowExit, Stdout: failure}, true
 			}
@@ -203,7 +203,7 @@ func TestOpeningWeaknessCashDaysNeverOpenAndNeverStopThePoll(t *testing.T) {
 					t.Fatal(err)
 				}
 				raw, _ := json.Marshal(page["events"])
-				if !strings.Contains(string(raw), `"stage":"portfolio.opening_weakness_signal.window"`) || !strings.Contains(string(raw), `"error_code":"opening_window_incomplete"`) || !strings.Contains(string(raw), `"tool_exit_code":4`) || strings.Contains(string(raw), "PRIVATE") {
+				if !strings.Contains(string(raw), `"stage":"portfolio.opening_weakness_signal.window"`) || !strings.Contains(string(raw), `"error_code":"opening_window_incomplete"`) || !strings.Contains(string(raw), `"tool_exit_code":4`) || !strings.Contains(string(raw), `"failure_stage":"kbars_request"`) || !strings.Contains(string(raw), `"exception_type":"attributeerror"`) || strings.Contains(string(raw), "PRIVATE") {
 					t.Fatalf("control events: %s", raw)
 				}
 			}
@@ -279,5 +279,26 @@ func TestOpeningWindowFailureCodeIsAFixedVocabulary(t *testing.T) {
 		if got := openingWindowFailureCode(tc.envelope, tc.err); got != tc.want {
 			t.Fatalf("%v %v: %s", tc.envelope, tc.err, got)
 		}
+	}
+}
+
+func TestOpeningWindowFailureDetailsAreFixedTokens(t *testing.T) {
+	envelope := func(details map[string]any) recoveryObject {
+		return recoveryObject{"error": map[string]any{"code": "internal_error", "details": details}}
+	}
+	got := openingWindowFailureDetails(envelope(map[string]any{"failure_stage": "session_login", "exception_type": "ShioajiTimeoutError", "message": "PRIVATE"}))
+	if len(got) != 2 || got["failure_stage"] != "session_login" || got["exception_type"] != "shioajitimeouterror" {
+		t.Fatalf("details: %v", got)
+	}
+	for _, details := range []map[string]any{nil, {"failure_stage": "PRIVATE stage", "exception_type": "not a class"}, {"failure_stage": 3, "exception_type": "a/b"}, {"exception_type": "A123456789"}, {"exception_type": "Token9Error"}} {
+		if got := openingWindowFailureDetails(envelope(details)); got != nil {
+			t.Fatalf("%v passed: %v", details, got)
+		}
+	}
+	if got := openingWindowFailureDetails(envelope(map[string]any{"exception_type": "_InactiveRpcError"})); got["exception_type"] != "inactiverpcerror" {
+		t.Fatalf("private class name: %v", got)
+	}
+	if openingWindowFailureDetails(nil) != nil {
+		t.Fatal("a missing envelope produced details")
 	}
 }
