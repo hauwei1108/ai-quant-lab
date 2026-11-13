@@ -183,7 +183,7 @@ func (c *Controller) openOpeningWeakness(ctx context.Context, work paperday.Port
 			// The control record keeps why the window was unavailable: on
 			// 2026-11-12 the first live read failed and nothing said which
 			// of the Tool's reasons it was.
-			c.recovery.emit(openingWeaknessEvent+".window", openingWindowFailureCode(failed, err), exit, nil)
+			c.recovery.emit(openingWeaknessEvent+".window", openingWindowFailureCode(failed, err), exit, openingWindowFailureDetails(failed))
 			// Only this request owns the newly written failure artifact.
 			_ = os.Remove(windowHost)
 			return signalCash("opening_window_unavailable")
@@ -284,4 +284,28 @@ func openingWindowFailureCode(envelope recoveryObject, err error) string {
 		return "opening_window_tool_error_other"
 	}
 	return safeReason(err, "opening_window_tool_failed")
+}
+
+// A class name only: letters and underscores ending in Error, Exception or
+// Timeout. Digits are refused so an identifier or a token can never pass.
+var openingWindowExceptionName = regexp.MustCompile(`^_?[A-Za-z][A-Za-z_]{0,40}(Error|Exception|Timeout)$`)
+
+// openingWindowFailureDetails keeps the step and the exception class the Tool
+// reported for an unexpected failure. The step comes from a fixed list and the
+// class name is a bare identifier, lowercased for the control record; the
+// Tool's message never passes.
+func openingWindowFailureDetails(envelope recoveryObject) map[string]any {
+	failure, _ := envelope["error"].(map[string]any)
+	details, _ := failure["details"].(map[string]any)
+	out := map[string]any{}
+	if stage, ok := details["failure_stage"].(string); ok && recoveryHas(strings.Fields("context session_login contract_lookup kbars_request contract_info window_build"), stage) {
+		out["failure_stage"] = stage
+	}
+	if name, ok := details["exception_type"].(string); ok && openingWindowExceptionName.MatchString(name) {
+		out["exception_type"] = strings.ToLower(strings.TrimPrefix(name, "_"))
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }

@@ -6437,6 +6437,48 @@ class MarketCliTest(unittest.TestCase):
         self.assertFalse(data["account_queries"])
         self.assertEqual(data["order_effect"], "none")
 
+    def test_opening_window_names_the_step_and_class_of_an_unexpected_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            data_root = root / "workspace" / "data" / "market"
+            context = root / "workspace" / "context.yaml"
+            context.parent.mkdir(parents=True)
+            context.write_text(
+                "status: active\nrealtime_market_data:\n  source: sinopac_shioaji\n  environment: production_market_data\n  read_only_login_approved: true\n  account_queries: false\n  trading: false\n  subscribe_trade: false\n",
+                encoding="utf-8",
+            )
+            contract = SimpleNamespace(code="TXFK6", delivery_month="202611", delivery_date="2026/11/18")
+
+            def kbars(*_args, **_kwargs):
+                raise AttributeError("PRIVATE sdk message")
+
+            @contextlib.contextmanager
+            def session():
+                yield SimpleNamespace(kbars=kbars), "1.2.8"
+
+            originals = (market_cli.REPOSITORY_ROOT, market_cli.DATA_ROOT, market_cli.REALTIME_ROOT)
+            market_cli.REPOSITORY_ROOT = root
+            market_cli.DATA_ROOT = data_root
+            market_cli.REALTIME_ROOT = data_root / "realtime"
+            try:
+                with patch.object(market_cli, "realtime_market_session", side_effect=session), patch.object(
+                    market_cli, "current_time", return_value=datetime(2026, 11, 5, 9, 1, 2, tzinfo=market_cli.TAIPEI)
+                ), patch.object(market_cli, "resolve_futures_contract", return_value=contract):
+                    with self.assertRaises(market_cli.CliError) as raised:
+                        market_cli.command_opening_window(
+                            SimpleNamespace(
+                                context=str(context), product="TX", contract="TXFK6", date="2026-11-05", through="09:00",
+                                output=str(data_root / "realtime" / "tx-opening-window-2026-11-05.json"),
+                            )
+                        )
+            finally:
+                market_cli.REPOSITORY_ROOT, market_cli.DATA_ROOT, market_cli.REALTIME_ROOT = originals
+
+        error = raised.exception
+        self.assertEqual((error.exit_code, error.error_code), (6, "internal_error"))
+        self.assertEqual(error.details, {"failure_stage": "kbars_request", "exception_type": "AttributeError"})
+        self.assertNotIn("PRIVATE", error.message)
+
     def test_opening_window_waits_one_minute_after_the_last_bar(self) -> None:
         values = complete_day_kbars(date(2026, 11, 5))
         with self.assertRaises(market_cli.CliError) as raised:

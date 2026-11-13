@@ -8675,56 +8675,79 @@ def completed_opening_window(
 
 
 def command_opening_window(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
-    if not args.context:
-        raise CliError(2, "context_required", "開盤區間必須提供活動任務 Context")
-    _, context_path, context_hash = require_read_only_shioaji_context(args.context)
-    output_path = realtime_output_path(args.output)
-    product = args.product.upper()
-    contract_code = args.contract.upper()
-    trading_date = parse_date(args.date, "交易日期")
+    # 2026-11-12 and 11-13: the first live reads ended as a bare internal_error.
+    # An unexpected failure now names the step and the exception class only;
+    # the SDK message, the request and the traceback stay out.
+    stage = "context"
     try:
-        through = datetime.strptime(str(args.through), "%H:%M").time()
-    except ValueError as exc:
-        raise CliError(2, "opening_window_through_invalid", "開盤區間結束時間必須是 HH:MM") from exc
-    evaluated_at = current_time()
-    if trading_date != evaluated_at.date():
-        raise CliError(2, "opening_window_date_not_current", "開盤區間只接受當前台北交易日")
-    with realtime_market_session() as (api, sdk_version):
-        contract = resolve_futures_contract(api, product, contract_code)
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            kbars = api.kbars(contract, start=trading_date.isoformat(), end=trading_date.isoformat(), timeout=30000)
-        contract_info = futures_contract_info(api, contract)
-    window = completed_opening_window(kbars, trading_date=trading_date, evaluated_at=evaluated_at, through=through)
-    delivery_month = str(object_value(contract_info, "delivery_month") or "")
-    return (
-        make_envelope(
-            "opening-window",
-            data={
-                "source": "sinopac_shioaji",
-                "source_environment": "production_market_data",
-                "sdk_version": sdk_version,
-                "product": product,
-                "contract": contract_code,
-                "delivery_month": delivery_month,
-                "canonical_contract": f"TMF{delivery_month}" if product == "TMF" else f"TXF{delivery_month}",
-                "date": trading_date.isoformat(),
-                "session": "day",
-                "through": through.strftime("%H:%M"),
-                "timezone": "Asia/Taipei",
-                "completed": True,
-                "evaluated_at": evaluated_at.isoformat(),
-                "artifact": str(output_path),
-                "read_only": True,
-                "account_queries": False,
-                "subscribe_trade": False,
-                "order_effect": "none",
-                **window,
+        if not args.context:
+            raise CliError(2, "context_required", "開盤區間必須提供活動任務 Context")
+        _, context_path, context_hash = require_read_only_shioaji_context(args.context)
+        output_path = realtime_output_path(args.output)
+        product = args.product.upper()
+        contract_code = args.contract.upper()
+        trading_date = parse_date(args.date, "交易日期")
+        try:
+            through = datetime.strptime(str(args.through), "%H:%M").time()
+        except ValueError as exc:
+            raise CliError(2, "opening_window_through_invalid", "開盤區間結束時間必須是 HH:MM") from exc
+        evaluated_at = current_time()
+        if trading_date != evaluated_at.date():
+            raise CliError(2, "opening_window_date_not_current", "開盤區間只接受當前台北交易日")
+        stage = "session_login"
+        with realtime_market_session() as (api, sdk_version):
+            stage = "contract_lookup"
+            contract = resolve_futures_contract(api, product, contract_code)
+            stage = "kbars_request"
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                kbars = api.kbars(contract, start=trading_date.isoformat(), end=trading_date.isoformat(), timeout=30000)
+            stage = "contract_info"
+            contract_info = futures_contract_info(api, contract)
+        stage = "window_build"
+        window = completed_opening_window(kbars, trading_date=trading_date, evaluated_at=evaluated_at, through=through)
+        delivery_month = str(object_value(contract_info, "delivery_month") or "")
+        return (
+            make_envelope(
+                "opening-window",
+                data={
+                    "source": "sinopac_shioaji",
+                    "source_environment": "production_market_data",
+                    "sdk_version": sdk_version,
+                    "product": product,
+                    "contract": contract_code,
+                    "delivery_month": delivery_month,
+                    "canonical_contract": f"TMF{delivery_month}" if product == "TMF" else f"TXF{delivery_month}",
+                    "date": trading_date.isoformat(),
+                    "session": "day",
+                    "through": through.strftime("%H:%M"),
+                    "timezone": "Asia/Taipei",
+                    "completed": True,
+                    "evaluated_at": evaluated_at.isoformat(),
+                    "artifact": str(output_path),
+                    "read_only": True,
+                    "account_queries": False,
+                    "subscribe_trade": False,
+                    "order_effect": "none",
+                    **window,
+                },
+                evidence=[{"type": "task_context", "path": str(context_path), "sha256": context_hash}],
+            ),
+            0,
+        )
+    except CliError:
+        raise
+    except Exception as exc:
+        name = type(exc).__name__
+        raise CliError(
+            6,
+            "internal_error",
+            "開盤區間讀取發生未預期錯誤",
+            {
+                "failure_stage": stage,
+                "exception_type": name if re.fullmatch(r"_?[A-Za-z][A-Za-z_]{0,40}(Error|Exception|Timeout)", name) else "OtherError",
             },
-            evidence=[{"type": "task_context", "path": str(context_path), "sha256": context_hash}],
-        ),
-        0,
-    )
+        ) from exc
 
 
 def aggregate_historical_session_kbars(
