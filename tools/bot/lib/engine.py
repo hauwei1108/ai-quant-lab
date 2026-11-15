@@ -6,6 +6,10 @@
   已經持有的照常停損與出場。
 - 進場只在策略的進場時段內。時段內行情暫時讀不到會在下一分鐘再試；
   時段一過就記下「今天沒進場」與原因，不補單。
+- 一個 bot 同時最多一筆部位。會留倉的策略持有中的每個交易日也有一筆判斷
+  （position_held）；日內策略隔天還有部位，醒來就出場。
+- 持有中只在交易所可能有行情的時段問行情（日盤與夜盤）；收盤後、週末與
+  休市日不問，行情服務可以登出，也不會在沒有盤的時候模擬成交。
 - 成交在本機模擬：買進用賣價（沒有就用成交價）再加滑價，賣出用買價再減滑價，
   另扣每口單邊手續費。bot 沒有任何送單能力。
 - 停損每分鐘看一次，兩個條件任一成立就算觸及：現在的成交價已經越過停損價，
@@ -15,7 +19,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
@@ -27,6 +31,8 @@ from .market import Market, MarketUnavailable, Quote
 from .strategies import Strategy
 
 TAIPEI = ZoneInfo("Asia/Taipei")
+# TMF 的交易時段（rules/product-specs/tmf-1.0.0.json）：日盤 08:45 到 13:45，夜盤 15:00 到隔天 05:00。
+DAY_OPENS, DAY_CLOSES, NIGHT_OPENS, NIGHT_CLOSES = time(8, 45), time(13, 45), time(15, 0), time(5, 0)
 
 
 @dataclass
@@ -68,6 +74,23 @@ def stop_touched(position: Position, quote: Quote, *, entry_day: bool) -> str | 
     return None
 
 
+def market_may_be_open(calendar: TradingCalendar, now: datetime) -> bool:
+    """這一刻交易所可能有行情嗎：交易日的日盤，以及交易日開的夜盤（到隔天清晨）。
+
+    持有中只在這些時段問行情；收盤後、週末與休市日不問，也就不會有模擬成交。
+    寧可多問：那一天的休市表查不到就當作有盤。
+    """
+    clock = now.time()
+    if NIGHT_CLOSES <= clock < DAY_OPENS or DAY_CLOSES <= clock < NIGHT_OPENS:
+        return False
+    # 午夜到清晨的那一段是前一個日曆日開的夜盤。
+    opened_on = now.date() - timedelta(days=1) if clock < NIGHT_CLOSES else now.date()
+    try:
+        return calendar.is_trading_day(opened_on)
+    except CalendarUnknown:
+        return True
+
+
 class Engine:
     def __init__(
         self,
@@ -93,6 +116,10 @@ class Engine:
         day = now.date().isoformat()
         position = self.book.position()
         if position is not None:
+            if getattr(self.strategy, "holds_overnight", False):
+                self._note_held_day(now, day, position)
+            if not market_may_be_open(self.calendar, now):
+                return TickResult("holding", "market_closed")
             return self._manage(now, day, position)
         try:
             if not self.calendar.is_trading_day(now.date()):
@@ -141,6 +168,21 @@ class Engine:
         }
         self.book.append(now, day, "entry", entry)
         return TickResult("entered", decision.reason, entry)
+
+    def _note_held_day(self, now: datetime, day: str, position: Position) -> None:
+        """留倉策略持有中的交易日：進場時段一到就記下今天不進場，原因是還持有。
+
+        這一筆記下之後，當天就算稍後停損出場也不會再判斷進場；進場時段開始之前
+        就已經出場的那一天照常判斷。
+        """
+        if self.book.judged(day):
+            return
+        try:
+            if not self.calendar.is_trading_day(now.date()) or now < self.strategy.entry_window(now.date())[0]:
+                return
+        except CalendarUnknown:
+            return
+        self.book.append(now, day, "judgment", {"entered": False, "reason": "position_held", "evidence": {"entry_trading_date": position.trading_date}})
 
     def _judge_once(self, now: datetime, day: str, reason: str) -> TickResult:
         if not self.book.judged(day):

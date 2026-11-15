@@ -52,3 +52,30 @@ class TradingCalendar:
             year, month = (year + 1, 1) if month == 12 else (year, month + 1)
             self.settlement_date(year, month)
         return f"{year}{month:02d}"
+
+    def trading_days_after(self, day: date, until: date) -> int:
+        """day 之後（不含 day）到 until（含）有幾個交易日。"""
+        count, at = 0, day + timedelta(days=1)
+        while at <= until:
+            count += self.is_trading_day(at)
+            at += timedelta(days=1)
+        return count
+
+    def next_trading_day(self, day: date) -> date:
+        at = day + timedelta(days=1)
+        while not self.is_trading_day(at):
+            at += timedelta(days=1)
+        return at
+
+    def session_date(self, first: date, sessions: int) -> date:
+        """從 first 起算的第 sessions 個交易日；first 自己是交易日，算第 1 個。"""
+        if sessions < 1 or not self.is_trading_day(first):
+            raise CalendarUnknown(first.isoformat())
+        at = first
+        for _ in range(sessions - 1):
+            at = self.next_trading_day(at)
+        return at
+
+    def is_last_trading_day_of_month(self, day: date) -> bool:
+        """day 是不是當月最後一個交易日；跨年時要有下一年的休市表才知道。"""
+        return self.is_trading_day(day) and self.next_trading_day(day).month != day.month

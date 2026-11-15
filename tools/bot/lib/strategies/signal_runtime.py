@@ -14,13 +14,39 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable
 
-from ..config import BotConfig
+from ..config import BotConfig, ConfigError
 
 ROOT = Path(os.environ.get("AIQL_REPOSITORY_ROOT") or Path(__file__).resolve().parents[4])
 # 訊號程式的原因碼與錯誤碼都是這個樣子；不是的不寫進帳本。
 CODE = re.compile(r"[a-z][a-z0-9_]{1,63}")
 
 SignalRunner = Callable[[list[str]], tuple[int, str]]
+
+
+def signal_settings(settings: dict[str, Any]) -> tuple[str, dict[str, str]]:
+    """設定檔裡和訊號有關的兩項：凍結的訊號設定在哪裡，以及哪一個方向配哪一個訊號原因才進場。"""
+    signal_config = settings.get("signal_config")
+    if not isinstance(signal_config, str) or not signal_config:
+        raise ConfigError("bot_config_invalid", "plugin_settings 缺少 signal_config")
+    entries = settings.get("entry_signals")
+    if (
+        not isinstance(entries, dict)
+        or not entries
+        or any(side not in ("long", "short") or not isinstance(reason, str) or not CODE.fullmatch(reason) for side, reason in entries.items())
+    ):
+        raise ConfigError("bot_config_invalid", "plugin_settings.entry_signals 必須寫明進場的方向（long 或 short）與訊號原因")
+    return signal_config, dict(entries)
+
+
+def configured_entry(signal: dict[str, Any], entry_signals: dict[str, str]) -> tuple[str | None, str]:
+    """訊號程式的答案是不是設定檔寫明要進場的那一組。回傳（方向, 原因）；不進場時方向是 None。"""
+    raw, reason = signal.get("raw_signal"), signal.get("decision_reason")
+    if raw == "flat":
+        # 訊號程式自己的原因照記：之後才分得出是規則沒觸發，還是前一天的資料沒到。
+        return None, reason if isinstance(reason, str) and CODE.fullmatch(reason) else "signal_invalid"
+    if not isinstance(raw, str) or not isinstance(reason, str) or entry_signals.get(raw) != reason:
+        return None, "signal_invalid"
+    return raw, reason
 
 
 def run_signal(arguments: list[str]) -> tuple[int, str]:

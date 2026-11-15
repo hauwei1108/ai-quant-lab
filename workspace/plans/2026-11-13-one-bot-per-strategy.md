@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | 1a | bot 骨架（設定、帳本、模擬成交、停損、STOP 檔、CLI）＋ D1 外掛＋測試 | PR #289 已合併 |
 | 1b | bot 上主機：唯讀行情服務（`market serve`）、主機的開、關、查 bot 三個動作、指令單範本 | 程式已寫好；還沒裝上主機（要一次收盤後的 `upgrade-paired` 與指令單更新） |
-| 2 | 其餘 6 個策略的外掛與設定檔；總表進 Dashboard；LINE 通知改接 bot | S3 的外掛（`daily_open`）與設定檔已寫好，還沒上主機；其餘 5 個策略、Dashboard、LINE 未做 |
+| 2 | 其餘 6 個策略的外掛與設定檔；總表進 Dashboard；LINE 通知改接 bot | S3（`daily_open`）與 T1、B1、E1（`multi_day`）的外掛與設定檔已寫好，還沒上主機；類股相對強弱、夜盤價格衝擊、Dashboard、LINE 未做 |
 | 3 | 新舊並行 5 個交易日；之後問 Owner 要不要關現行 Paper，並清掉不再用的程式 | 未做 |
 | 4 | 下單閘門與 Live 前的下單路徑驗收（另提方案） | 未做 |
 
@@ -34,16 +34,17 @@
 | 策略 | 進出場 | 狀態與還缺什麼 |
 | --- | --- | --- |
 | S3 連跌三天做多 | 08:47 進、13:43 出 | 已寫好：外掛 `daily_open`、設定檔 `strategies/bots/s3-three-down-days.yaml`。訊號走 `backtest signal`，讀的日線和 D1 相同，不用新資料。和研究、舊 Paper 的差別見 `tools/bot/CLI.md`。D1 的 bot 在主機上看過一個交易日後才開它 |
-| 類股相對強弱 | 08:47 進、13:43 出，多空都做 | 訊號走 `backtest signal`，可以沿用 `daily_open`，還缺三件：凍結規則（0.1.2）要求當天的 Market Agent 把 TMF 判成 Sideway 才進場，bot 沒有 AI，怎麼處理要 Owner 決定；開盤跳空 10% 以內的檢查；類股報酬指數資料（並行期間讀舊 Paper 同步的那一份） |
-| T1 通道突破、B1 期現價差 | 08:47 進、持有多日 | 引擎要先會持有多日：持有天數、夜盤也看停損、到期前的安全日；B1 另需前一日 14:00 的 basis 擷取（現在由舊 Paper 的排程抓） |
-| E1 月初做多 | 月底 08:47 進、持有 4 個交易日 | 同樣要多日持有；月底判斷現在寫在 Go（`portfolio_multi_day.go`），要搬成外掛 |
-| 夜盤價格衝擊 | 15:00 進、隔天 05:00 出 | 要夜盤的交易日歸屬、夜盤的報價與停損、13:45 後的日盤開高低收；凍結規則（0.2.0）要求 Regime 是 Bull 而且信心至少 0.70，舊 Paper 用的是 Market Agent 當天的判斷，和類股相對強弱是同一個待決定的問題 |
+| 類股相對強弱 | 08:47 進、13:43 出，多空都做 | 未做。訊號走 `backtest signal`，可以沿用 `daily_open`，還缺三件：凍結規則（0.1.2）只在 Regime 是 Sideway、波動 Low 或 Normal 時進場，舊 Paper 的 Regime 從 2026-10-29 起是 Runtime 用前一個交易日的 TX 日線照固定門檻算的（`rules/market-regime/tmf-daily-3.0.0.yaml`），不是 AI 判斷，bot 要照同一份門檻自己算，沒有要 Owner 決定的事；開盤跳空 10% 以內的檢查；類股報酬指數資料（並行期間讀舊 Paper 同步的那一份） |
+| T1 通道突破、B1 期現價差 | 08:47 進、持有多日，第 N 個交易日 15:00 出 | 已寫好：外掛 `multi_day`、設定檔 `strategies/bots/t1-channel-breakout.yaml`、`b1-basis-deviation.yaml`。訊號走 `backtest signal`；契約、到期前的安全日與持有天數照行事曆算，和舊 Paper（`portfolio_multi_day.go`）同一套規則；停損日盤夜盤都看；持有中的每個交易日記一筆 `position_held`；持有中只在有盤的時段問行情。B1 另外要讀 TX 分鐘線、加權指數收盤與前一日 14:00 的期現價差擷取（現在由舊 Paper 的排程抓，bot 唯讀掛載）。和研究、舊 Paper 的差別見 `tools/bot/CLI.md` |
+| E1 月初做多 | 月底 08:47 進、持有 4 個交易日 | 已寫好：同一個外掛，`entry_rule: month_end`，設定檔 `strategies/bots/e1-turn-of-month.yaml`。月底與到期判斷只看行事曆，不執行訊號程式 |
+| 夜盤價格衝擊 | 15:00 進、隔天 05:00 出 | 未做。要夜盤的交易日歸屬與 13:45 後的日盤開高低收（夜盤的報價與停損引擎已經會）；凍結規則（0.2.0）要求 Regime 是 Bull（波動 Normal 或 High）而且信心至少 0.70，舊 Paper 用的同樣是 Runtime 照固定門檻算的 Regime（資料齊全時信心固定 0.80），不是 AI 判斷，沒有要 Owner 決定的事；bot 用哪一天的日線算，做這個 bot 時照舊 Paper 的程式對 |
 
 ## 驗證
 
 - 1a：`python -B -m unittest tools/bot/tests/test_bot.py`、`python -B -m unittest discover -s tests/harness`、`go test ./tests/repositoryhygiene/...`。
 - 1b：`python -B -m unittest tools.bot.tests.test_bot tools.market.tests.test_service tools.market.tests.test_serve_command tests.cloud.test_market_service_launcher tests.cloud.test_deployment_contract tests.cloud.test_agent_deploy tests.cloud.test_release_scope`、`go test ./internal/papercontrol/... ./cmd/...`。
 - 2（S3）：`python -B -m unittest tools.bot.tests.test_bot`。其中一組測試用真的訊號程式（`backtest signal` 的 `main`）配合成的 TX、TMF 日線，確認外掛送的參數它收、它回的答案外掛看得懂；另一個測試真的起子行程。把外掛、訊號呼叫、設定檢查與 S3 設定檔一處一處改壞 89 處，每一處都有測試失敗（第一輪 83 處有 4 處沒被抓到，補測試後重跑那 4 處，再加 6 處新補的路徑，都抓到）。
+- 2（T1、B1、E1）：`python -B -m unittest tools.bot.tests.test_bot`。契約、離最後交易日幾個交易日、抱幾天、哪一天出場，對過舊 Paper 自己測試裡寫死的答案（`cmd/quant-cloud-runtime` 的 `portfolio_*_test.go`）；T1 與 B1 各有一組測試用真的訊號程式（`backtest signal` 的 `main`），T1 配合成的 TX、TMF 日線，B1 把「讀 TX 分鐘線、加權指數收盤與期現價差擷取檔」那一步換成合成的價差序列，其餘都是真的。把外掛、行事曆、引擎的留倉紀錄與有盤時段、設定檢查與三個設定檔一處一處改壞 214 處，每一處都有測試失敗（第一輪 206 處有 10 處沒被抓到，補測試後重跑那 10 處，再加 8 處，都抓到）。B1 在 bot 的容器裡讀不讀得到那三份資料、留倉過夜、夜盤的報價，都是 `not_observed`。
 - 容器的參數在 session 內用真的 Docker 跑過（替身映像：`python:3.14-slim` 加上這個 repo 的 `tools`、`strategies`、`rules`，不是正式的 Runtime 映像）：設定檢查對得上、bot 跑得起來並把帳本寫進主機資料夾、其他地方都寫不進去、看不到 Paper 的 `realtime`、STOP 與 `docker stop` 都有效。
 - 行情服務也在 session 內實際跑過一次：真的 `market serve` 行程、真的 Shioaji SDK 1.7.7（只載入，Context 沒有連線數所以不登入）、真的 Unix socket；bot 容器經唯讀掛載的 socket 目錄問到服務，09:01 與 09:02 記 `opening_window_unavailable:market_login_not_approved`、09:03 記當天不進場，帳本以 10001 寫進主機資料夾；SIGTERM 後服務收掉 socket，沒有留下登入次數檔。
 - 測試強度：把 `internal/papercontrol/bots.go` 與指令分派一處一處改壞 94 處、把 `tools/market/lib/service.py` 與 `market serve` 改壞 108 處，每一處都要有測試失敗；行情服務原本有 12 處沒被抓到，補測試後都抓到，剩 1 處改了不影響行為（磁碟上的負數次數本來就不會低於本行程自己數的）。
