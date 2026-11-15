@@ -41,6 +41,10 @@ def load_strategy(config: BotConfig, calendar: TradingCalendar, **options: Any) 
         from .opening_weakness import OpeningWeakness
 
         return OpeningWeakness(config, calendar, **options)
+    if config.plugin == "daily_open":
+        from .daily_open import DailyOpen
+
+        return DailyOpen(config, calendar, **options)
     from ..config import ConfigError
 
     raise ConfigError("bot_plugin_unknown", f"沒有名為 {config.plugin} 的策略外掛")

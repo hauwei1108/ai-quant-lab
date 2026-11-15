@@ -80,7 +80,7 @@ Agent 的呼叫方式，預設是 GitHub Actions `host-command.yml`（`workflow_
 - 每次換版後，行情服務發現 `/opt/aiql/host-broker/current` 指向的不是自己這一份程式就結束，由 systemd 用新版重啟（每天台北 06:00 也重啟一次）；bot 的容器則繼續用舊映像，`bot-status` 的 `image_current` 會是 `false`，用 `bot-start <名稱>` 換到新版。
 - 行情服務啟用著卻起不來時，systemd 每 10 秒重試一次，不會自己放棄，journal 會一直有 `market service not started` 的紀錄。兩種情況會這樣：現行那一份程式裡沒有行情服務（換回舊映像），或兩個 Shioaji 金鑰檔不在（例如 Owner 撤銷重發金鑰）。處理方式都是先 `bot-stop` 每一個 bot（行情服務隨最後一個 bot 停用），原因排除後再 `bot-start`；換回舊映像之前就先停。
 
-還沒在主機上觀察過（`not_observed`），第一個交易日要看的：09:01:05 第一次要行情時才登入永豐，登入、算訊號與讀報價要在 09:03:00 前做完，否則 D1 當天記 `outside_entry_minute` 不進場；t4g.small（2 GiB）上 bot 加行情服務的記憶體用量；訊號程式在 512 MB、1 顆 CPU、唯讀檔案系統的容器裡能不能跑、跑多久；journald 的容器 log。bot 容器的參數（唯讀檔案系統、記憶體裡的 `realtime`、三個掛載、權限、STOP 檔的放法）只在開發環境的 Docker 上用一個目錄結構相同的替代映像實際跑過，不是 Runtime 映像。bot 讀的 TX／TMF 日線由現行 Paper 每天同步，Paper 關掉之前要先有 bot 自己的同步。
+還沒在主機上觀察過（`not_observed`），第一個交易日要看的：09:01:05 第一次要行情時才登入永豐，登入、算訊號與讀報價要在 09:03:00 前做完，否則 D1 當天記 `outside_entry_minute` 不進場（S3 的 bot 只在有訊號的日子於 08:47:05 要報價，那一天它才是第一個請求，同樣要在 08:49:00 前做完）；t4g.small（2 GiB）上 bot 加行情服務的記憶體用量；訊號程式在 512 MB、1 顆 CPU、唯讀檔案系統的容器裡能不能跑、跑多久；journald 的容器 log。bot 容器的參數（唯讀檔案系統、記憶體裡的 `realtime`、三個掛載、權限、STOP 檔的放法）只在開發環境的 Docker 上用一個目錄結構相同的替代映像實際跑過，不是 Runtime 映像。bot 讀的 TX／TMF 日線由現行 Paper 每天同步，Paper 關掉之前要先有 bot 自己的同步。
 
 ### 建立
 

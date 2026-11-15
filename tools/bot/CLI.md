@@ -45,6 +45,21 @@ bot summary --state-root <dir>
 - 停損：研究用分鐘棒最高價判斷、以停損價成交；bot 一分鐘看一次，用成交價與當盤最高判斷，成交價同上。
 - 每日資料：訊號程式讀 TX 日線。bot 自己不同步資料，資料夾由啟動它的那一層掛進來（主機上是舊 Paper 的行情資料夾，唯讀）。
 
+## S3（`daily_open`）和研究、舊 Paper 的差別
+
+`daily_open` 是「盤前就有訊號、開盤後進場、當天出場」這一型的外掛；S3 連跌三天做多（`strategies/bots/s3-three-down-days.yaml`）是第一個用它的。
+
+- 訊號：`backtest signal` 只讀前一個交易日以前收完的 TX 與 TMF 日線。這一型不用開盤區間，判斷時不向行情服務要任何東西，進場才要報價。
+- 進場條件：設定檔的 `entry_signals` 寫明哪個方向、哪個訊號原因才進場（S3 是 `long: three_lower_tx_closes`）。訊號程式回空手時照記它自己的原因，例如 `signal_not_triggered`（規則沒觸發）、`previous_completed_session_missing`（前一個交易日的日線還沒到）、`execution_contract_or_expiry_ineligible`（離最後交易日 3 個交易日以內）。其他答案一律記 `signal_invalid`，不進場。
+- 契約：訊號程式選的是前一個交易日成交量最大的 TMF 契約。bot 另外要求它就是當天的近月，不是就記 `signal_contract_not_front_month`、不進場。成交量在結算日之前就換到次月的日子會這樣；研究在這種日子可能有交易。
+- 進場價：研究用 08:47 那一分鐘（標 08:48 的分鐘棒）的開盤價；bot 用判斷當下的賣價再加滑價，判斷在 08:47:05 之後。
+- 進場期限：凍結規則是 08:47；`entry_grace_seconds: 120` 是判斷與報價的處理時間（到 08:49:00 前）。舊 Paper 的 08:47 進場步驟期限是 10 分鐘。
+- 出場價：研究用標 13:42 那根分鐘棒的收盤價；bot 在 13:43 起第一個讀得到行情的 tick 出場，用買價再讓滑價。
+- 停損：和 D1 同一套，做多看成交價與當盤最低。
+- Regime：凍結規則沒有 Regime 門檻，bot 不看 Regime。舊 Paper 進場時要有 Market Agent 的 Regime，拿不到或方向不明就不進場。
+- 帳戶層：舊 Paper 在日盤口數已滿、有未完成的委託或同契約有別的策略放空時不進場；bot 各記各的帳，沒有這些限制。
+- 每日資料：和 D1 一樣，日線由啟動 bot 的那一層掛進來，bot 自己不同步。
+
 ## 輸出與 Exit Code
 
 stdout 最後一行是 JSON envelope：`schema_version`、`tool`、`command`、`run_id`、`timestamp`、`status`、`data`、`error`。`data` 一律帶
@@ -68,6 +83,6 @@ stdout 最後一行是 JSON envelope：`schema_version`、`tool`、`command`、`
 
 ## 加一個策略
 
-1. 在 `tools/bot/lib/strategies/` 加一個檔，實作 `entry_window`、`decide_entry`、`exit_reason` 三個方法，並在 `load_strategy` 登記。
-2. 在 `strategies/bots/` 加一個設定檔。
+1. 在 `strategies/bots/` 加一個設定檔，`plugin` 選外掛：`opening_weakness`（D1 專用）、`daily_open`（盤前就有訊號、開盤後進場、當天出場的日盤策略；進場的方向與訊號原因寫在設定檔）。
+2. 現有外掛都不合用時，在 `tools/bot/lib/strategies/` 加一個檔，實作 `entry_window`、`decide_entry`、`exit_reason` 三個方法，並在 `load_strategy` 登記。要向 `backtest signal` 問訊號就用 `signal_runtime.ask`。
 3. 開一個新的 bot；其他 bot 不用動。
