@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import io
 import json
+import os
 import socket
 import socketserver
 import sqlite3
@@ -27,6 +30,7 @@ from tools.bot.lib.config import ConfigError, load_config  # noqa: E402
 from tools.bot.lib.engine import Engine, TickResult, fill_price  # noqa: E402
 from tools.bot.lib.market import MarketUnavailable, Quote, ServiceMarket  # noqa: E402
 from tools.bot.lib.strategies import EntryDecision, load_strategy  # noqa: E402
+from tools.bot.lib.strategies import signal_runtime  # noqa: E402
 from tools.market.lib import service as market_service  # noqa: E402
 
 TAIPEI = ZoneInfo("Asia/Taipei")
@@ -553,6 +557,442 @@ class LongSideTest(BotFixture):
         self.market.low = 26000.0
         result = self.tick(engine, "08:50", "2026-11-17")
         self.assertEqual((result.reason, result.detail["stop_seen_by"]), ("late_exit", None))
+
+
+S3_CONFIG = ROOT / "strategies" / "bots" / "s3-three-down-days.yaml"
+S3_SIGNAL_CONFIG = "workspace/research/cycles/research-20261106-batch-12/s3/baseline-0.1.0.yaml"
+S3_DAY = "2026-11-09"  # 週一，交易日；離 11 月的結算日 11/18 還有 7 個交易日
+S3_ARGUMENTS = [
+    "signal", "--strategy", "tmf-three-down-days-long", "--version", "0.1.0", "--data", "TMF",
+    "--config", S3_SIGNAL_CONFIG, "--as-of", S3_DAY, "--allow-prospective-as-of",
+]
+
+
+def daily_signal(
+    raw: object,
+    reason: object,
+    *,
+    contract: object = "202611",
+    day: str | None = None,
+    status: str = "ok",
+    code: int = 0,
+    error: object = "market_data_missing",
+    strategy_id: str = "tmf-three-down-days-long",
+    version: str = "0.1.0",
+    **changes: object,
+):
+    """S3 這一型的假訊號程式：有方向時帶契約月份與 execution_binding，和真的訊號程式回的一樣。"""
+
+    def run(arguments: list[str]) -> tuple[int, str]:
+        run.calls.append(arguments)
+        as_of = day or arguments[arguments.index("--as-of") + 1]
+        answer = {"as_of": as_of, "raw_signal": raw, "effective_session": "day", "decision_reason": reason, "signal_date": "2026-11-06"}
+        if raw != "flat":
+            answer.update(execution_binding={"execution_date": as_of, "contract": contract}, selected_contract=contract)
+        answer.update(changes)
+        body = {
+            "status": status,
+            "data": {"strategy_id": strategy_id, "strategy_version": version, "signal": answer},
+            "error": None if status == "ok" else {"code": error},
+        }
+        return code, json.dumps(body)
+
+    run.calls = []
+    return run
+
+
+class DailyOpenFixture(BotFixture):
+    def setUp(self) -> None:
+        super().setUp()
+        self.config = load_config(S3_CONFIG)
+
+    def engine(self, runner, *, dry_run: bool = False) -> Engine:
+        book = Book(self.state / "book.sqlite", dry_run=dry_run)
+        self.addCleanup(book.close)
+        strategy = load_strategy(self.config, self.calendar, signal_runner=runner)
+        return Engine(self.config, book, self.market, strategy, self.calendar, self.state, clock=lambda: self.finished_at or self.now)
+
+    def tick(self, engine: Engine, clock: str, day: str = S3_DAY):
+        return super().tick(engine, clock, day)
+
+
+class DailyOpenTest(DailyOpenFixture):
+    """S3 連跌三天做多：盤前的日線訊號，08:47 進場、13:43 出場。"""
+
+    def test_a_long_signal_enters_at_0847_and_exits_at_1343(self) -> None:
+        runner = daily_signal("long", "three_lower_tx_closes")
+        engine = self.engine(runner)
+        self.assertEqual(self.tick(engine, "08:46").action, "idle")
+        self.assertEqual((runner.calls, self.market.quotes), ([], []))
+        entered = self.tick(engine, "08:47")
+        self.assertEqual((entered.action, entered.reason), ("entered", "three_lower_tx_closes"))
+        # 做多：用賣價 27001 再加 2 點；停損在進場價下方 380 點。
+        self.assertEqual((entered.detail["side"], entered.detail["fill_price"], entered.detail["stop_price"]), ("long", 27003.0, 26623.0))
+        self.assertEqual((entered.detail["contract"], entered.detail["delivery_month"], entered.detail["contracts"]), ("TMFK6", "202611", 1))
+        # 訊號程式只收到這幾個參數；這一型不用開盤區間，不向行情服務要。
+        self.assertEqual(runner.calls, [S3_ARGUMENTS])
+        self.assertEqual((self.market.windows, self.market.quotes), ([], [("TMF", "202611", 60)]))
+        judgment = engine.book.events(kind="judgment")[0]["payload"]
+        self.assertEqual((judgment["entered"], judgment["signal"]), (True, "long"))
+        self.assertEqual(
+            judgment["evidence"],
+            {"raw_signal": "long", "decision_reason": "three_lower_tx_closes", "signal_date": "2026-11-06", "selected_contract": "202611", "front_delivery_month": "202611"},
+        )
+        self.market.last = 27100.0
+        self.assertEqual(self.tick(engine, "13:42").action, "holding")
+        exited = self.tick(engine, "13:43")
+        # 賣出：用買價 27099 再讓 2 點；(27097-27003)*10 - 80。
+        self.assertEqual((exited.action, exited.reason, exited.detail["fill_price"], exited.detail["pnl_twd"]), ("exited", "strategy_exit", 27097.0, 860.0))
+        self.assertEqual(self.tick(engine, "13:44").action, "idle")
+        self.assertIsNone(engine.book.position())
+        self.assertEqual(len(runner.calls), 1)
+
+    def test_a_flat_day_records_the_signal_programs_own_reason(self) -> None:
+        for reason in ("signal_not_triggered", "previous_completed_session_missing", "execution_contract_or_expiry_ineligible", "market_closed"):
+            with tempfile.TemporaryDirectory() as folder:
+                self.state = Path(folder)
+                runner = daily_signal("flat", reason)
+                engine = self.engine(runner)
+                result = self.tick(engine, "08:47")
+                self.assertEqual((result.action, result.reason), ("flat", reason))
+                judgment = engine.book.events(kind="judgment")[0]["payload"]
+                self.assertEqual((judgment["entered"], judgment["evidence"]["decision_reason"], judgment["evidence"]["front_delivery_month"]), (False, reason, "202611"))
+                # 當天就此定案，不再問。
+                self.assertEqual(self.tick(engine, "08:48").action, "idle")
+                self.assertEqual(len(runner.calls), 1)
+                engine.book.close()
+        self.assertEqual(self.market.quotes, [])
+
+    def test_answers_that_are_not_the_configured_entry_never_enter(self) -> None:
+        long = "three_lower_tx_closes"
+        cases = [
+            (daily_signal("short", long), "signal_invalid"),  # 這個策略只做多
+            (daily_signal("long", "prior_sideway_government_support_rebound"), "signal_invalid"),  # 別的策略的進場原因
+            (daily_signal("long", None), "signal_invalid"),
+            (daily_signal("short", None), "signal_invalid"),
+            (daily_signal(["long"], long), "signal_invalid"),
+            (daily_signal(None, long), "signal_invalid"),
+            (daily_signal("flat", "Not A Code"), "signal_invalid"),
+            (daily_signal("flat", None), "signal_invalid"),
+            (daily_signal("flat", 7), "signal_invalid"),
+            (daily_signal("long", long, execution_binding=None), "signal_invalid"),
+            (daily_signal("long", long, execution_binding={"execution_date": "2026-11-06", "contract": "202611"}), "signal_invalid"),
+            (daily_signal("long", long, execution_binding={"execution_date": S3_DAY, "contract": "202612"}), "signal_invalid"),
+            (daily_signal("long", long, execution_binding={"execution_date": S3_DAY, "contract": "202611", "extra": 1}), "signal_invalid"),
+            (daily_signal("long", long, selected_contract=None), "signal_invalid"),
+            (daily_signal("long", long, contract="TXF202611"), "signal_invalid"),
+            (daily_signal("long", long, contract="2026111"), "signal_invalid"),
+            (daily_signal("long", long, contract=202611), "signal_invalid"),
+            (daily_signal("long", long, day="2026-11-06"), "signal_invalid"),
+            # 答案是別天的：就算綁的日期寫今天也不採用；別天的「沒觸發」也不當成今天的原因。
+            (daily_signal("long", long, day="2026-11-06", execution_binding={"execution_date": S3_DAY, "contract": "202611"}), "signal_invalid"),
+            (daily_signal("flat", "signal_not_triggered", day="2026-11-06"), "signal_invalid"),
+            (daily_signal("long", long, strategy_id="tmf-monthly-start-long"), "signal_invalid"),
+            (daily_signal("long", long, version="0.2.0"), "signal_invalid"),
+            (daily_signal("long", long, status="error", code=4), "signal_failed:market_data_missing"),
+            (daily_signal("long", long, status="error", code=0), "signal_failed:market_data_missing"),
+            (daily_signal("long", long, status="error", code=4, error="Not A Code"), "signal_failed:unknown"),
+            (daily_signal("long", long, status="error", code=4, error=None), "signal_failed:unknown"),
+            (daily_signal("long", long, code=1), "signal_failed:unknown"),
+            (lambda arguments: (124, ""), "signal_failed"),
+            (lambda arguments: (0, "[1]"), "signal_failed"),
+            (lambda arguments: (0, "not json"), "signal_failed"),
+            (lambda arguments: (0, json.dumps({"status": "ok", "data": [], "error": None})), "signal_invalid"),
+            (lambda arguments: (0, json.dumps({"status": "ok", "data": {"strategy_id": "tmf-three-down-days-long", "strategy_version": "0.1.0", "signal": "long"}})), "signal_invalid"),
+        ]
+        for number, (runner, expected) in enumerate(cases):
+            with tempfile.TemporaryDirectory() as folder:
+                self.state = Path(folder)
+                engine = self.engine(runner)
+                result = self.tick(engine, "08:47")
+                self.assertEqual((result.action, result.reason), ("flat", expected), number)
+                self.assertIsNone(engine.book.position())
+                # 訊號程式答不出來不是行情暫時讀不到：當天就此定案，不再問。
+                self.assertEqual(self.tick(engine, "08:48").action, "idle", number)
+                engine.book.close()
+        self.assertEqual(self.market.quotes, [])
+
+    def test_the_last_json_line_of_the_signal_programs_output_is_the_answer(self) -> None:
+        answer = daily_signal("long", "three_lower_tx_closes")
+
+        def noisy(arguments: list[str]) -> tuple[int, str]:
+            return 0, "a warning line\n" + json.dumps({"status": "error"}) + "\n" + answer(arguments)[1] + "\n\n"
+
+        self.assertEqual(self.tick(self.engine(noisy), "08:47").action, "entered")
+
+    def test_a_signal_for_a_month_that_is_not_the_front_month_never_enters(self) -> None:
+        # 11/17 的近月還是 11 月，訊號程式卻選了 12 月（成交量提早換到次月時會這樣）。
+        runner = daily_signal("long", "three_lower_tx_closes", contract="202612")
+        engine = self.engine(runner)
+        result = self.tick(engine, "08:47", "2026-11-17")
+        self.assertEqual((result.action, result.reason), ("flat", "signal_contract_not_front_month"))
+        evidence = engine.book.events(kind="judgment")[0]["payload"]["evidence"]
+        self.assertEqual((evidence["selected_contract"], evidence["front_delivery_month"]), ("202612", "202611"))
+        self.assertEqual(self.market.quotes, [])
+        # 結算日 11/18 起近月是 12 月：選 11 月的不進場；選 12 月的進場，成交的是 12 月契約。
+        with tempfile.TemporaryDirectory() as folder:
+            self.state = Path(folder)
+            other = self.engine(daily_signal("long", "three_lower_tx_closes", contract="202611"))
+            self.assertEqual(self.tick(other, "08:47", "2026-11-18").reason, "signal_contract_not_front_month")
+            other.book.close()
+        entered = self.tick(engine, "08:47", "2026-11-18")
+        self.assertEqual((entered.action, entered.detail["contract"], entered.detail["delivery_month"]), ("entered", "TMFL6", "202612"))
+        self.assertEqual(self.market.quotes, [("TMF", "202612", 60)])
+
+    def test_the_entry_window_is_two_minutes_from_0847(self) -> None:
+        runner = daily_signal("long", "three_lower_tx_closes")
+        # 時段外連訊號程式都不問：(時間, 結果, 這一次問了幾次訊號)
+        for clock, expected, asked in (("08:46:59", "idle", 0), ("08:47:00", "entered", 1), ("08:48:59", "entered", 1), ("08:49:00", "flat", 0)):
+            with tempfile.TemporaryDirectory() as folder:
+                self.state = Path(folder)
+                engine = self.engine(runner)
+                self.now = datetime.fromisoformat(f"{S3_DAY}T{clock}").replace(tzinfo=TAIPEI)
+                before = len(runner.calls)
+                result = engine.tick(self.now)
+                self.assertEqual(result.action, expected, clock)
+                self.assertEqual(len(runner.calls) - before, asked, clock)
+                if expected == "flat":
+                    self.assertEqual(result.reason, "outside_entry_minute")
+                    self.assertEqual(engine.tick(self.now + timedelta(minutes=1)).action, "idle")
+                engine.book.close()
+
+    def test_a_quote_that_is_missing_at_0847_is_asked_again_at_0848_then_given_up(self) -> None:
+        runner = daily_signal("long", "three_lower_tx_closes")
+        engine = self.engine(runner)
+        self.market.fail = "market_login_backoff"
+        first = self.tick(engine, "08:47")
+        self.assertEqual((first.action, first.reason), ("skipped", "quote_unavailable:market_login_backoff"))
+        self.assertEqual(engine.book.events(kind="judgment"), [])
+        self.market.fail = None
+        self.assertEqual(self.tick(engine, "08:48").action, "entered")
+        self.assertEqual(len(runner.calls), 2)
+        # 兩分鐘都讀不到報價：當天空手，記下的原因是行情，不是訊號。
+        with tempfile.TemporaryDirectory() as folder:
+            self.state = Path(folder)
+            other = self.engine(runner)
+            self.market.fail = "quote_stale"
+            for clock in ("08:47", "08:48"):
+                self.assertEqual(self.tick(other, clock).action, "skipped")
+            closed = self.tick(other, "08:49")
+            self.assertEqual((closed.action, closed.reason), ("flat", "quote_unavailable:quote_stale"))
+            self.assertIsNone(other.book.position())
+            other.book.close()
+
+    def test_the_stop_comes_before_the_timed_exit(self) -> None:
+        engine = self.engine(daily_signal("long", "three_lower_tx_closes"))
+        self.assertEqual(self.tick(engine, "08:47").detail["stop_price"], 26623.0)
+        # 13:43 那一分鐘之前當盤新低碰過停損價：以停損價再讓 2 點成交，不是時間出場。
+        self.market.last, self.market.low = 26900.0, 26623.0
+        exited = self.tick(engine, "13:43")
+        self.assertEqual((exited.reason, exited.detail["stop_seen_by"], exited.detail["fill_price"]), ("protective_stop", "session_low", 26621.0))
+
+    def test_a_position_left_overnight_closes_on_wake_and_the_new_day_is_judged(self) -> None:
+        runner = daily_signal("long", "three_lower_tx_closes")
+        engine = self.engine(runner)
+        self.tick(engine, "08:47")
+        self.assertEqual(self.tick(engine, "13:42").action, "holding")
+        # bot 在 13:43 沒醒著；隔天醒來第一件事是出場，之後照常判斷當天。
+        result = self.tick(engine, "08:46", "2026-11-10")
+        self.assertEqual((result.action, result.reason, result.detail["entry_trading_date"]), ("exited", "late_exit", S3_DAY))
+        self.assertEqual(self.tick(engine, "08:47", "2026-11-10").action, "entered")
+        self.assertEqual(self.tick(engine, "13:43", "2026-11-10").reason, "strategy_exit")
+
+    def test_a_front_month_whose_expiry_cannot_be_checked_is_a_flat_day(self) -> None:
+        runner = daily_signal("long", "three_lower_tx_closes", contract="202701")
+        engine = self.engine(runner)
+        # 12/16 是結算日，近月變成 2027 年 1 月；沒有 2027 的休市表就查不到它的結算日。
+        result = self.tick(engine, "08:47", "2026-12-16")
+        self.assertEqual((result.action, result.reason), ("flat", "expiry_unverified"))
+        self.assertEqual(runner.calls, [])
+
+    def test_the_s3_bot_follows_the_frozen_strategy_version(self) -> None:
+        import yaml
+
+        from tools.backtest.lib import tmf_paper_candidates
+
+        frozen = yaml.safe_load((ROOT / "strategies" / "library" / self.config.strategy_id / f"{self.config.strategy_version}.yaml").read_text(encoding="utf-8"))["candidate"]
+        execution, settings = frozen["execution_contract"], self.config.plugin_settings
+        self.assertEqual((settings["entry_time"], settings["exit_time"]), (execution["entry_at"], execution["exit_at"]))
+        self.assertEqual((self.config.protective_stop_points, self.config.maximum_contracts, self.config.product), (execution["protective_stop_points"], execution["maximum_contracts"], execution["product"]))
+        self.assertLessEqual(execution["maximum_planned_loss_twd"], self.config.maximum_planned_loss_twd)
+        # 進場的方向與原因，就是凍結規則在同一個契約連四個收盤一個比一個低時回的那一組。
+        rows = [{"date": day, "contract": "202611", "close": close} for day, close in (("2026-11-03", 27300), ("2026-11-04", 27200), ("2026-11-05", 27100), ("2026-11-06", 27000))]
+        answer = tmf_paper_candidates.causal_signal(frozen["engine_id"], S3_DAY, rows, [], [])
+        self.assertEqual(settings["entry_signals"], {answer["side"]: answer["reason"]})
+        self.assertEqual(frozen["rules"]["direction"], "Long only.")
+        # 訊號設定就是策略准入時綁定的那一份。
+        admission = json.loads((ROOT / frozen["provisional_paper_admission"]["path"]).read_text(encoding="utf-8"))["assessment"]
+        self.assertEqual(settings["signal_config"], admission["paper_signal_config_reference"]["path"])
+        signal_config = yaml.safe_load((ROOT / settings["signal_config"]).read_text(encoding="utf-8"))
+        self.assertEqual((signal_config["engine_id"], signal_config["status"], signal_config["product"]), (frozen["engine_id"], "frozen", "TMF"))
+        opens, closes = load_strategy(self.config, self.calendar).entry_window(date(2026, 11, 9))
+        self.assertEqual((opens.isoformat(), closes.isoformat()), ("2026-11-09T08:47:00+08:00", "2026-11-09T08:49:00+08:00"))
+
+    def test_daily_open_settings_are_checked_when_the_bot_starts(self) -> None:
+        text = S3_CONFIG.read_text(encoding="utf-8")
+        entries = "  entry_signals:\n    long: three_lower_tx_closes\n"
+        signal_config = f"  signal_config: {S3_SIGNAL_CONFIG}\n"
+        for old, new in [
+            (entries, ""),
+            (entries, "  entry_signals: {}\n"),
+            (entries, "  entry_signals: long\n"),
+            (entries, "  entry_signals:\n    buy: three_lower_tx_closes\n"),
+            (entries, "  entry_signals:\n    flat: signal_not_triggered\n"),
+            (entries, "  entry_signals:\n    long: Not A Code\n"),
+            (entries, "  entry_signals:\n    long: 3\n"),
+            # YAML 把 .inf 讀成數字，印出來卻是 inf，長得像一個原因碼。
+            (entries, "  entry_signals:\n    long: .inf\n"),
+            (entries, "  entry_signals:\n    long: three_lower_tx_closes\n    sideways: three_lower_tx_closes\n"),
+            (signal_config, ""),
+            (signal_config, "  signal_config: 3\n"),
+            (signal_config, '  signal_config: ""\n'),
+            ('entry_time: "08:47"', 'entry_time: "0847"'),
+            # 沒加引號的 13:43 會被 YAML 讀成一個數字。
+            ('exit_time: "13:43"', "exit_time: 13:43"),
+            ('exit_time: "13:43"', "exit_hour: 13"),
+            ("entry_grace_seconds: 120", "entry_grace_seconds: 0"),
+            ("entry_grace_seconds: 120", "entry_grace_seconds: 601"),
+            ("entry_grace_seconds: 120", "entry_grace_seconds: true"),
+            ("entry_grace_seconds: 120", 'entry_grace_seconds: "120"'),
+        ]:
+            self.assertEqual(text.count(old), 1, old)
+            path = self.state / "bad.yaml"
+            path.write_text(text.replace(old, new), encoding="utf-8")
+            with self.assertRaises(ConfigError, msg=new) as caught:
+                load_strategy(load_config(path), self.calendar)
+            self.assertEqual(caught.exception.code, "bot_config_invalid", new)
+        for seconds, window_end in ((1, "08:47:01"), (600, "08:57:00")):
+            path.write_text(text.replace("entry_grace_seconds: 120", f"entry_grace_seconds: {seconds}"), encoding="utf-8")
+            closes = load_strategy(load_config(path), self.calendar).entry_window(date(2026, 11, 9))[1]
+            self.assertEqual(closes.isoformat(), f"2026-11-09T{window_end}+08:00")
+        path.write_text(text.replace("plugin: daily_open", "plugin: daily_close"), encoding="utf-8")
+        with self.assertRaises(ConfigError) as caught:
+            load_strategy(load_config(path), self.calendar)
+        self.assertEqual(caught.exception.code, "bot_plugin_unknown")
+
+
+def daily_rows(days: list[str], closes: list[float], contract: str = "202611") -> list[dict]:
+    return [
+        {"date": day, "contract_date": contract, "trading_session": "position", "open": close, "max": close, "min": close, "close": close, "volume": 1000}
+        for day, close in zip(days, closes)
+    ]
+
+
+class DailyOpenWithTheRealSignalProgramTest(DailyOpenFixture):
+    """真的訊號程式（`backtest signal` 的 main）配上合成的日線：外掛送的參數它要收，它回的答案外掛要看得懂。"""
+
+    WEEK = ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"]
+    FALLING = [27400.0, 27300.0, 27200.0, 27100.0, 27000.0]
+
+    def setUp(self) -> None:
+        super().setUp()
+        from tools.backtest.bin import backtest
+
+        self.backtest = backtest
+        self.store = Path(self.tmp.name) / "TaiwanFuturesDaily"
+        self.calls: list[list[str]] = []
+
+    def publish(self, product: str, rows: list[dict]) -> None:
+        folder = self.store / product
+        folder.mkdir(parents=True, exist_ok=True)
+        data = folder / "daily.jsonl"
+        data.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        manifest = {"data_path": str(data), "sha256": hashlib.sha256(data.read_bytes()).hexdigest()}
+        (folder / "daily.manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    def program(self, arguments: list[str]) -> tuple[int, str]:
+        self.calls.append(arguments)
+        out, here = io.StringIO(), os.getcwd()
+        os.chdir(ROOT)  # 外掛也是在 repo 根目錄執行訊號程式
+        try:
+            with mock.patch.object(self.backtest, "MARKET_ROOT", self.store), mock.patch.object(sys, "argv", ["backtest.py", *arguments]), contextlib.redirect_stdout(out):
+                code = self.backtest.main()
+        finally:
+            os.chdir(here)
+        return code, out.getvalue()
+
+    def judge(self, day: str = S3_DAY):
+        return self.judge_with(self.program, day)
+
+    def judge_with(self, runner, day: str = S3_DAY):
+        with tempfile.TemporaryDirectory() as folder:
+            self.state = Path(folder)
+            engine = self.engine(runner)
+            result = self.tick(engine, "08:47", day)
+            judgment = engine.book.events(kind="judgment")[0]["payload"]
+            engine.book.close()
+        return result, judgment
+
+    def test_four_falling_tx_closes_open_a_long_the_next_trading_day(self) -> None:
+        self.publish("TX", daily_rows(self.WEEK, self.FALLING))
+        self.publish("TMF", daily_rows(self.WEEK, self.FALLING))
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason), ("entered", "three_lower_tx_closes"))
+        self.assertEqual((result.detail["side"], result.detail["contract"], result.detail["delivery_month"], result.detail["fill_price"]), ("long", "TMFK6", "202611", 27003.0))
+        self.assertEqual(
+            judgment["evidence"],
+            {"raw_signal": "long", "decision_reason": "three_lower_tx_closes", "signal_date": "2026-11-06", "selected_contract": "202611", "front_delivery_month": "202611"},
+        )
+        self.assertEqual(self.calls, [S3_ARGUMENTS])
+
+    def test_the_real_reasons_for_a_flat_day_reach_the_book(self) -> None:
+        # 最後一個收盤沒有更低：規則沒觸發。
+        self.publish("TX", daily_rows(self.WEEK, [27400.0, 27300.0, 27200.0, 27100.0, 27100.0]))
+        self.publish("TMF", daily_rows(self.WEEK, self.FALLING))
+        self.assertEqual(self.judge()[0].reason, "signal_not_triggered")
+        # 前一個交易日（11/6）的日線還沒到。
+        self.publish("TX", daily_rows(self.WEEK[:4], self.FALLING[:4]))
+        self.assertEqual(self.judge()[0].reason, "previous_completed_session_missing")
+        # 離結算日 11/18 只剩 3 個交易日的 11/13 不進場；前一天 11/12 還可以。
+        days = ["2026-11-05", "2026-11-06", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12"]
+        closes = [27500.0, *self.FALLING]
+        self.publish("TX", daily_rows(days, closes))
+        self.publish("TMF", daily_rows(days, closes))
+        self.assertEqual(self.judge("2026-11-13")[0].reason, "execution_contract_or_expiry_ineligible")
+        self.publish("TX", daily_rows(days[:5], closes[:5]))
+        self.publish("TMF", daily_rows(days[:5], closes[:5]))
+        self.assertEqual(self.judge("2026-11-12")[0].action, "entered")
+        self.assertEqual(self.market.quotes, [("TMF", "202611", 60)])
+
+    def test_a_signal_for_the_next_month_before_the_settlement_day_is_not_traded(self) -> None:
+        # 前一天成交量最大的 TMF 已經是 12 月，11/9 的近月還是 11 月。
+        self.publish("TX", daily_rows(self.WEEK, self.FALLING))
+        self.publish("TMF", daily_rows(self.WEEK, self.FALLING, contract="202612"))
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason), ("flat", "signal_contract_not_front_month"))
+        self.assertEqual((judgment["evidence"]["selected_contract"], judgment["evidence"]["front_delivery_month"]), ("202612", "202611"))
+        self.assertEqual(self.market.quotes, [])
+
+    def test_missing_daily_data_is_a_named_flat_day(self) -> None:
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason), ("flat", "signal_failed:market_data_missing"))
+        self.assertEqual(judgment["evidence"], {})
+
+    def test_the_signal_program_runs_as_a_child_process_from_the_repository_root(self) -> None:
+        # 設定開始日以前的日期在讀任何行情資料之前就被拒絕，所以這個結果不看這台機器上有沒有資料。
+        # 從別的目錄呼叫：訊號設定的相對路徑要由子行程自己在 repo 根目錄解開。
+        here = os.getcwd()
+        os.chdir(self.tmp.name)
+        try:
+            signal, reason = signal_runtime.ask(signal_runtime.run_signal, self.config, S3_SIGNAL_CONFIG, date(2024, 1, 2))
+            code, stdout = signal_runtime.run_signal([*S3_ARGUMENTS[:10], "2024-01-02", S3_ARGUMENTS[11]])
+        finally:
+            os.chdir(here)
+        self.assertEqual((signal, reason), (None, "signal_failed:signal_date_outside_config"))
+        # 子行程自己的 exit code 與 stdout 原樣回來。
+        self.assertEqual(code, 2)
+        self.assertEqual(json.loads(stdout.strip().splitlines()[-1])["error"]["code"], "signal_date_outside_config")
+
+    def test_a_signal_program_that_cannot_start_or_hangs_is_a_named_flat_day(self) -> None:
+        for failure in (OSError("cannot start"), subprocess.TimeoutExpired(cmd="backtest", timeout=50)):
+            with mock.patch.object(signal_runtime.subprocess, "run", side_effect=failure) as run:
+                self.assertEqual(signal_runtime.run_signal(S3_ARGUMENTS), (124, ""))
+                result, judgment = self.judge_with(signal_runtime.run_signal)
+            self.assertEqual((result.action, result.reason, judgment["evidence"]), ("flat", "signal_failed", {}))
+            command = run.call_args.args[0]
+            self.assertEqual(command, [sys.executable, "-B", str(ROOT / "tools" / "backtest" / "bin" / "backtest.py"), *S3_ARGUMENTS])
+            # 一分鐘一次判斷：訊號程式最多等 50 秒，而且在 repo 根目錄執行。
+            self.assertEqual((run.call_args.kwargs["timeout"], run.call_args.kwargs["cwd"], run.call_args.kwargs["check"]), (50, ROOT, False))
 
 
 class BookAndConfigTest(BotFixture):

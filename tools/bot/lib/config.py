@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -98,3 +99,19 @@ def load_config(path: str | Path) -> BotConfig:
         fill=fill,
         plugin_settings=settings,
     )
+
+
+def clock_setting(settings: dict[str, Any], key: str) -> time:
+    """策略外掛設定裡的一個時間，格式 HH:MM。"""
+    try:
+        return datetime.strptime(str(settings[key]), "%H:%M").time()
+    except (KeyError, ValueError) as exc:
+        raise ConfigError("bot_config_invalid", f"plugin_settings.{key} 必須是 HH:MM") from exc
+
+
+def grace_setting(settings: dict[str, Any]) -> timedelta:
+    """進場時段有多長：判斷與報價的處理時間，1 至 600 秒。"""
+    grace = settings.get("entry_grace_seconds")
+    if isinstance(grace, bool) or not isinstance(grace, int) or not 1 <= grace <= 600:
+        raise ConfigError("bot_config_invalid", "plugin_settings.entry_grace_seconds 必須是 1 至 600 的整數")
+    return timedelta(seconds=grace)
