@@ -57,9 +57,12 @@ Agent 的呼叫方式，預設是 GitHub Actions `host-command.yml`（`workflow_
 - 每個 bot 是一個獨立容器 `aiql-bot-<名稱>`，用主機現行的 Runtime 映像，只做本機模擬成交。容器沒有網路、沒有任何秘密、沒有 Host Broker gateway 的 socket，也沒有送單、查帳或 Live 的程式路徑。容器的檔案系統是唯讀的（映像裡的程式與 bot 設定在容器裡改不了），能寫的只有三處：主機上自己的資料夾 `/srv/aiql/bots/<名稱>`（帳本 `book.sqlite`、心跳 `heartbeat.json`），以及兩個只在記憶體裡、容器重啟就清空的資料夾（當天的開盤區間，上限 16 MB，蓋在 Paper 的 `realtime` 位置上，所以看不到也寫不到 Paper 的那一個；`/tmp`，上限 64 MB）。另外唯讀掛 Paper 的行情資料夾 `/srv/aiql/paper/workspace/data/market` 與行情服務的 socket 目錄 `/run/aiql-market`。主機上只有帳本那一個資料夾交給 bot 寫，其他掛載的來源都不在它裡面：容器能把自己可寫資料夾裡的東西換成連結，而 docker 每次（重新）啟動容器都會重新解析掛載來源。log：`journalctl CONTAINER_NAME=aiql-bot-<名稱>`。
 - bot 和 Paper 共用同一台主機與同一個永豐身分，這兩樣隔不開，做法是設上限、讓 bot 先讓路：容器記憶體上限 512 MB、1 顆 CPU、CPU 權重是一般容器的四分之一，主機記憶體不夠、系統要結束行程時 bot 與行情服務排在 Paper 前面；行情服務另有 768 MB 的記憶體上限與較低的 CPU 權重。帳本資料夾沒有容量上限。主機是 2 GiB 的 t4g.small，實際記憶體用量還沒觀察過，所以 bot 一個一個加，加一個看一個交易日。
 - 行情服務 `aiql-bot-market.service` 是主機上的一個常駐行程，以 `aiql-broker` 持有一條永豐的唯讀行情連線，經 `/run/aiql-market/market.sock` 回答 bot 的報價與開盤區間。它不是 Host Broker gateway，也不經過 gateway；不查帳戶、不訂閱成交回報、沒有下單路徑。程式是主機現行 Runtime 映像的那一份（`/opt/aiql/host-broker/current`，和 gateway 同一個目錄），Context 是 `workspace/context/bot-market-data-1.0.0.json`。它讀 `/run/aiql-secrets` 的兩個 Shioaji 金鑰檔，方式和 gateway 相同，只放進登入永豐的那一個行程。log：`journalctl -u aiql-bot-market.service`。
-- 永豐連線數要 Owner 先確認，程式才讓行情服務登入。永豐同一個人最多 5 條連線、每天登入 1000 次，額度和 Owner 其他使用永豐的程式共用；這台主機的 gateway 最多同時佔 2 條，行情服務佔 1 條。行情服務的 Context 裡 `shioaji_connection_budget` 要記下 Owner 說的「主機以外的程式同時佔幾條」（`owner_other_programs`）與記錄這句話的決定書（`owner_confirmation`），而且那個數字加上主機的 3 條不超過 5，它才會登入。否則服務照常啟動、照常回答狀態（`login_approved` 為 `false`），每個行情請求都回 `market_login_not_approved`，`bot-start` 也拒絕。**現在這兩個欄位是空的：Owner 回覆之前開不了任何 bot。** 填這兩個欄位走 PR，隨下一次換版生效。
+- 永豐連線數要 Owner 先確認，程式才讓行情服務登入。永豐同一個人最多 5 條連線、每天登入 1000 次，額度和 Owner 其他使用永豐的程式共用；這台主機的 gateway 最多同時佔 2 條，行情服務佔 1 條。行情服務的 Context 裡 `shioaji_connection_budget` 要記下 Owner 說的「主機以外的程式同時佔幾條」（`owner_other_programs`）與記錄這句話的決定書（`owner_confirmation`），而且那個數字加上主機的 3 條不超過 5，它才會登入。否則服務照常啟動、照常回答狀態（`login_approved` 為 `false`），每個行情請求都回 `market_login_not_approved`，`bot-start` 也拒絕。改這兩個欄位走 PR，隨下一次換版生效。
+  - 2026-11-15 Owner 確認主機以外只有網格主機，Agent 讀網格的程式算出它最多同時 2 條（常駐的 `grid-paper` 1 條，加一次一個的 `grid-live` 指令 1 條），Context 記的是 2（`workspace/decisions/2026-11-15-owner-shioaji-connections.md`）。加上這台主機的 3 條剛好 5 條，沒有餘裕。
+  - 不在這個數字裡、要人手動執行才會多登入一次的：網格主機上手動跑 `grid-live`、`probe_7729.py`、`fetch_kbars_7729.py`，這台主機上 Owner 執行的 `run-host-tool` 歷史行情讀取，以及 Owner 自己電腦上用 API 金鑰登入永豐的程式。有 bot 在跑的平日 08:30 到 15:15 不要執行；Agent 需要請 Owner 執行時約在這段時間以外。取消、停損、歸零、Snapshot、Reconcile 與緊急停止不受限制。
+  - 任何一邊要多一個會登入永豐的常駐或定時程式之前，先重新算、再問 Owner，另立決定書。
 - 行情服務對永豐的用量由它自己限制：有 bot 問才登入、閒置 10 分鐘登出、一天最多登入 40 次（次數記在 `/var/lib/aiql-market/logins.json`，重啟不歸零）、登入失敗後 30 秒起加倍等待到最長 10 分鐘、每分鐘最多受理 30 個要問永豐的請求（一個請求通常是一次行情查詢，另有當天第一次的契約查找）。開盤區間只收當天、結束時間在 08:46 到 09:15 之間的請求；同一個請求成功後整天從記憶體回答，失敗的最多問 6 次，所有開盤區間合計一天最多向永豐問 12 次（永豐盤中 K 棒查詢每人每天 270 次，和 Paper 自己的開盤區間、Owner 其他程式共用）。這兩個開盤區間的計數在服務重啟後歸零，登入次數不歸零。服務一次處理一個連線：連上卻不送請求的 bot 會讓其他 bot 各多等最多 5 秒。
-- 三個動作不拿 Paper 的鎖，不碰 Recovery Gate、Context、版本指標（只讀現行映像是哪一個）、Paper 容器、交易排程與 gateway。bot 出錯只是那個 bot 自己停下來，不會鎖住 Paper 或其他 bot。Paper 的 gateway 登入永豐被拒、懷疑是連線數滿了的時候，第一個動作是把每一個 bot 停掉（`bot-stop`；最後一個停掉時行情服務登出並停用）。
+- 三個動作不拿 Paper 的鎖，不碰 Recovery Gate、Context、版本指標（只讀現行映像是哪一個）、Paper 容器、交易排程與 gateway。bot 出錯只是那個 bot 自己停下來，不會鎖住 Paper 或其他 bot。Paper 的 gateway 或網格那邊登入永豐被拒、懷疑是連線數滿了的時候，第一個動作是把每一個 bot 停掉（`bot-stop`；最後一個停掉時行情服務登出並停用）。
 
 三個動作在 Agent 指令單上是 `action=bot-start`／`bot-stop`（`argument` 是 bot 名稱）與 `action=bot-status`（不帶 `argument`）；在主機上是 `sudo aiql-agent-paper <動作>`：
 
@@ -310,7 +313,7 @@ Owner 以 `sudo aiql-agent-paper <action>` 執行。降低風險的動作不等�
 
 - `research-export <base64url 請求>`、`research-import <base64url 請求>`：與研究機交換資料，見「共用研究機」。
 - `run-tool <base64url 請求>`：在 Development container 執行一次 Tool（`{"schema_version":1,"tool":…,"arguments":[…]}`），回傳狀態、exit code 與有界的 stdout／stderr；凍結重跑與研究資料在 `/srv/aiql/development/exports`，由 Owner 取回並核對 SHA-256。
-- `run-host-tool <base64url 請求>`：Shioaji `market data sync --dataset futures-kbars` 的 TX／TMF 歷史讀取走獨立短期 worker，不占 Paper 控制鎖、不連 Broker socket、不重啟 Broker。其他請求在 Paper 映像內經 Host Broker 執行；Gate 存在時只在 Broker 已服務目前映像時放行，Paper 在跑時不重啟 Broker。
+- `run-host-tool <base64url 請求>`：Shioaji `market data sync --dataset futures-kbars` 的 TX／TMF 歷史讀取走獨立短期 worker，不占 Paper 控制鎖、不連 Broker socket、不重啟 Broker。這個 worker 自己登入永豐一次（最長 180 秒），不在行情服務 Context 記的連線數裡：有策略 bot 在跑的平日 08:30 到 15:15 不要執行（見「策略 bot」）。其他請求在 Paper 映像內經 Host Broker 執行；Gate 存在時只在 Broker 已服務目前映像時放行，Paper 在跑時不重啟 Broker。
 - `install-host-broker <image>`：Host Broker 換成該映像的版本；Paper 指標存在時只接受同一映像，等待 tick 鎖。
 - `validate-shioaji <image>`：要求 Paper 暫停且閒置，以模擬帳戶驗證 Shioaji 後恢復原 Broker；結果只回報可用或不可用。
 - `install`：依已安裝的 Plan 重新產生交易單元。

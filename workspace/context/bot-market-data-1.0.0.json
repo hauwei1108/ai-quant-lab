@@ -14,8 +14,8 @@
     "subscribe_trade": false
   },
   "shioaji_connection_budget": {
-    "owner_other_programs": null,
-    "owner_confirmation": null
+    "owner_other_programs": 2,
+    "owner_confirmation": "workspace/decisions/2026-11-15-owner-shioaji-connections.md"
   },
   "trading": false,
   "order_effect": "none",
