@@ -18,10 +18,10 @@ from zoneinfo import ZoneInfo
 
 from ..book import Position
 from ..calendar import CalendarUnknown, TradingCalendar
-from ..config import BotConfig, ConfigError, clock_setting, grace_setting
+from ..config import BotConfig, clock_setting, grace_setting
 from ..market import Market
 from . import EntryDecision
-from .signal_runtime import CODE, SignalRunner, ask, run_signal
+from .signal_runtime import SignalRunner, ask, configured_entry, run_signal, signal_settings
 
 TAIPEI = ZoneInfo("Asia/Taipei")
 _MONTH = re.compile(r"[0-9]{6}")
@@ -34,18 +34,7 @@ class DailyOpen:
         self.entry_time = clock_setting(settings, "entry_time")
         self.exit_time = clock_setting(settings, "exit_time")
         self.entry_grace = grace_setting(settings)
-        signal_config = settings.get("signal_config")
-        if not isinstance(signal_config, str) or not signal_config:
-            raise ConfigError("bot_config_invalid", "plugin_settings 缺少 signal_config")
-        self.signal_config = signal_config
-        entries = settings.get("entry_signals")
-        if (
-            not isinstance(entries, dict)
-            or not entries
-            or any(side not in ("long", "short") or not isinstance(reason, str) or not CODE.fullmatch(reason) for side, reason in entries.items())
-        ):
-            raise ConfigError("bot_config_invalid", "plugin_settings.entry_signals 必須寫明進場的方向（long 或 short）與訊號原因")
-        self.entry_signals = dict(entries)
+        self.signal_config, self.entry_signals = signal_settings(settings)
         self._run = signal_runner or run_signal
 
     def entry_window(self, day: date) -> tuple[datetime, datetime]:
@@ -61,25 +50,23 @@ class DailyOpen:
         signal, failure = ask(self._run, self.config, self.signal_config, day)
         if signal is None:
             return EntryDecision(None, failure)
-        raw, reason, selected = signal.get("raw_signal"), signal.get("decision_reason"), signal.get("selected_contract")
+        selected = signal.get("selected_contract")
         evidence = {
-            "raw_signal": raw,
-            "decision_reason": reason,
+            "raw_signal": signal.get("raw_signal"),
+            "decision_reason": signal.get("decision_reason"),
             "signal_date": signal.get("signal_date"),
             "selected_contract": selected,
             "front_delivery_month": month,
         }
-        if raw == "flat":
-            # 訊號程式自己的原因照記：之後才分得出是規則沒觸發，還是前一天的日線沒到。
-            return EntryDecision(None, reason if isinstance(reason, str) and CODE.fullmatch(reason) else "signal_invalid", evidence=evidence)
-        if not isinstance(raw, str) or not isinstance(reason, str) or self.entry_signals.get(raw) != reason:
-            return EntryDecision(None, "signal_invalid", evidence=evidence)
+        side, reason = configured_entry(signal, self.entry_signals)
+        if side is None:
+            return EntryDecision(None, reason, evidence=evidence)
         # 訊號程式把這一筆綁在當天與一個契約月份上；綁的不是當天、或兩處寫的月份不同，就不採用。
         if not isinstance(selected, str) or not _MONTH.fullmatch(selected) or signal.get("execution_binding") != {"execution_date": day.isoformat(), "contract": selected}:
             return EntryDecision(None, "signal_invalid", evidence=evidence)
         if selected != month:
             return EntryDecision(None, "signal_contract_not_front_month", evidence=evidence)
-        return EntryDecision(raw, reason, delivery_month=month, evidence=evidence)
+        return EntryDecision(side, reason, delivery_month=month, evidence=evidence)
 
     def exit_reason(self, now: datetime, position: Position) -> str | None:
         if position.trading_date != now.date().isoformat():

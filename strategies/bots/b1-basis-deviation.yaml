@@ -1,0 +1,39 @@
+# 一個策略一個 bot：B1 期現價差反向做多的 dry run 設定。
+# 決定書：workspace/decisions/2026-11-13-one-bot-per-strategy-dry-run.md
+bot_config_schema_version: 1
+name: b1-basis-deviation
+strategy_id: tmf-basis-deviation-long
+strategy_version: 0.1.0
+plugin: multi_day
+# simulation＝本機模擬成交。實單要等下單閘門（Risk 加 Broker Tool）接上，現在填別的值會被拒絕。
+mode: simulation
+product: TMF
+maximum_contracts: 1
+protective_stop_points: 380
+maximum_planned_loss_twd: 4000
+fill:
+  # 對自己不利的方向再讓 2 點，單邊每口 40 元（含稅費），和 rules/paper-broker-policy-tmf-1.2.0.yaml 相同。
+  slippage_points: 2
+  fee_twd_per_side: 40
+  point_value_twd: 10
+  quote_max_age_seconds: 60
+plugin_settings:
+  # 進場條件由凍結的訊號程式算：前一個交易日 13:30 的 TX 近月價減加權指數收盤，
+  # 比它前 5 天的平均低很多（落在最近 60 次的最低一成）。
+  entry_rule: signal
+  signal_config: workspace/research/cycles/research-20261101-batch-6/b1-paper-signal-0.1.0.yaml
+  # 訊號程式回「做多、原因是 signal_long」才進場；其他答案當天都空手。
+  entry_signals:
+    long: signal_long
+  # 價差是拿 TX 的某一個月份算的；那個月份不是當天要交易的近月就不進場。
+  contract_check: basis_front_month
+  entry_time: "08:47"
+  # 凍結規則：08:47 進場，晚了當天空手、不補單。bot 每分鐘第 5 秒判斷一次，這 120 秒
+  # （到 08:49:00 前）是判斷與報價的處理時間，和其他 bot 相同。
+  entry_grace_seconds: 120
+  # 抱 3 個交易日，進場日算第 1 天。抱完之後離契約最後交易日不到 3 個交易日就不進場。
+  holding_trading_days: 3
+  minimum_trading_days_to_expiry: 3
+  expiry_rule: window_after_holding
+  # 第 3 個交易日夜盤一開盤就出場。
+  exit_time: "15:00"

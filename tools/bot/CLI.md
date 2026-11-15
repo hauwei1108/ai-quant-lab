@@ -21,7 +21,7 @@ bot summary --state-root <dir>
 
 ## 命令
 
-- `tick`：跑一次判斷。持有中先看停損，再問策略要不要出場；空手時只在策略的進場時段內判斷進場。`--dry-run` 只回報會記什麼（`would_record`），不寫帳本。`--now` 是重播：整個 tick（包含「判斷做完時幾點」）都用那個時間。
+- `tick`：跑一次判斷。持有中先看停損，再問策略要不要出場；空手時只在策略的進場時段內判斷進場。一個 bot 同時最多一筆部位。`--dry-run` 只回報會記什麼（`would_record`），不寫帳本。`--now` 是重播：整個 tick（包含「判斷做完時幾點」）都用那個時間。
 - `run`：常駐，每分鐘第 5 秒跑一次 `tick`，每次寫一筆心跳（`heartbeat.json`）。單次出錯只記一筆 `error`，下一分鐘照常跑。收到 SIGTERM 時做完手上的 tick 就結束（`stopped_by_signal: true`）。有事發生的 tick 先各印一行 JSON，最後一行才是結果 envelope。
 - `status`：一個 bot 的筆數、損益、持倉（含停損價）、最近五次判斷、最近一次讀不到行情的時間與原因（`last_skip`），以及常駐行程是否還活著（`running`：最近 180 秒內有心跳；`last_tick_at`、`last_tick`）。
 - `summary`：資料夾下所有 bot 的總表。`total_pnl_twd_sum_of_bots` 是各 bot 相加，不是同一個期貨帳戶的損益（真帳戶多空會互抵）。
@@ -35,13 +35,16 @@ bot summary --state-root <dir>
 - 停損每分鐘看一次，兩個條件任一成立就算觸及：現在的成交價已經越過停損價；或進場當天、當盤創了比進場那一刻更高（做多是更低）的新極值而且越過停損價（兩次 tick 之間碰到又回來的也算）。成交價不會比停損價好：價格還在停損價之外就用當下的價，已經回來就用停損價，都再讓 `slippage_points`。出場事件的 `stop_seen_by` 記是哪個條件看到的。停損先於策略的時間出場。
 - 換月照官方休市表：月結算日是當月第三個週三，休市就順延到下一個交易日；結算日當天起近月就是下一個月份。持有中報價的契約和進場時不同就不使用那個報價。
 - 沒有那一年的官方休市表時當天記 `calendar_unknown`，不進場；近月的結算日查不到時記 `expiry_unverified`，不進場。
-- 策略的出場時間 bot 沒醒著：醒來第一個讀得到行情的 tick 就出場；已經跨日記 `late_exit`。
+- 策略的出場時間 bot 沒醒著：醒來第一個讀得到行情的 tick 就出場；日內策略已經跨日記 `late_exit`。
+- 會留倉的策略（`multi_day`）持有中的每個交易日，進場時段一到就記一筆沒進場的判斷，原因是 `position_held`，當天不再判斷進場，就算稍後停損出場也一樣。進場時段開始之前就已經出場的那一天照常判斷。週末與休市日不記。
+- 留倉時停損日盤夜盤都看；進場隔天起只看每分鐘的成交價（當盤極值和進場那一刻的不能比），開盤就跳空越過停損價時用當下的價出場。
+- 持有中只在交易所有盤的時段問行情：交易日的日盤（08:45 至 13:45）與那一天開的夜盤（15:00 至隔天 05:00）。其他時間（兩盤之間、清晨收盤後、週末與休市日）的 tick 回 `holding`、原因 `market_closed`：不問行情、不寫帳本，也不會有模擬成交，行情服務在這些時段可以登出。出場時間落在沒有盤的時候（持有天數滿了但 bot 沒醒著、日內策略隔天才醒來），等下一個有盤的時段第一個讀得到行情的 tick 出場。那一天的休市表查不到時照常問。空手時不受這一條影響，照策略的進場時段。
 
 ## D1（`opening_weakness`）和研究、舊 Paper 的差別
 
 - 進場價：研究用 09:01 那根分鐘棒的開盤價；bot 用判斷當下的買價再讓滑價，判斷在 09:01:05 之後。
 - 進場期限：凍結規則是 09:01 那一分鐘；`entry_grace_seconds: 120` 是判斷與報價的處理時間（到 09:03:00 前），和舊 Paper Runtime 的寬限相同。
-- Regime：凍結規則寫明 Regime 只記錄、不擋進場；bot 沒有 AI，也不套 Regime 門檻。舊 Paper 在 Regime 不可用或不適用時不進場。
+- Regime：凍結規則寫明 Regime 只記錄、不擋進場；bot 不看 Regime。舊 Paper 的 Regime 從 2026-10-29 起是 Runtime 用前一個交易日的 TX 日線照固定門檻算的（`rules/market-regime/tmf-daily-3.0.0.yaml`），不是 AI 判斷；D1 三個方向都收，所以舊 Paper 只在算不出來的日子不進場。
 - 停損：研究用分鐘棒最高價判斷、以停損價成交；bot 一分鐘看一次，用成交價與當盤最高判斷，成交價同上。
 - 每日資料：訊號程式讀 TX 日線。bot 自己不同步資料，資料夾由啟動它的那一層掛進來（主機上是舊 Paper 的行情資料夾，唯讀）。
 
@@ -56,9 +59,24 @@ bot summary --state-root <dir>
 - 進場期限：凍結規則是 08:47；`entry_grace_seconds: 120` 是判斷與報價的處理時間（到 08:49:00 前）。舊 Paper 的 08:47 進場步驟期限是 10 分鐘。
 - 出場價：研究用標 13:42 那根分鐘棒的收盤價；bot 在 13:43 起第一個讀得到行情的 tick 出場，用買價再讓滑價。
 - 停損：和 D1 同一套，做多看成交價與當盤最低。
-- Regime：凍結規則沒有 Regime 門檻，bot 不看 Regime。舊 Paper 進場時要有 Market Agent 的 Regime，拿不到或方向不明就不進場。
+- Regime：凍結規則沒有 Regime 門檻，bot 不看 Regime。舊 Paper 進場時要有 Runtime 算出來的 Regime（和 D1 那一項相同），算不出來就不進場。
 - 帳戶層：舊 Paper 在日盤口數已滿、有未完成的委託或同契約有別的策略放空時不進場；bot 各記各的帳，沒有這些限制。
 - 每日資料：和 D1 一樣，日線由啟動 bot 的那一層掛進來，bot 自己不同步。
+
+## T1、B1、E1（`multi_day`）和研究、舊 Paper 的差別
+
+`multi_day` 是「日盤開盤後進場、抱幾個交易日」這一型的外掛。三個設定檔：T1 通道突破（`t1-channel-breakout.yaml`）、B1 期現價差（`b1-basis-deviation.yaml`）、E1 月初做多（`e1-turn-of-month.yaml`）。
+
+- 進場條件（`entry_rule`）：`signal` 是 `backtest signal` 回設定檔 `entry_signals` 寫明的方向與原因（T1、B1 都是 `long: signal_long`），訊號只讀前一個交易日以前收完的資料；`month_end` 是當天為當月最後一個交易日（E1，方向寫在 `side`），只看交易所行事曆，不執行訊號程式。訊號程式回空手時照記它自己的原因（T1 `no_breakout`、B1 `deviation_not_extreme`，或資料沒到的 `previous_completed_session_missing`、`basis_input_missing`、`lookback_history_insufficient`），連同它算出來的數字一起記在判斷紀錄裡。E1 不是月底記 `not_last_trading_date_of_month`；跨年而沒有下一年的休市表時記 `month_end_unverified`。
+- 契約、到期、持有天數：照行事曆算，和舊 Paper 同一套規則（`cmd/quant-cloud-runtime/portfolio_multi_day.go`）。契約是當天的近月，不換月。`expiry_rule: window_after_holding`（B1、E1）要求抱完 `holding_trading_days` 之後離契約最後交易日還有 `minimum_trading_days_to_expiry` 個交易日，不夠就記 `expiry_too_close`、不進場；`clip_holding`（T1）在離最後交易日只剩這麼多個交易日以內不進場，持有天數最多抱到還剩這麼多天的那個交易日。到期日查不到記 `expiry_unverified`。這些都在問訊號之前判斷。
+- B1 的契約：`contract_check: basis_front_month` 要求訊號程式算價差用的 TX 月份就是當天的近月，不是就記 `basis_contract_mismatch`、不進場。研究與舊 Paper 也是這一條。
+- 出場：進場日算第 1 個交易日，第 N 個交易日的 `exit_time`（15:00，夜盤開盤）起第一個讀得到行情的 tick 出場，原因 `holding_limit_reached`，用買價再讓滑價。舊 Paper 是每個日盤收盤把持有天數加一、滿了在下一次有行情時出場，是同一個時間；研究用那個交易日的日盤收盤價。持有天數每次都從進場日照行事曆重算，bot 中途停過也一樣；算不出來（休市表讀不到，或部位的契約不是進場日的近月）就記 `holding_clock_unverified` 出場。
+- 進場價與期限：凍結規則是日盤開盤進場，舊 Paper 與 bot 都在 08:47 判斷；研究用當天日盤的開盤價，bot 用判斷當下的賣價再加滑價。`entry_grace_seconds: 120` 和其他 bot 相同。
+- 停損：凍結規則是日盤夜盤每 60 秒看一次，bot 每分鐘看一次成交價（進場當天另看當盤新低）。研究只看得到日盤，夜盤碰到停損又回來的那種，研究裡不會出場。
+- 再進場：凍結規則只禁止持有中再進場。bot 在進場時段開始時空手就照常判斷，所以夜盤出場（停損，或持有天數滿了）之後的那個早上有訊號會再進場。研究在持有天數滿了的隔天也會再進場，但夜盤的停損它算在隔天日盤，那一天不會再進場。舊 Paper 在夜盤出場之後的那個交易日一律不再進場，因為那一天的委託編號已經用過。
+- Regime：凍結規則寫明 Regime 只記錄、不擋進場，bot 不看。舊 Paper 進場時要有 Runtime 算出來的 Regime（和 D1 那一項相同）。
+- 帳戶層：舊 Paper 有多日策略合計口數、未完成委託等限制；bot 各記各的帳，沒有這些限制。
+- 每日資料：T1 讀 TX 與 TMF 日線。B1 另外要 TX 分鐘線、加權指數收盤，以及舊 Paper 主機每天 14:00 擷取的 `workspace/data/market/session-evidence/tx-basis-<日期>.json`；這些都由啟動 bot 的那一層掛進來（主機上是舊 Paper 的行情資料夾，唯讀），所以 B1 的訊號在舊 Paper 還在跑的期間才有資料。E1 不讀行情資料。
 
 ## 輸出與 Exit Code
 
@@ -83,6 +101,6 @@ stdout 最後一行是 JSON envelope：`schema_version`、`tool`、`command`、`
 
 ## 加一個策略
 
-1. 在 `strategies/bots/` 加一個設定檔，`plugin` 選外掛：`opening_weakness`（D1 專用）、`daily_open`（盤前就有訊號、開盤後進場、當天出場的日盤策略；進場的方向與訊號原因寫在設定檔）。
-2. 現有外掛都不合用時，在 `tools/bot/lib/strategies/` 加一個檔，實作 `entry_window`、`decide_entry`、`exit_reason` 三個方法，並在 `load_strategy` 登記。要向 `backtest signal` 問訊號就用 `signal_runtime.ask`。
+1. 在 `strategies/bots/` 加一個設定檔，`plugin` 選外掛：`opening_weakness`（D1 專用）、`daily_open`（盤前就有訊號、開盤後進場、當天出場的日盤策略；進場的方向與訊號原因寫在設定檔）、`multi_day`（日盤開盤後進場、抱幾個交易日；進場條件、持有天數與到期規則寫在設定檔）。
+2. 現有外掛都不合用時，在 `tools/bot/lib/strategies/` 加一個檔，實作 `entry_window`、`decide_entry`、`exit_reason` 三個方法，並在 `load_strategy` 登記。要向 `backtest signal` 問訊號就用 `signal_runtime.ask`；會留倉過夜的外掛另外宣告 `holds_overnight = True`。
 3. 開一個新的 bot；其他 bot 不用動。

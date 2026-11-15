@@ -109,9 +109,14 @@ def clock_setting(settings: dict[str, Any], key: str) -> time:
         raise ConfigError("bot_config_invalid", f"plugin_settings.{key} 必須是 HH:MM") from exc
 
 
+def whole_setting(settings: dict[str, Any], key: str, minimum: int, maximum: int) -> int:
+    """策略外掛設定裡的一個整數，要落在 minimum 至 maximum 之間。"""
+    value = settings.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        raise ConfigError("bot_config_invalid", f"plugin_settings.{key} 必須是 {minimum} 至 {maximum} 的整數")
+    return value
+
+
 def grace_setting(settings: dict[str, Any]) -> timedelta:
     """進場時段有多長：判斷與報價的處理時間，1 至 600 秒。"""
-    grace = settings.get("entry_grace_seconds")
-    if isinstance(grace, bool) or not isinstance(grace, int) or not 1 <= grace <= 600:
-        raise ConfigError("bot_config_invalid", "plugin_settings.entry_grace_seconds 必須是 1 至 600 的整數")
-    return timedelta(seconds=grace)
+    return timedelta(seconds=whole_setting(settings, "entry_grace_seconds", 1, 600))
