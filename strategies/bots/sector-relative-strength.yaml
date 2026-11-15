@@ -1,0 +1,39 @@
+# 一個策略一個 bot：類股相對強弱反轉的 dry run 設定。
+# 決定書：workspace/decisions/2026-11-13-one-bot-per-strategy-dry-run.md
+bot_config_schema_version: 1
+name: sector-relative-strength
+strategy_id: tmf-sector-relative-sideway-reversal-provisional
+strategy_version: 0.1.2
+plugin: daily_open
+# simulation＝本機模擬成交。實單要等下單閘門（Risk 加 Broker Tool）接上，現在填別的值會被拒絕。
+mode: simulation
+product: TMF
+maximum_contracts: 1
+protective_stop_points: 380
+maximum_planned_loss_twd: 4000
+fill:
+  # 對自己不利的方向再讓 2 點，單邊每口 40 元（含稅費），和 rules/paper-broker-policy-tmf-1.2.0.yaml 相同。
+  slippage_points: 2
+  fee_twd_per_side: 40
+  point_value_twd: 10
+  quote_max_age_seconds: 60
+plugin_settings:
+  # 進場條件由凍結的訊號程式算：前一個交易日電子類股報酬減金融類股報酬，和它之前 252 個
+  # 交易日比，落在最低兩成就做多、最高兩成就放空（賭隔天反轉）。
+  signal_config: workspace/research/cycles/research-20261027-sector-relative-0.1.2/baseline-0.1.2.yaml
+  # 訊號程式回這個原因的做多或放空才進場；其他答案當天都空手。
+  entry_signals:
+    long: sector_relative_extreme_with_prior_sideway_regime
+    short: sector_relative_extreme_with_prior_sideway_regime
+  # 訊號要是用前一個交易日的類股資料算的；那一天的資料沒到就不進場。
+  previous_session_field: sector_signal_date
+  # 前一個交易日收盤的市場狀態要是盤整、波動低或正常才進場（哪幾種可以進場寫在凍結的
+  # 策略版本裡）。狀態照這份規格用 TX 日線算，和舊 Paper 同一套。
+  regime_gate: rules/market-regime/tmf-daily-3.0.0.yaml
+  # 開盤價順著進場方向跳空超過訊號程式給的上限（10%）就不進場。
+  opening_gap_guard: true
+  entry_time: "08:47"
+  # 凍結規則：08:47 進場，晚了當天空手、不補單。bot 每分鐘第 5 秒判斷一次，這 120 秒
+  # （到 08:49:00 前）是算訊號、算市場狀態與讀報價的處理時間，和其他 bot 相同。
+  entry_grace_seconds: 120
+  exit_time: "13:43"

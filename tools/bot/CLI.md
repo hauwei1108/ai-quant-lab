@@ -17,6 +17,7 @@ bot summary --state-root <dir>
 - bot 沒有送單、查帳、取消或 Live 能力；設定檔的 `mode` 只接受 `simulation`，其他值以 `bot_mode_unsupported` 拒絕。實單要經過下單閘門（Risk 加 Broker Tool），那一層另提方案。
 - 行情只向主機上的行情服務（`market serve`，見 `tools/market/CLI.md`「行情服務」）要：某商品某交割月份現在的報價，以及當天的開盤區間。bot 不讀金鑰、不登入永豐、不呼叫 Shioaji，也不連 Host Broker gateway（那條通道上有下單命令）。socket 預設 `/run/aiql-market/market.sock`，可用環境變數 `AIQL_BOT_MARKET_SOCKET` 指到別處。
 - 訊號由回測同一份 Signal Runtime（`backtest signal`）依凍結設定算出，bot 不另寫一份規則。
+- 要看市場狀態（Regime）的策略，bot 用登錄的 `market summary` 與 `market indicators` 兩個指令算：只讀本機已經同步好的 TX 日線，不連線、不經過行情服務。門檻來自 `rules/market-regime/tmf-daily-3.0.0.yaml`，哪些狀態可以進場來自凍結的策略版本，bot 不另寫一份。
 - 每個策略固定 1 口，停損點數換算的損失不得超過 `maximum_planned_loss_twd`。
 
 ## 命令
@@ -63,6 +64,23 @@ bot summary --state-root <dir>
 - 帳戶層：舊 Paper 在日盤口數已滿、有未完成的委託或同契約有別的策略放空時不進場；bot 各記各的帳，沒有這些限制。
 - 每日資料：和 D1 一樣，日線由啟動 bot 的那一層掛進來，bot 自己不同步。
 
+## 類股相對強弱（`daily_open`）和研究、舊 Paper 的差別
+
+設定檔 `strategies/bots/sector-relative-strength.yaml`。和 S3 同一個外掛，另外在設定檔打開三關：`previous_session_field`（訊號要是前一個交易日的）、`regime_gate`（市場狀態）、`opening_gap_guard`（開盤跳空）。多空都做。判斷的順序是訊號、契約、訊號日期、市場狀態、開盤跳空；前一關沒過就不問後面的，所以訊號空手的日子不算市場狀態、也不要報價。
+
+- 訊號：`backtest signal` 讀前一個交易日以前收完的 TMF、TX 日線與證交所電子、金融兩個類股的報酬指數。前一個交易日電子減金融的報酬，落在它之前 252 個交易日的最低兩成就做多、最高兩成就放空，兩個方向的原因都是 `sector_relative_extreme_with_prior_sideway_regime`。空手時照記訊號程式自己的原因，例如 `sector_relative_not_extreme`（不在兩端）、`sector_reference_not_ready`（類股資料還沒有那一天的）、`prior_tx_regime_not_applicable`（它自己的條件不成立，見「市場狀態」那一項）、`tmf_contract_unsafe`（離最後交易日 3 個交易日以內）、`tmf_signal_stale`（最後一筆 TMF 日線離當天超過 4 天）。類股資料整份讀不到時訊號程式回錯誤，記 `signal_failed:` 加它的錯誤碼。
+- 訊號日期：訊號程式把當天以前最後一筆 TMF 日線那一天當訊號日，只擋隔超過 4 天的；前一個交易日的資料還沒同步到時，它會拿更早一天的資料回答。bot 要求答案裡的 `sector_signal_date` 就是行事曆上的前一個交易日，不是就記 `signal_not_from_previous_session`、不進場；前一個交易日查不到（年初而沒有前一年的休市表）記 `calendar_unknown`。研究的資料是齊的，沒有這個情況；舊 Paper 的程式沒有檢查這個欄位。
+- 契約：和 S3 一樣，訊號程式選前一個交易日成交量最大的 TMF 契約，bot 另外要求它是當天的近月（`signal_contract_not_front_month`）。這個訊號把「哪一天、哪個契約」綁在 `opening_gap_guard` 裡；綁的不是當天、不是它選的契約，或裡面的收盤與上限不合理，記 `signal_invalid`。
+- 市場狀態：前一個交易日收盤的 TX 狀態，照 `rules/market-regime/tmf-daily-3.0.0.yaml` 用 `market summary --product TX --session day` 與 `market indicators --product TX` 算，和舊 Paper 是同一份規格、同一組數字（舊 Paper 自 2026-10-29 起也是程式算的）。收盤高於 120 日均線且 60 日報酬不低於 5% 是 Bull，低於均線且報酬不高於 -5% 是 Bear，其餘 Sideway；20 日波動不高於它過去 252 個值的 30 百分位是 Low，不低於 70 百分位是 High，其餘 Normal。哪些狀態可以進場照凍結的策略版本（`strategies/library/<策略>/<版本>.yaml` 的 `regime_eligibility`，判斷的順序和 `strategy evaluate` 相同）：這個策略只收 Sideway 配 Low 或 Normal，多空都可以；不合格記 `market_regime_not_applicable`。凍結的版本如果限制方向或要求更高的信心，原因是 `position_not_allowed_in_market_regime`、`market_regime_confidence_below_minimum`。
+- 市場狀態算不出來就不進場，原因是 `regime_unavailable:` 加上卡在哪裡：`summary_failed`、`indicators_failed`（指令失敗或 25 秒內沒答）、`source_date_invalid`（最後一個收完的 TX 日盤不是前一個交易日，或離當天超過 4 天）、`evidence_incomplete`（數字缺或不合理）、`evidence_mismatch`（兩個指令讀到的不是同一批資料檔）、`calendar_unknown`。長假之後的第一個交易日前一個交易日都在 5 天以前（2026 年是 2/23、4/7、9/29、10/27），一定是 `source_date_invalid`，舊 Paper 也一樣。
+- 研究沒有 bot 這一關：回測只有訊號程式自己的條件，看的是訊號日再前一個交易日的 TX 狀態（研究用的規格 `rules/market-regime/tx-daily-1.0.0.yaml`）。所以前一個交易日自己大漲或大跌的日子，回測可能有交易，bot 與舊 Paper 沒有。舊 Paper 每天盤前都算市場狀態；bot 只在訊號是做多或放空的日子算，訊號空手的日子判斷紀錄裡沒有市場狀態。
+- 開盤跳空：訊號程式給前一個交易日的 TMF 收盤與上限（10%）。開盤價順著進場方向（做多看往上、放空看往下）跳空超過上限記 `opening_gap_exceeded`、不進場；剛好等於上限可以進場。舊 Paper 用 08:46 那一分鐘 K 棒的開盤價，研究用日線的開盤價；bot 用行情服務報價裡當盤的開盤價（`open`），不另外抓 K 棒。報價裡沒有開盤價記 `opening_price_unavailable`，下一分鐘再試，到 08:49 還沒有就當天空手。期交所的漲跌幅限制本來就是前一日結算價的上下 10%（`rules/product-specs/tmf-1.0.0.json`），這一關平常擋不到。
+- 進場價與期限：凍結規則是 08:46 那一分鐘的開盤觀察完成之後進場，舊 Paper 與 bot 都在 08:47 判斷；研究用當天日盤的開盤價。bot 做多用判斷當下的賣價加滑價、放空用買價減滑價。`entry_grace_seconds: 120`（到 08:49:00 前）要容得下訊號程式（最多 50 秒）與兩個行情指令（各最多 25 秒）。
+- 出場價與停損：凍結規則 13:43 出場、停損 380 點。研究用標 13:42 那根分鐘棒的收盤價，停損從日盤開盤價起算；bot 在 13:43 起第一個讀得到行情的 tick 出場，停損從自己的成交價起算，放空看成交價與當盤最高。
+- 帳戶層：和 S3 那一項相同，bot 各記各的帳。
+- 每日資料：TMF、TX 日線與類股報酬指數（`workspace/data/market/twse/TwseSectorTotalReturn/`）都在舊 Paper 每天盤前同步的行情資料夾裡，由啟動 bot 的那一層掛進來，bot 自己不同步；舊 Paper 還在跑的期間才有新資料。
+- 重播：`tick --now` 重播過去某一天時，訊號程式照那一天算，但 `market summary` 看的是電腦上真正的現在。資料裡已經有那一天或更晚的日線時，市場狀態是 `regime_unavailable:source_date_invalid`，重播不出當天的進場。
+
 ## T1、B1、E1（`multi_day`）和研究、舊 Paper 的差別
 
 `multi_day` 是「日盤開盤後進場、抱幾個交易日」這一型的外掛。三個設定檔：T1 通道突破（`t1-channel-breakout.yaml`）、B1 期現價差（`b1-basis-deviation.yaml`）、E1 月初做多（`e1-turn-of-month.yaml`）。
@@ -101,6 +119,6 @@ stdout 最後一行是 JSON envelope：`schema_version`、`tool`、`command`、`
 
 ## 加一個策略
 
-1. 在 `strategies/bots/` 加一個設定檔，`plugin` 選外掛：`opening_weakness`（D1 專用）、`daily_open`（盤前就有訊號、開盤後進場、當天出場的日盤策略；進場的方向與訊號原因寫在設定檔）、`multi_day`（日盤開盤後進場、抱幾個交易日；進場條件、持有天數與到期規則寫在設定檔）。
+1. 在 `strategies/bots/` 加一個設定檔，`plugin` 選外掛：`opening_weakness`（D1 專用）、`daily_open`（盤前就有訊號、開盤後進場、當天出場的日盤策略；進場的方向與訊號原因寫在設定檔，凍結規則另外要求訊號日期、市場狀態或開盤跳空時各有一個開關）、`multi_day`（日盤開盤後進場、抱幾個交易日；進場條件、持有天數與到期規則寫在設定檔）。
 2. 現有外掛都不合用時，在 `tools/bot/lib/strategies/` 加一個檔，實作 `entry_window`、`decide_entry`、`exit_reason` 三個方法，並在 `load_strategy` 登記。要向 `backtest signal` 問訊號就用 `signal_runtime.ask`；會留倉過夜的外掛另外宣告 `holds_overnight = True`。
 3. 開一個新的 bot；其他 bot 不用動。

@@ -67,6 +67,12 @@ class TradingCalendar:
             at += timedelta(days=1)
         return at
 
+    def previous_trading_day(self, day: date) -> date:
+        at = day - timedelta(days=1)
+        while not self.is_trading_day(at):
+            at -= timedelta(days=1)
+        return at
+
     def session_date(self, first: date, sessions: int) -> date:
         """從 first 起算的第 sessions 個交易日；first 自己是交易日，算第 1 個。"""
         if sessions < 1 or not self.is_trading_day(first):

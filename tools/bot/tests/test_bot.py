@@ -55,6 +55,8 @@ class FakeMarket:
         self.last = 27000.0
         self.high: float | None = 27050.0
         self.low: float | None = 26950.0
+        # 當盤的開盤價；只有要看開盤跳空的策略會用到。
+        self.open: float | None = None
         self.codes = {"202611": "TMFK6", "202612": "TMFL6"}
         self.fail: str | None = None
         self.window_fail: str | None = None
@@ -65,7 +67,7 @@ class FakeMarket:
         self.quotes.append((product, delivery_month, max_age_seconds))
         if self.fail:
             raise MarketUnavailable(self.fail)
-        return Quote(self.codes[delivery_month], delivery_month, self.last, self.last - 1, self.last + 1, self.high, self.low, "now")
+        return Quote(self.codes[delivery_month], delivery_month, self.last, self.last - 1, self.last + 1, self.high, self.low, "now", self.open)
 
     def opening_window(self, product: str, delivery_month: str, day: date, through: str) -> dict:
         self.windows.append((product, delivery_month, day.isoformat(), through))
@@ -400,6 +402,24 @@ class ContractAndExitTest(BotFixture):
             self.assertEqual(calendar.front_delivery_month(date(2030, 1, 16)), "203001")
             self.assertEqual(calendar.front_delivery_month(date(2030, 1, 17)), "203002")
 
+    def test_the_previous_trading_day_skips_weekends_and_closures(self) -> None:
+        for day, expected in (
+            ("2026-11-10", "2026-11-09"),
+            ("2026-11-09", "2026-11-06"),  # 週一的前一個交易日是週五
+            ("2026-11-08", "2026-11-06"),  # 週日問也是週五
+            ("2026-03-02", "2026-02-26"),  # 2/27 休市
+            ("2026-02-23", "2026-02-11"),  # 春節
+            ("2026-01-05", "2026-01-02"),
+        ):
+            asked, previous = date.fromisoformat(day), date.fromisoformat(expected)
+            self.assertEqual(self.calendar.previous_trading_day(asked), previous, day)
+            # 反過來走也對得上：前一個交易日的下一個交易日，就是問的那一天（問的那一天自己是交易日時）。
+            if self.calendar.is_trading_day(asked):
+                self.assertEqual(self.calendar.next_trading_day(previous), asked, day)
+        # 2026 年第一個交易日的前一個交易日在 2025 年，沒有那一年的休市表。
+        with self.assertRaises(CalendarUnknown):
+            self.calendar.previous_trading_day(date(2026, 1, 2))
+
     def test_calendar_settlement_dates_follow_the_official_closures(self) -> None:
         calendar = TradingCalendar(CALENDARS)
         self.assertEqual(calendar.settlement_date(2026, 11), date(2026, 11, 18))
@@ -694,6 +714,10 @@ class DailyOpenTest(DailyOpenFixture):
             (daily_signal("long", long, execution_binding={"execution_date": "2026-11-06", "contract": "202611"}), "signal_invalid"),
             (daily_signal("long", long, execution_binding={"execution_date": S3_DAY, "contract": "202612"}), "signal_invalid"),
             (daily_signal("long", long, execution_binding={"execution_date": S3_DAY, "contract": "202611", "extra": 1}), "signal_invalid"),
+            # 答案帶了開盤跳空條件，這個 bot 的設定檔卻沒有打開那一關：不能當作沒看到。
+            (daily_signal("long", long, opening_gap_guard={"execution_date": S3_DAY, "contract": "202611", "prior_close": 27000.0, "maximum_directional_gap_return": 0.1}), "signal_invalid"),
+            (daily_signal("long", long, opening_gap_guard={}), "signal_invalid"),
+            (daily_signal("long", long, opening_gap_guard=0.1), "signal_invalid"),
             (daily_signal("long", long, selected_contract=None), "signal_invalid"),
             (daily_signal("long", long, contract="TXF202611"), "signal_invalid"),
             (daily_signal("long", long, contract="2026111"), "signal_invalid"),
@@ -1886,6 +1910,1095 @@ class BasisDeviationWithTheRealSignalProgramTest(RealSignalProgramFixture):
         self.assertEqual(self.market.quotes, [])
 
 
+SECTOR_CONFIG = ROOT / "strategies" / "bots" / "sector-relative-strength.yaml"
+SECTOR_ID = "tmf-sector-relative-sideway-reversal-provisional"
+SECTOR_SIGNAL_CONFIG = "workspace/research/cycles/research-20261027-sector-relative-0.1.2/baseline-0.1.2.yaml"
+SECTOR_REASON = "sector_relative_extreme_with_prior_sideway_regime"
+SECTOR_ARGUMENTS = [
+    "signal", "--strategy", SECTOR_ID, "--version", "0.1.2", "--data", "TMF",
+    "--config", SECTOR_SIGNAL_CONFIG, "--as-of", S3_DAY, "--allow-prospective-as-of",
+]
+REGIME_SPEC = "rules/market-regime/tmf-daily-3.0.0.yaml"
+# 算市場狀態要問行情指令的兩件事，都只讀本機的 TX 日線。
+REGIME_COMMANDS = [
+    ["summary", "--product", "TX", "--session", "day"],
+    ["indicators", "--product", "TX", "--indicators", "sma120,return60,volatility20,volatility20_p30_252,volatility20_p70_252"],
+]
+# 假訊號帶的那幾個數字，連同判斷一起記進帳本。
+SECTOR_DETAIL = {"historical_regime_information_date": "2026-11-05", "relative_return": -0.05, "lower_threshold": -0.003, "upper_threshold": 0.003}
+SECTOR_SIGNAL_EVIDENCE = {
+    "raw_signal": "long", "decision_reason": SECTOR_REASON, "signal_date": "2026-11-06", "selected_contract": "202611", "front_delivery_month": "202611", **SECTOR_DETAIL,
+}
+QUIET_SIDEWAY = {"regime_direction": "Sideway", "regime_volatility": "Normal", "regime_confidence": 0.8, "regime_source_date": "2026-11-06"}
+DATA_FILES = [{"type": "dataset", "path": "TX/daily.jsonl", "sha256": "a" * 64}]
+
+
+def sector_signal(
+    raw: object,
+    reason: object = SECTOR_REASON,
+    *,
+    contract: object = "202611",
+    day: str | None = None,
+    session: object = "2026-11-06",
+    prior_close: object = 27000.0,
+    maximum: object = 0.1,
+    **changes: object,
+):
+    """類股相對強弱這一型的假訊號程式：有方向時帶契約月份與開盤跳空條件，沒有 execution_binding，和真的訊號程式回的一樣。"""
+
+    def run(arguments: list[str]) -> tuple[int, str]:
+        run.calls.append(arguments)
+        as_of = day or arguments[arguments.index("--as-of") + 1]
+        answer = {"as_of": as_of, "raw_signal": raw, "effective_session": "day", "decision_reason": reason}
+        if raw != "flat":
+            answer.update(
+                sector_signal_date=run.session,
+                selected_contract=contract,
+                opening_gap_guard={"execution_date": as_of, "contract": contract, "prior_close": prior_close, "maximum_directional_gap_return": maximum},
+                protective_stop_distance_points=380,
+                **SECTOR_DETAIL,
+            )
+        answer.update(changes)
+        return 0, json.dumps({"status": "ok", "data": {"strategy_id": SECTOR_ID, "strategy_version": "0.1.2", "signal": answer}, "error": None})
+
+    run.calls = []
+    run.session = session
+    return run
+
+
+def regime_answers(
+    *, day: str = "2026-11-06", close: float = 26940.0, sma: float = 27000.0, change: float = 0.0, volatility: float = 0.0716, low: float = 0.0612, high: float = 0.0891
+) -> dict:
+    """`market summary` 與 `market indicators` 對 TX 日線的兩份答案；預設是盤整、波動正常。"""
+    return {
+        "summary": {
+            "tool": "market", "command": "summary", "status": "ok", "error": None, "evidence": [dict(item) for item in DATA_FILES],
+            "data": {"product": "TX", "date": day, "requested_session": "day", "session_complete": True, "sessions": {"position": {"close": close}}},
+        },
+        "indicators": {
+            "tool": "market", "command": "indicators", "status": "ok", "error": None, "evidence": [dict(item) for item in DATA_FILES],
+            "data": {
+                "product": "TX", "session": "day", "data_end": day, "latest_close": close,
+                "indicators": {"sma120": sma, "return60": change, "volatility20": volatility, "volatility20_p30_252": low, "volatility20_p70_252": high},
+            },
+        },
+    }
+
+
+def market_program(answers: dict, codes: dict | None = None):
+    """假的行情指令：照第一個參數（summary 或 indicators）回那一份答案。"""
+
+    def run(arguments: list[str]) -> tuple[int, str]:
+        run.calls.append(arguments)
+        answer = answers[arguments[0]]
+        return (codes or {}).get(arguments[0], 0), answer if isinstance(answer, str) else json.dumps(answer)
+
+    run.calls = []
+    return run
+
+
+class SectorFixture(DailyOpenFixture):
+    def setUp(self) -> None:
+        super().setUp()
+        self.config = load_config(SECTOR_CONFIG)
+        self.market.open = 27010.0
+        self.answers = regime_answers()
+        self.regime = market_program(self.answers)
+
+    def engine(self, runner, *, dry_run: bool = False) -> Engine:
+        book = Book(self.state / "book.sqlite", dry_run=dry_run)
+        self.addCleanup(book.close)
+        strategy = load_strategy(self.config, self.calendar, signal_runner=runner, market_runner=self.regime)
+        return Engine(self.config, book, self.market, strategy, self.calendar, self.state, clock=lambda: self.finished_at or self.now)
+
+    def judge(self, runner, day: str = S3_DAY):
+        """在一個全新的 bot 上跑 08:47 那一次判斷；回傳結果與當天的判斷紀錄（還沒定案就是 None）。"""
+        with tempfile.TemporaryDirectory() as folder:
+            self.state = Path(folder)
+            engine = self.engine(runner)
+            result = self.tick(engine, "08:47", day)
+            judgments = engine.book.events(kind="judgment")
+            engine.book.close()
+        return result, judgments[0]["payload"] if judgments else None
+
+    def rewritten(self, old: str, new: str):
+        """把設定檔的一行換掉再載入。"""
+        text = SECTOR_CONFIG.read_text(encoding="utf-8")
+        self.assertEqual(text.count(old), 1, old)
+        path = Path(self.tmp.name) / "rewritten.yaml"
+        path.write_text(text.replace(old, new), encoding="utf-8")
+        return load_config(path)
+
+
+class SectorRelativeStrengthBotTest(SectorFixture):
+    """類股相對強弱反轉：盤前的訊號，加上前一個交易日收盤的市場狀態與開盤跳空兩關；08:47 進場、13:43 出場。"""
+
+    def test_a_long_signal_in_a_quiet_sideway_market_enters_at_0847_and_exits_at_1343(self) -> None:
+        runner = sector_signal("long")
+        engine = self.engine(runner)
+        self.assertEqual(self.tick(engine, "08:46").action, "idle")
+        self.assertEqual((runner.calls, self.regime.calls, self.market.quotes), ([], [], []))
+        entered = self.tick(engine, "08:47")
+        self.assertEqual((entered.action, entered.reason), ("entered", SECTOR_REASON))
+        # 做多：用賣價 27001 再加 2 點；停損在進場價下方 380 點。
+        self.assertEqual((entered.detail["side"], entered.detail["fill_price"], entered.detail["stop_price"]), ("long", 27003.0, 26623.0))
+        self.assertEqual((entered.detail["contract"], entered.detail["delivery_month"], entered.detail["contracts"]), ("TMFK6", "202611", 1))
+        # 訊號程式與兩個行情指令各問一次；報價問兩次，一次看當盤的開盤價，一次成交。這一型不用開盤區間。
+        self.assertEqual((runner.calls, self.regime.calls), ([SECTOR_ARGUMENTS], REGIME_COMMANDS))
+        self.assertEqual((self.market.windows, self.market.quotes), ([], [("TMF", "202611", 60)] * 2))
+        judgment = engine.book.events(kind="judgment")[0]["payload"]
+        self.assertEqual((judgment["entered"], judgment["signal"]), (True, "long"))
+        # 開盤 27010 比前一個交易日收盤 27000 高 0.037%，離 10% 的上限很遠。
+        self.assertEqual(
+            judgment["evidence"],
+            {**SECTOR_SIGNAL_EVIDENCE, **QUIET_SIDEWAY, "prior_close": 27000.0, "opening_price": 27010.0, "directional_gap_return": 0.00037, "maximum_directional_gap_return": 0.1},
+        )
+        self.market.last = 27100.0
+        self.assertEqual(self.tick(engine, "13:42").action, "holding")
+        exited = self.tick(engine, "13:43")
+        self.assertEqual((exited.action, exited.reason, exited.detail["fill_price"], exited.detail["pnl_twd"]), ("exited", "strategy_exit", 27097.0, 860.0))
+        self.assertEqual(self.tick(engine, "13:44").action, "idle")
+        self.assertIsNone(engine.book.position())
+        self.assertEqual((len(runner.calls), len(self.regime.calls)), (1, 2))
+
+    def test_a_short_signal_sells_and_measures_the_gap_downward(self) -> None:
+        self.market.open = 26990.0
+        result, judgment = self.judge(sector_signal("short", relative_return=0.05))
+        self.assertEqual((result.action, result.reason), ("entered", SECTOR_REASON))
+        # 放空：用買價 26999 再讓 2 點，停損在進場價上方 380 點。
+        self.assertEqual((result.detail["side"], result.detail["fill_price"], result.detail["stop_price"]), ("short", 26997.0, 27377.0))
+        # 放空看的是往下跳空：26990 比 27000 低 0.037%。
+        evidence = judgment["evidence"]
+        self.assertEqual((judgment["signal"], evidence["raw_signal"], evidence["opening_price"], evidence["directional_gap_return"]), ("short", "short", 26990.0, 0.00037))
+
+    def test_a_flat_day_records_the_signal_programs_own_reason_and_asks_nothing_else(self) -> None:
+        for reason in (
+            "sector_relative_not_extreme", "prior_tx_regime_not_applicable", "prior_tx_regime_missing", "sector_reference_not_ready", "sector_row_invalid",
+            "tmf_contract_unsafe", "tmf_contract_evidence_missing", "tmf_signal_stale", "tmf_history_missing",
+        ):
+            result, judgment = self.judge(sector_signal("flat", reason))
+            self.assertEqual((result.action, result.reason), ("flat", reason))
+            self.assertEqual(judgment["evidence"], {"raw_signal": "flat", "decision_reason": reason, "signal_date": None, "selected_contract": None, "front_delivery_month": "202611"})
+        self.assertEqual((self.regime.calls, self.market.quotes), ([], []))
+
+    def test_the_signal_must_be_computed_from_the_previous_trading_day(self) -> None:
+        # 11/6 的 TMF 日線沒到時，訊號程式會拿 11/5 的資料算出一樣格式的答案（它自己只擋隔超過 4 天的）。
+        for session in ("2026-11-05", "2026-11-09", "2026-11-07", "20261106", "", None, 20261106):
+            result, judgment = self.judge(sector_signal("long", session=session))
+            self.assertEqual((result.action, result.reason), ("flat", "signal_not_from_previous_session"), session)
+            self.assertEqual(judgment["evidence"], {**SECTOR_SIGNAL_EVIDENCE, "signal_date": session}, session)
+        self.assertEqual((self.regime.calls, self.market.quotes), ([], []))
+        # 3/2（一）的前一個交易日是 2/26（四），2/27 休市：用 2/26 的資料算的才進場。
+        self.market.codes["202603"] = "TMFC6"
+        self.answers.update(regime_answers(day="2026-02-26"))
+        entered, _ = self.judge(sector_signal("long", contract="202603", session="2026-02-26"), "2026-03-02")
+        self.assertEqual((entered.action, entered.detail["delivery_month"]), ("entered", "202603"))
+        self.assertEqual(self.judge(sector_signal("long", contract="202603", session="2026-02-27"), "2026-03-02")[0].reason, "signal_not_from_previous_session")
+
+    def test_a_previous_trading_day_that_the_calendar_cannot_name_is_a_flat_day(self) -> None:
+        # 2026/1/2 的前一個交易日在 2025 年，沒有那一年的休市表。
+        signal_program = sector_signal("long", contract="202601", session="2025-12-31")
+        result, judgment = self.judge(signal_program, "2026-01-02")
+        self.assertEqual((result.action, result.reason, judgment["evidence"]["signal_date"]), ("flat", "calendar_unknown", "2025-12-31"))
+        # 沒有打開「訊號要是前一個交易日的」那一關時，市場狀態這一關自己也要知道前一個交易日是哪一天。
+        self.config = self.rewritten("  previous_session_field: sector_signal_date\n", "")
+        result, judgment = self.judge(signal_program, "2026-01-02")
+        self.assertEqual((result.action, result.reason, judgment["evidence"]["signal_date"]), ("flat", "regime_unavailable:calendar_unknown", None))
+        self.assertEqual((self.regime.calls, self.market.quotes), ([], []))
+
+    def test_only_a_sideway_market_with_low_or_normal_volatility_may_enter(self) -> None:
+        # (TX 前一個交易日的數字, 方向, 波動, 進場或不進場的原因)
+        low = {"volatility": 0.05}
+        high = {"volatility": 0.10}
+        bull = {"close": 27500.0, "change": 0.06}
+        bear = {"close": 26500.0, "change": -0.06}
+        for numbers, direction, volatility, expected in (
+            ({}, "Sideway", "Normal", "entered"),
+            (low, "Sideway", "Low", "entered"),
+            (high, "Sideway", "High", "market_regime_not_applicable"),
+            (bull, "Bull", "Normal", "market_regime_not_applicable"),
+            ({**bull, **low}, "Bull", "Low", "market_regime_not_applicable"),
+            ({**bull, **high}, "Bull", "High", "market_regime_not_applicable"),
+            (bear, "Bear", "Normal", "market_regime_not_applicable"),
+            ({**bear, **low}, "Bear", "Low", "market_regime_not_applicable"),
+            ({**bear, **high}, "Bear", "High", "market_regime_not_applicable"),
+        ):
+            for side in ("long", "short"):
+                self.answers.update(regime_answers(**numbers))
+                self.market.quotes.clear()
+                result, judgment = self.judge(sector_signal(side))
+                name = (direction, volatility, side)
+                self.assertEqual(result.action if expected == "entered" else (result.action, result.reason), expected if expected == "entered" else ("flat", expected), name)
+                evidence = judgment["evidence"]
+                self.assertEqual(
+                    {key: evidence[key] for key in QUIET_SIDEWAY},
+                    {"regime_direction": direction, "regime_volatility": volatility, "regime_confidence": 0.8, "regime_source_date": "2026-11-06"},
+                    name,
+                )
+                # 市場狀態不合就不必看開盤價，也不問報價。
+                self.assertEqual(("opening_price" in evidence, len(self.market.quotes)), (True, 2) if expected == "entered" else (False, 0), name)
+
+    def test_the_old_papers_own_regime_examples_give_the_same_answers(self) -> None:
+        # internal/paperday/regime_shadow_test.go 的算例：9/23 開盤前，TX 9/22 收 106、均線 100、60 日報酬 6%、波動 0.20 落在 0.15 與 0.30 之間。
+        numbers = {"day": "2026-09-22", "close": 106.0, "sma": 100.0, "change": 0.06, "volatility": 0.20, "low": 0.15, "high": 0.30}
+        signal_program = sector_signal("long", contract="202610", session="2026-09-22")
+
+        def judged(change=None, **override):
+            self.answers.update(regime_answers(**{**numbers, **override}))
+            if change:
+                change(self.answers)
+            return self.judge(signal_program, "2026-09-23")
+
+        result, judgment = judged()
+        self.assertEqual((result.action, result.reason), ("flat", "market_regime_not_applicable"))
+        self.assertEqual(
+            {key: judgment["evidence"][key] for key in QUIET_SIDEWAY},
+            {"regime_direction": "Bull", "regime_volatility": "Normal", "regime_confidence": 0.8, "regime_source_date": "2026-09-22"},
+        )
+        # 少了指標、資料停在更早一天、波動是負的、兩個指令讀到的資料檔不一樣：舊 Paper 都算不出來。
+        self.assertEqual(judged(lambda answers: answers["indicators"]["data"].update(indicators={"sma120": 100.0}))[0].reason, "regime_unavailable:evidence_incomplete")
+        self.assertEqual(judged(day="2026-09-21")[0].reason, "regime_unavailable:source_date_invalid")
+        self.assertEqual(judged(volatility=-0.20)[0].reason, "regime_unavailable:evidence_incomplete")
+        self.assertEqual(judged(lambda answers: answers["indicators"]["evidence"][0].update(sha256="b" * 64))[0].reason, "regime_unavailable:evidence_mismatch")
+        self.assertEqual(self.market.quotes, [])
+
+    def test_a_market_state_that_cannot_be_computed_is_a_named_flat_day(self) -> None:
+        def summary(**fields):
+            return lambda answers: answers["summary"]["data"].update(fields)
+
+        def measures(**fields):
+            return lambda answers: answers["indicators"]["data"].update(fields)
+
+        def indicator(**fields):
+            return lambda answers: answers["indicators"]["data"]["indicators"].update(fields)
+
+        def close(value):
+            return lambda answers: answers["summary"]["data"].update(sessions={"position": {"close": value}})
+
+        def without(name):
+            return lambda answers: answers["indicators"]["data"]["indicators"].pop(name)
+
+        cases = [
+            # 最後一個收完的日盤不是前一個交易日、那一盤還沒收完，或兩份答案講的不是同一天。
+            (summary(date="2026-11-05"), "source_date_invalid"),
+            (summary(date="2026-11-09"), "source_date_invalid"),
+            (summary(date=None), "source_date_invalid"),
+            (summary(session_complete=False), "source_date_invalid"),
+            (summary(session_complete="true"), "source_date_invalid"),
+            (summary(session_complete=1), "source_date_invalid"),
+            (lambda answers: answers["summary"]["data"].pop("session_complete"), "source_date_invalid"),
+            (measures(data_end="2026-11-05"), "source_date_invalid"),
+            (measures(data_end="2026-11-09"), "source_date_invalid"),
+            (measures(data_end=None), "source_date_invalid"),
+            # 數字缺了、不是正數，或彼此矛盾。
+            *[(without(name), "evidence_incomplete") for name in REGIME_COMMANDS[1][-1].split(",")],
+            (indicator(sma120=0), "evidence_incomplete"),
+            (indicator(sma120=-27000.0), "evidence_incomplete"),
+            (indicator(sma120="27000"), "evidence_incomplete"),
+            (indicator(return60=None), "evidence_incomplete"),
+            (indicator(return60=True), "evidence_incomplete"),
+            (indicator(return60=float("nan")), "evidence_incomplete"),
+            (indicator(return60=float("inf")), "evidence_incomplete"),
+            (indicator(volatility20=0), "evidence_incomplete"),
+            (indicator(volatility20_p30_252=0), "evidence_incomplete"),
+            (indicator(volatility20_p70_252=0), "evidence_incomplete"),
+            (indicator(volatility20_p30_252=0.09, volatility20_p70_252=0.08), "evidence_incomplete"),
+            (measures(indicators=[]), "evidence_incomplete"),
+            (close(0), "evidence_incomplete"),
+            (close(None), "evidence_incomplete"),
+            (close("26940"), "evidence_incomplete"),
+            (close(True), "evidence_incomplete"),
+            (summary(sessions=[]), "evidence_incomplete"),
+            (summary(sessions={"after_market": {"close": 26940.0}}), "evidence_incomplete"),
+            (measures(latest_close=26941.0), "evidence_incomplete"),
+            (measures(latest_close=0), "evidence_incomplete"),
+            (measures(latest_close=None), "evidence_incomplete"),
+            (summary(product="TMF"), "evidence_incomplete"),
+            (summary(requested_session="night"), "evidence_incomplete"),
+            (measures(product="TMF"), "evidence_incomplete"),
+            (measures(session="night"), "evidence_incomplete"),
+            # 兩個指令讀到的資料檔不一樣。
+            (lambda answers: answers["indicators"]["evidence"][0].update(sha256="b" * 64), "evidence_mismatch"),
+            (lambda answers: answers["indicators"]["evidence"].append({"type": "manifest"}), "evidence_mismatch"),
+            (lambda answers: answers["summary"].pop("evidence"), "evidence_mismatch"),
+        ]
+        for number, (change, expected) in enumerate(cases):
+            self.answers.update(regime_answers())
+            change(self.answers)
+            result, judgment = self.judge(sector_signal("long"))
+            self.assertEqual((result.action, result.reason), ("flat", "regime_unavailable:" + expected), number)
+            # 算不出來就沒有市場狀態可記；訊號那一段照記。當天就此定案，不問報價。
+            self.assertEqual(judgment["evidence"], SECTOR_SIGNAL_EVIDENCE, number)
+        self.assertEqual(self.market.quotes, [])
+        # 60 日報酬是零或負的、兩個百分位相等，都是正常的數字。
+        self.answers.update(regime_answers(change=-0.01, low=0.07, high=0.07, volatility=0.0716))
+        self.assertEqual(self.judge(sector_signal("long"))[1]["evidence"]["regime_volatility"], "High")
+
+    def test_a_market_command_that_fails_is_a_named_flat_day(self) -> None:
+        good = regime_answers()
+        broken = [
+            ({**good["summary"], "status": "error", "error": {"code": "market_data_missing"}}, 0),
+            (good["summary"], 4),
+            ({**good["summary"], "tool": "backtest"}, 0),
+            ({**good["summary"], "command": "indicators"}, 0),
+            ({**good["summary"], "data": []}, 0),
+            ({**good["summary"], "data": None}, 0),
+            ([good["summary"]], 0),
+            ("not json", 0),
+            ("", 124),
+        ]
+        for number, (answer, code) in enumerate(broken):
+            # summary 答不出來就不再問 indicators。
+            self.regime = market_program({"summary": answer, "indicators": good["indicators"]}, {"summary": code})
+            result, judgment = self.judge(sector_signal("long"))
+            self.assertEqual((result.action, result.reason, self.regime.calls), ("flat", "regime_unavailable:summary_failed", REGIME_COMMANDS[:1]), number)
+            self.assertEqual(judgment["evidence"], SECTOR_SIGNAL_EVIDENCE, number)
+            if isinstance(answer, dict):
+                answer = {**answer, "command": "summary" if answer["command"] == "indicators" else "indicators"}
+                if isinstance(answer["data"], dict):
+                    answer["data"] = good["indicators"]["data"]
+            self.regime = market_program({"summary": good["summary"], "indicators": answer}, {"indicators": code})
+            result, _ = self.judge(sector_signal("long"))
+            self.assertEqual((result.action, result.reason, self.regime.calls), ("flat", "regime_unavailable:indicators_failed", REGIME_COMMANDS), number)
+        self.assertEqual(self.market.quotes, [])
+        # 行情指令的答案和訊號程式的一樣，取 stdout 最後一行 JSON。
+        noisy = {name: "a warning line\n" + json.dumps({"status": "error"}) + "\n" + json.dumps(answer) + "\n\n" for name, answer in good.items()}
+        self.regime = market_program(noisy)
+        self.assertEqual(self.judge(sector_signal("long"))[0].action, "entered")
+
+    def test_after_a_holiday_longer_than_four_days_there_is_no_market_state(self) -> None:
+        # 10/27（二）的前一個交易日是 10/22（四），隔 5 天；規格只認 4 天以內的，舊 Paper 也一樣。
+        self.answers.update(regime_answers(day="2026-10-22"))
+        result, judgment = self.judge(sector_signal("long", session="2026-10-22"), "2026-10-27")
+        self.assertEqual((result.action, result.reason, judgment["evidence"]["signal_date"]), ("flat", "regime_unavailable:source_date_invalid", "2026-10-22"))
+        # 隔 4 天的還可以：10/12（一）的前一個交易日是 10/8（四）。
+        self.answers.update(regime_answers(day="2026-10-08"))
+        self.market.codes["202610"] = "TMFJ6"
+        self.assertEqual(self.judge(sector_signal("long", contract="202610", session="2026-10-08"), "2026-10-12")[0].action, "entered")
+        # 2026 年前一個交易日隔超過 4 天的交易日有四個（年初第一個交易日要前一年的休市表，不算在內）。
+        trading = [day for day in (date(2026, 1, 1) + timedelta(days=offset) for offset in range(365)) if self.calendar.is_trading_day(day)]
+        self.assertEqual(
+            [day.isoformat() for day in trading[1:] if (day - self.calendar.previous_trading_day(day)).days > 4],
+            ["2026-02-23", "2026-04-07", "2026-09-29", "2026-10-27"],
+        )
+
+    def test_an_opening_gap_beyond_the_limit_in_the_entry_direction_is_a_flat_day(self) -> None:
+        # 前一個交易日收盤 27000、上限 10%：做多只擋往上跳空超過 10%，放空只擋往下的。
+        for side, opening, gap, expected in (
+            ("long", 29699.0, 0.099963, "entered"),
+            ("long", 29701.0, 0.100037, "opening_gap_exceeded"),
+            ("long", 24000.0, -0.111111, "entered"),
+            ("short", 24301.0, 0.099963, "entered"),
+            ("short", 24299.0, 0.100037, "opening_gap_exceeded"),
+            ("short", 30000.0, -0.111111, "entered"),
+        ):
+            self.market.open = opening
+            self.market.quotes.clear()
+            result, judgment = self.judge(sector_signal(side))
+            self.assertEqual(result.action if expected == "entered" else (result.action, result.reason), expected if expected == "entered" else ("flat", expected), (side, opening))
+            evidence = judgment["evidence"]
+            self.assertEqual(
+                (evidence["prior_close"], evidence["opening_price"], evidence["directional_gap_return"], evidence["maximum_directional_gap_return"]),
+                (27000.0, opening, gap, 0.1),
+                (side, opening),
+            )
+            # 跳空太大的那一筆只問了一次報價，沒有成交。
+            self.assertEqual(len(self.market.quotes), 2 if expected == "entered" else 1, (side, opening))
+            self.assertEqual({key: evidence[key] for key in QUIET_SIDEWAY}, QUIET_SIDEWAY)
+        # 剛好等於上限不算超過（用二進位算得準的數字：20000 的 25% 是 5000）。
+        for side, opening, expected in (("long", 25000.0, "entered"), ("long", 25000.5, "flat"), ("short", 15000.0, "entered"), ("short", 14999.5, "flat")):
+            self.market.open = opening
+            result, judgment = self.judge(sector_signal(side, prior_close=20000.0, maximum=0.25))
+            self.assertEqual(result.action, expected, (side, opening))
+            self.assertEqual(judgment["evidence"]["maximum_directional_gap_return"], 0.25)
+        # 上限是 0：開盤順著進場方向高出一點點就不進場，平盤或逆向可以。
+        for opening, expected in ((27000.0, "entered"), (26999.0, "entered"), (27000.5, "flat")):
+            self.market.open = opening
+            self.assertEqual(self.judge(sector_signal("long", maximum=0))[0].action, expected, opening)
+
+    def test_an_opening_price_that_is_missing_at_0847_is_asked_again_at_0848_then_given_up(self) -> None:
+        runner = sector_signal("long")
+        engine = self.engine(runner)
+        self.market.open = None
+        first = self.tick(engine, "08:47")
+        self.assertEqual((first.action, first.reason), ("skipped", "opening_price_unavailable"))
+        self.assertEqual((engine.book.events(kind="judgment"), len(self.market.quotes)), ([], 1))
+        self.market.open = 27010.0
+        self.assertEqual(self.tick(engine, "08:48").action, "entered")
+        # 下一分鐘整個重問一次：訊號、市場狀態、報價。
+        self.assertEqual((len(runner.calls), len(self.regime.calls), len(self.market.quotes)), (2, 4, 3))
+        # 兩分鐘都拿不到開盤價，或都讀不到報價：當天空手，記下的原因是行情，不是訊號。
+        for change, reason in ((lambda: setattr(self.market, "open", None), "opening_price_unavailable"), (lambda: setattr(self.market, "fail", "market_login_backoff"), "quote_unavailable:market_login_backoff")):
+            with tempfile.TemporaryDirectory() as folder:
+                self.state = Path(folder)
+                other = self.engine(runner)
+                change()
+                self.market.quotes.clear()
+                for clock in ("08:47", "08:48"):
+                    skipped = self.tick(other, clock)
+                    self.assertEqual((skipped.action, skipped.reason), ("skipped", reason))
+                # 外掛自己問報價讀不到時，引擎不會再問一次。
+                self.assertEqual(len(self.market.quotes), 2)
+                closed = self.tick(other, "08:49")
+                self.assertEqual((closed.action, closed.reason), ("flat", reason))
+                self.assertIsNone(other.book.position())
+                other.book.close()
+
+    def test_a_signal_without_a_usable_gap_condition_never_enters(self) -> None:
+        guard = {"execution_date": S3_DAY, "contract": "202611", "prior_close": 27000.0, "maximum_directional_gap_return": 0.1}
+        binding = {"execution_date": S3_DAY, "contract": "202611"}
+        cases = [
+            sector_signal("long", opening_gap_guard=None),
+            # S3 那一型的答案（只有 execution_binding）在這個 bot 不夠：凍結規則要看開盤跳空。
+            sector_signal("long", opening_gap_guard=None, execution_binding=binding),
+            sector_signal("long", opening_gap_guard=[guard]),
+            sector_signal("long", opening_gap_guard="27000"),
+            sector_signal("long", opening_gap_guard={**guard, "execution_date": "2026-11-06"}),
+            sector_signal("long", opening_gap_guard={**guard, "contract": "202612"}),
+            sector_signal("long", opening_gap_guard={key: value for key, value in guard.items() if key != "contract"}),
+            sector_signal("long", opening_gap_guard={key: value for key, value in guard.items() if key != "prior_close"}),
+            sector_signal("long", opening_gap_guard={key: value for key, value in guard.items() if key != "maximum_directional_gap_return"}),
+            *[sector_signal("long", prior_close=value) for value in (0, -27000.0, "27000", True, None, float("nan"), float("inf"))],
+            *[sector_signal("long", maximum=value) for value in (-0.1, 1, 1.5, "0.1", True, None, float("nan"), float("inf"))],
+            # 綁定寫了兩處，有一處不是當天這個契約。
+            sector_signal("long", execution_binding={**binding, "execution_date": "2026-11-06"}),
+            sector_signal("long", execution_binding={**binding, "contract": "202612"}),
+            sector_signal("long", execution_binding={**binding, "extra": 1}),
+            sector_signal("long", execution_binding=[]),
+            sector_signal("long", selected_contract=None),
+            sector_signal("long", selected_contract="202612"),
+            sector_signal("long", contract="TMF202611"),
+            sector_signal("long", contract=202611),
+            # 不是設定檔寫明的那一組方向與原因，或答案是別的策略、別天的。
+            sector_signal("long", "three_lower_tx_closes"),
+            sector_signal("sideways"),
+            sector_signal("long", None),
+            sector_signal("long", day="2026-11-06"),
+            sector_signal("flat", "sector_relative_not_extreme", day="2026-11-06"),
+        ]
+        for number, runner in enumerate(cases):
+            result, judgment = self.judge(runner)
+            self.assertEqual((result.action, result.reason), ("flat", "signal_invalid"), number)
+        self.assertEqual((self.regime.calls, self.market.quotes), ([], []))
+        # 兩處都寫而且都對的可以進場；上限寫整數 0 也是合格的數字。
+        self.assertEqual(self.judge(sector_signal("long", execution_binding=binding))[0].action, "entered")
+        self.market.open = 27000.0
+        self.assertEqual(self.judge(sector_signal("long", maximum=0, prior_close=27000))[0].action, "entered")
+
+    def test_a_signal_for_a_month_that_is_not_the_front_month_never_enters(self) -> None:
+        # 11/17 的近月還是 11 月，訊號程式選了 12 月；結算日 11/18 起近月是 12 月。
+        self.answers.update(regime_answers(day="2026-11-16"))
+        result, judgment = self.judge(sector_signal("long", contract="202612", session="2026-11-16"), "2026-11-17")
+        self.assertEqual((result.action, result.reason), ("flat", "signal_contract_not_front_month"))
+        self.assertEqual((judgment["evidence"]["selected_contract"], judgment["evidence"]["front_delivery_month"]), ("202612", "202611"))
+        self.assertEqual((self.regime.calls, self.market.quotes), ([], []))
+        self.answers.update(regime_answers(day="2026-11-17"))
+        self.assertEqual(self.judge(sector_signal("long", contract="202611", session="2026-11-17"), "2026-11-18")[0].reason, "signal_contract_not_front_month")
+        entered, _ = self.judge(sector_signal("long", contract="202612", session="2026-11-17"), "2026-11-18")
+        self.assertEqual((entered.action, entered.detail["contract"], entered.detail["delivery_month"]), ("entered", "TMFL6", "202612"))
+        self.assertEqual(self.market.quotes, [("TMF", "202612", 60)] * 2)
+
+    def test_a_judgment_that_finishes_after_the_window_does_not_open(self) -> None:
+        # 訊號、市場狀態與報價加起來拖過 08:49：當天空手，判斷照記。
+        engine = self.engine(sector_signal("long"))
+        self.finished_at = datetime.fromisoformat(f"{S3_DAY}T08:49:00").replace(tzinfo=TAIPEI)
+        result = self.tick(engine, "08:48")
+        self.assertEqual((result.action, result.reason), ("flat", "outside_entry_minute"))
+        judgment = engine.book.events(kind="judgment")[0]["payload"]
+        self.assertEqual((judgment["entered"], judgment["signal"], judgment["evidence"]["regime_direction"], judgment["evidence"]["opening_price"]), (False, "long", "Sideway", 27010.0))
+        self.assertIsNone(engine.book.position())
+
+    def test_the_stop_and_a_missed_exit_work_like_any_intraday_bot(self) -> None:
+        runner = sector_signal("short")
+        engine = self.engine(runner)
+        self.assertEqual(self.tick(engine, "08:47").detail["stop_price"], 27377.0)
+        self.market.last, self.market.high = 27400.0, 27400.0
+        stopped = self.tick(engine, "09:30")
+        self.assertEqual((stopped.reason, stopped.detail["fill_price"]), ("protective_stop", 27403.0))
+        # 當天已經判斷過，停損後不再進場。
+        self.assertEqual(self.tick(engine, "09:31").action, "idle")
+        # 隔天還有部位只會是 bot 沒醒著：醒來第一件事是出場。
+        self.market.last, self.market.high = 27000.0, 27050.0
+        self.answers.update(regime_answers(day="2026-11-09"))
+        runner.session = "2026-11-09"
+        self.assertEqual(self.tick(engine, "08:47", "2026-11-10").action, "entered")
+        late = self.tick(engine, "08:46", "2026-11-11")
+        self.assertEqual((late.action, late.reason, late.detail["entry_trading_date"]), ("exited", "late_exit", "2026-11-10"))
+
+
+class RegimeGateTest(SectorFixture):
+    """市場狀態這一關自己的算法，以及 bot 啟動時對規格與凍結策略版本的檢查。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        from tools.bot.lib.strategies import regime as regime_module
+
+        self.regime_module = regime_module
+
+    def gate(self, root: Path = ROOT, *, config=None):
+        with mock.patch.object(self.regime_module, "ROOT", root):
+            return self.regime_module.RegimeGate(config or self.config, self.calendar, REGIME_SPEC, self.regime)
+
+    def refused(self, root: Path = ROOT, *, config=None, path: object = REGIME_SPEC) -> None:
+        with mock.patch.object(self.regime_module, "ROOT", root), self.assertRaises(ConfigError) as caught:
+            self.regime_module.RegimeGate(config or self.config, self.calendar, path, self.regime)
+        self.assertEqual(caught.exception.code, "bot_config_invalid")
+
+    def tree(self, name: str, *, spec: str | None = None, candidate: dict | None = None, frozen: str | None = None) -> Path:
+        """一棵只有 Regime 規格與凍結策略版本的 repo；沒給的那一份照抄真的。"""
+        import yaml
+
+        root = Path(self.tmp.name) / name
+        library = root / "strategies" / "library" / SECTOR_ID
+        library.mkdir(parents=True)
+        (root / REGIME_SPEC).parent.mkdir(parents=True)
+        (root / REGIME_SPEC).write_text(spec if spec is not None else (ROOT / REGIME_SPEC).read_text(encoding="utf-8"), encoding="utf-8")
+        if candidate is not None:
+            frozen = yaml.safe_dump({"candidate": candidate})
+        (library / "0.1.2.yaml").write_text(frozen if frozen is not None else (ROOT / "strategies" / "library" / SECTOR_ID / "0.1.2.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+        return root
+
+    def observed(self, **numbers):
+        self.answers.update(regime_answers(**numbers))
+        regime, reason = self.gate().observe(date(2026, 11, 9))
+        self.assertEqual(reason, "")
+        return regime.direction, regime.volatility
+
+    def test_direction_and_volatility_follow_the_fixed_thresholds(self) -> None:
+        # 方向：收盤高於 120 日均線且 60 日報酬不低於 5% 是 Bull；低於均線且報酬不高於 -5% 是 Bear；其餘 Sideway。
+        for close, change, expected in (
+            (27000.5, 0.05, "Bull"), (27000.5, 0.0499, "Sideway"), (27000.0, 0.30, "Sideway"), (26999.5, 0.30, "Sideway"),
+            (26999.5, -0.05, "Bear"), (26999.5, -0.0499, "Sideway"), (27000.0, -0.30, "Sideway"), (27000.5, -0.30, "Sideway"),
+            (27000.5, 0.0, "Sideway"), (26999.5, 0.0, "Sideway"),
+        ):
+            self.assertEqual(self.observed(close=close, change=change)[0], expected, (close, change))
+        # 波動：20 日波動不高於 30 百分位是 Low，不低於 70 百分位是 High，其餘 Normal。
+        for volatility, expected in ((0.0612, "Low"), (0.0613, "Normal"), (0.05, "Low"), (0.0891, "High"), (0.0890, "Normal"), (0.2, "High")):
+            self.assertEqual(self.observed(volatility=volatility)[1], expected, volatility)
+        # 兩個百分位相等而波動剛好等於它：先看 Low。
+        self.assertEqual(self.observed(volatility=0.07, low=0.07, high=0.07)[1], "Low")
+        self.answers.update(regime_answers())
+        regime, reason = self.gate().observe(date(2026, 11, 9))
+        self.assertEqual((regime, reason), (self.regime_module.Regime("Sideway", "Normal", 0.8, "2026-11-06"), ""))
+        self.assertEqual(regime.evidence(), QUIET_SIDEWAY)
+        self.assertEqual(self.regime.calls[-2:], REGIME_COMMANDS)
+
+    def test_the_gate_agrees_with_strategy_evaluate_on_every_state(self) -> None:
+        import yaml
+
+        from tools.strategy.bin import strategy as strategy_tool
+
+        real = yaml.safe_load((ROOT / "strategies" / "library" / SECTOR_ID / "0.1.2.yaml").read_text(encoding="utf-8"))["candidate"]
+        eligibilities = [
+            real["regime_eligibility"],
+            {"applicable": [{"direction": "Bull", "volatility": ["Normal", "High"], "allowed_positions": ["long"]}], "minimum_live_market_agent_confidence": 0.7},
+            # 同一個方向寫了兩項：先符合的那一項說了算。
+            {"applicable": [{"direction": "Sideway", "allowed_positions": ["long"]}, {"direction": "Sideway", "allowed_positions": ["short"]}], "minimum_live_market_agent_confidence": 0.8},
+            {
+                "applicable": [{"direction": "Sideway", "volatility": ["Low"], "allowed_positions": ["short"]}, {"direction": "Sideway"}, {"direction": "Bear", "volatility": ["High"]}],
+                "minimum_live_market_agent_confidence": 0.6,
+            },
+            {"applicable": [{"direction": "Bull"}, {"direction": "Bear"}, {"direction": "Sideway"}], "minimum_live_market_agent_confidence": 0.81},
+            # 沒寫最低信心就是 1：程式算的信心是 0.8，一律不進場。
+            {"applicable": [{"direction": "Bull"}, {"direction": "Bear"}, {"direction": "Sideway"}]},
+        ]
+        answers: dict = {}
+        for number, eligibility in enumerate(eligibilities):
+            candidate = {**real, "regime_eligibility": eligibility}
+            gate = self.gate(self.tree(f"eligibility-{number}", candidate=candidate))
+            for direction in ("Bull", "Bear", "Sideway"):
+                for volatility in ("Low", "Normal", "High"):
+                    for side in ("long", "short"):
+                        allowed, reason = strategy_tool.regime_allows_signal(candidate, {"direction": direction, "volatility": volatility, "confidence": 0.8}, side)
+                        refusal = gate.refusal(self.regime_module.Regime(direction, volatility, 0.8, "2026-11-06"), side)
+                        self.assertEqual(refusal, None if allowed else reason, (number, direction, volatility, side))
+                        answers[(number, direction, volatility, side)] = refusal
+        self.assertEqual(len(answers), 6 * 18)
+        # 凍結的類股相對強弱 0.1.2：只有 Sideway 配 Low 或 Normal 可以，多空都行。
+        self.assertEqual([key[1:] for key, refusal in answers.items() if key[0] == 0 and refusal is None], [("Sideway", "Low", "long"), ("Sideway", "Low", "short"), ("Sideway", "Normal", "long"), ("Sideway", "Normal", "short")])
+        self.assertEqual({refusal for key, refusal in answers.items() if key[0] == 0 and refusal is not None}, {"market_regime_not_applicable"})
+        # 其他寫法：方向不對、先符合的那一項、沒寫波動、信心不夠。
+        self.assertEqual((answers[(1, "Bull", "Normal", "long")], answers[(1, "Bull", "Normal", "short")], answers[(1, "Bull", "Low", "long")]), (None, "position_not_allowed_in_market_regime", "market_regime_not_applicable"))
+        self.assertEqual((answers[(2, "Sideway", "High", "long")], answers[(2, "Sideway", "High", "short")]), (None, "position_not_allowed_in_market_regime"))
+        self.assertEqual((answers[(3, "Sideway", "Low", "long")], answers[(3, "Sideway", "Normal", "long")], answers[(3, "Bear", "High", "short")]), ("position_not_allowed_in_market_regime", None, None))
+        self.assertEqual({refusal for key, refusal in answers.items() if key[0] in (4, 5)}, {"market_regime_confidence_below_minimum"})
+
+    def test_the_regime_spec_is_checked_when_the_bot_starts(self) -> None:
+        spec = (ROOT / REGIME_SPEC).read_text(encoding="utf-8")
+        indicators = "required_indicators: [sma120, return60, volatility20, volatility20_p30_252, volatility20_p70_252]"
+        gap, confidence = "maximum_source_calendar_gap_days: 4", "complete_evidence_confidence: 0.80"
+        for number, (old, new) in enumerate([
+            # 不是由 Runtime 照固定門檻算的規格，或不是拿 TX 日盤算的。
+            ("evaluator: deterministic_runtime\n", "evaluator: market_agent\n"),
+            ("evaluator: deterministic_runtime\n", ""),
+            ("state_source_product: TX", "state_source_product: TMF"),
+            ("  session: day\n", "  session: night\n"),
+            # 要的指標不是程式裡寫的那五個。
+            (indicators, "required_indicators: [sma120, return60, volatility20, volatility20_p30_252]"),
+            (indicators, "required_indicators: [return60, sma120, volatility20, volatility20_p30_252, volatility20_p70_252]"),
+            (indicators, "required_indicators: [sma60, return60, volatility20, volatility20_p30_252, volatility20_p70_252]"),
+            (indicators, "required_indicators: sma120"),
+            ("minimum_return: 0.05", "minimum_return: 0"),
+            ("minimum_return: 0.05", "minimum_return: -0.05"),
+            ("minimum_return: 0.05", "minimum_return: '0.05'"),
+            ("minimum_return: 0.05", "minimum_return: true"),
+            ("minimum_return: 0.05", "minimum_return: .inf"),
+            ("minimum_return: 0.05, ", ""),
+            ("maximum_return: -0.05", "maximum_return: 0"),
+            ("maximum_return: -0.05", "maximum_return: 0.05"),
+            ("maximum_return: -0.05, ", ""),
+            (gap, "maximum_source_calendar_gap_days: 0"),
+            (gap, "maximum_source_calendar_gap_days: true"),
+            (gap, "maximum_source_calendar_gap_days: 4.5"),
+            (gap, "maximum_source_calendar_gap_days: '4'"),
+            (gap, "maximum_source_calendar_gap: 4"),
+            (confidence, "complete_evidence_confidence: 0"),
+            (confidence, "complete_evidence_confidence: 1.01"),
+            (confidence, "complete_evidence_confidence: high"),
+            (confidence, "complete_evidence: 0.80"),
+        ]):
+            self.assertEqual(spec.count(old), 1, old)
+            self.refused(self.tree(f"spec-{number}", spec=spec.replace(old, new)))
+        self.refused(self.tree("spec-list", spec="- not a mapping\n"))
+        self.refused(self.tree("spec-broken", spec="market: [unclosed\n"))
+        self.refused(self.tree("spec-flat", spec="market: TX\nintegrity: 4\nactive_selection: deterministic_runtime\ndimensions: []\n"))
+        # 只認 rules/market-regime/ 下的規格檔。
+        for path in (
+            3, "", ["rules/market-regime/tmf-daily-3.0.0.yaml"], "rules/paper-roster.yaml", "rules/market-regime/../paper-roster.yaml", "/etc/hostname",
+            "rules/market-regime/TMF-daily-3.0.0.yaml", "rules/market-regime/tmf-daily-3.0.0.yml", "rules/market-regime/sub/tmf-daily-3.0.0.yaml",
+            "rules/market-regime/missing-9.9.9.yaml",
+            # 內容是同一份合格的規格，只是路徑的寫法不是 rules/market-regime/<檔名>：一樣不收。
+            str(ROOT / REGIME_SPEC), "rules/market-regime/../market-regime/tmf-daily-3.0.0.yaml", "./" + REGIME_SPEC, REGIME_SPEC + "\n",
+        ):
+            self.refused(path=path)
+        # rules/market-regime/ 底下有個名字像規格檔的資料夾、裡面放了合格的規格：路徑多一層，一樣不收。
+        nested = self.tree("spec-nested")
+        (nested / "rules" / "market-regime" / "folder.yaml").mkdir()
+        (nested / "rules" / "market-regime" / "folder.yaml" / "tmf-daily-3.0.0.yaml").write_text(spec, encoding="utf-8")
+        self.refused(nested, path="rules/market-regime/folder.yaml/tmf-daily-3.0.0.yaml")
+        self.assertEqual(self.gate(nested).maximum_gap_days, 4)
+        # 另外兩份舊規格是給 Market Agent 判斷用的，不是程式照固定門檻算的那一份。
+        for path in ("rules/market-regime/tmf-daily-1.0.0.yaml", "rules/market-regime/tx-daily-1.0.0.yaml"):
+            self.assertTrue((ROOT / path).is_file())
+            self.refused(path=path)
+        # 設定檔的三個開關各自的格式。
+        for old, new in [
+            ("  previous_session_field: sector_signal_date\n", "  previous_session_field: 3\n"),
+            ("  previous_session_field: sector_signal_date\n", "  previous_session_field: Sector Date\n"),
+            ("  previous_session_field: sector_signal_date\n", '  previous_session_field: ""\n'),
+            ("  opening_gap_guard: true\n", '  opening_gap_guard: "true"\n'),
+            ("  opening_gap_guard: true\n", "  opening_gap_guard: 1\n"),
+            ("  opening_gap_guard: true\n", "  opening_gap_guard:\n"),
+            ("  regime_gate: rules/market-regime/tmf-daily-3.0.0.yaml\n", "  regime_gate: 3\n"),
+            ("  regime_gate: rules/market-regime/tmf-daily-3.0.0.yaml\n", "  regime_gate: rules/market-regime/tmf-daily-1.0.0.yaml\n"),
+            ("  regime_gate: rules/market-regime/tmf-daily-3.0.0.yaml\n", "  regime_gate: true\n"),
+        ]:
+            with self.assertRaises(ConfigError, msg=new) as caught:
+                load_strategy(self.rewritten(old, new), self.calendar)
+            self.assertEqual(caught.exception.code, "bot_config_invalid", new)
+
+    def test_the_frozen_strategy_version_is_checked_when_the_bot_starts(self) -> None:
+        import yaml
+
+        real = yaml.safe_load((ROOT / "strategies" / "library" / SECTOR_ID / "0.1.2.yaml").read_text(encoding="utf-8"))["candidate"]
+        eligibility = real["regime_eligibility"]
+        item = eligibility["applicable"][0]
+
+        def applicable(*items):
+            return {**real, "regime_eligibility": {**eligibility, "applicable": list(items)}}
+
+        def minimum(value):
+            return {**real, "regime_eligibility": {**eligibility, "minimum_live_market_agent_confidence": value}}
+
+        for number, candidate in enumerate([
+            # 檔案裡寫的不是這個策略、這個版本。
+            {**real, "strategy_id": "tmf-three-down-days-long"},
+            {**real, "version": "0.1.1"},
+            # 沒有適用條件，或格式不符。
+            {key: value for key, value in real.items() if key != "regime_eligibility"},
+            {**real, "regime_eligibility": []},
+            {**real, "regime_eligibility": {**eligibility, "applicable": []}},
+            {**real, "regime_eligibility": {**eligibility, "applicable": {"direction": "Sideway"}}},
+            {**real, "regime_eligibility": {key: value for key, value in eligibility.items() if key != "applicable"}},
+            applicable("Sideway"),
+            applicable({**item, "direction": "Sideways"}),
+            applicable({**item, "direction": "uncertain"}),
+            applicable({key: value for key, value in item.items() if key != "direction"}),
+            applicable({**item, "volatility": []}),
+            applicable({**item, "volatility": "Low"}),
+            applicable({**item, "volatility": ["Low", "Calm"]}),
+            applicable({**item, "volatility": {"Low": True}}),
+            applicable({**item, "allowed_positions": []}),
+            applicable({**item, "allowed_positions": ["long", "flat"]}),
+            applicable({**item, "allowed_positions": {"long": True}}),
+            applicable(item, {**item, "allowed_positions": "long"}),
+            minimum("high"),
+            minimum(True),
+            minimum(None),
+            minimum(float("nan")),
+        ]):
+            self.refused(self.tree(f"frozen-{number}", candidate=candidate))
+        self.refused(self.tree("frozen-list", frozen="- candidate\n"))
+        self.refused(self.tree("frozen-no-candidate", frozen="registration: {}\n"))
+        self.refused(self.tree("frozen-broken", frozen="candidate: [unclosed\n"))
+        # 沒有這個策略版本的檔。
+        missing = self.tree("frozen-missing")
+        (missing / "strategies" / "library" / SECTOR_ID / "0.1.2.yaml").unlink()
+        self.refused(missing)
+        # 策略代號與版本不能拿來組出 library 那一層以外的路徑。
+        for field, value in (("strategy_id", "../library/" + SECTOR_ID), ("strategy_id", "Sector"), ("strategy_id", ""), ("strategy_version", "../0.1.2"), ("strategy_version", "0.1.2/x")):
+            self.refused(config=dataclasses.replace(self.config, **{field: value}))
+        # 就算 library 底下真的有那個路徑、檔案裡寫的代號與版本也一樣，帶斜線的還是不收。
+        nested = self.tree("frozen-nested")
+        for folder, name, candidate, changed in (
+            (f"nested/{SECTOR_ID}", "0.1.2", {**real, "strategy_id": f"nested/{SECTOR_ID}"}, {"strategy_id": f"nested/{SECTOR_ID}"}),
+            (f"{SECTOR_ID}/sub", "0.1.2", {**real, "version": "sub/0.1.2"}, {"strategy_version": "sub/0.1.2"}),
+        ):
+            (nested / "strategies" / "library" / folder).mkdir(parents=True)
+            (nested / "strategies" / "library" / folder / f"{name}.yaml").write_text(yaml.safe_dump({"candidate": candidate}), encoding="utf-8")
+            self.refused(nested, config=dataclasses.replace(self.config, **changed))
+        # 讀的是設定檔寫的那個策略、那個版本的檔：換一個版本或代號，讀的就是那一份。
+        other = self.tree("frozen-other")
+        library = other / "strategies" / "library"
+        (library / SECTOR_ID / "0.1.3.yaml").write_text(yaml.safe_dump({"candidate": {**applicable({"direction": "Bull"}), "version": "0.1.3"}}), encoding="utf-8")
+        (library / "tmf-another-strategy").mkdir()
+        (library / "tmf-another-strategy" / "0.1.2.yaml").write_text(yaml.safe_dump({"candidate": {**applicable({"direction": "Bear"}), "strategy_id": "tmf-another-strategy"}}), encoding="utf-8")
+        self.assertEqual(self.gate(other, config=dataclasses.replace(self.config, strategy_version="0.1.3")).applicable, (("Bull", None, None),))
+        self.assertEqual(self.gate(other, config=dataclasses.replace(self.config, strategy_id="tmf-another-strategy")).applicable, (("Bear", None, None),))
+        self.assertEqual(self.gate(other).applicable, (("Sideway", ("Low", "Normal"), ("long", "short")),))
+        # 合格的寫法：波動與方向沒寫就是不限；最低信心剛好等於規格的 0.8 可以。
+        gate = self.gate(self.tree("frozen-open", candidate=applicable({"direction": "Bear"}, {"direction": "Sideway", "volatility": ["High"]})))
+        self.assertEqual(gate.applicable, (("Bear", None, None), ("Sideway", ("High",), None)))
+        gate = self.gate(self.tree("frozen-equal", candidate=minimum(0.8)))
+        self.assertIsNone(gate.refusal(self.regime_module.Regime("Sideway", "Low", 0.8, "2026-11-06"), "short"))
+
+    def test_a_side_or_a_confidence_the_frozen_version_does_not_allow_is_a_flat_day(self) -> None:
+        import yaml
+
+        real = yaml.safe_load((ROOT / "strategies" / "library" / SECTOR_ID / "0.1.2.yaml").read_text(encoding="utf-8"))["candidate"]
+        eligibility = real["regime_eligibility"]
+        # 假設凍結的版本在盤整時只准做多：放空的訊號不進場，做多的照常。
+        long_only = {**real, "regime_eligibility": {**eligibility, "applicable": [{**eligibility["applicable"][0], "allowed_positions": ["long"]}]}}
+        with mock.patch.object(self.regime_module, "ROOT", self.tree("long-only", candidate=long_only)):
+            result, judgment = self.judge(sector_signal("short"))
+            self.assertEqual(self.judge(sector_signal("long"))[0].action, "entered")
+        self.assertEqual((result.action, result.reason), ("flat", "position_not_allowed_in_market_regime"))
+        self.assertEqual({key: judgment["evidence"][key] for key in QUIET_SIDEWAY}, QUIET_SIDEWAY)
+        self.assertNotIn("opening_price", judgment["evidence"])
+        # 假設凍結的版本要的信心比程式算的 0.8 高。
+        strict = {**real, "regime_eligibility": {**eligibility, "minimum_live_market_agent_confidence": 0.85}}
+        with mock.patch.object(self.regime_module, "ROOT", self.tree("strict", candidate=strict)):
+            result, judgment = self.judge(sector_signal("long"))
+        self.assertEqual((result.action, result.reason, judgment["evidence"]["regime_confidence"]), ("flat", "market_regime_confidence_below_minimum", 0.8))
+        self.assertEqual(len(self.market.quotes), 2)
+
+    def test_thresholds_the_allowed_gap_and_the_confidence_come_from_the_spec_file(self) -> None:
+        spec = (ROOT / REGIME_SPEC).read_text(encoding="utf-8")
+        for old, new in (
+            ("minimum_return: 0.05", "minimum_return: 0.08"),
+            ("maximum_return: -0.05", "maximum_return: -0.02"),
+            ("maximum_source_calendar_gap_days: 4", "maximum_source_calendar_gap_days: 5"),
+            ("complete_evidence_confidence: 0.80", "complete_evidence_confidence: 0.65"),
+        ):
+            self.assertEqual(spec.count(old), 1, old)
+            spec = spec.replace(old, new)
+        gate = self.gate(self.tree("other-spec", spec=spec))
+        self.assertEqual((gate.bull_minimum, gate.bear_maximum, gate.maximum_gap_days, gate.confidence), (0.08, -0.02, 5, 0.65))
+        # 60 日報酬 6% 在這份規格下還不到 Bull 的 8%；-3% 已經低於 Bear 的 -2%。
+        self.answers.update(regime_answers(close=27500.0, change=0.06))
+        self.assertEqual(gate.observe(date(2026, 11, 9))[0].direction, "Sideway")
+        self.answers.update(regime_answers(close=26500.0, change=-0.03))
+        regime, _ = gate.observe(date(2026, 11, 9))
+        self.assertEqual((regime.direction, regime.confidence), ("Bear", 0.65))
+        # 信心 0.65 低於凍結策略版本要的 0.7：就算狀態合也不進場。
+        self.assertEqual(gate.refusal(dataclasses.replace(regime, direction="Sideway", volatility="Low"), "long"), "market_regime_confidence_below_minimum")
+        # 這份規格容許隔 5 天：10/27 的前一個交易日 10/22 可以用；隔 12 天的春節之後還是不行。
+        self.answers.update(regime_answers(day="2026-10-22"))
+        self.assertEqual(gate.observe(date(2026, 10, 27))[0].source_date, "2026-10-22")
+        self.answers.update(regime_answers(day="2026-02-11"))
+        self.assertEqual(gate.observe(date(2026, 2, 23)), (None, "regime_unavailable:source_date_invalid"))
+        # 真的那一份：5%、-5%、4 天、0.8。
+        real = self.gate()
+        self.assertEqual((real.bull_minimum, real.bear_maximum, real.maximum_gap_days, real.confidence), (0.05, -0.05, 4, 0.8))
+
+    def test_the_market_commands_run_as_child_processes_from_the_repository_root(self) -> None:
+        for failure in (OSError("cannot start"), subprocess.TimeoutExpired(cmd="market", timeout=25)):
+            with mock.patch.object(signal_runtime.subprocess, "run", side_effect=failure) as run:
+                self.assertEqual(self.regime_module.run_market(REGIME_COMMANDS[0]), (124, ""))
+                # 沒有另外指定時，bot 用的就是這個子行程。
+                self.regime = None
+                result, judgment = self.judge(sector_signal("long"))
+            self.assertEqual((result.action, result.reason, judgment["evidence"]), ("flat", "regime_unavailable:summary_failed", SECTOR_SIGNAL_EVIDENCE))
+            self.assertEqual(run.call_count, 2)
+            for call in run.call_args_list:
+                self.assertEqual(call.args[0], [sys.executable, "-B", str(ROOT / "tools" / "market" / "bin" / "market.py"), *REGIME_COMMANDS[0]])
+                # 訊號程式最多等 50 秒，兩個行情指令各 25 秒，合起來不超過 120 秒的進場時段。
+                self.assertEqual((call.kwargs["timeout"], call.kwargs["cwd"], call.kwargs["check"]), (25, ROOT, False))
+        self.assertLessEqual(50 + 2 * 25, self.config.plugin_settings["entry_grace_seconds"])
+
+    def test_the_sector_bot_follows_the_frozen_strategy_version_and_the_old_papers_regime(self) -> None:
+        import re
+
+        import yaml
+
+        frozen = yaml.safe_load((ROOT / "strategies" / "library" / SECTOR_ID / "0.1.2.yaml").read_text(encoding="utf-8"))["candidate"]
+        parameters, settings = frozen["parameters"], self.config.plugin_settings
+        admission = json.loads((ROOT / frozen["provisional_paper_admission"]["path"]).read_text(encoding="utf-8"))["assessment"]
+        listing = yaml.safe_load((ROOT / "rules" / "paper-roster.yaml").read_text(encoding="utf-8"))
+        listed = {item["strategy_id"]: item for item in listing["strategies"]}[SECTOR_ID]
+        self.assertEqual(
+            (self.config.plugin, self.config.strategy_id, self.config.strategy_version, listed["version"], listed["lane"]),
+            ("daily_open", frozen["strategy_id"], frozen["version"], "0.1.2", "day"),
+        )
+        self.assertEqual(
+            (self.config.protective_stop_points, settings["exit_time"], self.config.product, self.config.maximum_contracts),
+            (parameters["protective_stop_points"], parameters["force_flat_at"], frozen["market"]["product"], admission["maximum_contracts"]),
+        )
+        self.assertLessEqual(admission["frozen_planned_loss_twd"], self.config.maximum_planned_loss_twd)
+        # 每個策略最多 1 口、計畫損失最多 4,000：名單上寫的上限，bot 的設定不能比它寬。
+        self.assertEqual((self.config.maximum_contracts, self.config.maximum_planned_loss_twd), (listing["per_strategy"]["maximum_contracts"], listing["per_strategy"]["maximum_planned_loss_twd"]))
+        # 凍結規則：08:46 那一分鐘的開盤觀察完成之後才進場。
+        self.assertIn("after the completed 08:46 opening observation", frozen["rules"]["entry"])
+        strategy = load_strategy(self.config, self.calendar)
+        opens, closes = strategy.entry_window(date(2026, 11, 9))
+        self.assertEqual((settings["entry_time"], opens.isoformat(), closes.isoformat()), ("08:47", "2026-11-09T08:47:00+08:00", "2026-11-09T08:49:00+08:00"))
+        # 訊號設定就是策略准入時綁定的那一份。
+        self.assertEqual(settings["signal_config"], admission["paper_signal_config_reference"]["path"])
+        self.assertEqual(hashlib.sha256((ROOT / settings["signal_config"]).read_bytes()).hexdigest(), admission["paper_signal_config_reference"]["sha256"])
+        signal_config = yaml.safe_load((ROOT / settings["signal_config"]).read_text(encoding="utf-8"))
+        self.assertEqual(
+            (signal_config["engine_id"], signal_config["status"], signal_config["product"], signal_config["protective_stop_points"], signal_config["earlier_exit_at"]),
+            (frozen["engine_id"], "frozen", "TMF", self.config.protective_stop_points, settings["exit_time"]),
+        )
+        # 多空都做；訊號要是前一個交易日的、要看開盤跳空，兩關都打開。
+        self.assertEqual(settings["entry_signals"], {"long": SECTOR_REASON, "short": SECTOR_REASON})
+        self.assertEqual((settings["previous_session_field"], settings["opening_gap_guard"], strategy.session_field, strategy.gap_guard), ("sector_signal_date", True, "sector_signal_date", True))
+        self.assertEqual(frozen["rules"]["missing_stale_or_mismatched_evidence"], "cash")
+        # 市場狀態：和舊 Paper 同一份規格（同一個檔、同一個雜湊）、同一組指標。
+        source = (ROOT / "internal" / "paperday" / "regime_shadow.go").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'const regimeShadowSpecPath = "([^"]+)"', source), [settings["regime_gate"]])
+        self.assertEqual(re.findall(r'const regimeShadowSpecSHA256 = "([0-9a-f]{64})"', source), [hashlib.sha256((ROOT / settings["regime_gate"]).read_bytes()).hexdigest()])
+        client = (ROOT / "internal" / "toolclient" / "toolclient.go").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'TXRegimeShadowIndicators = "([^"]+)"', client), [",".join(self.regime_module.INDICATORS)])
+        self.assertEqual(REGIME_COMMANDS[1][-1], ",".join(self.regime_module.INDICATORS))
+        # 可以進場的狀態照凍結的策略版本；名單上舊 Paper 也只收 Sideway。
+        gate = strategy.regime_gate
+        self.assertEqual(gate.applicable, tuple((item["direction"], tuple(item["volatility"]), tuple(item["allowed_positions"])) for item in frozen["regime_eligibility"]["applicable"]))
+        self.assertEqual((gate.applicable, listed["held_regimes"]), ((("Sideway", ("Low", "Normal"), ("long", "short")),), ["Sideway"]))
+        self.assertEqual((gate.minimum_confidence, gate.confidence), (frozen["regime_eligibility"]["minimum_live_market_agent_confidence"], 0.8))
+        self.assertEqual((gate.bull_minimum, gate.bear_maximum, gate.maximum_gap_days), (0.05, -0.05, parameters["maximum_calendar_gap_days"]))
+        # S3 沒有這三關（Owner 2026-11-06 的例外：S3 不看市場狀態）。
+        plain = load_strategy(load_config(S3_CONFIG), self.calendar)
+        self.assertEqual((plain.session_field, plain.gap_guard, plain.regime_gate), (None, False, None))
+
+    def test_the_cli_builds_the_sector_bot(self) -> None:
+        script = str(ROOT / "tools" / "bot" / "bin" / "bot.py")
+        # 過了進場時段才醒：不問訊號、不問行情，記一筆當天空手。這一步要先讀得到規格與凍結的策略版本。
+        command = [sys.executable, "-B", script, "tick", "--config", str(SECTOR_CONFIG), "--state-dir", str(self.state), "--now", f"{S3_DAY}T08:49:05", "--dry-run"]
+        environment = {**os.environ, "AIQL_BOT_MARKET_SOCKET": str(self.state / "no-market.sock")}
+        stdout = subprocess.run(command, capture_output=True, text=True, check=True, env=environment).stdout
+        data = json.loads(stdout.strip().splitlines()[-1])["data"]
+        self.assertEqual((data["name"], data["order_effect"], data["broker_order_created"]), ("sector-relative-strength", "none", False))
+        self.assertEqual((data["result"]["action"], data["result"]["reason"], [item["kind"] for item in data["would_record"]]), ("flat", "outside_entry_minute", ["judgment"]))
+
+
+def weekdays_through(last: str, count: int) -> list[str]:
+    days, at = [], date.fromisoformat(last)
+    while len(days) < count:
+        if at.weekday() < 5:
+            days.append(at.isoformat())
+        at -= timedelta(days=1)
+    return days[::-1]
+
+
+def swinging_closes(count: int) -> list[float]:
+    """在 27000 上下來回的收盤價：每 20 天換一次擺幅（30、60、90 點），20 日波動因此有高有低。"""
+    return [27000.0 + (30.0, 60.0, 90.0)[(number // 20) % 3] * (1 if number % 2 == 0 else -1) for number in range(count)]
+
+
+def sector_rows(days: list[str], last_relative: float) -> list[dict]:
+    """電子與金融的報酬指數：電子每天相對金融的報酬在正負 0.5% 之間來回，最後一天是 last_relative。"""
+    rows, electronic = [], 1000.0
+    for number, day in enumerate(days):
+        if number:
+            electronic *= 1 + (last_relative if number == len(days) - 1 else ((number % 11) - 5) * 0.001)
+        rows.append({
+            "date": day, "market": "TWSE", "scope": "sector_total_return_indices", "observation_status": "complete", "decision_usable_from": "next_trading_day_only",
+            "electronic_total_return_index": electronic, "financial_insurance_total_return_index": 1000.0,
+        })
+    return rows
+
+
+class SectorWithTheRealProgramsTest(RealSignalProgramFixture):
+    """類股相對強弱的外掛配上真的訊號程式（`backtest signal`）與真的行情指令（`market summary`、`market indicators`）。
+
+    TX、TMF 日線是合成的，兩支程式照平常的方式讀檔；類股報酬指數把「讀檔」那一步換成合成的序列，
+    行情指令的「現在幾點」固定在判斷的那一刻。其餘都是真的。
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        from tools.market.bin import market as market_tool
+
+        self.market_tool = market_tool
+        self.config = load_config(SECTOR_CONFIG)
+        self.runtime_root = Path(self.tmp.name) / "runtime"
+        self.data_root = self.runtime_root / "workspace" / "data" / "market"
+        self.store = self.data_root / "finmind" / "TaiwanFuturesDaily"
+        # 到 11/6（五）為止的 340 個平日；最後一段的擺幅是 60 點，20 日波動落在過去一年的中間。
+        self.days = weekdays_through("2026-11-06", 340)
+        self.closes = swinging_closes(340)
+        self.assertEqual((self.days[-1], self.closes[-2:]), ("2026-11-06", [27060.0, 26940.0]))
+        # 最後一天電子比金融弱 5%，遠低於平常的正負 0.5%。
+        self.sector = sector_rows(self.days, -0.05)
+        self.cli_now = at("08:47", S3_DAY)
+        self.market_calls: list[list[str]] = []
+        self.market.open = 26950.0
+        self.publish_closes(self.closes)
+
+    def publish_closes(self, closes: list[float], days: list[str] | None = None, products: tuple = ("TX", "TMF")) -> None:
+        for product in products:
+            self.publish(product, daily_rows(days or self.days, closes))
+
+    def program(self, arguments: list[str]) -> tuple[int, str]:
+        with mock.patch.object(self.backtest, "load_twse_sector_total_return", return_value=(self.sector, [])) as self.sector_loader:
+            return super().program(arguments)
+
+    def market_cli(self, arguments: list[str]) -> tuple[int, str]:
+        self.market_calls.append(arguments)
+        out = io.StringIO()
+        with mock.patch.object(self.market_tool, "DATA_ROOT", self.data_root), mock.patch.object(self.market_tool, "current_time", lambda: self.cli_now), mock.patch.object(
+            sys, "argv", ["market.py", *arguments]
+        ), contextlib.redirect_stdout(out):
+            code = self.market_tool.main()
+        return code, out.getvalue()
+
+    def engine(self, runner, *, dry_run: bool = False) -> Engine:
+        book = Book(self.state / "book.sqlite", dry_run=dry_run)
+        self.addCleanup(book.close)
+        strategy = load_strategy(self.config, self.calendar, signal_runner=runner, market_runner=self.market_cli)
+        return Engine(self.config, book, self.market, strategy, self.calendar, self.state, clock=lambda: self.finished_at or self.now)
+
+    def judge(self, day: str = S3_DAY):
+        with tempfile.TemporaryDirectory() as folder:
+            self.state = Path(folder)
+            engine = self.engine(self.program)
+            result = self.tick(engine, "08:47", day)
+            judgment = engine.book.events(kind="judgment")[0]["payload"]
+            engine.book.close()
+        return result, judgment
+
+    def test_a_weak_electronic_day_in_a_quiet_sideway_market_opens_a_long_the_next_trading_day(self) -> None:
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason), ("entered", SECTOR_REASON))
+        self.assertEqual(
+            (result.detail["side"], result.detail["contract"], result.detail["delivery_month"], result.detail["fill_price"], result.detail["stop_price"]),
+            ("long", "TMFK6", "202611", 27003.0, 26623.0),
+        )
+        evidence = dict(judgment["evidence"])
+        # 電子比金融弱 5%，在過去 252 天的最低兩成（-0.3%）之下。
+        self.assertAlmostEqual(evidence.pop("relative_return"), -0.05)
+        self.assertAlmostEqual(evidence.pop("lower_threshold"), -0.003)
+        self.assertAlmostEqual(evidence.pop("upper_threshold"), 0.003)
+        self.assertEqual(
+            evidence,
+            {
+                "raw_signal": "long", "decision_reason": SECTOR_REASON, "signal_date": "2026-11-06", "selected_contract": "202611", "front_delivery_month": "202611",
+                # 訊號程式自己看的 TX 狀態是再前一天（11/5）的；bot 這一關看的是 11/6 收盤的。
+                "historical_regime_information_date": "2026-11-05",
+                **QUIET_SIDEWAY,
+                # 11/6 TMF 收 26940，11/9 開 26950：往上跳空 0.037%，凍結規則的上限是 10%。
+                "prior_close": 26940.0, "opening_price": 26950.0, "directional_gap_return": 0.000371, "maximum_directional_gap_return": 0.1,
+            },
+        )
+        self.assertEqual((self.calls, self.market_calls), ([SECTOR_ARGUMENTS], REGIME_COMMANDS))
+        self.assertEqual(self.market.quotes, [("TMF", "202611", 60)] * 2)
+        # 訊號程式要的類股資料：從凍結設定的起始日到判斷當天。
+        self.assertEqual(self.sector_loader.call_args.args, (date(2021, 1, 4), date(2026, 11, 9)))
+
+    def test_a_strong_electronic_day_opens_a_short(self) -> None:
+        self.sector = sector_rows(self.days, 0.05)
+        self.market.open = 26930.0
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.detail["side"], result.detail["fill_price"], result.detail["stop_price"]), ("entered", "short", 26997.0, 27377.0))
+        evidence = judgment["evidence"]
+        self.assertEqual((evidence["raw_signal"], evidence["decision_reason"], evidence["directional_gap_return"]), ("short", SECTOR_REASON, 0.000371))
+        self.assertAlmostEqual(evidence["relative_return"], 0.05)
+
+    def test_the_real_reasons_for_a_flat_day_reach_the_book(self) -> None:
+        # 相對報酬不在兩端：規則沒觸發。
+        self.sector = sector_rows(self.days, 0.0)
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason), ("flat", "sector_relative_not_extreme"))
+        self.assertEqual(judgment["evidence"], {"raw_signal": "flat", "decision_reason": "sector_relative_not_extreme", "signal_date": None, "selected_contract": None, "front_delivery_month": "202611"})
+        # 類股資料還沒有前一個交易日（11/6）的那一筆。
+        self.sector = sector_rows(self.days[:-1], -0.05)
+        self.assertEqual(self.judge()[0].reason, "sector_reference_not_ready")
+        # 再前一個交易日（11/5）大跌 2.3%：訊號程式自己的條件（11/5 收盤的 TX 狀態要是盤整、波動不高）不成立。
+        self.sector = sector_rows(self.days, -0.05)
+        self.publish_closes(self.closes[:-2] + [26440.0, 26500.0])
+        self.assertEqual(self.judge()[0].reason, "prior_tx_regime_not_applicable")
+        # 訊號程式答空手的日子，市場狀態與報價都不必問。
+        self.assertEqual((self.market_calls, self.market.quotes), ([], []))
+
+    def test_a_violent_previous_day_is_not_a_quiet_market_even_when_the_signal_says_long(self) -> None:
+        # 11/6 大跌 2.3%（27060 到 26440）：20 日波動跳到過去一年的 70 百分位以上。訊號程式看的是 11/5 的狀態，照樣回做多。
+        self.publish_closes(self.closes[:-1] + [26440.0])
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason), ("flat", "market_regime_not_applicable"))
+        evidence = judgment["evidence"]
+        self.assertEqual((evidence["raw_signal"], evidence["historical_regime_information_date"]), ("long", "2026-11-05"))
+        self.assertEqual({key: evidence[key] for key in QUIET_SIDEWAY}, {**QUIET_SIDEWAY, "regime_volatility": "High"})
+        # 11/6 大漲 6%：站上 120 日均線而且 60 日報酬超過 5%，是 Bull。
+        self.publish_closes(self.closes[:-1] + [28700.0])
+        evidence = self.judge()[1]["evidence"]
+        self.assertEqual((evidence["raw_signal"], evidence["regime_direction"], evidence["regime_volatility"], evidence["regime_source_date"]), ("long", "Bull", "High", "2026-11-06"))
+        self.assertEqual(self.market.quotes, [])
+
+    def test_data_that_stops_before_the_previous_trading_day_is_a_flat_day(self) -> None:
+        # 只有 TX 日線少了 11/6：訊號程式照樣回做多（它看的是 11/5 的 TX 狀態），bot 這一關算不出 11/6 的狀態。
+        self.publish_closes(self.closes[:-1], self.days[:-1], products=("TX",))
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason, judgment["evidence"]["raw_signal"]), ("flat", "regime_unavailable:source_date_invalid", "long"))
+        # TMF 日線與類股資料也都停在 11/5：訊號程式改用 11/5 的資料回做多，bot 不採用。
+        self.publish_closes(self.closes[:-1], self.days[:-1])
+        self.sector = sector_rows(self.days[:-1], -0.05)
+        result, judgment = self.judge()
+        self.assertEqual(
+            (result.action, result.reason, judgment["evidence"]["raw_signal"], judgment["evidence"]["signal_date"]),
+            ("flat", "signal_not_from_previous_session", "long", "2026-11-05"),
+        )
+        self.assertEqual(self.market.quotes, [])
+
+    def test_a_replay_of_a_past_day_cannot_compute_the_market_state(self) -> None:
+        # `market summary` 看的是電腦上真正的現在：資料已經有 11/9 的日線之後再重播 11/9，最後一個收完的日盤是 11/9 自己。
+        self.publish_closes(self.closes + [27060.0], self.days + [S3_DAY])
+        self.cli_now = at("08:47", "2026-11-10")
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason, judgment["evidence"]["raw_signal"]), ("flat", "regime_unavailable:source_date_invalid", "long"))
+
+    def test_the_real_market_commands_answer_from_a_child_process(self) -> None:
+        from tools.bot.lib.strategies.regime import Regime, RegimeGate
+
+        # 照 bot 實際的跑法：子行程、repo 根目錄。行情資料的位置用 Market Tool 自己的環境變數指到合成的那一份；
+        # 資料停在 11/6，之後不管哪一天跑，最後一個收完的日盤都是 11/6。
+        empty = Path(self.tmp.name) / "empty"
+        empty.mkdir()
+        gate = RegimeGate(self.config, self.calendar, REGIME_SPEC)
+        here = os.getcwd()
+        os.chdir(self.tmp.name)
+        try:
+            with mock.patch.dict(os.environ, {"AIQL_MARKET_RUNTIME_ROOT": str(self.runtime_root)}):
+                observed = gate.observe(date(2026, 11, 9))
+            # 那個位置沒有日線：指令自己回錯誤，這一關算不出來。
+            with mock.patch.dict(os.environ, {"AIQL_MARKET_RUNTIME_ROOT": str(empty)}):
+                missing = gate.observe(date(2026, 11, 9))
+        finally:
+            os.chdir(here)
+        self.assertEqual(observed, (Regime("Sideway", "Normal", 0.8, "2026-11-06"), ""))
+        self.assertEqual(missing, (None, "regime_unavailable:summary_failed"))
+
+
 class BookAndConfigTest(BotFixture):
     def test_book_is_append_only_and_dry_run_writes_nothing(self) -> None:
         engine = self.engine(signal("short", "signal_short"))
@@ -2085,6 +3198,34 @@ class ServiceMarketTest(unittest.TestCase):
         self.answer(tool_envelope("quote", data=quote_data(high=26990.0, low=27010.0, bid_price=0, ask_price=None)))
         result = self.ask_quote()
         self.assertEqual((result.high, result.low, result.bid, result.ask), (None, None, None, None))
+
+    def test_the_session_open_comes_with_the_quote_when_it_is_usable(self) -> None:
+        # 當盤的開盤價要落在當盤最高與最低之間；拿不到最高最低時照收。
+        for observation, expected in (
+            ({"open": 27010.0}, 27010.0),
+            ({"open": 27050}, 27050.0),
+            ({"open": 26950.0}, 26950.0),
+            ({"open": 27050.5}, None),
+            ({"open": 26949.5}, None),
+            ({"open": 27010.0, "high": None, "low": None}, 27010.0),
+            ({"open": 27060.0, "high": None}, 27060.0),
+            ({"open": 26940.0, "high": None}, None),
+            ({"open": 26940.0, "low": None}, 26940.0),
+            ({"open": 27060.0, "low": None}, None),
+            ({"open": 0}, None),
+            ({"open": -27010.0}, None),
+            ({"open": "27010"}, None),
+            ({"open": True}, None),
+            ({"open": None}, None),
+            ({}, None),
+        ):
+            with self.subTest(observation=observation):
+                self.answer(tool_envelope("quote", data=quote_data(**observation)))
+                self.assertEqual(self.ask_quote().open, expected)
+        # 開盤價和現在的成交價矛盾的最高最低照舊丟掉，開盤價自己不受影響。
+        self.answer(tool_envelope("quote", data=quote_data(open=26995.0, high=26990.0, low=26980.0)))
+        result = self.ask_quote()
+        self.assertEqual((result.high, result.low, result.open), (None, 26980.0, None))
 
     def test_a_quote_that_is_not_the_one_asked_for_is_refused(self) -> None:
         for change in ({"product": "TX"}, {"delivery_month": "202612"}, {"fresh": False}, {"contract": "tmf k6"}, {"contract": None}):

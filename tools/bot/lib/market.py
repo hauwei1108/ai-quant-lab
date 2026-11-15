@@ -41,6 +41,8 @@ class Quote:
     high: float | None
     low: float | None
     observed_at: str
+    # 當盤的開盤價；拿不到或落在當盤最高最低之外時是 None。
+    open: float | None = None
 
 
 class Market(Protocol):
@@ -115,6 +117,9 @@ class ServiceMarket:
         if last is None:
             raise MarketUnavailable("quote_price_invalid")
         high, low = _positive(observation.get("high")), _positive(observation.get("low"))
+        opening = _positive(observation.get("open"))
+        if opening is not None and ((high is not None and opening > high) or (low is not None and opening < low)):
+            opening = None
         return Quote(
             contract=observation["contract"],
             delivery_month=delivery_month,
@@ -124,6 +129,7 @@ class ServiceMarket:
             high=high if high is not None and high >= last else None,
             low=low if low is not None and low <= last else None,
             observed_at=str(observation.get("observed_at", "")),
+            open=opening,
         )
 
     def opening_window(self, product: str, delivery_month: str, day: date, through: str) -> dict[str, Any]:

@@ -49,21 +49,38 @@ def configured_entry(signal: dict[str, Any], entry_signals: dict[str, str]) -> t
     return raw, reason
 
 
-def run_signal(arguments: list[str]) -> tuple[int, str]:
+def run_tool(tool: str, arguments: list[str], timeout: int) -> tuple[int, str]:
+    """在 repo 根目錄用子行程執行一個登錄的 CLI；起不來或逾時回 (124, "")。"""
     try:
         completed = subprocess.run(
-            [sys.executable, "-B", str(ROOT / "tools" / "backtest" / "bin" / "backtest.py"), *arguments],
+            [sys.executable, "-B", str(ROOT / "tools" / tool / "bin" / f"{tool}.py"), *arguments],
             cwd=ROOT,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=50,
+            timeout=timeout,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         return 124, ""
     return completed.returncode, completed.stdout
+
+
+def run_signal(arguments: list[str]) -> tuple[int, str]:
+    return run_tool("backtest", arguments, 50)
+
+
+def last_envelope(stdout: str) -> dict[str, Any] | None:
+    """CLI 的答案是 stdout 最後一行 JSON 物件；前面可能有別的輸出。"""
+    for line in reversed(stdout.strip().splitlines()):
+        try:
+            candidate = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(candidate, dict):
+            return candidate
+    return None
 
 
 def ask(runner: SignalRunner, config: BotConfig, signal_config: str, day: date) -> tuple[dict[str, Any] | None, str]:
@@ -79,15 +96,7 @@ def ask(runner: SignalRunner, config: BotConfig, signal_config: str, day: date) 
             "--allow-prospective-as-of",
         ]
     )
-    envelope: dict[str, Any] | None = None
-    for line in reversed(stdout.strip().splitlines()):
-        try:
-            candidate = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(candidate, dict):
-            envelope = candidate
-            break
+    envelope = last_envelope(stdout)
     if envelope is None:
         return None, "signal_failed"
     if code != 0 or envelope.get("status") != "ok":

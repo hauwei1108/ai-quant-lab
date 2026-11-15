@@ -233,6 +233,8 @@ class ServeHandlersTest(ServeFixture):
             ("TMF", "TMFL6", "202612", "TMF202612"),
         )
         self.assertEqual((observation["last"], observation["bid_price"], observation["ask_price"], observation["high"], observation["low"]), (22010.0, 22009.0, 22011.0, 22020.0, 21980.0))
+        # The session open rides along: the sector-relative bot checks its opening gap against it.
+        self.assertEqual(observation["open"], 22000.0)
         self.assertTrue(observation["fresh"])
         self.assertIsNone(data["artifact"])
         self.assertEqual((data["read_only"], data["subscribe_trade"], data["order_effect"]), (True, False, "none"))
