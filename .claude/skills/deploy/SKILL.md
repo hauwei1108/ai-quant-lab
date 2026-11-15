@@ -85,7 +85,7 @@ Paper 正在跑、Host 與 Runtime 必須一起換時使用。Go 端是 `interna
 ## 主機操作
 
 - 狀態查詢用 `paper-status`。主機動作的完整清單在 `docs/operations/paper-host.md`「主機動作」。
-- `run-host-tool` 由 Owner 執行，Agent 只寫出精確請求與預期結果。`replay-entry` 在指令單內，但只在 Owner 於對話中點名該次之後由 Agent 送出。`run-tool`（Development container）Agent 可直接經指令單執行。
+- `run-host-tool` 由 Owner 執行，Agent 只寫出精確請求與預期結果。歷史行情讀取會自己登入永豐一次：有策略 bot 在跑時，約在平日 08:30 到 15:15 以外（`workspace/decisions/2026-11-15-owner-shioaji-connections.md`）。`replay-entry` 在指令單內，但只在 Owner 於對話中點名該次之後由 Agent 送出。`run-tool`（Development container）Agent 可直接經指令單執行。
 
 ## 完成回報
 
