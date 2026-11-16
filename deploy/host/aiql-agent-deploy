@@ -166,16 +166,37 @@ load_image() {
   printf '%s\n' "$local_id"
 }
 
-# build_facts <agent-build.json> prints the image ID and the bundle SHA-256 an
-# import recorded, or fails.
+# build_facts <agent-build.json> prints the image ID, the bundle SHA-256 and the
+# commit an import recorded, or fails.
 build_facts() {
   python3 -I -c '
 import json, re, sys
 value = json.load(open(sys.argv[1]))
-image, bundle = value["image_id"], value["bundle_sha256"]
-assert re.fullmatch(r"sha256:[a-f0-9]{64}", image) and re.fullmatch(r"[a-f0-9]{64}", bundle)
-print(image, bundle)
+image, bundle, commit = value["image_id"], value["bundle_sha256"], value["source_sha"]
+assert re.fullmatch(r"sha256:[a-f0-9]{64}", image) and re.fullmatch(r"[a-f0-9]{64}", bundle) and re.fullmatch(r"[a-f0-9]{40}", commit)
+print(image, bundle, commit)
 ' "$1" 2>/dev/null
+}
+
+# operation_pending: a switch, a control install or a repair is half done.
+operation_pending() {
+  local name
+  for name in paper-switch.pending.json host-control-install.pending.json portfolio-repair.pending.json; do
+    if test -e "/var/lib/aiql-host/$name" || test -L "/var/lib/aiql-host/$name"; then return 0; fi
+  done
+  return 1
+}
+
+# host_unchanged <the image Paper's pointer named when the cleanup began>: nothing
+# began since, and the pointer still names that image.
+host_unchanged() {
+  ! operation_pending && test "$(head -c 200 /srv/aiql/deployments/paper.current 2>/dev/null | tr -d '[:space:]')" = "$1"
+}
+
+# cleanup_report <done|stopped> prints, from prune_old's counters, the one line
+# the caller lets through.
+cleanup_report() {
+  echo "cleanup=$1 builds=$builds bundles=$bundles broker_copies=$copies images=$images" >&3
 }
 
 # prune_old <build dir of this import> <build dir of the last import, or empty>
@@ -184,23 +205,24 @@ print(image, bundle)
 # volume goes: their Runtime image, build checkout, bundle directory and the
 # Host Broker's extracted copy. Kept: every image a pointer in
 # /srv/aiql/deployments names (what Paper runs, the release before it, the Live
-# skeleton), the last import (it may still be waiting for its switch), every
+# skeleton), the last import, every import made after the release Paper runs (it
+# may still be waiting for its switch, however many imports followed it), every
 # build checkout of a kept image (upgrade-paired reads it) with its bundle, the
 # installed bundle, and the Host Broker copy in service.
 # Nothing is forced: docker refuses, or only untags, an image a container still
 # uses. Any doubt skips the whole cleanup: a switch, install or repair half
-# done, no pointer for Paper, a pointer that is not an exact image ID, or a
-# last import whose record cannot be read.
+# done, no pointer for Paper, a pointer that is not an exact image ID, a last
+# import whose record cannot be read, or no import on record for the image
+# Paper runs. The Go control starts switches without this script's lock, so
+# each removal first looks again: once something is half done or Paper's
+# pointer has moved, the cleanup stops where it is and removes nothing more.
 # A removal that fails is left for the next import and never fails this one.
 # The caller silences everything but one line on fd 3 saying what was done.
 prune_old() {
-  local pointer value keep_ids keep_bundles dir name tag id facts image bundle installed serving seen current=
-  local builds=0 bundles=0 copies=0 images=0 removable=()
-  for name in paper-switch.pending.json host-control-install.pending.json portfolio-repair.pending.json; do
-    if test -e "/var/lib/aiql-host/$name" || test -L "/var/lib/aiql-host/$name"; then
-      echo "cleanup=skipped reason=operation_pending" >&3; return 0
-    fi
-  done
+  local pointer value keep_ids keep_bundles dir name tag id facts image bundle commit installed serving seen status index current= current_commit=
+  local builds=0 bundles=0 copies=0 images=0 removable=() old_builds=()
+  local build_dirs=() build_images=() build_bundles=() build_commits=()
+  if operation_pending; then echo "cleanup=skipped reason=operation_pending" >&3; return 0; fi
   if ! test -e /srv/aiql/deployments/paper.current; then echo "cleanup=skipped reason=paper_pointer_missing" >&3; return 0; fi
   keep_ids=" "
   for pointer in /srv/aiql/deployments/*.current /srv/aiql/deployments/*.previous; do
@@ -212,51 +234,90 @@ prune_old() {
     test "$pointer" != /srv/aiql/deployments/paper.current || current=$value
   done
   if test -n "$2"; then
-    image=; bundle=
+    image=; bundle=; commit=
     facts=$(build_facts "$2/agent-build.json") || facts=
-    read -r image bundle <<< "$facts" || true
+    read -r image bundle commit <<< "$facts" || true
     if test -z "$image"; then echo "cleanup=skipped reason=last_import_unreadable" >&3; return 0; fi
     keep_ids="$keep_ids$image "
   fi
-  keep_bundles=" "
-  if installed=$(sed -n "s/^CONTROL_BUNDLE_SHA256='\([a-f0-9]\{64\}\)'$/\1/p" /etc/aiql/host-control.conf 2>/dev/null | head -n 1) && test -n "$installed"; then
-    keep_bundles="${keep_bundles}aiql-host-control-${installed:0:8} "
-  fi
+  # Every import with what it recorded. The release Paper runs is the import that
+  # recorded Paper's image; when several did, the oldest of them.
   for dir in /opt/aiql-paper-build-*; do
     { test -d "$dir" && test ! -L "$dir"; } || continue
     [[ "$(basename "$dir")" =~ ^aiql-paper-build-[a-f0-9]{12}$ ]] || continue
     test "$dir" != "$1" || continue
-    image=; bundle=
+    image=; bundle=; commit=
     facts=$(build_facts "$dir/agent-build.json") || facts=
-    read -r image bundle <<< "$facts" || true
-    if test -n "$image" && [[ "$keep_ids" == *" $image "* ]]; then
-      keep_bundles="${keep_bundles}aiql-host-control-${bundle:0:8} "
-      continue
+    read -r image bundle commit <<< "$facts" || true
+    build_dirs+=("$dir"); build_images+=("$image"); build_bundles+=("$bundle"); build_commits+=("$commit")
+    if test -n "$image" && test "$image" = "$current"; then
+      if test -z "$current_commit" || git -C "$repo" merge-base --is-ancestor "$commit" "$current_commit" >/dev/null 2>&1; then current_commit=$commit; fi
     fi
-    git -C "$repo" worktree remove --force "$dir" >/dev/null 2>&1 || true
-    nice -n 19 ionice -c 3 rm -rf -- "$dir" || true
-    test -e "$dir" || builds=$((builds + 1))
   done
-  git -C "$repo" worktree prune >/dev/null 2>&1 || true
+  if test -z "$current_commit"; then echo "cleanup=skipped reason=current_build_unknown" >&3; return 0; fi
+  keep_bundles=" "
+  if installed=$(sed -n "s/^CONTROL_BUNDLE_SHA256='\([a-f0-9]\{64\}\)'$/\1/p" /etc/aiql/host-control.conf 2>/dev/null | head -n 1) && test -n "$installed"; then
+    keep_bundles="${keep_bundles}aiql-host-control-${installed:0:8} "
+  fi
+  # An import made after the release Paper runs is kept like a pointer's image;
+  # so is one whose commit git cannot place. A checkout without a readable
+  # record is what an interrupted import left.
+  for index in ${build_dirs[@]+"${!build_dirs[@]}"}; do
+    dir=${build_dirs[$index]}; image=${build_images[$index]}; bundle=${build_bundles[$index]}; commit=${build_commits[$index]}
+    if test -n "$image"; then
+      if [[ "$keep_ids" != *" $image "* ]]; then
+        status=0
+        git -C "$repo" merge-base --is-ancestor "$current_commit" "$commit" >/dev/null 2>&1 || status=$?
+        test "$status" = 1 || keep_ids="$keep_ids$image "
+      fi
+      if [[ "$keep_ids" == *" $image "* ]]; then
+        keep_bundles="${keep_bundles}aiql-host-control-${bundle:0:8} "
+        continue
+      fi
+    fi
+    old_builds+=("$dir")
+  done
+  # A checkout, a bundle directory or a Host Broker copy is renamed before it is
+  # removed, so a removal cut short never leaves half of one under a name that
+  # is looked up again: upgrade-paired finds a checkout by its record, an import
+  # reuses a bundle directory, an install reuses a Host Broker copy.
+  for dir in ${old_builds[@]+"${old_builds[@]}"}; do
+    host_unchanged "$current" || { cleanup_report stopped; return 0; }
+    mv -T -- "$dir" "/opt/.aiql-pruned-$(basename "$dir")" || true
+  done
   for dir in /opt/aiql-host-control-*; do
     { test -d "$dir" && test ! -L "$dir"; } || continue
     name=$(basename "$dir")
     [[ "$name" =~ ^aiql-host-control-[a-f0-9]{8}(\.[A-Za-z0-9]{6})?$ ]] || continue
     [[ "$keep_bundles" != *" $name "* ]] || continue
-    nice -n 19 ionice -c 3 rm -rf -- "$dir" || true
-    test -e "$dir" || bundles=$((bundles + 1))
+    host_unchanged "$current" || { cleanup_report stopped; return 0; }
+    mv -T -- "$dir" "/opt/.aiql-pruned-$name" || true
   done
+  for dir in /opt/.aiql-pruned-*; do
+    { test -d "$dir" && test ! -L "$dir"; } || continue
+    name=$(basename "$dir")
+    if [[ "$name" =~ ^\.aiql-pruned-aiql-paper-build-[a-f0-9]{12}$ ]]; then
+      nice -n 19 ionice -c 3 rm -rf -- "$dir" || true
+      test -e "$dir" || builds=$((builds + 1))
+    elif [[ "$name" =~ ^\.aiql-pruned-aiql-host-control-[a-f0-9]{8}(\.[A-Za-z0-9]{6})?$ ]]; then
+      nice -n 19 ionice -c 3 rm -rf -- "$dir" || true
+      test -e "$dir" || bundles=$((bundles + 1))
+    fi
+  done
+  # The checkouts were git worktrees; git forgets the ones that are gone.
+  git -C "$repo" worktree prune >/dev/null 2>&1 || true
   # The Host Broker's copy of a release is named by the image ID (install-host-broker
-  # extracts it: tools, workspace, wheelhouse and a venv). A copy is renamed before
-  # it is removed, so a removal cut short never leaves half a release under the
-  # name a later install would reuse.
-  serving=$(basename "$(readlink /opt/aiql/host-broker/current 2>/dev/null)" 2>/dev/null) || serving=
+  # extracts it: tools, workspace, wheelhouse and a venv). The copy in service is
+  # read again for each one and never moved; when it cannot be read, none is.
   for dir in /opt/aiql/host-broker/releases/*; do
     { test -d "$dir" && test ! -L "$dir"; } || continue
     name=$(basename "$dir")
     [[ "$name" =~ ^[a-f0-9]{64}$ ]] || continue
-    test "$name" != "$serving" || continue
     [[ "$keep_ids" != *" sha256:$name "* ]] || continue
+    host_unchanged "$current" || { cleanup_report stopped; return 0; }
+    serving=$(basename "$(readlink /opt/aiql/host-broker/current 2>/dev/null)" 2>/dev/null) || serving=
+    [[ "$serving" =~ ^[a-f0-9]{64}$ ]] || break
+    test "$name" != "$serving" || continue
     mv -T -- "$dir" "/opt/aiql/host-broker/releases/.pruned-$name" || true
   done
   for dir in /opt/aiql/host-broker/releases/.pruned-*; do
@@ -276,12 +337,13 @@ prune_old() {
   done < <(docker image ls --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}' aiql-paper-runtime 2>/dev/null)
   if [[ "$seen" == *" $current "* ]]; then
     for tag in ${removable[@]+"${removable[@]}"}; do
+      host_unchanged "$current" || { cleanup_report stopped; return 0; }
       if docker image rm "$tag" >/dev/null 2>&1; then images=$((images + 1)); fi
     done
   else
     images=unverified
   fi
-  echo "cleanup=done builds=$builds bundles=$bundles broker_copies=$copies images=$images" >&3
+  cleanup_report done
   return 0
 }
 
