@@ -166,6 +166,125 @@ load_image() {
   printf '%s\n' "$local_id"
 }
 
+# build_facts <agent-build.json> prints the image ID and the bundle SHA-256 an
+# import recorded, or fails.
+build_facts() {
+  python3 -I -c '
+import json, re, sys
+value = json.load(open(sys.argv[1]))
+image, bundle = value["image_id"], value["bundle_sha256"]
+assert re.fullmatch(r"sha256:[a-f0-9]{64}", image) and re.fullmatch(r"[a-f0-9]{64}", bundle)
+print(image, bundle)
+' "$1" 2>/dev/null
+}
+
+# prune_old <build dir of this import> <build dir of the last import, or empty>
+# runs at the start of an import, before the free-space check, so the space
+# counts for this import (issue #223). What older releases left on the root
+# volume goes: their Runtime image, build checkout, bundle directory and the
+# Host Broker's extracted copy. Kept: every image a pointer in
+# /srv/aiql/deployments names (what Paper runs, the release before it, the Live
+# skeleton), the last import (it may still be waiting for its switch), every
+# build checkout of a kept image (upgrade-paired reads it) with its bundle, the
+# installed bundle, and the Host Broker copy in service.
+# Nothing is forced: docker refuses, or only untags, an image a container still
+# uses. Any doubt skips the whole cleanup: a switch, install or repair half
+# done, no pointer for Paper, a pointer that is not an exact image ID, or a
+# last import whose record cannot be read.
+# A removal that fails is left for the next import and never fails this one.
+# The caller silences everything but one line on fd 3 saying what was done.
+prune_old() {
+  local pointer value keep_ids keep_bundles dir name tag id facts image bundle installed serving seen current=
+  local builds=0 bundles=0 copies=0 images=0 removable=()
+  for name in paper-switch.pending.json host-control-install.pending.json portfolio-repair.pending.json; do
+    if test -e "/var/lib/aiql-host/$name" || test -L "/var/lib/aiql-host/$name"; then
+      echo "cleanup=skipped reason=operation_pending" >&3; return 0
+    fi
+  done
+  if ! test -e /srv/aiql/deployments/paper.current; then echo "cleanup=skipped reason=paper_pointer_missing" >&3; return 0; fi
+  keep_ids=" "
+  for pointer in /srv/aiql/deployments/*.current /srv/aiql/deployments/*.previous; do
+    test -e "$pointer" || test -L "$pointer" || continue
+    value=
+    if test -f "$pointer" && test ! -L "$pointer"; then value=$(head -c 200 "$pointer" 2>/dev/null | tr -d '[:space:]') || value=; fi
+    if ! [[ "$value" =~ ^sha256:[a-f0-9]{64}$ ]]; then echo "cleanup=skipped reason=pointer_invalid" >&3; return 0; fi
+    keep_ids="$keep_ids$value "
+    test "$pointer" != /srv/aiql/deployments/paper.current || current=$value
+  done
+  if test -n "$2"; then
+    image=; bundle=
+    facts=$(build_facts "$2/agent-build.json") || facts=
+    read -r image bundle <<< "$facts" || true
+    if test -z "$image"; then echo "cleanup=skipped reason=last_import_unreadable" >&3; return 0; fi
+    keep_ids="$keep_ids$image "
+  fi
+  keep_bundles=" "
+  if installed=$(sed -n "s/^CONTROL_BUNDLE_SHA256='\([a-f0-9]\{64\}\)'$/\1/p" /etc/aiql/host-control.conf 2>/dev/null | head -n 1) && test -n "$installed"; then
+    keep_bundles="${keep_bundles}aiql-host-control-${installed:0:8} "
+  fi
+  for dir in /opt/aiql-paper-build-*; do
+    { test -d "$dir" && test ! -L "$dir"; } || continue
+    [[ "$(basename "$dir")" =~ ^aiql-paper-build-[a-f0-9]{12}$ ]] || continue
+    test "$dir" != "$1" || continue
+    image=; bundle=
+    facts=$(build_facts "$dir/agent-build.json") || facts=
+    read -r image bundle <<< "$facts" || true
+    if test -n "$image" && [[ "$keep_ids" == *" $image "* ]]; then
+      keep_bundles="${keep_bundles}aiql-host-control-${bundle:0:8} "
+      continue
+    fi
+    git -C "$repo" worktree remove --force "$dir" >/dev/null 2>&1 || true
+    nice -n 19 ionice -c 3 rm -rf -- "$dir" || true
+    test -e "$dir" || builds=$((builds + 1))
+  done
+  git -C "$repo" worktree prune >/dev/null 2>&1 || true
+  for dir in /opt/aiql-host-control-*; do
+    { test -d "$dir" && test ! -L "$dir"; } || continue
+    name=$(basename "$dir")
+    [[ "$name" =~ ^aiql-host-control-[a-f0-9]{8}(\.[A-Za-z0-9]{6})?$ ]] || continue
+    [[ "$keep_bundles" != *" $name "* ]] || continue
+    nice -n 19 ionice -c 3 rm -rf -- "$dir" || true
+    test -e "$dir" || bundles=$((bundles + 1))
+  done
+  # The Host Broker's copy of a release is named by the image ID (install-host-broker
+  # extracts it: tools, workspace, wheelhouse and a venv). A copy is renamed before
+  # it is removed, so a removal cut short never leaves half a release under the
+  # name a later install would reuse.
+  serving=$(basename "$(readlink /opt/aiql/host-broker/current 2>/dev/null)" 2>/dev/null) || serving=
+  for dir in /opt/aiql/host-broker/releases/*; do
+    { test -d "$dir" && test ! -L "$dir"; } || continue
+    name=$(basename "$dir")
+    [[ "$name" =~ ^[a-f0-9]{64}$ ]] || continue
+    test "$name" != "$serving" || continue
+    [[ "$keep_ids" != *" sha256:$name "* ]] || continue
+    mv -T -- "$dir" "/opt/aiql/host-broker/releases/.pruned-$name" || true
+  done
+  for dir in /opt/aiql/host-broker/releases/.pruned-*; do
+    { test -d "$dir" && test ! -L "$dir"; } || continue
+    [[ "$(basename "$dir")" =~ ^\.pruned-[a-f0-9]{64}$ ]] || continue
+    nice -n 19 ionice -c 3 rm -rf -- "$dir" || true
+    test -e "$dir" || copies=$((copies + 1))
+  done
+  # An image goes only when the listing shows the image Paper runs under the ID
+  # its pointer uses. If it does not, the IDs cannot be compared and every
+  # image stays.
+  seen=" "
+  while read -r tag id; do
+    [[ "$tag" =~ ^aiql-paper-runtime:[a-f0-9]{12}$ && "${id:-}" =~ ^sha256:[a-f0-9]{64}$ ]] || continue
+    seen="$seen$id "
+    [[ "$keep_ids" == *" $id "* ]] || removable+=("$tag")
+  done < <(docker image ls --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}' aiql-paper-runtime 2>/dev/null)
+  if [[ "$seen" == *" $current "* ]]; then
+    for tag in ${removable[@]+"${removable[@]}"}; do
+      if docker image rm "$tag" >/dev/null 2>&1; then images=$((images + 1)); fi
+    done
+  else
+    images=unverified
+  fi
+  echo "cleanup=done builds=$builds bundles=$bundles broker_copies=$copies images=$images" >&3
+  return 0
+}
+
 case "$action" in
   import-release)
     git -C "$repo" fetch --quiet origin main >/dev/null 2>&1 || fail fetch_failed
@@ -188,6 +307,8 @@ case "$action" in
     # /opt and Docker's images share the root volume, which Paper's container also writes to.
     # A killed import skips its EXIT trap; drop its download before checking disk.
     rm -rf -- /opt/aiql-import.*
+    # What older releases left goes before the space is measured.
+    ( prune_old "$build" "${previous:+/opt/aiql-paper-build-${previous:0:12}}" ) 3>&2 >/dev/null 2>&1 9>&- || true
     free_kib=$(df -Pk /opt | awk 'NR==2 {print $4}')
     test "$free_kib" -ge 10485760 || fail disk_space_low
     staging=$(mktemp -d /opt/aiql-import.XXXXXX)
