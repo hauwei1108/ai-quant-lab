@@ -5233,15 +5233,7 @@ def latest_readiness_passed(connection: sqlite3.Connection, cycle_id: str) -> bo
 def trading_dates_consecutive(values: list[str]) -> bool:
     if len(values) < 3:
         return False
-    calendar_path = ROOT / "rules" / "calendars" / "taifex-2026.json"
-    calendar = load_document(calendar_path, "TAIFEX交易日曆")
-    scheduled = set(calendar.get("scheduled_non_trading_dates", []))
-    extraordinary = {
-        item["date"]
-        for item in calendar.get("extraordinary_non_trading_dates", [])
-        if isinstance(item, dict) and isinstance(item.get("date"), str)
-    }
-    non_trading = scheduled | extraordinary
+    non_trading = taifex_non_trading_dates()
 
     def next_trading(day: date) -> date:
         candidate = day + timedelta(days=1)
@@ -5796,15 +5788,18 @@ def scheduled_datetime(trading_date: str, definition: dict[str, Any]) -> datetim
 
 
 def taifex_non_trading_dates() -> set[str]:
-    calendar_path = ROOT / "rules" / "calendars" / "taifex-2026.json"
-    calendar = load_document(calendar_path, "TAIFEX交易日曆")
-    scheduled = set(calendar.get("scheduled_non_trading_dates", []))
-    extraordinary = {
-        item["date"]
-        for item in calendar.get("extraordinary_non_trading_dates", [])
-        if isinstance(item, dict) and isinstance(item.get("date"), str)
-    }
-    return scheduled | extraordinary
+    """Closures from every versioned year in rules/calendars; no calendar at all is an error."""
+    directory = ROOT / "rules" / "calendars"
+    non_trading: set[str] = set()
+    for calendar_path in sorted(directory.glob("taifex-*.json")) or [directory / "taifex-2026.json"]:
+        calendar = load_document(calendar_path, "TAIFEX交易日曆")
+        non_trading.update(calendar.get("scheduled_non_trading_dates", []))
+        non_trading.update(
+            item["date"]
+            for item in calendar.get("extraordinary_non_trading_dates", [])
+            if isinstance(item, dict) and isinstance(item.get("date"), str)
+        )
+    return non_trading
 
 
 def is_taifex_trading_date(value: date) -> bool:

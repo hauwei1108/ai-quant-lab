@@ -51,7 +51,7 @@ class LastCompletedTradingDateTests(unittest.TestCase):
 
     def test_unknown_year_fails_closed(self):
         with self.assertRaisesRegex(MODULE.RequestError, "official trading calendar required"):
-            MODULE.last_completed_trading_date(taipei(2027, 1, 4, 14, 30))
+            MODULE.last_completed_trading_date(taipei(2028, 1, 3, 14, 30))
 
     def test_year_boundary_reads_the_previous_versioned_year(self):
         with tempfile.TemporaryDirectory() as directory:

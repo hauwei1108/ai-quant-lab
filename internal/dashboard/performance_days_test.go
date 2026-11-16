@@ -284,40 +284,40 @@ func TestPerformanceWithoutTrustedLedger(t *testing.T) {
 	}
 }
 
-// TestPerformanceListsCalendarYearsOnly: at 2026-12-31 15:30 the cycle day is
-// in 2027, which no calendar resolves, so the server default is the civil
-// date and says so; in 2027 every weekday is unknown (calendar_unavailable).
+// TestPerformanceListsCalendarYearsOnly: at 2027-12-30 15:30 the cycle day is
+// in 2028, which no calendar resolves, so the server default is the civil
+// date and says so; in 2028 every weekday is unknown (calendar_unavailable).
 func TestPerformanceListsCalendarYearsOnly(t *testing.T) {
 	f := newLedgerFixture(t)
 	f.w.initial("2026-09-14", septemberAt(14, 8, 40))
 	f.dayRound(14, 23000, 23050, true)
-	reader := f.reader(time.Date(2026, 12, 31, 15, 30, 0, 0, taipei), ModePaper)
+	reader := f.reader(time.Date(2027, 12, 30, 15, 30, 0, 0, taipei), ModePaper)
 	positions, err := reader.PortfolioPositions(context.Background())
 	if err != nil || !contains(positions.UnknownFields, "trading_date.calendar_unavailable") {
 		t.Fatalf("positions %+v %v", positions.APIMeta, err)
 	}
-	if day, err := reader.HistoricalDay(context.Background(), ""); err != nil || day.TradingDate != "2026-12-31" {
+	if day, err := reader.HistoricalDay(context.Background(), ""); err != nil || day.TradingDate != "2027-12-30" {
 		t.Fatalf("day %+v %v", day.ResponseMeta, err)
 	}
 	if !contains(performanceOf(t, reader, HistoryRequest{Range: HistoryRange7D}).UnknownFields, "trading_date.calendar_unavailable") {
 		t.Fatal("a named range anchored without a calendar must say so")
 	}
-	if !mustTrading(t, reader, "2026-12-31") {
-		t.Fatal("2026-12-31 is a trading day")
+	if !mustTrading(t, reader, "2027-12-30") {
+		t.Fatal("2027-12-30 is a trading day")
 	}
-	reader = f.reader(time.Date(2027, 1, 5, 10, 0, 0, 0, taipei), ModePaper)
-	performance := performanceOf(t, reader, HistoryRequest{Range: HistoryRangeCustom, From: "2026-12-30", To: "2027-01-06"})
+	reader = f.reader(time.Date(2028, 1, 4, 10, 0, 0, 0, taipei), ModePaper)
+	performance := performanceOf(t, reader, HistoryRequest{Range: HistoryRangeCustom, From: "2027-12-28", To: "2028-01-05"})
 	points := classesByDate(t, performance)
 	if len(points) != 6 {
 		t.Fatalf("days %+v", performance.Daily)
 	}
-	for _, date := range []string{"2027-01-01", "2027-01-04", "2027-01-05"} {
+	for _, date := range []string{"2028-01-03", "2028-01-04"} {
 		if point := points[date]; point.DayEvidence != string(dayUnknown) || valueOrEmpty(point.UnknownReason) != reasonCalendarUnavailable {
 			t.Fatalf("%s: %+v", date, point)
 		}
 	}
-	if point := points["2027-01-06"]; point.DayEvidence != string(dayFuture) {
-		t.Fatalf("2027-01-06: %+v", point)
+	if point := points["2028-01-05"]; point.DayEvidence != string(dayFuture) {
+		t.Fatalf("2028-01-05: %+v", point)
 	}
 }
 

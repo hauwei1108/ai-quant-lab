@@ -120,6 +120,17 @@ def calendar_coverage(today=None):
         known = date.fromisoformat(calendar["known_through"])
     except (OSError, ValueError, KeyError, TypeError):
         return {"calendar": path.name, "status": "missing", "warning": "calendar_for_current_year_unavailable"}
+    # A following year's calendar that starts where this one ends extends the coverage.
+    while known == date(known.year, 12, 31):
+        following = ROOT / "rules" / "calendars" / f"taifex-{known.year + 1}.json"
+        try:
+            calendar = json.loads(following.read_text(encoding="utf-8"))
+            further = date.fromisoformat(calendar["known_through"])
+        except (OSError, ValueError, KeyError, TypeError):
+            break
+        if further.year != known.year + 1:
+            break
+        known, path = further, following
     days = (known - today).days
     report = {"calendar": path.name, "version": str(calendar.get("version", "")), "known_through": known.isoformat(), "days_remaining": days}
     if days < CALENDAR_WARNING_DAYS:

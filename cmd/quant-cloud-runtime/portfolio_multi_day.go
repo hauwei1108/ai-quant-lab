@@ -281,7 +281,7 @@ func multiDayEntry(repositoryRoot, tradingDate string, now time.Time, strategy a
 	}
 	switch rule {
 	case agentpaperexecution.ExpiryRuleWindowAfterHolding:
-		contractID, toExpiry, err = turnOfMonthContract(repositoryRoot, day, strategy.MaximumHoldingDays)
+		contractID, toExpiry, err = multiDayFrontContract(repositoryRoot, day, strategy.MaximumHoldingDays)
 		if err != nil {
 			return "", 0, 0, "expiry_unverified", nil
 		}
@@ -295,7 +295,7 @@ func multiDayEntry(repositoryRoot, tradingDate string, now time.Time, strategy a
 		// open of the (k-1)-th session after entry, the Paper proxy for that
 		// session's close: k = toExpiry-minimum+1 is the session with the
 		// minimum left.
-		contractID, toExpiry, err = turnOfMonthContract(repositoryRoot, day, 1)
+		contractID, toExpiry, err = multiDayFrontContract(repositoryRoot, day, 1)
 		if err != nil {
 			return "", 0, 0, "expiry_unverified", nil
 		}
@@ -333,6 +333,21 @@ func splitStrategyKey(key string) (string, string, bool) {
 		}
 	}
 	return key, "", false
+}
+
+// multiDayFrontContract is turnOfMonthContract for a lot that is held
+// overnight. A front month delivered in a later calendar year (from the
+// December last trading day on) is still refused: the host night plan and
+// PollRisk load one calendar year, so the Dec 31 night session, which belongs
+// to the first trading date of the next year, gets no poll-risk, close or
+// finalize (internal/paperday/portfolio_plan.go). Until that night is watched,
+// no multi-day lot may be opened that could be held through it.
+func multiDayFrontContract(repositoryRoot string, day time.Time, holdingDays int) (string, int, error) {
+	contractID, toExpiry, err := turnOfMonthContract(repositoryRoot, day, holdingDays)
+	if err == nil && contractID[len("TMF"):len("TMF")+4] != day.Format("2006") {
+		return "", 0, fmt.Errorf("front month %s crosses the unwatched year-end night", contractID)
+	}
+	return contractID, toExpiry, err
 }
 
 // turnOfMonthContract names the front-month TMF contract on a trading date and
