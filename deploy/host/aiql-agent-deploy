@@ -201,9 +201,11 @@ cleanup_report() {
 
 # prune_old <build dir of this import> <build dir of the last import, or empty>
 # runs at the start of an import, before the free-space check, so the space
-# counts for this import (issue #223). What older releases left on the root
-# volume goes: their Runtime image, build checkout, bundle directory and the
-# Host Broker's extracted copy. Kept: every image a pointer in
+# counts for this import. What older releases left on the root volume goes:
+# their Runtime image, build checkout, bundle directory and the Host Broker's
+# extracted copy. A build checkout whose record cannot be read (image ID,
+# bundle SHA-256 and commit) counts as left by an interrupted import: it goes,
+# and no bundle directory is kept on its account. Kept: every image a pointer in
 # /srv/aiql/deployments names (what Paper runs, the release before it, the Live
 # skeleton), the last import, every import made after the release Paper runs (it
 # may still be waiting for its switch, however many imports followed it), every
@@ -214,8 +216,9 @@ cleanup_report() {
 # done, no pointer for Paper, a pointer that is not an exact image ID, a last
 # import whose record cannot be read, or no import on record for the image
 # Paper runs. The Go control starts switches without this script's lock, so
-# each removal first looks again: once something is half done or Paper's
-# pointer has moved, the cleanup stops where it is and removes nothing more.
+# the cleanup looks again before it sets a directory aside and before it removes
+# an image: once something is half done or Paper's pointer has moved, it stops
+# there, and what it had already set aside is removed by the next import.
 # A removal that fails is left for the next import and never fails this one.
 # The caller silences everything but one line on fd 3 saying what was done.
 prune_old() {
@@ -362,8 +365,11 @@ case "$action" in
     if test -f "$build/agent-build.json"; then cat "$build/agent-build.json"; exit 0; fi
     if test -e "$build"; then
       git -C "$repo" worktree remove --force "$build" 2>/dev/null || rm -rf -- "$build"
-      git -C "$repo" worktree prune
     fi
+    # git refuses to add a checkout at a path it still has on record. The removal
+    # above can leave one, and so can a cleanup that stopped after it set checkouts
+    # aside (prune_old); git forgets every checkout whose directory is gone.
+    git -C "$repo" worktree prune
     # Checkout only: upgrade-paired runs this commit's paper-upgrade-request.py.
     git -C "$repo" worktree add --quiet --detach "$build" "$commit" >/dev/null 2>&1 || fail checkout_failed
     # /opt and Docker's images share the root volume, which Paper's container also writes to.

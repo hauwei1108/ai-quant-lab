@@ -47,7 +47,10 @@ LOCAL_ID = "sha256:" + hashlib.sha256(MANIFEST).hexdigest()
 
 # git: records calls; merge-base answers from AIQL_FAKE_ANCESTORS ("x..y" pairs) and fails
 # as git does for a commit it does not have when the second one is in AIQL_FAKE_UNPLACED;
-# worktree add creates the directory.
+# worktree add creates the directory and, as git does, refuses a path it still has on
+# record ("$AIQL_CALLS.worktrees") even when the directory is gone; worktree remove takes a
+# checkout on record away and fails for any other path; worktree prune forgets the paths
+# whose directory is gone.
 GIT = r'''#!/bin/bash
 echo "git $*" >> "$AIQL_CALLS"
 args=("$@"); test "${args[0]}" = -C && args=("${args[@]:2}")
@@ -55,7 +58,14 @@ case "${args[0]}" in
   fetch|cat-file) exit 0 ;;
   merge-base) case " ${AIQL_FAKE_UNPLACED:-} " in *" ${args[3]} "*) exit 128 ;; esac
     case " $AIQL_FAKE_ANCESTORS " in *" ${args[2]}..${args[3]} "*) exit 0 ;; *) exit 1 ;; esac ;;
-  worktree) test "${args[1]}" = add && mkdir -p "${args[4]}"; exit 0 ;;
+  worktree) record="$AIQL_CALLS.worktrees"; touch "$record"
+    case "${args[1]}" in
+      add) grep -qxF -- "${args[4]}" "$record" && exit 128
+        mkdir -p "${args[4]}"; echo "${args[4]}" >> "$record" ;;
+      remove) path="${args[-1]}"; grep -qxF -- "$path" "$record" || exit 128
+        rm -rf -- "$path"; kept=$(grep -vxF -- "$path" "$record" || true); printf '%s' "${kept:+$kept$'\n'}" > "$record" ;;
+      prune) kept=$(while read -r path; do test -d "$path" && echo "$path"; done < "$record"); printf '%s' "${kept:+$kept$'\n'}" > "$record" ;;
+    esac; exit 0 ;;
 esac
 exit 0
 '''
@@ -160,6 +170,7 @@ class AgentDeployTests(unittest.TestCase):
         self.script.write_text(text)
         self.calls = self.tmp / "calls"
         self.calls.touch()
+        self.worktrees = Path(str(self.calls) + ".worktrees")  # the checkouts the git stub has on record
 
     def run_deploy(self, action: str, argument: str, *, ancestors: str = "", extra: list[str] | None = None,
                    tag: str = "aiql-paper-runtime:" + COMMIT[:12], layers: list[str] = LAYERS, local_id: str = LOCAL_ID,
@@ -387,6 +398,8 @@ class AgentDeployTests(unittest.TestCase):
         linked = opt / ("aiql-paper-build-" + "c" * 12)
         linked.symlink_to(self.tmp / "outside")
         host.update(leftovers=leftovers, installed=installed, lookalikes=[*lookalikes, linked], outside=self.tmp / "outside" / "keep")
+        # As on a real host, git has every build checkout on record.
+        self.worktrees.write_text("".join(f"{path}\n" for path in sorted(opt.glob("aiql-paper-build-*")) if not path.is_symlink()))
         host["images"] = "\n".join(f"aiql-paper-runtime:{str(host[name])[7:19]} {host[name]}" for name in ("current", "previous", "unused", "waiting", "live")) + \
             f"\naiql-paper-runtime:{COMMIT[:12]} sha256:{'f' * 64}\naiql-paper-runtime:hand-tagged sha256:{'6' * 64}"
         return host
@@ -422,11 +435,13 @@ class AgentDeployTests(unittest.TestCase):
         self.assertEqual(sorted(removed), ["aiql-paper-runtime:" + "6" * 12, "aiql-paper-runtime:" + COMMIT[:12]])
         self.assertEqual([path for path in (*host["unused_paths"], *host["leftovers"]) if path.exists() or path.is_symlink()], [])  # type: ignore[misc]
         self.assertIn("cleanup=done builds=2 bundles=3 broker_copies=2 images=2", result.stderr.splitlines())
-        # Nothing stays set aside, and git is told to forget the checkouts that are gone.
+        # Nothing stays set aside, and git has forgotten the checkouts that are gone.
         releases = self.tmp / "opt" / "aiql" / "host-broker" / "releases"
         self.assertEqual(sorted(path.name for path in [*(self.tmp / "opt").glob(".aiql-pruned-*"), *releases.glob(".pruned-*")]),
                          [".aiql-pruned-other", ".pruned-notes"])
-        self.assertTrue(any(line.endswith(" worktree prune") for line in self.calls.read_text().split("docker load")[0].splitlines()))
+        record = self.worktrees.read_text().splitlines()
+        self.assertEqual([checkout for checkout in record if not Path(checkout).is_dir()], [])
+        self.assertIn(str(written[0]), record)
         # The lock is not handed to anything the cleanup starts, and nothing is forced.
         self.assertNotIn("lock open", self.calls.read_text())
         self.assertFalse(any(" -f" in line or "--force" in line for line in self.calls.read_text().splitlines() if line.startswith("docker")))
@@ -639,6 +654,20 @@ class AgentDeployTests(unittest.TestCase):
                                             copy.parent / (".pruned-" + copy.name)) if not path.is_dir()], [])
         self.assert_untouched(host, written, ("current", "previous", "live", "waiting"))
         self.assertIn("cleanup=done builds=1 bundles=2 broker_copies=1 images=2", result.stderr.splitlines())
+
+    def test_an_import_goes_on_when_git_still_has_its_checkout_on_record(self) -> None:
+        # A cleanup that stopped after it set checkouts aside left them on git's record. One of
+        # them is the checkout of the commit imported now, whose earlier import never finished.
+        image_sha, bundle_sha = self.fixtures()
+        build = self.tmp / "opt" / f"aiql-paper-build-{COMMIT[:12]}"
+        kept = self.tmp / "opt" / ("aiql-paper-build-" + "4" * 12)
+        kept.mkdir()
+        self.worktrees.write_text(f"{build}\n{kept}\n")
+        result = self.run_deploy("import-release", self.request(image_sha, bundle_sha), ancestors=f"{COMMIT}..origin/main")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((build / "agent-build.json").is_file())
+        # git forgot only the checkout that was gone.
+        self.assertEqual(self.worktrees.read_text().splitlines(), [str(kept), str(build)])
 
     def test_a_command_that_fails_inside_the_cleanup_does_not_fail_the_import(self) -> None:
         # No bundle directory can be named: none is touched, the rest is cleaned and the import goes on.
