@@ -12,7 +12,7 @@ import subprocess
 import sys
 from datetime import date
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from ..config import BotConfig, ConfigError
 
@@ -83,8 +83,14 @@ def last_envelope(stdout: str) -> dict[str, Any] | None:
     return None
 
 
-def ask(runner: SignalRunner, config: BotConfig, signal_config: str, day: date) -> tuple[dict[str, Any] | None, str]:
-    """回傳（訊號, 原因）。沒有可用的訊號時訊號是 None，原因就是當天空手要記下的那一個。"""
+def ask_envelope(
+    runner: SignalRunner, config: BotConfig, signal_config: str, day: date, extra: Sequence[str] = ()
+) -> tuple[dict[str, Any] | None, str]:
+    """回傳（整份答案, 原因）。沒有可用的答案時答案是 None，原因就是當天空手要記下的那一個。
+
+    回來的答案已經確認是這個策略、這個版本、當天的，裡面的 `data.signal` 一定是對照表。
+    extra 是這個策略的訊號程式另外要收的參數（例如夜盤策略的日盤 K 棒證據檔）。
+    """
     code, stdout = runner(
         [
             "signal",
@@ -94,6 +100,7 @@ def ask(runner: SignalRunner, config: BotConfig, signal_config: str, day: date) 
             "--config", signal_config,
             "--as-of", day.isoformat(),
             "--allow-prospective-as-of",
+            *extra,
         ]
     )
     envelope = last_envelope(stdout)
@@ -111,4 +118,10 @@ def ask(runner: SignalRunner, config: BotConfig, signal_config: str, day: date) 
         or signal.get("as_of") != day.isoformat()
     ):
         return None, "signal_invalid"
-    return signal, ""
+    return envelope, ""
+
+
+def ask(runner: SignalRunner, config: BotConfig, signal_config: str, day: date) -> tuple[dict[str, Any] | None, str]:
+    """回傳（訊號, 原因）。沒有可用的訊號時訊號是 None，原因就是當天空手要記下的那一個。"""
+    envelope, failure = ask_envelope(runner, config, signal_config, day)
+    return (None, failure) if envelope is None else (envelope["data"]["signal"], "")

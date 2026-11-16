@@ -16,8 +16,9 @@ import tempfile
 import importlib.util
 import threading
 import unittest
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 from zoneinfo import ZoneInfo
 
@@ -26,13 +27,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools.bot.lib.book import Book, Position  # noqa: E402
-from tools.bot.lib.calendar import CalendarUnknown, TradingCalendar  # noqa: E402
+from tools.bot.lib.calendar import CalendarUnknown, TradingCalendar, session_day  # noqa: E402
 from tools.bot.lib.config import ConfigError, load_config  # noqa: E402
 from tools.bot.lib import engine as engine_module  # noqa: E402
 from tools.bot.lib.engine import Engine, TickResult, fill_price, market_may_be_open  # noqa: E402
 from tools.bot.lib.market import MarketUnavailable, Quote, ServiceMarket  # noqa: E402
 from tools.bot.lib.strategies import EntryDecision, load_strategy  # noqa: E402
-from tools.bot.lib.strategies import signal_runtime  # noqa: E402
+from tools.bot.lib.strategies import night_session, signal_runtime  # noqa: E402
 from tools.market.lib import service as market_service  # noqa: E402
 
 TAIPEI = ZoneInfo("Asia/Taipei")
@@ -2663,12 +2664,12 @@ class RegimeGateTest(SectorFixture):
         (library / SECTOR_ID / "0.1.3.yaml").write_text(yaml.safe_dump({"candidate": {**applicable({"direction": "Bull"}), "version": "0.1.3"}}), encoding="utf-8")
         (library / "tmf-another-strategy").mkdir()
         (library / "tmf-another-strategy" / "0.1.2.yaml").write_text(yaml.safe_dump({"candidate": {**applicable({"direction": "Bear"}), "strategy_id": "tmf-another-strategy"}}), encoding="utf-8")
-        self.assertEqual(self.gate(other, config=dataclasses.replace(self.config, strategy_version="0.1.3")).applicable, (("Bull", None, None),))
-        self.assertEqual(self.gate(other, config=dataclasses.replace(self.config, strategy_id="tmf-another-strategy")).applicable, (("Bear", None, None),))
-        self.assertEqual(self.gate(other).applicable, (("Sideway", ("Low", "Normal"), ("long", "short")),))
+        self.assertEqual(self.gate(other, config=dataclasses.replace(self.config, strategy_version="0.1.3")).eligibility.applicable, (("Bull", None, None),))
+        self.assertEqual(self.gate(other, config=dataclasses.replace(self.config, strategy_id="tmf-another-strategy")).eligibility.applicable, (("Bear", None, None),))
+        self.assertEqual(self.gate(other).eligibility.applicable, (("Sideway", ("Low", "Normal"), ("long", "short")),))
         # 合格的寫法：波動與方向沒寫就是不限；最低信心剛好等於規格的 0.8 可以。
         gate = self.gate(self.tree("frozen-open", candidate=applicable({"direction": "Bear"}, {"direction": "Sideway", "volatility": ["High"]})))
-        self.assertEqual(gate.applicable, (("Bear", None, None), ("Sideway", ("High",), None)))
+        self.assertEqual(gate.eligibility.applicable, (("Bear", None, None), ("Sideway", ("High",), None)))
         gate = self.gate(self.tree("frozen-equal", candidate=minimum(0.8)))
         self.assertIsNone(gate.refusal(self.regime_module.Regime("Sideway", "Low", 0.8, "2026-11-06"), "short"))
 
@@ -2783,9 +2784,9 @@ class RegimeGateTest(SectorFixture):
         self.assertEqual(REGIME_COMMANDS[1][-1], ",".join(self.regime_module.INDICATORS))
         # 可以進場的狀態照凍結的策略版本；名單上舊 Paper 也只收 Sideway。
         gate = strategy.regime_gate
-        self.assertEqual(gate.applicable, tuple((item["direction"], tuple(item["volatility"]), tuple(item["allowed_positions"])) for item in frozen["regime_eligibility"]["applicable"]))
-        self.assertEqual((gate.applicable, listed["held_regimes"]), ((("Sideway", ("Low", "Normal"), ("long", "short")),), ["Sideway"]))
-        self.assertEqual((gate.minimum_confidence, gate.confidence), (frozen["regime_eligibility"]["minimum_live_market_agent_confidence"], 0.8))
+        self.assertEqual(gate.eligibility.applicable, tuple((item["direction"], tuple(item["volatility"]), tuple(item["allowed_positions"])) for item in frozen["regime_eligibility"]["applicable"]))
+        self.assertEqual((gate.eligibility.applicable, listed["held_regimes"]), ((("Sideway", ("Low", "Normal"), ("long", "short")),), ["Sideway"]))
+        self.assertEqual((gate.eligibility.minimum_confidence, gate.confidence), (frozen["regime_eligibility"]["minimum_live_market_agent_confidence"], 0.8))
         self.assertEqual((gate.bull_minimum, gate.bear_maximum, gate.maximum_gap_days), (0.05, -0.05, parameters["maximum_calendar_gap_days"]))
         # S3 沒有這三關（Owner 2026-11-06 的例外：S3 不看市場狀態）。
         plain = load_strategy(load_config(S3_CONFIG), self.calendar)
@@ -2997,6 +2998,1194 @@ class SectorWithTheRealProgramsTest(RealSignalProgramFixture):
             os.chdir(here)
         self.assertEqual(observed, (Regime("Sideway", "Normal", 0.8, "2026-11-06"), ""))
         self.assertEqual(missing, (None, "regime_unavailable:summary_failed"))
+
+
+NIGHT_CONFIG = ROOT / "strategies" / "bots" / "night-price-shock.yaml"
+NIGHT_ID = "tmf-day-price-shock-night-reversal"
+NIGHT_SIGNAL_CONFIG = "workspace/research/cycles/research-20260815-tmf-night-price-shock-recovery/configs/baseline.yaml"
+NIGHT_DAY = "2026-11-10"  # 週二；當晚的夜盤收在 11/11（三）清晨 05:00。離 11 月的結算日 11/18 還有 6 個交易日
+NIGHT_MORNING = "2026-11-11"
+NIGHT_LONG = "negative_shock_intraday_long_next_session"
+NIGHT_SHORT = "positive_shock_intraday_short_next_session"
+NIGHT_RELEASE = "paper-aws-20261113-carried-3848f636"  # 舊 Paper 寫的檔名帶它當時的 release
+NIGHT_EFFECTIVE_SESSION = "next_exchange_trading_date_night_session_1500_to_0500"
+NIGHT_CONTRACT_RULE = "same_explicit_near_contract_if_still_near_and_expiry_safe"
+# 假訊號帶的那幾個數字，連同判斷一起記進帳本。
+NIGHT_DETAIL = {"intraday_return": -0.021, "shock_boundary": 0.012, "true_range_atr_ratio": 1.6}
+
+
+def night_arguments(day: str, evidence: Path) -> list[str]:
+    return [
+        "signal", "--strategy", NIGHT_ID, "--version", "0.2.0", "--data", "TMF", "--config", NIGHT_SIGNAL_CONFIG,
+        "--as-of", day, "--allow-prospective-as-of", "--session-evidence", str(evidence),
+    ]
+
+
+def night_signal(
+    raw: object,
+    reason: object,
+    *,
+    near: object = "202611",
+    day: str | None = None,
+    status: str = "ok",
+    code: int = 0,
+    error: object = "market_data_missing",
+    strategy_id: str = NIGHT_ID,
+    version: str = "0.2.0",
+    listed=None,
+    approvals: dict | None = None,
+    **changes: object,
+):
+    """夜盤價格衝擊的假訊號程式：欄位和真的訊號程式回的一樣，並回報它讀的是哪一份日盤 K 棒檔。
+
+    listed 把「回報讀了哪些檔」那一段換掉（它收到正常該回報的那一項）；approvals 換掉 data 裡訊號以外的欄位。
+    """
+
+    def run(arguments: list[str]) -> tuple[int, str]:
+        run.calls.append(arguments)
+        as_of = day or arguments[arguments.index("--as-of") + 1]
+        path = Path(arguments[arguments.index("--session-evidence") + 1])
+        entering = raw != "flat"
+        answer = {
+            "as_of": as_of, "effective_session": NIGHT_EFFECTIVE_SESSION, "raw_signal": raw, "decision_reason": reason,
+            "signal_near_contract": near, "execution_contract_rule": NIGHT_CONTRACT_RULE, **NIGHT_DETAIL,
+            "signal_contract_eligible": True, "ohlc_complete": True, "reference_ready": True, "shock_triggered": entering, "true_range_filter_passed": entering,
+            "regime_direction_evidence": "Bull", "regime_volatility_evidence": "Normal", "regime_applicable_evidence": True,
+            "future_execution_prices_read": False, **changes,
+        }
+        read = {"type": "operational_session_evidence", "path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        body = {
+            "status": status,
+            "data": {"strategy_id": strategy_id, "strategy_version": version, "signal": answer, "risk_approved": False, "execution_authorized": False, **(approvals or {})},
+            "evidence": [{"type": "config", "path": NIGHT_SIGNAL_CONFIG, "sha256": "c" * 64}, read] if listed is None else listed(read),
+            "error": None if status == "ok" else {"code": error},
+        }
+        return code, json.dumps(body)
+
+    run.calls = []
+    return run
+
+
+def night_judgment(path: Path, raw: str, reason: str, month: str = "202611", **fields: object) -> dict:
+    """bot 連同判斷記進帳本的證據：讀的是哪一份檔，以及假訊號程式預設回的那幾項。"""
+    entering = raw != "flat"
+    return {
+        "front_delivery_month": month, "session_evidence": path.name, "session_evidence_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "raw_signal": raw, "decision_reason": reason, "signal_near_contract": month,
+        "regime_direction": "Bull", "regime_volatility": "Normal", "regime_applicable": True,
+        **NIGHT_DETAIL, "signal_contract_eligible": True, "shock_triggered": entering, "true_range_filter_passed": entering, **fields,
+    }
+
+
+class NightFixture(BotFixture):
+    def setUp(self) -> None:
+        super().setUp()
+        self.config = load_config(NIGHT_CONFIG)
+        self.evidence_dir = Path(self.tmp.name) / "session-evidence"
+        self.evidence_dir.mkdir()
+
+    def engine(self, runner, *, dry_run: bool = False) -> Engine:
+        book = Book(self.state / "book.sqlite", dry_run=dry_run)
+        self.addCleanup(book.close)
+        strategy = load_strategy(self.config, self.calendar, signal_runner=runner, evidence_dir=self.evidence_dir)
+        return Engine(self.config, book, self.market, strategy, self.calendar, self.state, clock=lambda: self.finished_at or self.now)
+
+    def tick(self, engine: Engine, clock: str, day: str = NIGHT_DAY):
+        return super().tick(engine, clock, day)
+
+    @contextlib.contextmanager
+    def bot(self, runner):
+        """一個帳本全新的 bot。"""
+        with tempfile.TemporaryDirectory() as folder:
+            self.state = Path(folder)
+            engine = self.engine(runner)
+            try:
+                yield engine
+            finally:
+                engine.book.close()
+
+    def publish(self, day: str = NIGHT_DAY, *, release: str = NIGHT_RELEASE, name: str | None = None, text: str | None = None, **data: object) -> Path:
+        """舊 Paper 15:00 抓好的那一份日盤 K 棒檔。這裡只放 bot 自己會看的欄位；K 棒本身由訊號程式檢查。"""
+        path = self.evidence_dir / (name or f"tmf-{day}-{release}.json")
+        envelope = {"tool": "market", "command": "session-evidence", "status": "ok", "data": {"product": "TMF", "date": day, "session": "day", "historical_rehearsal": False, **data}}
+        path.write_text(json.dumps(envelope) if text is None else text, encoding="utf-8")
+        return path
+
+    def judge(self, runner, clock: str = "15:01", day: str = NIGHT_DAY):
+        """在一個全新的 bot 上跑一次判斷；回傳結果與當天的判斷紀錄（還沒定案就是 None）。"""
+        with self.bot(runner) as engine:
+            result = self.tick(engine, clock, day)
+            judgments = engine.book.events(kind="judgment")
+        return result, judgments[0]["payload"] if judgments else None
+
+    def judgments(self, engine: Engine) -> list[tuple[str, bool, str]]:
+        return [(item["trading_date"], item["payload"]["entered"], item["payload"]["reason"]) for item in engine.book.events(kind="judgment")]
+
+    def rewritten(self, old: str, new: str):
+        """把設定檔的一段換掉再載入。"""
+        text = NIGHT_CONFIG.read_text(encoding="utf-8")
+        self.assertEqual(text.count(old), 1, old)
+        path = Path(self.tmp.name) / "rewritten.yaml"
+        path.write_text(text.replace(old, new), encoding="utf-8")
+        return load_config(path)
+
+
+class NightSessionBotTest(NightFixture):
+    """夜盤價格衝擊：日盤收盤後的訊號。15:00 起十分鐘內，等舊 Paper 抓好的日盤 K 棒檔出現就判斷一次；隔天清晨 04:50 出場。"""
+
+    def test_a_long_signal_waits_for_the_evidence_then_enters_and_leaves_before_the_morning_close(self) -> None:
+        runner = night_signal("long", NIGHT_LONG)
+        engine = self.engine(runner)
+        self.assertEqual(self.tick(engine, "14:59").action, "idle")
+        # 15:00：舊 Paper 還沒抓好當天的日盤 K 棒。這一分鐘沒有答案，下一分鐘再看；訊號程式與報價都還不必問。
+        waiting = self.tick(engine, "15:00")
+        self.assertEqual((waiting.action, waiting.reason), ("skipped", "session_evidence_unavailable"))
+        self.assertEqual((runner.calls, self.market.quotes, engine.book.events(kind="judgment")), ([], [], []))
+        path = self.publish()
+        entered = self.tick(engine, "15:01")
+        self.assertEqual((entered.action, entered.reason), ("entered", NIGHT_LONG))
+        # 做多：用賣價 27001 再加 2 點；停損在進場價下方 384 點。
+        self.assertEqual((entered.detail["side"], entered.detail["fill_price"], entered.detail["stop_price"]), ("long", 27003.0, 26619.0))
+        self.assertEqual((entered.detail["contract"], entered.detail["delivery_month"], entered.detail["contracts"]), ("TMFK6", "202611", 1))
+        # 訊號程式收到的參數：回測用的同一份凍結設定、當天的日期，加上舊 Paper 抓的那一份檔。
+        self.assertEqual(runner.calls, [night_arguments(NIGHT_DAY, path)])
+        self.assertEqual((self.market.windows, self.market.quotes), ([], [("TMF", "202611", 60)]))
+        judgment = engine.book.events(kind="judgment")
+        self.assertEqual([(item["trading_date"], item["payload"]["entered"], item["payload"]["reason"], item["payload"]["signal"]) for item in judgment], [(NIGHT_DAY, True, NIGHT_LONG, "long")])
+        self.assertEqual(judgment[0]["payload"]["evidence"], night_judgment(path, "long", NIGHT_LONG))
+        self.assertEqual([(item["payload"]["reason"], item["payload"]["phase"]) for item in engine.book.events(kind="skip")], [("session_evidence_unavailable", "entry")])
+        # 夜盤跨過午夜仍是同一盤：一路續抱並看停損，到清晨 04:50 才出場。
+        for day, clock in ((NIGHT_DAY, "15:02"), (NIGHT_DAY, "23:59"), (NIGHT_MORNING, "00:00"), (NIGHT_MORNING, "04:49")):
+            result = self.tick(engine, clock, day)
+            self.assertEqual((result.action, result.reason), ("holding", ""), (day, clock))
+        self.market.last = 27100.0
+        exited = self.tick(engine, "04:50", NIGHT_MORNING)
+        # 賣出：用買價 27099 再讓 2 點；(27097-27003)*10 - 80。
+        self.assertEqual((exited.action, exited.reason, exited.detail["fill_price"], exited.detail["pnl_twd"]), ("exited", "strategy_exit", 27097.0, 860.0))
+        self.assertEqual((exited.detail["entry_trading_date"], exited.detail["stop_seen_by"]), (NIGHT_DAY, None))
+        # 出場之後到 15:00 之前只是等；11/11 的判斷要 11/11 自己的檔，昨天那一份不算。
+        for clock in ("04:51", "08:45", "14:59"):
+            self.assertEqual(self.tick(engine, clock, NIGHT_MORNING).action, "idle", clock)
+        again = self.tick(engine, "15:00", NIGHT_MORNING)
+        self.assertEqual((again.action, again.reason), ("skipped", "session_evidence_unavailable"))
+        self.assertEqual((len(runner.calls), self.judgments(engine)), (1, [(NIGHT_DAY, True, NIGHT_LONG)]))
+        self.assertIsNone(engine.book.position())
+
+    def test_a_short_signal_enters_short(self) -> None:
+        path = self.publish()
+        engine = self.engine(night_signal("short", NIGHT_SHORT, intraday_return=0.021))
+        entered = self.tick(engine, "15:00")
+        # 放空：用買價 26999 再讓 2 點；停損在進場價上方 384 點。
+        self.assertEqual(
+            (entered.action, entered.reason, entered.detail["side"], entered.detail["fill_price"], entered.detail["stop_price"]),
+            ("entered", NIGHT_SHORT, "short", 26997.0, 27381.0),
+        )
+        self.assertEqual(engine.book.events(kind="judgment")[0]["payload"]["evidence"], night_judgment(path, "short", NIGHT_SHORT, intraday_return=0.021))
+        self.market.last = 26900.0
+        self.assertEqual(self.tick(engine, "04:49", NIGHT_MORNING).action, "holding")
+        exited = self.tick(engine, "04:50", NIGHT_MORNING)
+        # 回補：用賣價 26901 再加 2 點；(26997-26903)*10 - 80。
+        self.assertEqual((exited.reason, exited.detail["fill_price"], exited.detail["pnl_twd"]), ("strategy_exit", 26903.0, 860.0))
+
+    def test_the_signal_programs_own_reasons_for_a_flat_night_reach_the_book(self) -> None:
+        path = self.publish()
+        cases = [
+            ("signal_contract_ineligible_cash", {"signal_contract_eligible": False}),
+            ("signal_ohlc_incomplete_cash", {"ohlc_complete": False, "intraday_return": None, "true_range_atr_ratio": None}),
+            ("regime_cash", {"regime_direction_evidence": "Sideway", "regime_volatility_evidence": "Low", "regime_applicable_evidence": False}),
+            ("regime_cash", {"regime_direction_evidence": "uncertain", "regime_volatility_evidence": "uncertain", "regime_applicable_evidence": False}),
+            ("reference_warmup_cash", {"reference_ready": False, "shock_boundary": None, "true_range_atr_ratio": None}),
+            ("shock_below_threshold_cash", {"intraday_return": 0.001}),
+            ("true_range_filter_cash", {"shock_triggered": True, "true_range_atr_ratio": 0.8}),
+            ("zero_return_cash", {"intraday_return": 0.0}),
+            # 空手的答案可以沒有近月。
+            ("signal_contract_ineligible_cash", {"signal_near_contract": None, "signal_contract_eligible": False}),
+        ]
+        for reason, changes in cases:
+            runner = night_signal("flat", reason, **changes)
+            with self.bot(runner) as engine:
+                result = self.tick(engine, "15:01")
+                self.assertEqual((result.action, result.reason), ("flat", reason), changes)
+                judgment = engine.book.events(kind="judgment")[0]["payload"]
+                self.assertEqual((judgment["entered"], judgment["reason"], judgment["evidence"]["raw_signal"], judgment["evidence"]["decision_reason"]), (False, reason, "flat", reason))
+                self.assertEqual((judgment["evidence"]["session_evidence"], judgment["evidence"]["front_delivery_month"]), (path.name, "202611"))
+                # 當天就此定案，不再問。
+                self.assertEqual((self.tick(engine, "15:02").action, len(runner.calls)), ("idle", 1))
+        # 訊號程式沒算出來的數字（null）不記，其餘照記。
+        _, judgment = self.judge(night_signal("flat", "signal_ohlc_incomplete_cash", ohlc_complete=False, intraday_return=None, true_range_atr_ratio=None))
+        expected = night_judgment(path, "flat", "signal_ohlc_incomplete_cash")
+        del expected["intraday_return"], expected["true_range_atr_ratio"]
+        self.assertEqual(judgment["evidence"], expected)
+        self.assertEqual(self.market.quotes, [])
+
+    def test_only_todays_finished_file_for_this_product_is_read(self) -> None:
+        day = date.fromisoformat(NIGHT_DAY)
+        # 資料夾不在、那個位置其實是個檔、資料夾是空的：還沒有檔。
+        occupied = Path(self.tmp.name) / "occupied"
+        occupied.write_text("a file where the folder should be", encoding="utf-8")
+        for folder in (Path(self.tmp.name) / "nowhere", occupied, self.evidence_dir):
+            self.assertEqual(night_session.todays_evidence(folder, "TMF", day), (None, "", "session_evidence_unavailable"), folder.name)
+        # 別天的、別的商品的、B1 用的期現價差檔、還在寫的暫存檔、檔名不合規矩的、同名的資料夾：都不是今天的檔。
+        for name in (
+            f"tmf-2026-11-09-{NIGHT_RELEASE}.json", f"tmf-2026-11-11-{NIGHT_RELEASE}.json", f"tx-{NIGHT_DAY}-{NIGHT_RELEASE}.json", f"tx-basis-{NIGHT_DAY}.json",
+            f"tmf-{NIGHT_DAY}-{NIGHT_RELEASE}.json.tmp", f"tmf-{NIGHT_DAY}-{NIGHT_RELEASE}.txt", f"tmf-{NIGHT_DAY}-.json", f"tmf-{NIGHT_DAY}--x.json", f"tmf-{NIGHT_DAY}-a b.json", f"tmf-{NIGHT_DAY}.json",
+        ):
+            self.publish(name=name)
+        (self.evidence_dir / f"tmf-{NIGHT_DAY}-folder.json").mkdir()
+        self.assertEqual(night_session.todays_evidence(self.evidence_dir, "TMF", day), (None, "", "session_evidence_unavailable"))
+        # 指到別處的捷徑也不算（這台機器不能建捷徑就略過這一項）。
+        elsewhere = self.publish(name="elsewhere.json")
+        with contextlib.suppress(OSError, NotImplementedError):
+            (self.evidence_dir / f"tmf-{NIGHT_DAY}-linked.json").symlink_to(elsewhere)
+        self.assertEqual(night_session.todays_evidence(self.evidence_dir, "TMF", day), (None, "", "session_evidence_unavailable"))
+        # 今天的檔在，但還不能用：換版演練留下的、寫到一半的、內容不是擷取指令寫的樣子的。
+        unusable = [
+            json.dumps({"data": {"historical_rehearsal": True}}), '{"tool": "market", "command": "session-evidence", "data": {"historical_rehe', "",
+            "[]", '{"data": []}', '{"data": {}}', '{"data": {"historical_rehearsal": null}}', '{"data": {"historical_rehearsal": 0}}', '{"data": {"historical_rehearsal": "false"}}',
+            # 擷取失敗時，擷取指令在同一個位置留下的是一份錯誤回應。
+            json.dumps({"tool": "market", "command": "session-evidence", "status": "error", "data": {}, "error": {"code": "day_session_evidence_unavailable"}}),
+        ]
+        for text in unusable:
+            self.publish(text=text)
+            self.assertEqual(night_session.todays_evidence(self.evidence_dir, "TMF", day), (None, "", "session_evidence_not_ready"), text)
+        # 抓好了：回傳那一份檔與它內容的 SHA-256。商品代號大小寫都可以。
+        path = self.publish()
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        for product in ("TMF", "tmf"):
+            self.assertEqual(night_session.todays_evidence(self.evidence_dir, product, day), (path, digest, ""))
+        self.assertEqual(night_session.todays_evidence(self.evidence_dir, "TX", day)[2], "")  # tx-2026-11-10-… 是 TX 自己的檔
+        self.assertEqual(night_session.todays_evidence(self.evidence_dir, "TMF", date(2026, 11, 12)), (None, "", "session_evidence_unavailable"))
+
+    def test_with_several_files_for_the_day_the_newest_usable_one_is_read(self) -> None:
+        day = date.fromisoformat(NIGHT_DAY)
+        older = self.publish(release="paper-aws-20261109-a", attempt=1)
+        newer = self.publish(release="paper-aws-20261110-b", attempt=2)
+        os.utime(older, ns=(1_000_000_000, 1_000_000_000))
+        os.utime(newer, ns=(2_000_000_000, 2_000_000_000))
+        self.assertEqual(night_session.todays_evidence(self.evidence_dir, "TMF", day)[0], newer)
+        os.utime(older, ns=(3_000_000_000, 3_000_000_000))
+        self.assertEqual(night_session.todays_evidence(self.evidence_dir, "TMF", day)[0], older)
+        # 寫入時間一樣就照檔名，結果固定。
+        os.utime(older, ns=(2_000_000_000, 2_000_000_000))
+        self.assertEqual(night_session.todays_evidence(self.evidence_dir, "TMF", day)[0], newer)
+        # 最新的那一份是換版演練留下的：用前一份真的。
+        rehearsal = self.publish(release="paper-aws-20261110-c", historical_rehearsal=True)
+        os.utime(rehearsal, ns=(9_000_000_000, 9_000_000_000))
+        self.assertEqual(night_session.todays_evidence(self.evidence_dir, "TMF", day)[0], newer)
+
+    def test_a_rehearsal_or_half_written_file_is_waited_out(self) -> None:
+        runner = night_signal("long", NIGHT_LONG)
+        engine = self.engine(runner)
+        # 換版的夜盤演練留下的檔：舊 Paper 自己不拿它進場，會刪掉重抓；bot 等重抓的那一份。
+        self.publish(historical_rehearsal=True)
+        first = self.tick(engine, "15:00")
+        self.assertEqual((first.action, first.reason), ("skipped", "session_evidence_not_ready"))
+        # 重抓寫到一半。
+        self.publish(text='{"tool": "market", "command": "session-evidence", "data": {"product": "TMF", "historical_rehe')
+        self.assertEqual(self.tick(engine, "15:01").reason, "session_evidence_not_ready")
+        self.assertEqual((runner.calls, self.market.quotes), ([], []))
+        path = self.publish()
+        self.assertEqual((self.tick(engine, "15:02").action, runner.calls), ("entered", [night_arguments(NIGHT_DAY, path)]))
+        self.assertEqual([(item["payload"]["reason"], item["payload"]["phase"]) for item in engine.book.events(kind="skip")], [("session_evidence_not_ready", "entry")])
+
+    def test_a_day_without_a_usable_file_is_a_named_flat_day(self) -> None:
+        runner = night_signal("long", NIGHT_LONG)
+        # 舊 Paper 當天沒抓（被鎖、停著、抓失敗）：整個時段都沒有檔。
+        engine = self.engine(runner)
+        for clock in ("15:00", "15:05", "15:09"):
+            waiting = self.tick(engine, clock)
+            self.assertEqual((waiting.action, waiting.reason), ("skipped", "session_evidence_unavailable"), clock)
+        self.assertEqual(len(engine.book.events(kind="skip")), 1)  # 同一個原因只記一筆
+        closed = self.tick(engine, "15:10")
+        self.assertEqual((closed.action, closed.reason), ("flat", "session_evidence_unavailable"))
+        # 檔在時段過後才出現：不補單。
+        self.publish()
+        self.assertEqual(self.tick(engine, "15:11").action, "idle")
+        judgment = engine.book.events(kind="judgment")[0]["payload"]
+        self.assertEqual((judgment["entered"], judgment["reason"], judgment["entry_window_closed"], judgment["evidence"]), (False, "session_evidence_unavailable", True, {}))
+        self.assertEqual((runner.calls, self.market.quotes), ([], []))
+        engine.book.close()
+        # 整個時段只有換版演練留下的那一份：原因是「還不能用」。
+        self.publish(historical_rehearsal=True)
+        with self.bot(runner) as engine:
+            self.assertEqual(self.tick(engine, "15:09").reason, "session_evidence_not_ready")
+            closed = self.tick(engine, "15:10")
+            self.assertEqual((closed.action, closed.reason, runner.calls), ("flat", "session_evidence_not_ready", []))
+
+    def test_a_file_the_signal_program_cannot_read_yet_is_asked_again_the_next_minute(self) -> None:
+        path = self.publish()
+        # bot 看的時候檔是好的，訊號程式讀的時候剛好被換掉重寫：訊號程式回的這幾種錯誤都是暫時的。
+        for kind in ("missing", "invalid", "incomplete", "hash_mismatch", "aggregate_mismatch"):
+            answers = [night_signal("long", NIGHT_LONG, status="error", code=4, error=f"operational_session_evidence_{kind}"), night_signal("long", NIGHT_LONG)]
+            with self.bot(lambda arguments: answers.pop(0)(arguments)) as engine:
+                first = self.tick(engine, "15:01")
+                self.assertEqual((first.action, first.reason), ("skipped", f"signal_failed:operational_session_evidence_{kind}"))
+                self.assertEqual(engine.book.events(kind="judgment"), [])
+                self.assertEqual((self.tick(engine, "15:02").action, answers), ("entered", []), kind)
+        # 一直讀不了：時段過了就是當天空手，原因是最後一次的那一個。
+        failing = night_signal("long", NIGHT_LONG, status="error", code=4, error="operational_session_evidence_incomplete")
+        with self.bot(failing) as engine:
+            for clock in ("15:08", "15:09"):
+                self.assertEqual(self.tick(engine, clock).action, "skipped")
+            closed = self.tick(engine, "15:10")
+            self.assertEqual((closed.action, closed.reason), ("flat", "signal_failed:operational_session_evidence_incomplete"))
+            self.assertEqual(failing.calls, [night_arguments(NIGHT_DAY, path)] * 2)
+        self.assertEqual(self.market.quotes, [("TMF", "202611", 60)] * 5)
+
+    def test_other_signal_failures_settle_the_day(self) -> None:
+        path = self.publish()
+        files = {"front_delivery_month": "202611", "session_evidence": path.name, "session_evidence_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        cases = [
+            # 檔不在受治理的資料夾、裡面的契約不對：再問也是一樣的答案。
+            (night_signal("long", NIGHT_LONG, status="error", code=4, error="operational_session_evidence_path_invalid"), "signal_failed:operational_session_evidence_path_invalid"),
+            (night_signal("long", NIGHT_LONG, status="error", code=4, error="operational_session_contract_invalid"), "signal_failed:operational_session_contract_invalid"),
+            (night_signal("long", NIGHT_LONG, status="error", code=4, error="operational_session_contract_pair_invalid"), "signal_failed:operational_session_contract_pair_invalid"),
+            (night_signal("long", NIGHT_LONG, status="error", code=4, error="operational_session_front_contract_invalid"), "signal_failed:operational_session_front_contract_invalid"),
+            (night_signal("long", NIGHT_LONG, status="error", code=4), "signal_failed:market_data_missing"),
+            (night_signal("long", NIGHT_LONG, status="error", code=0, error="signal_date_unavailable"), "signal_failed:signal_date_unavailable"),
+            (night_signal("long", NIGHT_LONG, status="error", code=4, error="Not A Code"), "signal_failed:unknown"),
+            (night_signal("long", NIGHT_LONG, code=1), "signal_failed:unknown"),
+            (lambda arguments: (124, ""), "signal_failed"),
+            (lambda arguments: (0, "[1]"), "signal_failed"),
+            # 不是這個策略、這個版本、當天的答案。
+            (night_signal("long", NIGHT_LONG, strategy_id="tmf-three-down-days-long"), "signal_invalid"),
+            (night_signal("long", NIGHT_LONG, version="0.1.0"), "signal_invalid"),
+            (night_signal("long", NIGHT_LONG, day="2026-11-09"), "signal_invalid"),
+        ]
+        for number, (runner, expected) in enumerate(cases):
+            with self.bot(runner) as engine:
+                result = self.tick(engine, "15:01")
+                self.assertEqual((result.action, result.reason), ("flat", expected), number)
+                # 只留下 bot 自己知道的部分：近月，以及讀的是哪一份檔。
+                self.assertEqual(engine.book.events(kind="judgment")[0]["payload"]["evidence"], files, number)
+                self.assertEqual(self.tick(engine, "15:02").action, "idle", number)
+                self.assertIsNone(engine.book.position())
+        self.assertEqual(self.market.quotes, [])
+
+    def test_an_answer_about_another_copy_of_the_file_is_not_used(self) -> None:
+        path = self.publish(attempt=1)
+        first_digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        answer = night_signal("long", NIGHT_LONG)
+        replaced = []
+
+        def runner(arguments: list[str]) -> tuple[int, str]:
+            # 第一次：bot 看過之後、訊號程式讀之前，舊 Paper 把檔換成重抓的那一份。
+            if not replaced:
+                replaced.append(self.publish(attempt=2))
+            return answer(arguments)
+
+        engine = self.engine(runner)
+        first = self.tick(engine, "15:01")
+        self.assertEqual((first.action, first.reason), ("skipped", "session_evidence_changed"))
+        self.assertEqual((engine.book.events(kind="judgment"), self.market.quotes), ([], []))
+        # 下一分鐘 bot 看到的就是新的那一份，訊號程式讀的也是它。
+        self.assertEqual(self.tick(engine, "15:02").action, "entered")
+        recorded = engine.book.events(kind="judgment")[0]["payload"]["evidence"]["session_evidence_sha256"]
+        self.assertEqual(recorded, hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertNotEqual(recorded, first_digest)
+        engine.book.close()
+        # 回報的雜湊對不上（包括沒附雜湊）：一樣當成檔被換過，時段內再問；一直對不上就是當天空手。
+        for listed in (lambda read: [{**read, "sha256": "0" * 64}], lambda read: [{"type": "operational_session_evidence", "path": read["path"]}]):
+            stale = night_signal("long", NIGHT_LONG, listed=listed)
+            with self.bot(stale) as engine:
+                self.assertEqual(self.tick(engine, "15:09").reason, "session_evidence_changed")
+                closed = self.tick(engine, "15:10")
+                self.assertEqual((closed.action, closed.reason, len(stale.calls)), ("flat", "session_evidence_changed", 1))
+        # 沒回報讀了哪一份、回報了兩份、回報的不是清單：答案對不上 bot 看過的檔，不採用，當天定案。
+        for number, listed in enumerate((
+            lambda read: [], lambda read: [read, read], lambda read: "not a list", lambda read: None, lambda read: {"0": read},
+            lambda read: [{**read, "type": "dataset"}], lambda read: [read["sha256"]],
+            lambda read: [{**read, "sha256": "0" * 64}, read], lambda read: [read, {**read, "sha256": "0" * 64}],
+        )):
+            result, judgment = self.judge(night_signal("long", NIGHT_LONG, listed=listed))
+            self.assertEqual((result.action, result.reason, judgment["evidence"]["raw_signal"]), ("flat", "signal_invalid", "long"), number)
+        # 清單裡別的項目不影響：只要日盤 K 棒檔那一項剛好一份而且對得上。
+        result, _ = self.judge(night_signal("long", NIGHT_LONG, listed=lambda read: [None, "text", {"type": "dataset", "sha256": "0" * 64}, read]))
+        self.assertEqual(result.action, "entered")
+
+    def test_answers_outside_the_night_contract_never_enter(self) -> None:
+        path = self.publish()
+        # 不管方向：必須是「當晚夜盤進場、清晨歸零」的那一種答案，沒有讀未來的成交價，也不帶風控或下單的核准。
+        always = [
+            {"regime_direction_evidence": "Bullish"}, {"regime_direction_evidence": None}, {"regime_direction_evidence": ["Bull"]},
+            {"effective_session": "next_complete_day_session_open_to_close"}, {"effective_session": "same_trading_date_night_1500_through_next_complete_day_1345"}, {"effective_session": None},
+            {"execution_contract_rule": "any_contract"}, {"execution_contract_rule": None},
+            {"future_execution_prices_read": True}, {"future_execution_prices_read": None}, {"future_execution_prices_read": 0},
+            {"approvals": {"risk_approved": True}}, {"approvals": {"risk_approved": None}}, {"approvals": {"risk_approved": 0}},
+            {"approvals": {"execution_authorized": True}}, {"approvals": {"execution_authorized": None}},
+        ]
+        for changes in always:
+            for raw, reason in (("long", NIGHT_LONG), ("short", NIGHT_SHORT), ("flat", "shock_below_threshold_cash")):
+                result, judgment = self.judge(night_signal(raw, reason, **changes))
+                self.assertEqual((result.action, result.reason, judgment["entered"]), ("flat", "signal_invalid", False), (raw, changes))
+                self.assertEqual((judgment["evidence"]["raw_signal"], judgment["evidence"]["session_evidence"]), (raw, path.name), (raw, changes))
+        # 有方向的答案還要：近月是六位數的月份、市場狀態是凍結版本寫明可以進場的（Bull 而且波動 Normal 或 High）、
+        # 到期夠遠、參考樣本夠、衝擊與波幅都成立、日盤的開高低收齊全。
+        entering = [
+            {"near": None}, {"near": "TMF202611"}, {"near": 202611}, {"near": "2026-11"}, {"near": ""}, {"near": "202611x"}, {"near": "2026110"}, {"near": "20261"}, {"near": "202611\n"},
+            {"regime_applicable_evidence": False}, {"regime_applicable_evidence": None}, {"regime_applicable_evidence": "true"}, {"regime_applicable_evidence": 1},
+            {"regime_direction_evidence": "Bear"}, {"regime_direction_evidence": "Sideway"}, {"regime_direction_evidence": "uncertain"},
+            {"regime_volatility_evidence": "Low"}, {"regime_volatility_evidence": "uncertain"}, {"regime_volatility_evidence": None},
+            {"signal_contract_eligible": False}, {"signal_contract_eligible": None}, {"reference_ready": False}, {"reference_ready": None},
+            {"shock_triggered": False}, {"shock_triggered": 1}, {"true_range_filter_passed": False}, {"true_range_filter_passed": None},
+            {"ohlc_complete": False},
+        ]
+        for changes in entering:
+            for raw, reason in (("long", NIGHT_LONG), ("short", NIGHT_SHORT)):
+                result, judgment = self.judge(night_signal(raw, reason, **changes))
+                self.assertEqual((result.action, result.reason, judgment["evidence"]["raw_signal"]), ("flat", "signal_invalid", raw), (raw, changes))
+        # 方向和原因不是設定檔寫明的那一組。
+        for raw, reason in (("long", NIGHT_SHORT), ("short", NIGHT_LONG), ("long", "signal_long"), ("both", NIGHT_LONG), (None, NIGHT_LONG), ("long", None), ("flat", "Not A Code"), ("flat", None)):
+            result, _ = self.judge(night_signal(raw, reason))
+            self.assertEqual((result.action, result.reason), ("flat", "signal_invalid"), (raw, reason))
+        # 舊 Paper 對日盤開高低收只要求「不是 false」；High 波動和 Normal 一樣可以進場。
+        for changes in ({"ohlc_complete": None}, {"regime_volatility_evidence": "High"}):
+            for raw, reason in (("long", NIGHT_LONG), ("short", NIGHT_SHORT)):
+                self.assertEqual(self.judge(night_signal(raw, reason, **changes))[0].action, "entered", (raw, changes))
+        self.assertEqual(self.market.quotes, [("TMF", "202611", 60)] * 4)
+
+    def test_the_signal_contract_must_be_tonights_front_month(self) -> None:
+        self.publish()
+        # 訊號綁的是 12 月，當晚的近月還是 11 月：訊號成立也不進場。
+        result, judgment = self.judge(night_signal("long", NIGHT_LONG, near="202612"))
+        self.assertEqual((result.action, result.reason), ("flat", "signal_contract_not_front_month"))
+        self.assertEqual((judgment["evidence"]["raw_signal"], judgment["evidence"]["signal_near_contract"], judgment["evidence"]["front_delivery_month"]), ("long", "202612", "202611"))
+        self.assertEqual(self.market.quotes, [])
+        # 結算日（11/18）當天起，當晚夜盤的近月是 12 月。
+        settlement = "2026-11-18"
+        self.publish(settlement)
+        result, judgment = self.judge(night_signal("long", NIGHT_LONG, near="202612"), day=settlement)
+        self.assertEqual((result.action, result.detail["contract"], result.detail["delivery_month"]), ("entered", "TMFL6", "202612"))
+        self.assertEqual(judgment["evidence"]["front_delivery_month"], "202612")
+        result, _ = self.judge(night_signal("long", NIGHT_LONG, near="202611"), day=settlement)
+        self.assertEqual((result.action, result.reason), ("flat", "signal_contract_not_front_month"))
+        # 近月是 2027 年 1 月的那幾天：沒有 2027 的休市表就查不到它的最後交易日，當天空手，檔和訊號都不看。
+        self.publish("2026-12-16")
+        runner = night_signal("long", NIGHT_LONG, near="202701")
+        result, judgment = self.judge(runner, day="2026-12-16")
+        self.assertEqual((result.action, result.reason, judgment["evidence"], runner.calls), ("flat", "expiry_unverified", {}, []))
+        self.assertEqual(self.market.quotes, [("TMF", "202612", 60)])
+
+
+class NightSessionHoldingTest(NightFixture):
+    """夜盤進場的部位：停損看到隔天清晨 05:00 收盤為止，出場時間錯過了就在下一次有盤時出場。"""
+
+    def enter(self, engine: Engine, side: str = "long", day: str = NIGHT_DAY) -> None:
+        self.publish(day)
+        entered = self.tick(engine, "15:01", day)
+        expected = ("long", 27003.0, 26619.0) if side == "long" else ("short", 26997.0, 27381.0)
+        self.assertEqual((entered.action, entered.detail["side"], entered.detail["fill_price"], entered.detail["stop_price"]), ("entered", *expected))
+        self.assertEqual((entered.detail["session_high_at_entry"], entered.detail["session_low_at_entry"]), (27050.0, 26950.0))
+
+    def test_the_stop_uses_the_sessions_extremes_until_the_morning_close(self) -> None:
+        # 兩次 tick 之間跌到 26600 又回來：成交價沒看到，當盤最低看得到。午夜之後仍是進場的那一盤。
+        for day, clock in ((NIGHT_DAY, "15:02"), (NIGHT_DAY, "23:59"), (NIGHT_MORNING, "00:00"), (NIGHT_MORNING, "04:49")):
+            with self.bot(night_signal("long", NIGHT_LONG)) as engine:
+                self.enter(engine)
+                self.market.last, self.market.low = 26900.0, 26620.0
+                self.assertEqual(self.tick(engine, clock, day).action, "holding", (day, clock))
+                self.market.low = 26619.0  # 剛好碰到停損價也算
+                exited = self.tick(engine, clock, day)
+                # 和研究的算法一樣以停損價成交，再讓 2 點滑價；(26617-27003)*10 - 80。
+                self.assertEqual(
+                    (exited.reason, exited.detail["stop_seen_by"], exited.detail["fill_price"], exited.detail["pnl_twd"]),
+                    ("protective_stop", "session_low", 26617.0, -3940.0),
+                    (day, clock),
+                )
+            self.market.last, self.market.low = 27000.0, 26950.0
+        # 放空的那一側看當盤最高。
+        for day, clock in ((NIGHT_DAY, "23:59"), (NIGHT_MORNING, "00:00"), (NIGHT_MORNING, "04:49")):
+            with self.bot(night_signal("short", NIGHT_SHORT)) as engine:
+                self.enter(engine, "short")
+                self.market.last, self.market.high = 27100.0, 27380.0
+                self.assertEqual(self.tick(engine, clock, day).action, "holding", (day, clock))
+                self.market.high = 27381.0
+                exited = self.tick(engine, clock, day)
+                self.assertEqual(
+                    (exited.reason, exited.detail["stop_seen_by"], exited.detail["fill_price"], exited.detail["pnl_twd"]),
+                    ("protective_stop", "session_high", 27383.0, -3940.0),
+                    (day, clock),
+                )
+            self.market.last, self.market.high = 27000.0, 27050.0
+
+    def test_the_last_price_reaching_the_stop_closes_at_the_price_then(self) -> None:
+        engine = self.engine(night_signal("long", NIGHT_LONG))
+        self.enter(engine)
+        self.market.last = 26620.0
+        self.assertEqual(self.tick(engine, "02:00", NIGHT_MORNING).action, "holding")
+        self.market.last = 26500.0
+        exited = self.tick(engine, "02:01", NIGHT_MORNING)
+        # 價格已經在停損價之外：用當下的買價 26499 再讓 2 點。
+        self.assertEqual((exited.reason, exited.detail["stop_seen_by"], exited.detail["fill_price"]), ("protective_stop", "last", 26497.0))
+        # 半夜停損之後當天（11/11）還沒判斷過：15:00 照常判斷當晚的夜盤。
+        self.market.last = 27000.0
+        self.assertEqual(self.tick(engine, "02:02", NIGHT_MORNING).action, "idle")
+        self.publish(NIGHT_MORNING)
+        self.assertEqual(self.tick(engine, "15:00", NIGHT_MORNING).action, "entered")
+        self.assertEqual(self.judgments(engine), [(NIGHT_DAY, True, NIGHT_LONG), (NIGHT_MORNING, True, NIGHT_LONG)])
+
+    def test_a_stop_on_the_entry_evening_does_not_open_again_that_night(self) -> None:
+        runner = night_signal("long", NIGHT_LONG)
+        engine = self.engine(runner)
+        self.enter(engine)
+        self.market.last = 26600.0
+        self.assertEqual(self.tick(engine, "15:05").reason, "protective_stop")
+        self.market.last = 27000.0
+        # 還在進場時段內，檔也還在：當天已經判斷過，不再進場。
+        for clock in ("15:06", "15:09", "23:00"):
+            self.assertEqual(self.tick(engine, clock).action, "idle", clock)
+        self.assertEqual((self.judgments(engine), len(runner.calls)), ([(NIGHT_DAY, True, NIGHT_LONG)], 1))
+
+    def test_a_low_made_before_entry_is_not_a_stop(self) -> None:
+        self.market.low = 26600.0  # 夜盤一開盤就到過 26600，之後才回到進場價
+        engine = self.engine(night_signal("long", NIGHT_LONG))
+        self.publish()
+        self.assertEqual(self.tick(engine, "15:01").action, "entered")
+        self.assertEqual(self.tick(engine, "01:00", NIGHT_MORNING).action, "holding")
+        self.market.low = 26599.0  # 進場後創新低：這才是進場後發生的
+        self.assertEqual(self.tick(engine, "01:01", NIGHT_MORNING).reason, "protective_stop")
+
+    def test_the_stop_comes_before_the_timed_exit(self) -> None:
+        engine = self.engine(night_signal("long", NIGHT_LONG))
+        self.enter(engine)
+        self.market.last, self.market.low = 26900.0, 26600.0
+        exited = self.tick(engine, "04:50", NIGHT_MORNING)
+        self.assertEqual((exited.reason, exited.detail["fill_price"]), ("protective_stop", 26617.0))
+
+    def test_the_exit_time_starts_at_its_first_second_and_the_morning_close_ends_the_session(self) -> None:
+        engine = self.engine(night_signal("long", NIGHT_LONG))
+        self.enter(engine)
+        position, strategy = engine.book.position(), engine.strategy
+        self.assertEqual((position.trading_date, position.entry_at), (NIGHT_DAY, f"{NIGHT_DAY}T15:01:05+08:00"))
+        for moment, expected in (
+            ("2026-11-10T15:01:05", None), ("2026-11-10T23:59:59", None), ("2026-11-11T00:00:00", None), ("2026-11-11T04:49:59", None),
+            ("2026-11-11T04:50:00", "strategy_exit"), ("2026-11-11T04:59:59", "strategy_exit"),
+            # 05:00 夜盤收了還有部位：這一型不留到下一盤。
+            ("2026-11-11T05:00:00", "late_exit"), ("2026-11-11T08:45:00", "late_exit"), ("2026-11-11T15:00:00", "late_exit"), ("2026-11-12T04:50:00", "late_exit"),
+        ):
+            self.assertEqual(strategy.exit_reason(datetime.fromisoformat(moment).replace(tzinfo=TAIPEI), position), expected, moment)
+
+    def test_a_position_left_after_the_morning_close_leaves_when_the_market_reopens(self) -> None:
+        runner = night_signal("long", NIGHT_LONG)
+        engine = self.engine(runner)
+        self.enter(engine)
+        asked = len(self.market.quotes)
+        # bot 從進場後沒醒著，清晨 05:00 夜盤收盤後才醒：沒有盤，不問行情也不成交。
+        self.market.last = 26000.0
+        for clock in ("05:00", "08:44"):
+            result = self.tick(engine, clock, NIGHT_MORNING)
+            self.assertEqual((result.action, result.reason, result.detail), ("holding", "market_closed", None), clock)
+        self.assertEqual((len(self.market.quotes), engine.book.events(kind="skip")), (asked, []))
+        # 日盤一開盤就出場。這時價格已經在停損價之下，記的原因是停損，用當下的價成交。
+        late = self.tick(engine, "08:45", NIGHT_MORNING)
+        self.assertEqual((late.action, late.reason, late.detail["stop_seen_by"], late.detail["fill_price"]), ("exited", "protective_stop", "last", 25997.0))
+        engine.book.close()
+        # 價格沒碰到停損：原因是錯過了出場時間。隔天的當盤最低和進場那一刻的不能比，不拿來判停損。
+        with self.bot(runner) as engine:
+            self.market.last, self.market.low = 27000.0, 26950.0
+            self.enter(engine)
+            self.market.last, self.market.low = 26900.0, 26000.0
+            late = self.tick(engine, "08:45", NIGHT_MORNING)
+            self.assertEqual((late.action, late.reason, late.detail["stop_seen_by"], late.detail["entry_trading_date"]), ("exited", "late_exit", None, NIGHT_DAY))
+            # 賣出：用買價 26899 再讓 2 點。
+            self.assertEqual(late.detail["fill_price"], 26897.0)
+            # 當天的夜盤照常判斷。
+            self.market.last, self.market.low = 27000.0, 26950.0
+            self.assertEqual(self.tick(engine, "14:59", NIGHT_MORNING).action, "idle")
+            self.enter(engine, day=NIGHT_MORNING)
+            self.assertEqual(self.judgments(engine), [(NIGHT_DAY, True, NIGHT_LONG), (NIGHT_MORNING, True, NIGHT_LONG)])
+
+    def test_a_friday_night_position_leaves_on_saturday_morning(self) -> None:
+        friday, saturday, sunday, monday = "2026-11-06", "2026-11-07", "2026-11-08", "2026-11-09"
+        runner = night_signal("long", NIGHT_LONG)
+        with self.bot(runner) as engine:
+            self.enter(engine, day=friday)
+            self.assertEqual(self.tick(engine, "04:49", saturday).action, "holding")
+            exited = self.tick(engine, "04:50", saturday)
+            self.assertEqual((exited.action, exited.reason, exited.detail["entry_trading_date"]), ("exited", "strategy_exit", friday))
+            # 週末不判斷；週一 15:00 才是下一次。
+            for day, clock in ((saturday, "15:00"), (sunday, "15:00"), (monday, "14:59")):
+                self.assertEqual(self.tick(engine, clock, day).action, "idle", (day, clock))
+            self.assertEqual(self.judgments(engine), [(friday, True, NIGHT_LONG)])
+        # 週六清晨沒醒著：週末沒有盤，要到週一 08:45 日盤開盤才出得了場。
+        with self.bot(runner) as engine:
+            self.enter(engine, day=friday)
+            asked = len(self.market.quotes)
+            for day, clock in ((saturday, "05:00"), (saturday, "10:00"), (saturday, "16:00"), (sunday, "20:00"), (monday, "02:00"), (monday, "08:44")):
+                result = self.tick(engine, clock, day)
+                self.assertEqual((result.action, result.reason), ("holding", "market_closed"), (day, clock))
+            self.assertEqual(len(self.market.quotes), asked)
+            late = self.tick(engine, "08:45", monday)
+            self.assertEqual((late.action, late.reason, late.detail["entry_trading_date"]), ("exited", "late_exit", friday))
+
+    def test_an_outage_while_holding_only_delays_the_exit(self) -> None:
+        engine = self.engine(night_signal("long", NIGHT_LONG))
+        self.enter(engine)
+        self.market.fail = "market_service_timeout"
+        for clock in ("04:50", "04:51"):
+            result = self.tick(engine, clock, NIGHT_MORNING)
+            self.assertEqual((result.action, result.reason), ("skipped", "quote_unavailable:market_service_timeout"), clock)
+        self.market.fail = None
+        exited = self.tick(engine, "04:52", NIGHT_MORNING)
+        self.assertEqual((exited.action, exited.reason), ("exited", "strategy_exit"))
+        self.assertEqual([(item["payload"]["reason"], item["payload"]["phase"]) for item in engine.book.events(kind="skip")], [("quote_unavailable:market_service_timeout", "holding")])
+
+
+class NightSessionWindowAndSettingsTest(NightFixture):
+    def test_the_entry_window_is_the_first_ten_minutes_of_the_night_session(self) -> None:
+        self.publish()
+        runner = night_signal("long", NIGHT_LONG)
+        # 時段外連檔都不看、訊號也不問：(時間, 結果, 這一次問了幾次訊號)
+        for clock, expected, asked in (("14:59:59", "idle", 0), ("15:00:00", "entered", 1), ("15:09:59", "entered", 1), ("15:10:00", "flat", 0)):
+            with self.bot(runner) as engine:
+                self.now = datetime.fromisoformat(f"{NIGHT_DAY}T{clock}").replace(tzinfo=TAIPEI)
+                before = len(runner.calls)
+                self.assertEqual(engine.tick(self.now).action, expected, clock)
+                self.assertEqual(len(runner.calls) - before, asked, clock)
+        strategy = load_strategy(self.config, self.calendar)
+        opens, closes = strategy.entry_window(date(2026, 11, 10))
+        self.assertEqual((opens.isoformat(), closes.isoformat()), ("2026-11-10T15:00:00+08:00", "2026-11-10T15:10:00+08:00"))
+        # 沒有另外指定時，檔在 repo 的行情資料夾下（主機上是舊 Paper 的那一份，唯讀），訊號程式最多等 170 秒。
+        self.assertEqual(strategy.evidence_dir, ROOT / "workspace" / "data" / "market" / "session-evidence")
+        with mock.patch.object(signal_runtime.subprocess, "run", side_effect=subprocess.TimeoutExpired(cmd="backtest", timeout=170)) as run:
+            self.assertEqual(night_session.run_night_signal(["signal"]), (124, ""))
+        self.assertEqual(run.call_args.args[0], [sys.executable, "-B", str(ROOT / "tools" / "backtest" / "bin" / "backtest.py"), "signal"])
+        self.assertEqual((run.call_args.kwargs["timeout"], run.call_args.kwargs["cwd"]), (170, ROOT))
+
+    def test_a_late_wake_records_a_missed_night_and_never_opens(self) -> None:
+        self.publish()
+        runner = night_signal("long", NIGHT_LONG)
+        engine = self.engine(runner)
+        result = self.tick(engine, "15:10")
+        self.assertEqual((result.action, result.reason), ("flat", "outside_entry_minute"))
+        for clock in ("15:11", "20:00"):
+            self.assertEqual(self.tick(engine, clock).action, "idle", clock)
+        self.assertEqual(self.tick(engine, "03:00", NIGHT_MORNING).action, "idle")
+        self.assertEqual((runner.calls, self.market.quotes, self.judgments(engine)), ([], [], [(NIGHT_DAY, False, "outside_entry_minute")]))
+
+    def test_a_decision_that_finishes_after_the_window_does_not_open(self) -> None:
+        path = self.publish()
+        runner = night_signal("long", NIGHT_LONG)
+        with self.bot(runner) as engine:
+            self.now = at("15:09", NIGHT_DAY)
+            self.finished_at = self.now + timedelta(seconds=54)  # 15:09:59：還在時段內
+            self.assertEqual(engine.tick(self.now).action, "entered")
+        with self.bot(runner) as engine:
+            self.now = at("15:09", NIGHT_DAY)
+            self.finished_at = self.now + timedelta(seconds=55)  # 15:10:00：訊號程式跑太久，時段已過
+            result = engine.tick(self.now)
+            self.assertEqual((result.action, result.reason), ("flat", "outside_entry_minute"))
+            judgment = engine.book.events(kind="judgment")[0]["payload"]
+            self.assertEqual((judgment["entered"], judgment["signal"], judgment["evidence"]), (False, "long", night_judgment(path, "long", NIGHT_LONG)))
+            self.assertIsNone(engine.book.position())
+
+    def test_a_quote_that_fails_inside_the_window_is_tried_again(self) -> None:
+        self.publish()
+        runner = night_signal("long", NIGHT_LONG)
+        engine = self.engine(runner)
+        self.market.fail = "quote_stale"
+        first = self.tick(engine, "15:01")
+        self.assertEqual((first.action, first.reason), ("skipped", "quote_unavailable:quote_stale"))
+        self.market.fail = None
+        self.assertEqual((self.tick(engine, "15:02").action, len(runner.calls)), ("entered", 2))
+        engine.book.close()
+        # 一直沒有報價：時段過了就是當天空手，沒有部位。
+        with self.bot(runner) as engine:
+            self.market.fail = "quote_stale"
+            self.assertEqual(self.tick(engine, "15:09").action, "skipped")
+            closed = self.tick(engine, "15:10")
+            self.assertEqual((closed.action, closed.reason), ("flat", "quote_unavailable:quote_stale"))
+            self.assertIsNone(engine.book.position())
+
+    def test_the_stop_file_and_days_without_a_market(self) -> None:
+        self.publish()
+        runner = night_signal("long", NIGHT_LONG)
+        engine = self.engine(runner)
+        (self.state / "STOP").write_text("", encoding="utf-8")
+        self.assertEqual(self.tick(engine, "15:00").reason, "stopped_by_owner")
+        (self.state / "STOP").unlink()
+        self.assertEqual(self.tick(engine, "15:01").action, "idle")  # 今天已經定案
+        # 已經持有的照常出場。
+        self.publish(NIGHT_MORNING)
+        self.assertEqual(self.tick(engine, "15:00", NIGHT_MORNING).action, "entered")
+        (self.state / "STOP").write_text("", encoding="utf-8")
+        self.assertEqual(self.tick(engine, "04:50", "2026-11-12").reason, "strategy_exit")
+        # 週六與休市日（12/25）不判斷；沒有休市表的年份記一筆當天不做。
+        for day, expected in (("2026-11-14", "not_trading_day"), ("2026-12-25", "not_trading_day"), ("2027-01-04", "calendar_unknown")):
+            self.assertEqual(self.tick(engine, "15:00", day).reason, expected, day)
+        self.assertEqual(len(runner.calls), 1)
+
+    def test_night_settings_are_checked_when_the_bot_starts(self) -> None:
+        entries = f"  entry_signals:\n    long: {NIGHT_LONG}\n    short: {NIGHT_SHORT}\n"
+        for old, new in [
+            # 進場要在夜盤開盤之後，而且整個時段在同一個日曆日；出場要在隔天清晨夜盤收盤之前。
+            ('entry_time: "15:00"', 'entry_time: "14:59"'),
+            ('entry_time: "15:00"', 'entry_time: "08:47"'),
+            ('entry_time: "15:00"', 'entry_time: "23:51"'),
+            ('entry_time: "15:00"', "entry_time: 15:00"),  # 沒加引號會被 YAML 讀成一個數字
+            ('entry_time: "15:00"', 'entry_hour: "15:00"'),
+            ('exit_time: "04:50"', 'exit_time: "05:00"'),
+            ('exit_time: "04:50"', 'exit_time: "13:43"'),
+            ('exit_time: "04:50"', 'exit_time: "4h50"'),
+            ('  exit_time: "04:50"\n', ""),
+            ("entry_grace_seconds: 600", "entry_grace_seconds: 601"),
+            ("entry_grace_seconds: 600", "entry_grace_seconds: 0"),
+            (f"  signal_config: {NIGHT_SIGNAL_CONFIG}\n", ""),
+            (entries, ""),
+            (entries, "  entry_signals:\n    flat: regime_cash\n"),
+            (entries, "  entry_signals:\n    long: Not A Code\n"),
+            # 沒有這個版本的凍結策略檔，就不知道哪些市場狀態可以進場。
+            ("strategy_version: 0.2.0", "strategy_version: 0.9.9"),
+        ]:
+            with self.assertRaises(ConfigError, msg=new) as caught:
+                load_strategy(self.rewritten(old, new), self.calendar)
+            self.assertEqual(caught.exception.code, "bot_config_invalid", new)
+        # 邊界上的值可以用。
+        for old, new, window in [
+            ('entry_time: "15:00"', 'entry_time: "23:49"', ("23:49:00", "23:59:00")),
+            ("entry_grace_seconds: 600", "entry_grace_seconds: 1", ("15:00:00", "15:00:01")),
+            ('exit_time: "04:50"', 'exit_time: "04:59"', ("15:00:00", "15:10:00")),
+            ('exit_time: "04:50"', 'exit_time: "00:00"', ("15:00:00", "15:10:00")),
+        ]:
+            opens, closes = load_strategy(self.rewritten(old, new), self.calendar).entry_window(date(2026, 11, 10))
+            self.assertEqual((f"{opens:%H:%M:%S}", f"{closes:%H:%M:%S}", closes.date()), (*window, date(2026, 11, 10)), new)
+        # 只做其中一個方向也可以：另一個方向的答案就不是設定檔寫明的那一組。
+        self.config = self.rewritten(entries, f"  entry_signals:\n    long: {NIGHT_LONG}\n")
+        self.publish()
+        self.assertEqual(self.judge(night_signal("long", NIGHT_LONG))[0].action, "entered")
+        self.assertEqual(self.judge(night_signal("short", NIGHT_SHORT))[0].reason, "signal_invalid")
+
+    def test_the_night_bot_follows_its_frozen_strategy_version(self) -> None:
+        import yaml
+
+        listing = yaml.safe_load((ROOT / "rules" / "paper-roster.yaml").read_text(encoding="utf-8"))
+        listed, each = {item["strategy_id"]: item for item in listing["strategies"]}[NIGHT_ID], listing["per_strategy"]
+        sessions = json.loads((ROOT / "rules" / "product-specs" / "tmf-1.0.0.json").read_text(encoding="utf-8"))["trading_sessions"]
+        config = self.config
+        settings = config.plugin_settings
+        frozen = yaml.safe_load((ROOT / "strategies" / "library" / NIGHT_ID / f"{config.strategy_version}.yaml").read_text(encoding="utf-8"))["candidate"]
+        self.assertEqual((config.name, config.plugin, config.strategy_id, config.strategy_version), ("night-price-shock", "night_session", NIGHT_ID, listed["version"]))
+        self.assertEqual((listed["entry"], frozen["strategy_id"], frozen["version"], frozen["market"]["product"]), ("night_signal", NIGHT_ID, config.strategy_version, config.product))
+        # 訊號設定就是名單上舊 Paper 用的那一份；它是日盤的訊號、夜盤執行，數字和凍結版本的參數相同。
+        self.assertEqual((settings["signal_config"], listed["signal_config"]), (NIGHT_SIGNAL_CONFIG, NIGHT_SIGNAL_CONFIG))
+        signal_config = yaml.safe_load((ROOT / NIGHT_SIGNAL_CONFIG).read_text(encoding="utf-8"))
+        self.assertEqual((signal_config["session"], signal_config["execution_session"], frozen["market"]["signal_session"], frozen["market"]["execution_session"]), ("day", "night", "day", "night"))
+        for name in ("reference_observations", "shock_percentile", "atr_lookback", "minimum_true_range_atr_ratio", "minimum_trading_days_to_expiry"):
+            self.assertEqual(signal_config[name], frozen["parameters"][name], name)
+        # 兩個方向都做，原因碼是訊號程式寫死的那兩個；可以進場的市場狀態照凍結版本，名單上舊 Paper 也只收 Bull。
+        self.assertEqual(settings["entry_signals"], {"long": NIGHT_LONG, "short": NIGHT_SHORT})
+        strategy = load_strategy(config, self.calendar)
+        applicable = frozen["regime_eligibility"]["applicable"]
+        self.assertEqual(strategy.eligibility.applicable, tuple((item["direction"], tuple(item["volatility"]), tuple(item["allowed_positions"])) for item in applicable))
+        self.assertEqual((strategy.eligibility.applicable, listed["held_regimes"]), ((("Bull", ("Normal", "High"), ("long", "short")),), ["Bull"]))
+        # 每個策略最多 1 口、計畫損失最多 4,000：名單上寫的上限，bot 的設定不能比它寬。
+        self.assertEqual((config.maximum_contracts, config.maximum_planned_loss_twd), (each["maximum_contracts"], each["maximum_planned_loss_twd"]))
+        self.assertLessEqual(config.protective_stop_points * config.fill.point_value_twd, config.maximum_planned_loss_twd)
+        # 凍結規則：15:00 夜盤開盤進場、隔天 05:00 收盤歸零。停損距離與提早平倉的時間照舊 Paper 給夜盤那一筆的。
+        self.assertEqual((settings["entry_time"], sessions["night"]), ("15:00", "15:00-05:00"))
+        old_paper = (ROOT / "tools" / "ops" / "lib" / "daily_release.py").read_text(encoding="utf-8")
+        self.assertIn(f'"stop_distance_points": {float(config.protective_stop_points)}', old_paper)
+        self.assertIn(f'"night_primary_flat_time": "{settings["exit_time"]}"', old_paper)
+        self.assertFalse(getattr(strategy, "holds_overnight", False))  # 只抱一盤，不記「還持有」
+        # 外掛認的答案種類，就是訊號程式給夜盤執行寫死的那兩個字串。
+        program = (ROOT / "tools" / "backtest" / "bin" / "backtest.py").read_text(encoding="utf-8")
+        for constant in (NIGHT_EFFECTIVE_SESSION, NIGHT_CONTRACT_RULE, NIGHT_LONG, NIGHT_SHORT):
+            self.assertIn(f'"{constant}"', program, constant)
+        self.assertEqual((night_session._EFFECTIVE_SESSION, night_session._CONTRACT_RULE), (NIGHT_EFFECTIVE_SESSION, NIGHT_CONTRACT_RULE))
+
+    def test_the_cli_runs_the_night_bot(self) -> None:
+        script = str(ROOT / "tools" / "bot" / "bin" / "bot.py")
+        environment = {**os.environ, "AIQL_BOT_MARKET_SOCKET": str(self.state / "no-market.sock")}
+        # 進場時段之前只是等；時段過了才醒就記一筆當天沒進場。這兩種都不看檔，結果不看這台機器上有沒有行情資料。
+        for now, expected in (
+            ("2026-11-10T14:59:05", ("idle", "waiting", [])),
+            ("2026-11-10T15:10:05", ("flat", "outside_entry_minute", ["judgment"])),
+            ("2026-11-14T15:00:05", ("idle", "not_trading_day", [])),
+        ):
+            command = [sys.executable, "-B", script, "tick", "--config", str(NIGHT_CONFIG), "--state-dir", str(self.state / "night"), "--now", now, "--dry-run"]
+            stdout = subprocess.run(command, capture_output=True, text=True, check=True, env=environment).stdout
+            data = json.loads(stdout.strip().splitlines()[-1])["data"]
+            self.assertEqual((data["name"], data["order_effect"], data["broker_order_created"]), ("night-price-shock", "none", False))
+            self.assertEqual((data["result"]["action"], data["result"]["reason"], [item["kind"] for item in data["would_record"]]), expected, now)
+
+
+class AfterMidnight:
+    """只為了走引擎：凌晨 01:00 起兩分鐘內進場做多，自己不出場。現有的外掛都不在午夜之後進場。"""
+
+    def entry_window(self, day: date) -> tuple[datetime, datetime]:
+        opens = datetime.combine(day, time(1, 0), tzinfo=TAIPEI)
+        return opens, opens + timedelta(minutes=2)
+
+    def decide_entry(self, now: datetime, market) -> EntryDecision:
+        return EntryDecision("long", "test_long", delivery_month="202611")
+
+    def exit_reason(self, now: datetime, position: Position) -> str | None:
+        return None
+
+
+class SessionDayTest(MultiDayFixture):
+    """夜盤跨過午夜仍是同一盤：清晨 05:00 收盤前的那一段，算在它開盤的那一個日曆日。"""
+
+    def test_the_session_day_changes_at_the_morning_close(self) -> None:
+        for moment, expected in (
+            ("2026-11-10T08:45:00", "2026-11-10"), ("2026-11-10T15:00:00", "2026-11-10"), ("2026-11-10T23:59:59", "2026-11-10"),
+            ("2026-11-11T00:00:00", "2026-11-10"), ("2026-11-11T04:59:59", "2026-11-10"), ("2026-11-11T05:00:00", "2026-11-11"), ("2026-11-11T08:45:00", "2026-11-11"),
+            # 週六清晨是週五開的夜盤；跨月、跨年也一樣。
+            ("2026-11-14T03:00:00", "2026-11-13"), ("2026-12-01T02:00:00", "2026-11-30"), ("2027-01-01T04:00:00", "2026-12-31"),
+        ):
+            self.assertEqual(session_day(datetime.fromisoformat(moment).replace(tzinfo=TAIPEI)).isoformat(), expected, moment)
+
+    def test_a_day_session_entry_keeps_its_session_extremes_through_that_night(self) -> None:
+        runner = held_signal("long", "signal_long")
+        # T1 在 11/10 08:47 進場（當盤最低 26950、停損 26623）。當晚夜盤到隔天清晨 05:00 前創的新低都算進場後發生的；
+        # 隔天日盤起，當盤最低和進場那一刻的不能比，只看成交價。
+        for day, clock, seen in ((T1_DAY, "20:00", "session_low"), (T1_DAY, "23:59", "session_low"), ("2026-11-11", "00:00", "session_low"), ("2026-11-11", "04:59", "session_low"), ("2026-11-11", "08:45", None)):
+            with tempfile.TemporaryDirectory() as folder:
+                self.state, self.market.last, self.market.low = Path(folder), 27000.0, 26950.0
+                engine = self.engine(runner)
+                self.assertEqual(self.tick(engine, "08:47").detail["stop_price"], 26623.0)
+                self.market.last, self.market.low = 26900.0, 26600.0
+                result = self.tick(engine, clock, day)
+                if seen is None:
+                    self.assertEqual(result.action, "holding", (day, clock))
+                else:
+                    self.assertEqual((result.reason, result.detail["stop_seen_by"], result.detail["fill_price"]), ("protective_stop", seen, 26621.0), (day, clock))
+                engine.book.close()
+
+    def test_an_entry_after_midnight_belongs_to_the_session_that_opened_the_evening_before(self) -> None:
+        # 11/11（三）凌晨 01:00 進場：那是 11/10 開的夜盤。同一盤到 05:00 收盤前創的新低算進場後發生的；
+        # 當天的日盤與 15:00 開的夜盤是之後的盤，它們的當盤最低和進場那一刻的不能比，只看成交價。
+        morning = "2026-11-11"
+        for clock, seen in (("01:30", "session_low"), ("04:59", "session_low"), ("08:45", None), ("15:00", None), ("23:59", None)):
+            with tempfile.TemporaryDirectory() as folder:
+                self.state, self.market.last, self.market.low = Path(folder), 27000.0, 26950.0
+                book = Book(self.state / "book.sqlite")
+                engine = Engine(self.config, book, self.market, AfterMidnight(), self.calendar, self.state, clock=lambda: self.now)
+                entered = self.tick(engine, "01:00", morning)
+                self.assertEqual((entered.action, entered.detail["stop_price"], book.position().trading_date), ("entered", 26623.0, morning))
+                self.market.last, self.market.low = 26900.0, 26600.0
+                result = self.tick(engine, clock, morning)
+                if seen is None:
+                    self.assertEqual(result.action, "holding", clock)
+                else:
+                    self.assertEqual((result.reason, result.detail["stop_seen_by"], result.detail["fill_price"]), ("protective_stop", seen, 26621.0), clock)
+                book.close()
+
+
+def third_wednesday(year: int, month: int) -> date:
+    first = date(year, month, 1)
+    return first + timedelta(days=(2 - first.weekday()) % 7 + 14)
+
+
+def month_after(month: str) -> str:
+    index = int(month[:4]) * 12 + int(month[4:])
+    return f"{index // 12}{index % 12 + 1:02d}"
+
+
+def listed_months(day: date) -> tuple[str, str]:
+    """日線資料裡這一天日盤成交的近月與次月：到當月第三個週三（最後交易日）為止是當月，之後是下個月。"""
+    near = f"{day.year}{day.month:02d}"
+    if day > third_wednesday(day.year, day.month):
+        near = month_after(near)
+    return near, month_after(near)
+
+
+def tmf_code(month: str) -> str:
+    """永豐的契約代號：月份是 A 到 L，年份只留最後一碼（202611 是 TMFK6）。"""
+    return f"TMF{'ABCDEFGHIJKL'[int(month[4:]) - 1]}{month[3]}"
+
+
+def trending_rows(days: list[str], *, daily_change: float = 0.0015, last_close: float = 27000.0) -> list[dict]:
+    """合成的 TMF 日線，每天近月與次月各一筆：收盤每天漲 daily_change，最後一天收在 last_close 附近。
+
+    收盤另外上下擺一點，擺幅每 20 天換一次（0.02%、0.04%、0.06%），最後 20 天是最大的那一種：最後幾天的
+    20 日波動因此在過去一年的高檔，不會是 Low。開盤離收盤 0.1% 到 0.3%，日內報酬的 85 百分位在 0.3% 附近。
+    """
+    rows = []
+    for number, day in enumerate(days):
+        back = len(days) - 1 - number
+        swing = (0.0006, 0.0002, 0.0004)[(back // 20) % 3] * (1 if number % 2 else -1)
+        close = round(last_close * (1 + daily_change) ** -back * (1 + swing), 1)
+        open_price = round(close * (1 + (0.001, 0.002, 0.003)[number % 3] * (1 if number % 2 else -1)), 1)
+        for contract, volume in zip(listed_months(date.fromisoformat(day)), (1000, 100)):
+            rows.append({
+                "date": day, "contract_date": contract, "trading_session": "position", "open": open_price, "max": max(open_price, close) + 5.0,
+                "min": min(open_price, close) - 5.0, "close": close, "volume": volume, "settlement_price": close, "open_interest": 5000,
+            })
+    return rows
+
+
+def session_kbars(day: str, opening: float, closing: float, *, every: int = 1, volume: int = 20) -> dict[str, list]:
+    """永豐回的日盤一分鐘 K 棒：08:46 到 13:45 每分鐘結束時各一根，共 300 根，價格從 opening 直線走到 closing。
+
+    every 大於 1 是只有零星成交的次月（每 every 分鐘一根）。永豐的時間戳是把台北的鐘面時間當成 UTC 算出來的奈秒數。
+    """
+    first = datetime.fromisoformat(f"{day}T08:46:00").replace(tzinfo=timezone.utc)
+    bars: dict[str, list] = {name: [] for name in ("ts", "Open", "High", "Low", "Close", "Volume", "Amount")}
+    for index in range(0, 300, every):
+        start, end = (round(opening + (closing - opening) * step / 300, 1) for step in (index, index + 1))
+        bars["ts"].append(int((first + timedelta(minutes=index)).timestamp()) * 1_000_000_000)
+        bars["Open"].append(start)
+        bars["High"].append(max(start, end) + 1.0)
+        bars["Low"].append(min(start, end) - 1.0)
+        bars["Close"].append(end)
+        bars["Volume"].append(volume)
+        bars["Amount"].append(volume * end)
+    return bars
+
+
+class NightWithTheRealProgramsTest(RealSignalProgramFixture):
+    """夜盤價格衝擊的外掛配上真的訊號程式（`backtest signal`）與真的日盤 K 棒擷取指令（`market session-evidence`）。
+
+    舊 Paper 每天 15:00 用那一支擷取指令抓當天的日盤 K 棒寫成檔，bot 讀那一份檔。這裡 TMF 日線與永豐回的
+    一分鐘 K 棒是合成的，登入永豐那一步換成假的；擷取指令照平常的方式整理、檢查並寫檔，訊號程式照平常的
+    方式讀日線與那一份檔。
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        from tools.market.bin import market as market_tool
+
+        self.market_tool = market_tool
+        self.config = load_config(NIGHT_CONFIG)
+        self.runtime_root = Path(self.tmp.name) / "runtime"
+        self.data_root = self.runtime_root / "workspace" / "data" / "market"
+        self.store = self.data_root / "finmind" / "TaiwanFuturesDaily"
+        self.evidence_dir = self.data_root / "session-evidence"
+        self.evidence_dir.mkdir(parents=True)
+        # 擷取指令要一份准許唯讀登入永豐行情的任務 Context。
+        self.context = self.runtime_root / "workspace" / "context.yaml"
+        self.context.write_text(
+            "status: active\nrealtime_market_data:\n  source: sinopac_shioaji\n  environment: production_market_data\n"
+            "  read_only_login_approved: true\n  account_queries: false\n  trading: false\n  subscribe_trade: false\n",
+            encoding="utf-8",
+        )
+        self.market.codes["202701"] = "TMFA7"
+        self.publish_days(NIGHT_DAY)
+
+    def publish_days(self, as_of: str, **shape: float) -> None:
+        """到 as_of 前一個平日為止的 340 天日線；as_of 當天的日盤只在擷取檔裡。"""
+        previous = date.fromisoformat(as_of) - timedelta(days=1)
+        while previous.weekday() >= 5:
+            previous -= timedelta(days=1)
+        self.days = weekdays_through(previous.isoformat(), 340)
+        self.publish("TMF", trending_rows(self.days, **shape))
+
+    def capture(self, opening: float, closing: float, day: str = NIGHT_DAY, *, rehearsal: bool = False, fail: bool = False) -> tuple[Path, int]:
+        """照舊 Paper 15:00 的做法抓 day 的日盤 K 棒：近月從 opening 走到 closing。回傳（檔, 擷取指令的 exit code）。"""
+        near = self.calendar.front_delivery_month(date.fromisoformat(day))
+        months = (near, month_after(near))
+        contracts = {tmf_code(month): SimpleNamespace(code=tmf_code(month), delivery_month=month, delivery_date="") for month in months}
+        bars = {tmf_code(near): session_kbars(day, opening, closing), tmf_code(months[1]): session_kbars(day, opening + 30.0, closing + 30.0, every=10, volume=1)}
+
+        def kbars(contract, **_):
+            if fail:
+                raise TimeoutError("kbars request timed out")
+            return bars[contract.code]
+
+        api = SimpleNamespace(Contracts=SimpleNamespace(Futures=SimpleNamespace(TMF=SimpleNamespace(**contracts))), kbars=kbars)
+
+        @contextlib.contextmanager
+        def session():
+            yield api, "1.2.8"
+
+        path = self.evidence_dir / f"tmf-{day}-{NIGHT_RELEASE}.json"
+        arguments = [
+            "session-evidence", "--product", "TMF", "--near-contract", tmf_code(near), "--next-contract", tmf_code(months[1]), "--date", day,
+            "--max-attempts", "1", "--retry-interval-seconds", "0", "--context", str(self.context), "--output", str(path),
+        ]
+        tool, out = self.market_tool, io.StringIO()
+        with mock.patch.object(tool, "REPOSITORY_ROOT", self.runtime_root), mock.patch.object(tool, "DATA_ROOT", self.data_root), mock.patch.object(
+            tool, "realtime_market_session", session
+        ), mock.patch.object(tool, "current_time", lambda: at("15:00", day)), mock.patch.object(
+            sys, "argv", ["market.py", *arguments, *(["--allow-historical-rehearsal"] if rehearsal else [])]
+        ), contextlib.redirect_stdout(out):
+            code = tool.main()
+        return path, code
+
+    def program(self, arguments: list[str]) -> tuple[int, str]:
+        with mock.patch.object(self.backtest, "SESSION_EVIDENCE_ROOT", self.evidence_dir):
+            return super().program(arguments)
+
+    def engine(self, runner, *, dry_run: bool = False) -> Engine:
+        book = Book(self.state / "book.sqlite", dry_run=dry_run)
+        self.addCleanup(book.close)
+        strategy = load_strategy(self.config, self.calendar, signal_runner=runner, evidence_dir=self.evidence_dir)
+        return Engine(self.config, book, self.market, strategy, self.calendar, self.state, clock=lambda: self.finished_at or self.now)
+
+    def judge(self, day: str = NIGHT_DAY, runner=None):
+        """在一個全新的 bot 上跑 15:01 那一次判斷；回傳結果與當天的判斷紀錄（還沒定案就是 None）。"""
+        with tempfile.TemporaryDirectory() as folder:
+            self.state = Path(folder)
+            engine = self.engine(runner or self.program)
+            result = BotFixture.tick(self, engine, "15:01", day)
+            judgments = engine.book.events(kind="judgment")
+            engine.book.close()
+        return result, judgments[0]["payload"] if judgments else None
+
+    def test_a_day_session_that_fell_two_percent_in_a_rising_market_opens_a_long_that_night(self) -> None:
+        path, code = self.capture(27000.0, 26460.0)
+        self.assertEqual(code, 0)
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason), ("entered", NIGHT_LONG))
+        self.assertEqual(
+            (result.detail["side"], result.detail["contract"], result.detail["delivery_month"], result.detail["fill_price"], result.detail["stop_price"]),
+            ("long", "TMFK6", "202611", 27003.0, 26619.0),
+        )
+        evidence = dict(judgment["evidence"])
+        # 日盤從 27000 跌到 26460 是 -2%；過去 126 個合格日盤裡，日內報酬的 85 百分位是 0.3% 上下；當天的真實波幅是前 20 天平均的好幾倍。
+        self.assertAlmostEqual(evidence.pop("intraday_return"), -0.02)
+        self.assertAlmostEqual(evidence.pop("shock_boundary"), 0.003, places=4)
+        self.assertGreater(evidence.pop("true_range_atr_ratio"), 4.0)
+        self.assertEqual(
+            evidence,
+            {
+                "front_delivery_month": "202611", "session_evidence": path.name, "session_evidence_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "raw_signal": "long", "decision_reason": NIGHT_LONG, "signal_near_contract": "202611",
+                # 訊號程式自己照 TMF 日線算的市場狀態，算到當天收盤：每天漲 0.15% 是 Bull，當天的大跌讓 20 日波動到了高檔。
+                "regime_direction": "Bull", "regime_volatility": "High", "regime_applicable": True,
+                "signal_contract_eligible": True, "shock_triggered": True, "true_range_filter_passed": True,
+            },
+        )
+        self.assertEqual(self.calls, [night_arguments(NIGHT_DAY, path)])
+        self.assertEqual(self.market.quotes, [("TMF", "202611", 60)])
+        # 擷取指令寫的檔：不是換版演練的、當天的、TMF 的，近月有完整的 300 根。
+        written = json.loads(path.read_text(encoding="utf-8"))
+        near = written["data"]["contracts"][0]
+        self.assertEqual((written["status"], written["data"]["historical_rehearsal"], written["data"]["date"], written["data"]["product"]), ("ok", False, NIGHT_DAY, "TMF"))
+        self.assertEqual((near["delivery_month"], near["bar_count"], near["bar_coverage"], near["open"], near["close"]), ("202611", 300, "complete", 27000.0, 26460.0))
+
+    def test_a_day_session_that_rose_two_percent_opens_a_short(self) -> None:
+        self.capture(27000.0, 27540.0)
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason, result.detail["side"], result.detail["fill_price"], result.detail["stop_price"]), ("entered", NIGHT_SHORT, "short", 26997.0, 27381.0))
+        evidence = judgment["evidence"]
+        self.assertAlmostEqual(evidence["intraday_return"], 0.02)
+        self.assertEqual((evidence["raw_signal"], evidence["regime_direction"], evidence["regime_volatility"], evidence["regime_applicable"]), ("short", "Bull", "High", True))
+
+    def test_the_real_reasons_for_a_flat_night_reach_the_book(self) -> None:
+        # 日盤只跌 0.1%：不到衝擊門檻。
+        path, _ = self.capture(27040.0, 27013.0)
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason), ("flat", "shock_below_threshold_cash"))
+        evidence = judgment["evidence"]
+        self.assertEqual((evidence["raw_signal"], evidence["regime_direction"], evidence["regime_applicable"], evidence["shock_triggered"]), ("flat", "Bull", True, False))
+        self.assertIn(evidence["regime_volatility"], ("Normal", "High"))
+        self.assertLess(abs(evidence["intraday_return"]), evidence["shock_boundary"])
+        # 盤整的市場（日線不漲不跌）：日盤大跌 2% 也不進場。
+        path.unlink()
+        self.publish_days(NIGHT_DAY, daily_change=0.0)
+        self.capture(27000.0, 26460.0)
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason), ("flat", "regime_cash"))
+        self.assertEqual((judgment["evidence"]["regime_direction"], judgment["evidence"]["regime_applicable"], judgment["evidence"]["shock_triggered"]), ("Sideway", False, True))
+        # 11/16（一）離結算日 11/18 只剩 2 個交易日：到期太近，大跌也不進場。
+        self.publish_days("2026-11-16")
+        self.capture(27000.0, 26460.0, "2026-11-16")
+        result, judgment = self.judge("2026-11-16")
+        self.assertEqual((result.action, result.reason), ("flat", "signal_contract_ineligible_cash"))
+        self.assertEqual((judgment["evidence"]["signal_near_contract"], judgment["evidence"]["signal_contract_eligible"]), ("202611", False))
+        # 再前一個交易日 11/13（五）還有 3 個交易日，可以進場。
+        self.publish_days("2026-11-13")
+        self.capture(27000.0, 26460.0, "2026-11-13")
+        self.assertEqual(self.judge("2026-11-13")[0].action, "entered")
+        self.assertEqual(self.market.quotes, [("TMF", "202611", 60)])
+
+    def test_on_the_settlement_day_the_night_trade_is_in_the_next_month(self) -> None:
+        # 11/18 是 11 月契約的最後交易日：日盤收完，舊 Paper 15:00 抓的近月已經是 12 月，當晚夜盤交易的也是 12 月。
+        day = "2026-11-18"
+        self.publish_days(day)
+        path, code = self.capture(27000.0, 26460.0, day)
+        written = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual((code, [item["delivery_month"] for item in written["data"]["contracts"]]), (0, ["202612", "202701"]))
+        result, judgment = self.judge(day)
+        self.assertEqual((result.action, result.reason, result.detail["contract"], result.detail["delivery_month"]), ("entered", NIGHT_LONG, "TMFL6", "202612"))
+        self.assertEqual((judgment["evidence"]["signal_near_contract"], judgment["evidence"]["front_delivery_month"]), ("202612", "202612"))
+        self.assertEqual(self.market.quotes, [("TMF", "202612", 60)])
+
+    def test_a_rehearsal_capture_or_a_failed_capture_is_never_used(self) -> None:
+        # 換版的夜盤演練抓的那一份：內容一樣是當天的日盤，但標了演練。舊 Paper 不拿它進場，bot 也不拿。
+        path, code = self.capture(27000.0, 26460.0, rehearsal=True)
+        self.assertEqual((code, json.loads(path.read_text(encoding="utf-8"))["data"]["historical_rehearsal"]), (0, True))
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason, judgment, self.calls), ("skipped", "session_evidence_not_ready", None, []))
+        # 擷取失敗（向永豐要 K 棒逾時）：擷取指令在同一個位置留下的是錯誤回應，不是日盤 K 棒。
+        path.unlink()
+        path, code = self.capture(27000.0, 26460.0, fail=True)
+        written = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual((code != 0, written["status"], written["error"]["code"]), (True, "error", "day_session_evidence_unavailable"))
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason, judgment, self.calls), ("skipped", "session_evidence_not_ready", None, []))
+        # 舊 Paper 刪掉重抓成功之後，下一分鐘就用得上。
+        path.unlink()
+        self.capture(27000.0, 26460.0)
+        self.assertEqual(self.judge()[0].action, "entered")
+
+    def test_a_file_replaced_while_the_signal_program_runs_is_asked_again(self) -> None:
+        path, _ = self.capture(27000.0, 26460.0)
+        replaced = []
+
+        def runner(arguments: list[str]) -> tuple[int, str]:
+            # 第一次：bot 看過之後、訊號程式讀之前，舊 Paper 把檔刪掉重抓（這一次日盤是漲 2%）。
+            if not replaced:
+                path.unlink()
+                replaced.append(self.capture(27000.0, 27540.0))
+            return self.program(arguments)
+
+        with tempfile.TemporaryDirectory() as folder:
+            self.state = Path(folder)
+            engine = self.engine(runner)
+            first = BotFixture.tick(self, engine, "15:01", NIGHT_DAY)
+            # 訊號程式照新的那一份答了放空，但它讀的不是 bot 看過的那一份：這個答案不用。
+            self.assertEqual((first.action, first.reason, engine.book.events(kind="judgment"), self.market.quotes), ("skipped", "session_evidence_changed", [], []))
+            second = BotFixture.tick(self, engine, "15:02", NIGHT_DAY)
+            self.assertEqual((second.action, second.reason, second.detail["side"]), ("entered", NIGHT_SHORT, "short"))
+            self.assertEqual(engine.book.events(kind="judgment")[0]["payload"]["evidence"]["session_evidence_sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+            engine.book.close()
+
+    def test_a_file_the_signal_program_rejects_is_named(self) -> None:
+        path, _ = self.capture(27000.0, 26460.0)
+        written = json.loads(path.read_text(encoding="utf-8"))
+        # 少了一根 K 棒卻沒有重算雜湊（檔寫到一半被讀到時可能的樣子之一）：訊號程式自己驗出來，時段內下一分鐘再問。
+        written["data"]["contracts"][0]["bars"].pop(150)
+        path.write_text(json.dumps(written), encoding="utf-8")
+        result, judgment = self.judge()
+        self.assertEqual((result.action, judgment), ("skipped", None))
+        self.assertIn(result.reason, night_session._EVIDENCE_NOT_READY)
+        # 檔不在訊號程式認的那個資料夾下：再問也一樣，當天定案。
+        elsewhere = Path(self.tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        path.unlink()
+        good, _ = self.capture(27000.0, 26460.0)
+        (elsewhere / good.name).write_bytes(good.read_bytes())
+        governed, self.evidence_dir = self.evidence_dir, elsewhere
+        with tempfile.TemporaryDirectory() as folder:
+            self.state = Path(folder)
+            engine = self.engine(lambda arguments: RealSignalProgramFixture.program(self, arguments))
+            with mock.patch.object(self.backtest, "SESSION_EVIDENCE_ROOT", governed):
+                result = BotFixture.tick(self, engine, "15:01", NIGHT_DAY)
+            self.assertEqual((result.action, result.reason), ("flat", "signal_failed:operational_session_evidence_path_invalid"))
+            engine.book.close()
+
+    def test_missing_daily_data_is_a_named_flat_night(self) -> None:
+        path, _ = self.capture(27000.0, 26460.0)
+        for item in (self.store / "TMF").iterdir():
+            item.unlink()
+        (self.store / "TMF").rmdir()
+        result, judgment = self.judge()
+        self.assertEqual((result.action, result.reason), ("flat", "signal_failed:market_data_missing"))
+        self.assertEqual(judgment["evidence"], {"front_delivery_month": "202611", "session_evidence": path.name, "session_evidence_sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
+
+    def test_the_night_signal_program_runs_as_a_child_process_from_the_repository_root(self) -> None:
+        # 設定開始日以前的日期在讀任何行情資料之前就被拒絕，所以這個結果不看這台機器上有沒有資料。
+        # 從別的目錄呼叫：訊號設定的相對路徑要由子行程自己在 repo 根目錄解開，`--session-evidence` 這個參數它也要收。
+        here = os.getcwd()
+        os.chdir(self.tmp.name)
+        try:
+            code, stdout = night_session.run_night_signal(night_arguments("2024-01-02", self.evidence_dir / "tmf-2024-01-02-none.json"))
+        finally:
+            os.chdir(here)
+        self.assertEqual((code, json.loads(stdout.strip().splitlines()[-1])["error"]["code"]), (2, "signal_date_outside_config"))
 
 
 class BookAndConfigTest(BotFixture):

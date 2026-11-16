@@ -2696,6 +2696,7 @@ tools:
     market_source: market_serve_unix_socket_quote_and_opening_window_only
     signal_source: registered_backtest_signal_child_process_with_the_frozen_signal_config
     regime_source: registered_market_summary_and_market_indicators_child_processes_local_tx_daily_data_no_network
+    night_session_evidence_source: read_only_day_session_kbar_evidence_file_captured_by_the_paper_night_open_step_the_bot_captures_nothing_and_its_regime_comes_from_the_signal_answer
     host_broker_gateway_access: false
     shioaji_login: false
     host_observation: not_observed

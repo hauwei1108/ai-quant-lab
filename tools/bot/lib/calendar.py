@@ -1,9 +1,17 @@
-"""交易日與換月：只認 rules/calendars 的官方休市表；沒有那一年的表就當作不知道。"""
+"""交易日、換月與交易時段：只認 rules/calendars 的官方休市表；沒有那一年的表就當作不知道。"""
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
+
+# TMF 的交易時段（rules/product-specs/tmf-1.0.0.json）：日盤 08:45 到 13:45，夜盤 15:00 到隔天 05:00。
+DAY_OPENS, DAY_CLOSES, NIGHT_OPENS, NIGHT_CLOSES = time(8, 45), time(13, 45), time(15, 0), time(5, 0)
+
+
+def session_day(moment: datetime) -> date:
+    """這一刻的盤算在哪一個日曆日：夜盤跨過午夜，清晨收盤前的那一段算它開盤的那一天。"""
+    return moment.date() - timedelta(days=1) if moment.time() < NIGHT_CLOSES else moment.date()
 
 
 class CalendarUnknown(Exception):

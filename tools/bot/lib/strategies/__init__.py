@@ -5,7 +5,8 @@
 
 會留倉過夜的策略另外宣告 `holds_overnight = True`：持有中的交易日，引擎在
 進場時段一到就替它記一筆「還持有、今天不進場」的判斷，每個交易日都有紀錄。
-沒宣告的是日內策略，隔天還有部位只會是 bot 沒醒著，醒來就出場。
+沒宣告的只抱一盤（日盤當天出場，夜盤隔天清晨收盤前出場），那一盤收了還有部位
+只會是 bot 沒醒著，醒來就出場。
 """
 from __future__ import annotations
 
@@ -53,6 +54,10 @@ def load_strategy(config: BotConfig, calendar: TradingCalendar, **options: Any) 
         from .multi_day import MultiDay
 
         return MultiDay(config, calendar, **options)
+    if config.plugin == "night_session":
+        from .night_session import NightSession
+
+        return NightSession(config, calendar, **options)
     from ..config import ConfigError
 
     raise ConfigError("bot_plugin_unknown", f"沒有名為 {config.plugin} 的策略外掛")

@@ -96,6 +96,45 @@ def _choices(value: Any, allowed: tuple[str, ...]) -> tuple[str, ...] | None:
     return tuple(value)
 
 
+@dataclass(frozen=True)
+class Eligibility:
+    """凍結的策略版本寫明哪些市場狀態、哪個方向可以進場。"""
+
+    # 每一項：（方向, 可以的波動, 可以的進場方向）；後兩個沒寫就是不限。
+    applicable: tuple[tuple[str, tuple[str, ...] | None, tuple[str, ...] | None], ...]
+    minimum_confidence: float
+
+    def refusal(self, direction: Any, volatility: Any, side: str) -> str | None:
+        """這個狀態下這個方向不能進場的原因；可以進場回 None。"""
+        for wanted, volatilities, positions in self.applicable:
+            if wanted != direction or (volatilities is not None and volatility not in volatilities):
+                continue
+            return None if positions is None or side in positions else "position_not_allowed_in_market_regime"
+        return "market_regime_not_applicable"
+
+
+def load_eligibility(config: BotConfig) -> Eligibility:
+    """讀這個 bot 的策略版本檔（strategies/library/<策略>/<版本>.yaml）裡的 regime_eligibility。"""
+    if not _IDENTITY.fullmatch(config.strategy_id) or not _IDENTITY.fullmatch(config.strategy_version):
+        raise ConfigError("bot_config_invalid", "strategy_id 或 strategy_version 不能當成策略版本檔的路徑")
+    candidate = _part(_read(f"strategies/library/{config.strategy_id}/{config.strategy_version}.yaml", "凍結的策略版本"), "candidate")
+    eligibility = _part(candidate, "regime_eligibility")
+    applicable = eligibility.get("applicable")
+    minimum = _real(eligibility.get("minimum_live_market_agent_confidence", 1))
+    if (
+        (candidate.get("strategy_id"), candidate.get("version")) != (config.strategy_id, config.strategy_version)
+        or not isinstance(applicable, list)
+        or not applicable
+        or any(not isinstance(item, dict) or item.get("direction") not in _DIRECTIONS for item in applicable)
+        or minimum is None
+    ):
+        raise ConfigError("bot_config_invalid", "凍結的策略版本沒有可用的 regime_eligibility")
+    return Eligibility(
+        tuple((item["direction"], _choices(item.get("volatility"), _VOLATILITIES), _choices(item.get("allowed_positions"), _POSITIONS)) for item in applicable),
+        minimum,
+    )
+
+
 class RegimeGate:
     def __init__(self, config: BotConfig, calendar: TradingCalendar, spec_path: Any, runner: MarketRunner | None = None) -> None:
         if not isinstance(spec_path, str) or not _SPEC.fullmatch(spec_path):
@@ -122,25 +161,7 @@ class RegimeGate:
             raise ConfigError("bot_config_invalid", "plugin_settings.regime_gate 指的不是由 Runtime 用 TX 日線照固定門檻算的 Regime 規格")
         self.bull_minimum, self.bear_maximum, self.maximum_gap_days, self.confidence = bull, bear, gap, confidence
 
-        if not _IDENTITY.fullmatch(config.strategy_id) or not _IDENTITY.fullmatch(config.strategy_version):
-            raise ConfigError("bot_config_invalid", "strategy_id 或 strategy_version 不能當成策略版本檔的路徑")
-        candidate = _part(_read(f"strategies/library/{config.strategy_id}/{config.strategy_version}.yaml", "凍結的策略版本"), "candidate")
-        eligibility = _part(candidate, "regime_eligibility")
-        applicable = eligibility.get("applicable")
-        minimum = _real(eligibility.get("minimum_live_market_agent_confidence", 1))
-        if (
-            (candidate.get("strategy_id"), candidate.get("version")) != (config.strategy_id, config.strategy_version)
-            or not isinstance(applicable, list)
-            or not applicable
-            or any(not isinstance(item, dict) or item.get("direction") not in _DIRECTIONS for item in applicable)
-            or minimum is None
-        ):
-            raise ConfigError("bot_config_invalid", "凍結的策略版本沒有可用的 regime_eligibility")
-        # 每一項：（方向, 可以的波動, 可以的進場方向）；後兩個沒寫就是不限。
-        self.applicable = tuple(
-            (item["direction"], _choices(item.get("volatility"), _VOLATILITIES), _choices(item.get("allowed_positions"), _POSITIONS)) for item in applicable
-        )
-        self.minimum_confidence = minimum
+        self.eligibility = load_eligibility(config)
         self.calendar = calendar
         self._run = runner or run_market
 
@@ -198,10 +219,6 @@ class RegimeGate:
 
     def refusal(self, regime: Regime, side: str) -> str | None:
         """這個狀態下這個方向不能進場的原因；可以進場回 None。"""
-        if regime.confidence < self.minimum_confidence:
+        if regime.confidence < self.eligibility.minimum_confidence:
             return "market_regime_confidence_below_minimum"
-        for direction, volatilities, positions in self.applicable:
-            if direction != regime.direction or (volatilities is not None and regime.volatility not in volatilities):
-                continue
-            return None if positions is None or side in positions else "position_not_allowed_in_market_regime"
-        return "market_regime_not_applicable"
+        return self.eligibility.refusal(regime.direction, regime.volatility, side)
