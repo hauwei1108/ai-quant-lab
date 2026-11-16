@@ -335,9 +335,9 @@ class EntryTest(BotFixture):
         engine = self.engine(runner)
         self.assertEqual(self.tick(engine, "09:01", "2026-11-14").reason, "not_trading_day")
         self.assertEqual(self.tick(engine, "09:01", "2026-12-25").reason, "not_trading_day")
-        self.assertEqual(self.tick(engine, "09:01", "2027-01-04").reason, "calendar_unknown")
+        self.assertEqual(self.tick(engine, "09:01", "2028-01-03").reason, "calendar_unknown")
         self.assertEqual(runner.calls, [])
-        self.assertEqual([item["trading_date"] for item in engine.book.events(kind="judgment")], ["2027-01-04"])
+        self.assertEqual([item["trading_date"] for item in engine.book.events(kind="judgment")], ["2028-01-03"])
 
 
 class ContractAndExitTest(BotFixture):
@@ -368,12 +368,13 @@ class ContractAndExitTest(BotFixture):
     def test_a_front_month_whose_expiry_cannot_be_checked_is_a_flat_day(self) -> None:
         runner = signal("short", "signal_short")
         engine = self.engine(runner)
-        self.assertEqual(self.tick(engine, "09:01", "2026-12-15").action, "entered")
-        self.tick(engine, "13:40", "2026-12-15")
-        # 12/16 是結算日，近月變成 2027 年 1 月；沒有 2027 的休市表就查不到它的結算日。
-        result = self.tick(engine, "09:01", "2026-12-16")
+        self.market.codes["202712"] = "TMFL7"
+        self.assertEqual(self.tick(engine, "09:01", "2027-12-14").action, "entered")
+        self.tick(engine, "13:40", "2027-12-14")
+        # 2027/12/15 是結算日，近月變成 2028 年 1 月；沒有 2028 的休市表就查不到它的結算日。
+        result = self.tick(engine, "09:01", "2027-12-15")
         self.assertEqual((result.action, result.reason), ("flat", "expiry_unverified"))
-        self.assertEqual(self.tick(engine, "09:02", "2026-12-16").action, "idle")
+        self.assertEqual(self.tick(engine, "09:02", "2027-12-15").action, "idle")
         self.assertEqual(len(runner.calls), 1)
 
     def test_a_missed_exit_closes_on_wake(self) -> None:
@@ -433,7 +434,20 @@ class ContractAndExitTest(BotFixture):
         self.assertEqual(calendar.front_delivery_month(date(2026, 11, 17)), "202611")
         self.assertEqual(calendar.front_delivery_month(date(2026, 11, 18)), "202612")
         self.assertEqual(calendar.front_delivery_month(date(2026, 12, 15)), "202612")
-        for day in (date(2026, 12, 16), date(2026, 12, 31), date(2027, 1, 4)):
+        # 跨年：2026/12/16 起近月是 2027 年 1 月，它的結算日 1/20 查得到。
+        self.assertEqual(calendar.front_delivery_month(date(2026, 12, 16)), "202701")
+        self.assertEqual(calendar.front_delivery_month(date(2026, 12, 31)), "202701")
+        self.assertEqual(calendar.settlement_date(2027, 1), date(2027, 1, 20))
+        # 2027 年 2 月的第三個週三是 2/17，春節休市只到 2/10，不必順延。
+        self.assertEqual(calendar.settlement_date(2027, 2), date(2027, 2, 17))
+        # 2027 年 9 月的第三個週三 9/15 是中秋節，順延到 9/16。
+        self.assertEqual(calendar.settlement_date(2027, 9), date(2027, 9, 16))
+        self.assertEqual(calendar.front_delivery_month(date(2027, 9, 14)), "202709")
+        self.assertEqual(calendar.front_delivery_month(date(2027, 9, 16)), "202710")
+        self.assertEqual(calendar.front_delivery_month(date(2027, 2, 1)), "202702")
+        self.assertFalse(calendar.is_trading_day(date(2027, 2, 3)))
+        self.assertTrue(calendar.is_trading_day(date(2027, 2, 11)))
+        for day in (date(2027, 12, 15), date(2027, 12, 30), date(2028, 1, 3)):
             with self.assertRaises(CalendarUnknown):
                 calendar.front_delivery_month(day)
 
@@ -838,10 +852,10 @@ class DailyOpenTest(DailyOpenFixture):
         self.assertEqual(self.tick(engine, "13:43", "2026-11-10").reason, "strategy_exit")
 
     def test_a_front_month_whose_expiry_cannot_be_checked_is_a_flat_day(self) -> None:
-        runner = daily_signal("long", "three_lower_tx_closes", contract="202701")
+        runner = daily_signal("long", "three_lower_tx_closes", contract="202801")
         engine = self.engine(runner)
-        # 12/16 是結算日，近月變成 2027 年 1 月；沒有 2027 的休市表就查不到它的結算日。
-        result = self.tick(engine, "08:47", "2026-12-16")
+        # 2027/12/15 是結算日，近月變成 2028 年 1 月；沒有 2028 的休市表就查不到它的結算日。
+        result = self.tick(engine, "08:47", "2027-12-15")
         self.assertEqual((result.action, result.reason), ("flat", "expiry_unverified"))
         self.assertEqual(runner.calls, [])
 
@@ -1180,9 +1194,11 @@ class ChannelBreakoutBotTest(MultiDayFixture):
             (b1, "2026-10-13", ("202610", 6, 3, "2026-10-15")),
             (b1, "2026-10-14", "expiry_too_close"),
             (e1, "2026-10-30", ("202611", 13, 4, "2026-11-04")),
-            # 近月是 2027 年 1 月：沒有 2027 的休市表就查不到它的最後交易日。
-            (t1, "2026-12-16", "expiry_unverified"),
-            (b1, "2026-12-31", "expiry_unverified"),
+            # 跨年：2026/12/16 起近月是 2027 年 1 月（最後交易日 2027-01-20）。
+            (t1, "2026-12-16", ("202701", 23, 20, "2027-01-14")),
+            # 近月是 2028 年 1 月：沒有 2028 的休市表就查不到它的最後交易日。
+            (t1, "2027-12-15", "expiry_unverified"),
+            (b1, "2027-12-30", "expiry_unverified"),
         ]
         for strategy, day, expected in cases:
             plan, refusal = strategy.plan(date.fromisoformat(day))
@@ -1236,7 +1252,7 @@ class ChannelBreakoutBotTest(MultiDayFixture):
         with tempfile.TemporaryDirectory() as folder:
             self.state = Path(folder)
             engine = self.engine(runner)
-            self.assertEqual(self.tick(engine, "08:47", "2026-12-16").reason, "expiry_unverified")
+            self.assertEqual(self.tick(engine, "08:47", "2027-12-15").reason, "expiry_unverified")
             engine.book.close()
         self.assertEqual(len(runner.calls), 2)
 
@@ -1650,8 +1666,8 @@ class TurnOfMonthBotTest(MultiDayFixture):
             ("2026-11-16", "not_last_trading_date_of_month"),
             ("2026-11-27", "not_last_trading_date_of_month"),
             ("2026-12-30", "not_last_trading_date_of_month"),
-            # 12/31 是不是月底要看 2027 年哪一天開市；沒有 2027 的休市表就不知道。
-            ("2026-12-31", "month_end_unverified"),
+            # 2027/12/30 是不是月底要看 2028 年哪一天開市；沒有 2028 的休市表就不知道。
+            ("2027-12-30", "month_end_unverified"),
         ):
             result = self.tick(engine, "08:47", day)
             self.assertEqual((result.action, result.reason, self.evidence(engine, day)), ("flat", expected, {}), day)
@@ -3459,10 +3475,10 @@ class NightSessionBotTest(NightFixture):
         self.assertEqual(judgment["evidence"]["front_delivery_month"], "202612")
         result, _ = self.judge(night_signal("long", NIGHT_LONG, near="202611"), day=settlement)
         self.assertEqual((result.action, result.reason), ("flat", "signal_contract_not_front_month"))
-        # 近月是 2027 年 1 月的那幾天：沒有 2027 的休市表就查不到它的最後交易日，當天空手，檔和訊號都不看。
-        self.publish("2026-12-16")
-        runner = night_signal("long", NIGHT_LONG, near="202701")
-        result, judgment = self.judge(runner, day="2026-12-16")
+        # 近月是 2028 年 1 月的那幾天：沒有 2028 的休市表就查不到它的最後交易日，當天空手，檔和訊號都不看。
+        self.publish("2027-12-15")
+        runner = night_signal("long", NIGHT_LONG, near="202801")
+        result, judgment = self.judge(runner, day="2027-12-15")
         self.assertEqual((result.action, result.reason, judgment["evidence"], runner.calls), ("flat", "expiry_unverified", {}, []))
         self.assertEqual(self.market.quotes, [("TMF", "202612", 60)])
 
@@ -3711,7 +3727,7 @@ class NightSessionWindowAndSettingsTest(NightFixture):
         (self.state / "STOP").write_text("", encoding="utf-8")
         self.assertEqual(self.tick(engine, "04:50", "2026-11-12").reason, "strategy_exit")
         # 週六與休市日（12/25）不判斷；沒有休市表的年份記一筆當天不做。
-        for day, expected in (("2026-11-14", "not_trading_day"), ("2026-12-25", "not_trading_day"), ("2027-01-04", "calendar_unknown")):
+        for day, expected in (("2026-11-14", "not_trading_day"), ("2026-12-25", "not_trading_day"), ("2028-01-03", "calendar_unknown")):
             self.assertEqual(self.tick(engine, "15:00", day).reason, expected, day)
         self.assertEqual(len(runner.calls), 1)
 

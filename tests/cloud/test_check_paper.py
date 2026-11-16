@@ -17,14 +17,18 @@ SPEC.loader.exec_module(check)
 class CalendarCoverageTests(unittest.TestCase):
     def test_warns_inside_sixty_days_and_reports_a_missing_year(self):
         from datetime import date
-        far=check.calendar_coverage(date(2026,10,21))
-        self.assertEqual(far["known_through"],"2026-12-31")
+        # The 2027 calendar continues the 2026 one, so late 2026 is covered through 2027-12-31.
+        far=check.calendar_coverage(date(2026,11,15))
+        self.assertEqual((far["calendar"],far["known_through"]),("taifex-2027.json","2027-12-31"))
+        self.assertEqual(far["days_remaining"],411)
+        self.assertNotIn("warning",far)
+        far=check.calendar_coverage(date(2027,10,21))
         self.assertEqual(far["days_remaining"],71)
         self.assertNotIn("warning",far)
-        near=check.calendar_coverage(date(2026,11,15))
+        near=check.calendar_coverage(date(2027,11,15))
         self.assertEqual(near["days_remaining"],46)
         self.assertEqual(near["warning"],"calendar_known_through_within_60_days")
-        missing=check.calendar_coverage(date(2027,1,4))
+        missing=check.calendar_coverage(date(2028,1,3))
         self.assertEqual(missing["status"],"missing")
         self.assertEqual(missing["warning"],"calendar_for_current_year_unavailable")
 

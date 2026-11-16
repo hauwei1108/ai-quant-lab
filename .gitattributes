@@ -20,6 +20,7 @@ workspace/context/investment-mandate-2.0.1.yaml -text
 workspace/context/investment-mandate-2.0.2.yaml -text
 rules/product-specs/tmf-1.0.0.json -text
 rules/calendars/taifex-2026.json -text
+rules/calendars/taifex-2027.json -text
 rules/market-source-reconciliation-policy-1.0.0.yaml -text
 rules/decision-change-control.md -text
 tools/ops/migrations/001_initial.sql -text
@@ -64,6 +65,7 @@ strategies/library/tmf-foreign-options-agreement-only/0.1.0.yaml -text
 strategies/state/tmf-foreign-options-agreement-only/0.1.0.json -text
 rules/product-specs/tmf-1.0.0.json -text
 rules/calendars/taifex-2026.json -text
+rules/calendars/taifex-2027.json -text
 rules/paper-broker-policy.yaml -text
 
 # Current hash-bound research conclusions and Paper declarations retain Git bytes.

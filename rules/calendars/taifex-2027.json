@@ -1,0 +1,42 @@
+{
+  "calendar_id": "taifex-futures-market-calendar",
+  "version": "2027.1",
+  "year": 2027,
+  "market": "TAIFEX",
+  "known_through": "2027-12-31",
+  "scheduled_non_trading_dates": [
+    "2027-01-01",
+    "2027-02-02",
+    "2027-02-03",
+    "2027-02-04",
+    "2027-02-05",
+    "2027-02-08",
+    "2027-02-09",
+    "2027-02-10",
+    "2027-03-01",
+    "2027-04-05",
+    "2027-04-06",
+    "2027-04-30",
+    "2027-06-09",
+    "2027-09-15",
+    "2027-09-28",
+    "2027-10-11",
+    "2027-10-25",
+    "2027-12-24",
+    "2027-12-31"
+  ],
+  "extraordinary_non_trading_dates": [],
+  "sources": [
+    {
+      "title": "臺灣期貨交易所－116年期貨集中交易市場開（休）市日期表（台期交字第1150003597號函；2月1日為農曆春節前最後之交易日、2月11日為春節後開始之交易日，故2月2日與2月3日無交易）",
+      "url": "https://www.taifex.com.tw/file/taifex/CHINESE/11/attach/%E5%8F%B0%E6%9C%9F%E4%BA%A4%E5%AD%97%E7%AC%AC1150003597%E8%99%9F%E5%87%BD.pdf",
+      "published_at": "2026-11-10"
+    }
+  ],
+  "runtime_policy": {
+    "weekends_are_non_trading": true,
+    "future_scheduled_dates_are_verified_as_of_known_through": true,
+    "emergency_closure_monitoring_still_required": true,
+    "unknown_year_effect": "fail_closed"
+  }
+}
