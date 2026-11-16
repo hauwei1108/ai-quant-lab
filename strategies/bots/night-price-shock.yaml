@@ -1,0 +1,34 @@
+# 一個策略一個 bot：夜盤價格衝擊（日盤大漲大跌之後，當晚夜盤反向）的 dry run 設定。
+# 決定書：workspace/decisions/2026-11-13-one-bot-per-strategy-dry-run.md
+bot_config_schema_version: 1
+name: night-price-shock
+strategy_id: tmf-day-price-shock-night-reversal
+strategy_version: 0.2.0
+plugin: night_session
+# simulation＝本機模擬成交。實單要等下單閘門（Risk 加 Broker Tool）接上，現在填別的值會被拒絕。
+mode: simulation
+product: TMF
+maximum_contracts: 1
+# 凍結規則沒有停損。384 點是舊 Paper 給夜盤這一筆的保護性停損（tools/ops/lib/daily_release.py
+# 的 stop_distance_points），換算 3,840 元，在這個策略的計畫損失上限 4,000 元以內。
+protective_stop_points: 384
+maximum_planned_loss_twd: 4000
+fill:
+  # 對自己不利的方向再讓 2 點，單邊每口 40 元（含稅費），和 rules/paper-broker-policy-tmf-1.2.0.yaml 相同。
+  slippage_points: 2
+  fee_twd_per_side: 40
+  point_value_twd: 10
+  quote_max_age_seconds: 60
+plugin_settings:
+  signal_config: workspace/research/cycles/research-20260815-tmf-night-price-shock-recovery/configs/baseline.yaml
+  # 訊號程式回「做多、原因是日盤大跌」或「放空、原因是日盤大漲」才進場；其他答案當天都空手。
+  entry_signals:
+    long: negative_shock_intraday_long_next_session
+    short: positive_shock_intraday_short_next_session
+  entry_time: "15:00"
+  # 凍結規則：當天 15:00 夜盤開盤進場。訊號要等舊 Paper 15:00 抓好當天的日盤 K 棒才算得出來，
+  # 所以這 600 秒（到 15:10:00 前）是等那一份檔、跑訊號程式與報價的時間（舊 Paper 給夜盤
+  # 訊號那一步 8 分鐘）；成交時已經超過就記成當天沒進場，不補單。
+  entry_grace_seconds: 600
+  # 凍結規則：隔天清晨 05:00 夜盤收盤時歸零。04:50 是舊 Paper 夜盤的平倉時間。
+  exit_time: "04:50"

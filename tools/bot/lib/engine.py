@@ -14,25 +14,24 @@
   另扣每口單邊手續費。bot 沒有任何送單能力。
 - 停損每分鐘看一次，兩個條件任一成立就算觸及：現在的成交價已經越過停損價，
   或進場後當盤創了新的最高（做多是最低）而且越過停損價。成交價不會比停損價好，
-  和研究用分鐘 K 棒最高價判停損、以停損價成交的算法一致。
+  和研究用分鐘 K 棒最高價判停損、以停損價成交的算法一致。當盤極值只用到進場後
+  第一個清晨 05:00 夜盤收盤為止（夜盤跨過午夜仍是同一盤），之後只看成交價。
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from .book import Book, Position
-from .calendar import CalendarUnknown, TradingCalendar
+from .calendar import DAY_CLOSES, DAY_OPENS, NIGHT_CLOSES, NIGHT_OPENS, CalendarUnknown, TradingCalendar, session_day
 from .config import BotConfig
 from .market import Market, MarketUnavailable, Quote
 from .strategies import Strategy
 
 TAIPEI = ZoneInfo("Asia/Taipei")
-# TMF 的交易時段（rules/product-specs/tmf-1.0.0.json）：日盤 08:45 到 13:45，夜盤 15:00 到隔天 05:00。
-DAY_OPENS, DAY_CLOSES, NIGHT_OPENS, NIGHT_CLOSES = time(8, 45), time(13, 45), time(15, 0), time(5, 0)
 
 
 @dataclass
@@ -56,8 +55,9 @@ def stop_touched(position: Position, quote: Quote, *, entry_day: bool) -> str | 
     """停損有沒有被觸及；回傳是哪一個條件看到的。
 
     當盤最高（最低）可能是進場前留下的，所以只認比進場那一刻更高（更低）的
-    新極值，而且只在進場當天用：隔天的當盤極值和進場那一刻的不能比。進場時
-    拿不到當盤極值，或已經不是進場當天，就只看每分鐘的成交價。
+    新極值，而且只在進場那一天的盤用（entry_day；到進場後第一個清晨 05:00
+    夜盤收盤為止）：之後的當盤極值和進場那一刻的不能比。進場時拿不到當盤極值，
+    或已經過了那一段，就只看每分鐘的成交價。
     """
     if position.side == "short":
         if quote.last >= position.stop_price:
@@ -84,9 +84,8 @@ def market_may_be_open(calendar: TradingCalendar, now: datetime) -> bool:
     if NIGHT_CLOSES <= clock < DAY_OPENS or DAY_CLOSES <= clock < NIGHT_OPENS:
         return False
     # 午夜到清晨的那一段是前一個日曆日開的夜盤。
-    opened_on = now.date() - timedelta(days=1) if clock < NIGHT_CLOSES else now.date()
     try:
-        return calendar.is_trading_day(opened_on)
+        return calendar.is_trading_day(session_day(now))
     except CalendarUnknown:
         return True
 
@@ -213,7 +212,8 @@ class Engine:
             # 持有中讀不到價：記下來，下一分鐘再試。恢復後用當下的價處理停損與出場。
             return self._skip(now, day, f"quote_unavailable:{exc.code}", phase="holding")
         short = position.side == "short"
-        touched = stop_touched(position, quote, entry_day=position.trading_date == day)
+        # 夜盤進場的部位過了午夜還在同一盤：比的是「盤算在哪一天」，不是日曆日。
+        touched = stop_touched(position, quote, entry_day=session_day(datetime.fromisoformat(position.entry_at)) == session_day(now))
         reason = "protective_stop" if touched else self.strategy.exit_reason(now, position)
         if reason is None:
             return TickResult("holding", "", {"last": quote.last, "stop_price": position.stop_price})
