@@ -36,7 +36,7 @@ live_effect: none
 | 主機 `i-03f68dda93a361e03` 實際用的映像 | `ami-07036189f4dcff826`，2026-10-29 07:59 UTC 開機 |
 | Canonical 的固定版本路徑 `/aws/service/canonical/ubuntu/server/24.04/stable/20261023/arm64/hvm/ebs-gp3/ami-id` 解析成 | `ami-07036189f4dcff826`，和主機相同（這個路徑 2026-10-23 建立後沒有改過） |
 
-兩次預覽用的都是 `main`（fc78425）的 `deploy/aws-host/template.yaml`（sha256 `ba364f28f458e0ae03b94488d7973e78faeecaa98956a640a26dbc0375a969f3`）：
+下面兩次預覽用的都是 `main`（fc78425）的 `deploy/aws-host/template.yaml`（sha256 `ba364f28f458e0ae03b94488d7973e78faeecaa98956a640a26dbc0375a969f3`）：
 
 1. **六個參數全部沿用原值**（那份決定字面上的做法）：change set 有四筆。指令單 `AgentPaperOpsDocument` 被修改；主機 `PaperHost` 因為 `ImageId` 變了被取代；資料磁碟的掛載 `DataVolumeAttachment` 與固定 IP 的綁定 `HostElasticIpAssociation` 跟著被取代。主機被取代是指 AWS 另開一台全新的 Ubuntu 來代替現在這台，現在這台根磁碟上的東西（Host 控制包、`/etc/aiql` 的設定與秘密、已匯入的映像、排程）都不會在新的那台上。這台主機開了終止保護，實際套用會走到哪一步沒有觀察（`not_observed`），也不拿主機去試。Agent 沒有執行，已刪除這份 change set。
 2. **`LatestAmiId` 改填上表的固定版本路徑，其餘五個參數沿用原值**：change set 只有一筆，`AgentPaperOpsDocument` 被修改，改的是 `Content`。CloudFormation 對這一筆標的是「視情況取代」（Replacement `Conditional`）；範本對這份指令單設了 `UpdateMethod: NewVersion`，所以實際是替同一份指令單建一個新版本並設成預設，現行的第 7 版就是 2026-11-02 那次 stack 更新這樣建出來的。沒有執行，已刪除。
@@ -74,7 +74,7 @@ live_effect: none
 2. Risk、Broker、Execution、Reconciliation：程式不動。指令單新版本生效的那一刻不重啟主機上的任何服務，也不送任何主機指令。
 3. Context、Policy、Strategy、CLI Contract：不變。指令單的內容以 `main` 範本為準，`tests/cloud/test_deployment_contract.py` 固定的動作清單不因本檔改變。
 4. 部署、排程、回滾與測試：只影響「更新指令單」這一步怎麼建 change set。排程不變。沒有新增程式，所以沒有新增測試；把關的是每次的 change set 與逐項比對。回滾見下。
-5. 秘密、通知與資料安全：不變。兩次預覽把範本暫放在專案 bucket 的 `transfers/stacks/` 下，範本裡沒有秘密；更新完成後刪除。
+5. 秘密、通知與資料安全：不變。預覽時把範本暫放在專案 bucket 的 `transfers/stacks/` 下，範本裡沒有秘密；更新完成後刪除。
 
 ## Rollback
 
@@ -85,5 +85,5 @@ live_effect: none
 ## 狀態
 
 - 2026-11-17 09:39：`approved`。Owner 的選擇見 `decision_source`。
-- 2026-11-17 09:45：兩份預覽都已刪除，stack 沒有待執行的 change set，指令單仍是第 7 版，主機沒有動。
+- 2026-11-17 09:45：三份預覽（上面兩份，以及「做法」提到的改範本那一份）都已刪除，stack 沒有待執行的 change set，指令單仍是第 7 版，主機沒有動。
 - 第一次照本檔實際更新指令單：`not_observed`，排在 2026-11-17 換版之後。執行結果（change set 的內容、主機 InstanceId 與開機時間、新指令單跑的 `status`）回報給 Owner。
