@@ -291,6 +291,13 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(0) {
 			return BotStatus(ctx, c.cfg)
 		}
+	case "bot-data":
+		// The data timer's run (bot_data.go): public market data and the day
+		// session's bars for the bots. It takes none of the control or trading
+		// locks and writes only Paper's market data folder and its own state.
+		if count(1) {
+			return c.BotData(ctx, values[0])
+		}
 	case "run-host-tool":
 		if count(1) {
 			return c.RunHostTool(ctx, values[0])

@@ -100,6 +100,7 @@ class HostControlBundleTests(unittest.TestCase):
             installed.add(key[1:-1] if key.startswith('"') else constant(key))
         self.assertEqual(installed, set(bundle.FILES) - {"install-control"})
         self.assertIn("aiql-bot-market.service", installed)
+        self.assertLessEqual({"aiql-bot-data.service", "aiql-bot-data.timer"}, installed)
 
     def test_bundle_target_follows_the_binary_architecture(self):
         for arch in ("amd64", "arm64"):

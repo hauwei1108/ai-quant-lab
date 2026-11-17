@@ -170,6 +170,88 @@ class CloudDeploymentContractTest(unittest.TestCase):
                          {"install.go": 1, "deployment_upgrade.go": 1})
         self.assertIn('case "line-notify":', (ROOT / "internal/papercontrol/execute.go").read_text(encoding="utf-8"))
 
+    def test_bot_data_sync_is_a_timed_data_only_unit_that_only_the_bot_actions_switch(self) -> None:
+        # workspace/decisions/2026-11-17-bot-data-sync.md, section 二.
+        service = (ROOT / "deploy/host/aiql-bot-data.service").read_text(encoding="utf-8")
+        timer = (ROOT / "deploy/host/aiql-bot-data.timer").read_text(encoding="utf-8")
+        for line in ("Type=oneshot", "ExecStart=/usr/local/bin/aiql-agent-paper bot-data run", "TimeoutStartSec=35min", "Nice=10", "IOSchedulingClass=idle",
+                     # A run that was killed leaves no container fetching into the folder the old Paper syncs at 08:15.
+                     "ExecStopPost=-/usr/bin/docker rm -f aiql-market-data-sync",
+                     "After=network-online.target docker.service", "Wants=network-online.target"):
+            self.assertIn(line + "\n", service, line)
+        # The Owner approved these eight runs on weekdays, Taipei time; another
+        # time or one more run is a new decision.
+        self.assertEqual([line for line in timer.splitlines() if line.startswith("On")],
+                         [f"OnCalendar=Mon..Fri *-*-* {clock}:00 Asia/Taipei" for clock in
+                          ("07:40", "07:50", "08:00", "14:02", "14:12", "14:22", "14:32", "15:12")])
+        for line in ("AccuracySec=1s", "[Install]", "WantedBy=timers.target"):
+            self.assertIn(line + "\n", timer, line)
+        # Only the timer starts the service, a missed run is not made up after
+        # a boot, and nothing hangs off the job: no unit waits for it, restarts
+        # with it or runs because it failed, and systemd hands it no secret.
+        self.assertNotIn("[Install]", service)
+        for relation in ("OnFailure=", "OnSuccess=", "Requires=", "BindsTo=", "PartOf=", "Before=", "Conflicts=", "Persistent", "OnBootSec", "OnStartupSec",
+                         "OnUnitActiveSec", "ExecStartPre=", "ExecStartPost=", "Restart=", "Environment", "LoadCredential", "User=", "SHIOAJI", "FINMIND"):
+            self.assertNotIn(relation, service + timer, relation)
+        for path in sorted((ROOT / "deploy/host").iterdir()):
+            if path.is_file() and not path.name.startswith("aiql-bot-data"):
+                for literal in ("bot-data", "aiql-market-data-sync"):
+                    self.assertNotIn(literal, path.read_text(encoding="utf-8"), f"{path.name}: {literal}")
+        # Each run falls in the window of the step it is for, and the bars are
+        # asked only while the market data service takes that request.
+        sources = {path.name: path.read_text(encoding="utf-8") for path in sorted((ROOT / "internal/papercontrol").glob("*.go")) if not path.name.endswith("_test.go")}
+        job = sources["bot_data.go"]
+
+        def clock(name: str) -> str:
+            found = re.findall(r"^\t" + name + r'\s*= "([0-9]{2}:[0-9]{2})"$', job, re.M)
+            self.assertEqual(len(found), 1, name)
+            return found[0]
+
+        windows = {step: (clock(f"botData{step}From"), clock(f"botData{step}Until")) for step in ("Public", "Bars", "Compare")}
+        self.assertEqual(windows, {"Public": ("07:40", "08:10"), "Bars": ("14:00", "14:50"), "Compare": ("15:05", "16:00")})
+        runs = re.findall(r"^OnCalendar=Mon\.\.Fri \*-\*-\* ([0-9]{2}:[0-9]{2}):00 Asia/Taipei$", timer, re.M)
+        self.assertEqual([[step for step, (opens, closes) in windows.items() if opens <= run < closes] for run in runs],
+                         [["Public"]] * 3 + [["Bars"]] * 4 + [["Compare"]])
+        market = (ROOT / "tools/market/lib/service.py").read_text(encoding="utf-8")
+        self.assertIn('SESSION_EVIDENCE_OPENS = "13:45"\nSESSION_EVIDENCE_CLOSES = "14:55"\n', market)
+        self.assertTrue("13:45" <= windows["Bars"][0] < windows["Bars"][1] <= "14:55")
+        # The old Paper syncs the same folder at 08:15 and captures TX itself
+        # from 14:00 with ten minutes to do it: the job is out of the folder
+        # before the first and writes the TX file only after the second.
+        self.assertLess(windows["Public"][1], "08:15")
+        self.assertEqual(clock("botDataBasisOwnFrom"), "14:20")
+        # Only bot_data.go spells the unit names and the container's name. The
+        # timer is switched in bots.go alone: on by `bot-start`, off with the
+        # last bot. No install, upgrade, heal or Paper path starts or stops it,
+        # and the Agent's command document cannot run the job by hand.
+        for literal in ("aiql-bot-data", "aiql-market-data-sync"):
+            self.assertEqual([name for name, text in sources.items() if literal in text], ["bot_data.go"], literal)
+        self.assertEqual({name: text.count("botDataTimer") for name, text in sources.items() if "botDataTimer" in text},
+                         {"bot_data.go": 1, "bots.go": 4, "install.go": 2})
+        bots = sources["bots.go"]
+        self.assertEqual(bots.count('"systemctl", verb, botDataTimer)'), 1)
+        self.assertIn('for _, verb := range []string{"enable", "restart"} {\n', bots)
+        self.assertEqual(bots.count('"systemctl", "disable", "--now", botDataTimer)'), 1)
+        self.assertEqual([name for name, text in sources.items() if "botDataService" in text], ["bot_data.go", "bots.go", "install.go"])
+        self.assertNotIn('"start", botDataService', "".join(sources.values()))
+        self.assertIn('botDataService: "/etc/systemd/system/" + botDataService, botDataTimer: "/etc/systemd/system/" + botDataTimer', sources["install.go"])
+        self.assertIn('"aiql-bot-data.service", "aiql-bot-data.timer"', (ROOT / "scripts/build-host-control.py").read_text(encoding="utf-8"))
+        self.assertIn('\tcase "bot-data":\n', sources["execute.go"])
+        for path in (ROOT / "deploy/aws-host/template.yaml", ROOT / "deploy/host/aiql-agent-deploy", ROOT / ".github/workflows/host-command.yml"):
+            self.assertNotIn("bot-data", path.read_text(encoding="utf-8"), path.name)
+        # The job's container is the second reader of the FinMind token file,
+        # mounted read only the way the Paper container gets it. A third
+        # reader would show up here.
+        self.assertEqual([name for name, text in sources.items() if "FINMIND_TOKEN" in text], ["bot_data.go", "container.go", "deployment.go", "secrets.go"])
+        self.assertEqual(job.count("FINMIND_TOKEN"), 2)
+        self.assertIn('token := filepath.Join(secretsRuntimeDirectory(cfg), "FINMIND_TOKEN")\n', job)
+        self.assertIn('"type=bind,source="+token+",target=/run/secrets/FINMIND_TOKEN,readonly"', job)
+        for literal in ("SHIOAJI", "os.ReadFile", "os.Open(token", "readBounded(token", "broker.sock", "aiql-broker", "hostBrokerUnit"):
+            self.assertNotIn(literal, job, literal)
+        # The job has no alert of its own and raises none.
+        self.assertNotIn("Alert(", job)
+        self.assertNotIn("Notify(", job)
+
     def test_image_is_non_root_multi_arch_ready_and_never_embeds_secret_values(self) -> None:
         self.assertIn("GOARCH=$TARGETARCH", self.dockerfile)
         self.assertIn("USER 10001:10001", self.dockerfile)

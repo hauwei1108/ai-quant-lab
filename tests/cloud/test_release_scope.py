@@ -27,6 +27,10 @@ class ReleaseScopeTests(unittest.TestCase):
             "strategies/bots/d1-opening-weakness.yaml": "runtime_image",
             "deploy/host-broker/market_service.py": "runtime_image",
             "deploy/host/aiql-bot-market.service": "host_control_bundle",
+            # The bots' data job is part of the host control too: its program and its two units.
+            "internal/papercontrol/bot_data.go": "host_control_bundle",
+            "deploy/host/aiql-bot-data.service": "host_control_bundle",
+            "deploy/host/aiql-bot-data.timer": "host_control_bundle",
             "frontend/src/page.tsx": "dashboard_image",
             "tools/backtest/lib/candidate.py": "development_only",
             ".github/workflows/cloud-operations.yml": "control_plane_review",

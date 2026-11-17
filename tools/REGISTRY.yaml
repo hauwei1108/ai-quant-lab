@@ -602,7 +602,10 @@ tools:
         command: serve
         purpose: one_shared_read_only_session_for_strategy_bots
         transport: unix_socket_one_json_line_per_connection
-        requests: [quote, opening-window, status]
+        requests: [quote, opening-window, session-evidence, status]
+        request_list_owner_decisions:
+          - workspace/decisions/2026-11-13-bot-host-actions-and-market-service.md
+          - workspace/decisions/2026-11-17-bot-data-sync.md
         request_selects: product_and_delivery_month_only
         explicit_contract_lookup: once_per_taipei_date_excluding_r1_r2
         artifact: none
@@ -620,12 +623,24 @@ tools:
         daily_login_limit_maximum: 200
         login_counted_before_attempt: true
         failed_login_pause_seconds: [30, 600]
+        session_evidence_failure_counted_in_consecutive_login_failures: false
         broker_requests_admitted_per_minute_maximum: 30
         quote_reuse_seconds: 2
         opening_window_through_range_taipei: ["08:46", "09:15"]
         opening_window_attempts_per_request_per_day_maximum: 6
         opening_window_attempts_all_requests_per_day_maximum: 12
         opening_window_attempt_counts: in_memory_reset_on_restart
+        session_evidence_asked_by: paper_host_bot_data_job
+        session_evidence_caller_checked: false_any_program_that_reaches_the_socket_shares_the_daily_attempts
+        session_evidence_request_selects: product_current_taipei_date_near_month_and_later_next_month
+        session_evidence_window_taipei: ["13:45", "14:55"]
+        session_evidence_tool_attempts_per_request: 1
+        session_evidence_historical_rehearsal: never
+        session_evidence_answer_kept_for_the_taipei_date: true
+        session_evidence_attempts_per_request_per_day_maximum: 3
+        session_evidence_attempts_all_requests_per_day_maximum: 6
+        session_evidence_attempt_counts: in_memory_reset_on_restart
+        session_evidence_broker_timeout: market_data_service_error_and_new_session
         empty_snapshots_before_new_session: 3
         hung_call_exit_seconds: 120
         daily_restart_taipei: "06:00"

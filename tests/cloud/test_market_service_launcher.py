@@ -77,7 +77,7 @@ class MarketServiceLauncherTest(unittest.TestCase):
         data = json.loads(completed.stdout.strip().splitlines()[-1])["data"]
         self.assertEqual((data["checked"], data["started"], data["socket"], data["state_dir"]), (True, False, launcher.SOCKET, launcher.STATE_DIR))
         self.assertEqual((data["read_only"], data["account_queries"], data["subscribe_trade"], data["order_effect"]), (True, False, False, "none"))
-        self.assertEqual(data["requests"], ["opening-window", "quote", "status"])
+        self.assertEqual(data["requests"], ["opening-window", "quote", "session-evidence", "status"])
         # The service logs in only once the Context records the Owner's count of
         # other broker connections; the check says which of the two this release is.
         budget = json.loads((ROOT / launcher.CONTEXT).read_text(encoding="utf-8"))["shioaji_connection_budget"]

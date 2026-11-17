@@ -146,8 +146,9 @@ func botMarketStart(ctx context.Context, cfg Config) error {
 }
 
 // botMarketRelease stops and disables the service once no bot container is
-// left, so it holds no broker connection for nobody. A listing or a stop that
-// fails is reported, never guessed.
+// left, so it holds no broker connection for nobody, and with it the timer of
+// the bots' data job. A listing or a stop that fails is reported, never
+// guessed.
 func botMarketRelease(ctx context.Context, cfg Config) string {
 	names, err := hostRun(ctx, cfg, "bot_container_unknown", 30*time.Second, "docker", "ps", "-a", "--filter", "label=aiql.component=bot", "--format", "{{.Names}}")
 	if err != nil {
@@ -156,6 +157,9 @@ func botMarketRelease(ctx context.Context, cfg Config) string {
 	if len(names) != 0 {
 		return "kept"
 	}
+	// Nobody is left to read what the data job fetches (bot_data.go). A run in
+	// progress ends by itself; the timer just does not come back.
+	_, _ = hostRun(ctx, cfg, "bot_data_timer_failed", 30*time.Second, "systemctl", "disable", "--now", botDataTimer)
 	if _, err := hostRun(ctx, cfg, "bot_market_service_failed", 90*time.Second, "systemctl", "disable", "--now", botMarketUnit); err != nil {
 		return "unknown"
 	}
@@ -262,7 +266,18 @@ func BotStart(ctx context.Context, cfg Config, name string) (map[string]any, err
 		botMarketRelease(ctx, cfg)
 		return nil, err
 	}
-	return botSafety(map[string]any{"status": "bot_started", "bot": name, "container": container, "image_digest": image, "market_service": "running"}), nil
+	// While a bot exists the data job fetches what the bots read (bot_data.go).
+	// Enabled again on every start, so a release that changed the timer takes
+	// effect. The job carries no trading duty: a timer that cannot be turned
+	// on is reported in the result and `bot-status`, and the bot runs.
+	job := "scheduled"
+	for _, verb := range []string{"enable", "restart"} {
+		if _, err := hostRun(ctx, cfg, "bot_data_timer_failed", 30*time.Second, "systemctl", verb, botDataTimer); err != nil {
+			job = "unavailable"
+			break
+		}
+	}
+	return botSafety(map[string]any{"status": "bot_started", "bot": name, "container": container, "image_digest": image, "market_service": "running", "data_job": job}), nil
 }
 
 // BotStop stops and removes one bot's container; its book stays on disk. The
@@ -286,7 +301,8 @@ func BotStop(ctx context.Context, cfg Config, name string) (map[string]any, erro
 
 // BotStatus lists every bot that has a state directory (its container state,
 // whether it runs the host's current image and, when it is running, the bot's
-// own summary of its book) and the market data service they share.
+// own summary of its book), the market data service they share, what the data
+// job fetched today and on the trading day before, and the host's memory.
 func BotStatus(ctx context.Context, cfg Config) (map[string]any, error) {
 	entries, err := os.ReadDir(botRoot(cfg))
 	if err != nil && !os.IsNotExist(err) {
@@ -333,13 +349,16 @@ func BotStatus(ctx context.Context, cfg Config) (map[string]any, error) {
 		}
 		bots = append(bots, item)
 	}
-	market := map[string]any{"unit": hostUnits(ctx, cfg, []string{botMarketUnit})[botMarketUnit], "listening": hostBrokerListening(botMarketSocket), "service": "unavailable"}
+	units := hostUnits(ctx, cfg, []string{botMarketUnit, botDataTimer, botDataService})
+	market := map[string]any{"unit": units[botMarketUnit], "listening": hostBrokerListening(botMarketSocket), "service": "unavailable"}
 	if market["listening"] == true {
 		if answer, err := botMarketAsk(ctx, botMarketSocket); err == nil {
 			market["service"] = answer
 		}
 	}
-	return botSafety(map[string]any{"status": "observed", "bots": bots, "market_service": market}), nil
+	job := botDataReport(cfg)
+	job["timer"], job["unit"] = units[botDataTimer], units[botDataService]
+	return botSafety(map[string]any{"status": "observed", "bots": bots, "market_service": market, "data_job": job, "host_memory": hostMemory()}), nil
 }
 
 // askBotMarket sends the service its one status request and returns only the

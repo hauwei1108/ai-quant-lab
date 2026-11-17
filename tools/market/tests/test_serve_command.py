@@ -2,8 +2,8 @@
 
 The service core is tested in ``test_service``. These tests cover what the
 Tool adds: finding the dated contract of a delivery month, running the real
-``quote`` and ``opening-window`` commands on the shared session without an
-Artifact, and the command's own argument checks.
+``quote``, ``opening-window`` and ``session-evidence`` commands on the shared
+session without an Artifact, and the command's own argument checks.
 """
 
 from __future__ import annotations
@@ -31,6 +31,8 @@ CONFIRMED_CONNECTIONS = (
     "  owner_confirmation: workspace/decisions/2026-11-16-owner-shioaji-connections.md\n"
 )
 MONDAY_0901 = datetime(2026, 11, 16, 9, 1, 2, tzinfo=market_cli.TAIPEI)
+MONDAY_1402 = datetime(2026, 11, 16, 14, 2, 5, tzinfo=market_cli.TAIPEI)
+DAY_BARS = {"command": "session-evidence", "product": "TMF", "date": "2026-11-16", "near_month": "202612", "next_month": "202701"}
 
 
 def line(**fields) -> bytes:
@@ -198,7 +200,8 @@ class ServeHandlersTest(ServeFixture):
         self.service = service.MarketService(
             self.session, self.budget, market_cli.serve_handlers(str(self.context)), envelope=market_cli.make_envelope,
             tool_errors=(market_cli.CliError,),
-            guard_seconds=None, today=lambda: self.now.date(), clock=lambda: self.monotonic, log=lambda *_args, **_fields: None,
+            guard_seconds=None, today=lambda: self.now.date(), clock=lambda: self.monotonic, now=lambda: self.now,
+            log=lambda *_args, **_fields: None,
         )
 
     @contextlib.contextmanager
@@ -330,18 +333,113 @@ class ServeHandlersTest(ServeFixture):
         self.assertFalse(self.session.is_open)
 
     def test_a_request_can_not_name_a_contract_an_output_or_another_command(self) -> None:
+        self.now = MONDAY_1402
         for request in (
             {"command": "quote", "product": "TMF", "delivery_month": "202612", "max_age_seconds": 15, "output": "x.json"},
             {"command": "quote", "product": "TMF", "contract": "TMFR1", "max_age_seconds": 15},
             {"command": "contracts", "product": "TMF"},
             {"command": "session-evidence"},
+            {"command": "session-evidence", "product": "TMF", "date": "2026-11-16", "near_contract": "TMFR1", "next_contract": "TMFR2"},
+            {**DAY_BARS, "output": "workspace/data/market/session-evidence/x.json"},
         ):
             self.assertEqual(self.ask(**request)["status"], "error")
-        self.assertEqual((self.logins, self.api.snapshot_calls, self.files_written()), (0, [], []))
+        self.assertEqual((self.logins, self.api.snapshot_calls, self.api.kbars_calls, self.files_written()), (0, [], [], []))
+
+    def test_the_day_sessions_bars_are_the_commands_own_answer_kept_for_the_day(self) -> None:
+        self.now = MONDAY_1402
+        answer = self.ask(**DAY_BARS)
+        self.assertEqual((answer["tool"], answer["command"], answer["status"], answer["error"]), ("market", "session-evidence", "ok", None))
+        data = answer["data"]
+        self.assertEqual((data["product"], data["date"], data["session"], data["session_complete"], data["historical_rehearsal"]), ("TMF", "2026-11-16", "day", True, False))
+        self.assertEqual(
+            [(item["code"], item["delivery_month"], item["canonical_contract"], item["bar_count"]) for item in data["contracts"]],
+            [("TMFL6", "202612", "TMF202612", 300), ("TMFA7", "202701", "TMF202701", 300)],
+        )
+        self.assertEqual((data["read_only"], data["account_queries"], data["subscribe_trade"], data["order_effect"]), (True, False, False, "none"))
+        self.assertEqual((data["source"], data["source_environment"]), ("sinopac_shioaji", "production_market_data"))
+        # One try, and no file: the answer is the envelope.
+        self.assertEqual((data["maximum_attempts"], [item["result"] for item in data["attempts"]]), (1, ["complete"]))
+        self.assertIsNone(data["artifact"])
+        self.assertRegex(data["session_sha256"], r"^[a-f0-9]{64}$")
+        self.assertEqual(self.api.kbars_calls, ["TMFL6", "TMFA7"])
+        self.assertEqual(self.files_written(), ["state/logins.json"])
+        # Asked again, and after the night session has opened: from memory.
+        self.monotonic += 600
+        self.assertEqual(self.ask(**DAY_BARS), answer)
+        self.now = datetime(2026, 11, 16, 15, 12, tzinfo=market_cli.TAIPEI)
+        self.assertEqual(self.ask(**DAY_BARS), answer)
+        self.assertEqual((self.api.kbars_calls, self.logins), (["TMFL6", "TMFA7"], 1))
+        # Saved as a file, the answer is what the Tool's own reader of such evidence accepts.
+        saved = self.data_root / "session-evidence" / "tmf-2026-11-16-bot-data.json"
+        saved.parent.mkdir(parents=True)
+        saved.write_text(json.dumps(answer), encoding="utf-8")
+        loaded, _, _ = market_cli.load_session_evidence_artifact(str(saved), product="TMF", trading_date="2026-11-16")
+        self.assertEqual(loaded["data"]["session_sha256"], data["session_sha256"])
+
+    def test_the_two_months_asked_for_decide_the_contracts(self) -> None:
+        self.now = MONDAY_1402
+        answer = self.ask(**{**DAY_BARS, "product": "TX"})
+        self.assertEqual([item["code"] for item in answer["data"]["contracts"]], ["TXFL6", "TXFA7"])
+        # A month with no contract is refused before any bar is read; the session stays.
+        answer = self.ask(**{**DAY_BARS, "near_month": "202701", "next_month": "202703"})
+        self.assertEqual(answer["error"]["code"], "contract_not_found")
+        self.assertEqual(self.api.kbars_calls, ["TXFL6", "TXFA7"])
+        # Two months that are not neighbours are the command's own refusal.
+        self.api.tmf.items.append(SimpleNamespace(code="TMFB7", delivery_month="202702"))
+        answer = self.ask(**{**DAY_BARS, "next_month": "202702"})
+        self.assertEqual(answer["error"]["code"], "contract_pair_not_adjacent")
+        self.assertTrue(self.session.is_open)
+        self.assertEqual(self.files_written(), ["state/logins.json"])
+
+    def test_the_day_sessions_bars_are_not_read_before_the_close_or_once_the_night_session_is_near(self) -> None:
+        for moment in (MONDAY_0901, datetime(2026, 11, 16, 13, 44, 59, tzinfo=market_cli.TAIPEI), datetime(2026, 11, 16, 14, 55, tzinfo=market_cli.TAIPEI)):
+            self.now = moment
+            answer = self.ask(**DAY_BARS)
+            self.assertEqual(answer["error"]["code"], "session_evidence_window_closed", moment)
+        self.assertEqual((self.logins, self.api.kbars_calls), (0, []))
+        # The service opens when the command itself takes the session as complete.
+        self.now = datetime(2026, 11, 16, 13, 45, tzinfo=market_cli.TAIPEI)
+        self.assertEqual(self.ask(**DAY_BARS)["status"], "ok")
+
+    def test_a_broker_call_that_times_out_is_one_try_and_replaces_the_session(self) -> None:
+        self.now = MONDAY_1402
+        self.api.kbars_failure = TimeoutError("PRIVATE sdk message")
+        raw = self.service.handle(line(**DAY_BARS))
+        answer = json.loads(raw)
+        self.assertEqual(answer["error"]["code"], "market_data_service_error")
+        self.assertEqual(answer["error"]["details"], {"failure_stage": "kbars_request", "exception_type": "TimeoutError"})
+        self.assertNotIn(b"PRIVATE", raw)
+        # No retry inside the request, and the next month is not asked after the near one failed.
+        self.assertEqual(self.api.kbars_calls, ["TMFL6"])
+        self.assertFalse(self.session.is_open)
+        self.assertEqual(self.logouts, 1)
+        # The login that replaces the session waits, like after any failure of the data service.
+        self.api.kbars_failure = None
+        self.assertEqual(self.ask(**DAY_BARS)["error"]["code"], "market_login_backoff")
+        self.monotonic += 31
+        self.assertEqual(self.ask(**DAY_BARS)["status"], "ok")
+        self.assertEqual(self.logins, 2)
+
+    def test_bars_that_are_not_complete_yet_keep_the_session_and_say_why(self) -> None:
+        self.now = MONDAY_1402
+        whole = self.api.kbars
+        self.api.kbars = lambda contract, start, end, timeout: {name: values[:200] for name, values in whole(contract, start, end, timeout).items()}
+        answer = self.ask(**DAY_BARS)
+        self.assertEqual(answer["error"]["code"], "day_session_evidence_unavailable")
+        # The Tool's own word for a day whose bars do not cover the whole session yet.
+        self.assertEqual(answer["error"]["details"]["last_error_code"], "day_session_timestamp_mapping_invalid")
+        self.assertEqual([item["result"] for item in answer["error"]["details"]["attempts"]], ["retryable_failure"])
+        self.assertTrue(self.session.is_open)
+        self.assertEqual(self.api.kbars_calls, ["TMFL6"])
+        # Asked again once the bars are whole, the same request is answered.
+        self.api.kbars = whole
+        self.monotonic += 300
+        self.assertEqual(self.ask(**DAY_BARS)["status"], "ok")
+        self.assertEqual(self.logins, 1)
 
 
 class CommandContractTest(ServeFixture):
-    """What changed in the two CLI commands must not change the CLI."""
+    """What changed in the three CLI commands must not change the CLI."""
 
     def args(self, **fields) -> SimpleNamespace:
         return SimpleNamespace(context=str(self.context), **fields)
@@ -380,6 +478,41 @@ class CommandContractTest(ServeFixture):
             envelope, exit_code = market_cli.command_quote(self.args(product="TMF", contract="TMFL6", max_age_seconds=15, output=str(output)))
         self.assertEqual((exit_code, envelope["data"]["artifact"], login.call_count), (0, str(output.resolve()), 1))
 
+    def day_bars_args(self, **overrides) -> SimpleNamespace:
+        values = {"product": "TMF", "near_contract": "TMFL6", "next_contract": "TMFA7", "date": "2026-11-16", "max_attempts": 3, "retry_interval_seconds": 0}
+        return self.args(**{**values, **overrides})
+
+    def test_the_cli_day_session_evidence_still_needs_a_governed_output_and_names_it(self) -> None:
+        self.now = MONDAY_1402
+        api = LegacyApi()
+        output = self.data_root / "session-evidence" / "tmf-2026-11-16-test.json"
+        with patch.object(market_cli, "realtime_market_session", side_effect=self.session(api)) as login:
+            for refused, code in (("", "session_evidence_output_not_allowed"), (str(self.root / "elsewhere.json"), "session_evidence_output_not_allowed"),
+                                  (str(output.with_suffix(".txt")), "session_evidence_output_format_invalid")):
+                with self.assertRaises(market_cli.CliError) as raised:
+                    market_cli.command_session_evidence(self.day_bars_args(output=refused))
+                self.assertEqual(raised.exception.error_code, code)
+            self.assertEqual((login.call_count, api.kbars_calls), (0, []))
+            envelope, exit_code = market_cli.command_session_evidence(self.day_bars_args(output=str(output)))
+        self.assertEqual((exit_code, envelope["data"]["artifact"], envelope["data"]["maximum_attempts"], login.call_count), (0, str(output.resolve()), 3, 1))
+        with self.assertRaises(market_cli.CliError) as raised:
+            market_cli.build_parser().parse_args(
+                ["session-evidence", "--product", "TMF", "--near-contract", "TMFL6", "--next-contract", "TMFA7", "--date", "2026-11-16", "--context", "c"]
+            )
+        self.assertEqual(raised.exception.error_code, "invalid_input")
+
+    def test_the_cli_day_session_evidence_still_reports_a_timeout_under_its_own_code(self) -> None:
+        # Only the service renames it (to let its shared session go); the CLI and the Host Broker gateway see what they always saw.
+        self.now = MONDAY_1402
+        api = LegacyApi()
+        api.kbars_failure = TimeoutError("slow")
+        output = self.data_root / "session-evidence" / "tmf-2026-11-16-test.json"
+        with patch.object(market_cli, "realtime_market_session", side_effect=self.session(api)):
+            with self.assertRaises(market_cli.CliError) as raised:
+                market_cli.command_session_evidence(self.day_bars_args(output=str(output)))
+        self.assertEqual((raised.exception.error_code, raised.exception.details["last_error_code"]), ("day_session_evidence_unavailable", "market_data_service_error"))
+        self.assertEqual(api.kbars_calls, ["TMFL6"] * 3)
+
 
 class CommandServeTest(ServeFixture):
     def args(self, **overrides) -> SimpleNamespace:
@@ -401,7 +534,7 @@ class CommandServeTest(ServeFixture):
             {
                 "source": "sinopac_shioaji", "source_environment": "production_market_data",
                 "socket": "/run/aiql-market/market.sock", "state_dir": "/var/lib/aiql-market",
-                "daily_login_limit": 40, "idle_seconds": 600, "requests": ["opening-window", "quote", "status"],
+                "daily_login_limit": 40, "idle_seconds": 600, "requests": ["opening-window", "quote", "session-evidence", "status"],
                 # This Context does not say how many connections the Owner's other programs hold.
                 "login_approved": False,
                 "shioaji_connections": {
