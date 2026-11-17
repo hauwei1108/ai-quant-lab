@@ -1,12 +1,13 @@
 """日盤收盤後才有訊號、當晚夜盤進場、隔天清晨夜盤收盤前出場的策略。夜盤價格衝擊用。
 
 訊號本身不寫在這裡：由回測用的同一份 Signal Runtime（`backtest signal`）依
-凍結設定算出。它要當天完整的日盤分鐘 K 棒（近月與次月）當證據。舊 Paper 還在跑
-的並行期間，bot 不自己向永豐抓這一份：舊 Paper 每天 15:00 夜盤開盤那一步會抓好，
-寫在行情資料夾的 session-evidence/<商品>-<日期>-<release>.json，bot 唯讀看得到，
-就讀那一份（和 B1 讀舊 Paper 14:00 抓的期現價差檔同一種做法；
-workspace/plans/2026-11-13-one-bot-per-strategy.md）。舊 Paper 那天沒抓（被鎖、
-停著、抓失敗）就沒有檔，bot 當天空手並記下原因。
+凍結設定算出。它要當天完整的日盤分鐘 K 棒（近月與次月）當證據。bot 不自己向
+永豐抓這一份：主機把它寫在行情資料夾的 session-evidence/<商品>-<日期>-<來源>.json，
+bot 唯讀看得到，就讀當天最新寫的那一份。寫的有兩邊：主機的資料工作收盤後向行情
+服務要來的（來源是 bot-data；workspace/decisions/2026-11-17-bot-data-sync.md），
+以及舊 Paper 每天 15:00 夜盤開盤那一步自己抓的（來源是它的 release；和 B1 讀
+14:00 的期現價差檔同一種做法，workspace/plans/2026-11-13-one-bot-per-strategy.md）。
+兩邊那天都沒抓到就沒有檔，bot 當天空手並記下原因。
 
 這個檔只做凍結規則裡屬於執行的部分。對訊號答案的檢查照舊 Paper 收夜盤訊號時
 的那幾項（internal/papercontrol/capability_night.go 的 nightSignalValid，以及

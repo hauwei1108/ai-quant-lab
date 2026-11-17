@@ -1,7 +1,9 @@
 [Unit]
 Description=AI Quant Lab read-only market data service for the strategy bots
 # One process holds one read-only Shioaji market-data session and answers the
-# bots' quote and opening-window requests over a Unix socket. It never queries
+# bots' quote and opening-window requests over a Unix socket, and the host
+# data job's request for the completed day session's bars
+# (internal/papercontrol/bot_data.go; it connects as root). It never queries
 # an account and has no order path, and it is not the Host Broker gateway: the
 # bots cannot reach the gateway's socket at all. Its code is the exact Runtime
 # image's copy under /opt/aiql/host-broker/current, installed by

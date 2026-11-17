@@ -1,0 +1,20 @@
+[Unit]
+Description=Run the AI Quant Lab bot data sync before the open and after the day close
+[Timer]
+# Taipei time on weekdays (workspace/decisions/2026-11-17-bot-data-sync.md);
+# changing a time or adding one is the Owner's decision. `aiql-agent-paper
+# bot-start` enables this timer and stopping the last bot disables it.
+# Public daily data, over before the old Paper's own 08:15 sync:
+OnCalendar=Mon..Fri *-*-* 07:40:00 Asia/Taipei
+OnCalendar=Mon..Fri *-*-* 07:50:00 Asia/Taipei
+OnCalendar=Mon..Fri *-*-* 08:00:00 Asia/Taipei
+# The completed day session's minute bars, after the 13:45 close:
+OnCalendar=Mon..Fri *-*-* 14:02:00 Asia/Taipei
+OnCalendar=Mon..Fri *-*-* 14:12:00 Asia/Taipei
+OnCalendar=Mon..Fri *-*-* 14:22:00 Asia/Taipei
+OnCalendar=Mon..Fri *-*-* 14:32:00 Asia/Taipei
+# After the old Paper's own 15:00 capture, to compare the two files:
+OnCalendar=Mon..Fri *-*-* 15:12:00 Asia/Taipei
+AccuracySec=1s
+[Install]
+WantedBy=timers.target

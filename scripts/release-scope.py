@@ -28,6 +28,7 @@ HOST = (
     "deploy/host/aiql-watchdog", "deploy/host/aiql-agent-deploy", "deploy/host/install-control",
     "deploy/host/aiql-line-notify",
     "deploy/host/historical_market.py", "deploy/host/aiql-bot-market.service",
+    "deploy/host/aiql-bot-data",
     "scripts/build-host-control.py",
 )
 DASHBOARD = ("frontend/", "cmd/aiql-dashboard/", "internal/dashboard/",

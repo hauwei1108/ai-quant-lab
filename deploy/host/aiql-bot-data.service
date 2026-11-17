@@ -1,0 +1,28 @@
+[Unit]
+Description=AI Quant Lab bot data sync (market data for the strategy bots, no trading authority)
+# One run of the bots' own data sync
+# (workspace/decisions/2026-11-17-bot-data-sync.md). Before the open it fetches
+# the public daily data, each Market CLI command in a one-shot container from
+# the host's current Runtime image; after the day close it asks the bots'
+# market data service for the completed session's minute bars and stores them.
+# It writes Paper's market data folder and its own state file only: it takes
+# none of the control or trading locks, never reaches the Broker or the
+# gateway, and changes no Paper state. What it could not fetch is a reason
+# code in /var/lib/aiql-host/bot-data.json, which `aiql-agent-paper bot-status`
+# shows; the unit itself fails only when that file cannot be written.
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aiql-agent-paper bot-data run
+# The program removes its own one-shot container when a command fails or is
+# cut off. This covers a program that was killed: nothing of it may still be
+# fetching when the old Paper syncs the same folder at 08:15.
+ExecStopPost=-/usr/bin/docker rm -f aiql-market-data-sync
+# The program stops fetching public data at 08:10, thirty minutes after the
+# first morning run; this backstops a run that hangs anyway.
+TimeoutStartSec=35min
+# Data for a dry run: it yields to everything else.
+Nice=10
+IOSchedulingClass=idle

@@ -163,7 +163,7 @@ func TestBotStartRunsOneIsolatedSimulationContainerFromTheCurrentImage(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"status": "bot_started", "bot": botTestName, "container": "aiql-bot-" + botTestName, "image_digest": recoveryTestImage, "market_service": "running", "simulated": true, "transaction_authority": false, "live_effect": "none"}
+	want := map[string]any{"status": "bot_started", "bot": botTestName, "container": "aiql-bot-" + botTestName, "image_digest": recoveryTestImage, "market_service": "running", "data_job": "scheduled", "simulated": true, "transaction_authority": false, "live_effect": "none"}
 	if !reflect.DeepEqual(out, want) {
 		t.Fatalf("unexpected result %v", out)
 	}
@@ -191,8 +191,9 @@ func TestBotStartRunsOneIsolatedSimulationContainerFromTheCurrentImage(t *testin
 	}
 	// The config is proven and the market service listens (and was asked once
 	// whether it may log in) before the old container is replaced; the service
-	// is only ever enabled and started.
-	if got, want := strings.Join(order, " | "), "check | systemctl enable "+botMarketUnit+" | systemctl start "+botMarketUnit+" | docker stop | docker rm | run"; got != want {
+	// is only ever enabled and started. The data job's timer is turned on last,
+	// once there is a bot to fetch for.
+	if got, want := strings.Join(order, " | "), "check | systemctl enable "+botMarketUnit+" | systemctl start "+botMarketUnit+" | docker stop | docker rm | run | systemctl enable "+botDataTimer+" | systemctl restart "+botDataTimer; got != want {
 		t.Fatalf("unexpected order:\n%s\nwant\n%s", got, want)
 	}
 	if f.asked != 1 {
@@ -536,10 +537,14 @@ func TestBotStartThatFailsAtTheContainerLeavesNoUnusedService(t *testing.T) {
 		t.Fatalf("the unused service was left running: %v", f.runner.calls)
 	}
 	// What docker created but could not start is removed before the bots are
-	// counted, so it does not keep the service running.
-	tail := f.runner.calls[len(f.runner.calls)-3:]
-	if !strings.HasPrefix(f.runner.calls[len(f.runner.calls)-4], "docker run --detach") || tail[0] != "docker rm -f aiql-bot-"+botTestName || !strings.HasPrefix(tail[1], "docker ps -a --filter label=aiql.component=bot") || tail[2] != "systemctl disable --now "+botMarketUnit {
-		t.Fatalf("unexpected cleanup after a failed start: %v", f.runner.calls[len(f.runner.calls)-4:])
+	// counted, so it keeps neither the service nor the data job's timer.
+	tail := f.runner.calls[len(f.runner.calls)-4:]
+	if !strings.HasPrefix(f.runner.calls[len(f.runner.calls)-5], "docker run --detach") || tail[0] != "docker rm -f aiql-bot-"+botTestName || !strings.HasPrefix(tail[1], "docker ps -a --filter label=aiql.component=bot") || tail[2] != "systemctl disable --now "+botDataTimer || tail[3] != "systemctl disable --now "+botMarketUnit {
+		t.Fatalf("unexpected cleanup after a failed start: %v", f.runner.calls[len(f.runner.calls)-5:])
+	}
+	// A bot that did not start never turned the timer on.
+	if f.runner.count("systemctl enable "+botDataTimer) != 0 || f.runner.count("systemctl restart") != 0 {
+		t.Fatalf("the data job was scheduled for a bot that did not start: %v", f.runner.calls)
 	}
 	f.runner.calls = nil
 	f.runner.others = "aiql-bot-other\n"
@@ -547,6 +552,25 @@ func TestBotStartThatFailsAtTheContainerLeavesNoUnusedService(t *testing.T) {
 	botFailure(t, err, "bot_container_start_failed")
 	if f.runner.count("systemctl disable") != 0 {
 		t.Fatalf("the service another bot uses was stopped: %v", f.runner.calls)
+	}
+}
+
+func TestBotStartReportsADataJobItCouldNotSchedule(t *testing.T) {
+	for verb, calls := range map[string]int{"enable": 1, "restart": 2} {
+		f := botHost(t)
+		f.runner.fail["systemctl "+verb+" "+botDataTimer] = true
+		out, err := f.start(t, botTestName)
+		// The job carries no trading duty: the bot runs and the result says so.
+		if err != nil || out["status"] != "bot_started" || out["data_job"] != "unavailable" || out["market_service"] != "running" {
+			t.Fatalf("%s: unexpected start %v %v", verb, out, err)
+		}
+		if got := f.runner.count("systemctl enable "+botDataTimer) + f.runner.count("systemctl restart "+botDataTimer); got != calls {
+			t.Fatalf("%s: the timer was asked %d times: %v", verb, got, f.runner.calls)
+		}
+		// Nothing is undone for it: the bot and the service stay.
+		if f.runner.count("systemctl disable") != 0 || f.runner.count("docker rm -f") != 1 {
+			t.Fatalf("%s: a start was undone for the timer: %v", verb, f.runner.calls)
+		}
 	}
 }
 
@@ -573,10 +597,17 @@ func TestBotStopKeepsTheBookAndStopsTheServiceWithTheLastBot(t *testing.T) {
 		t.Fatalf("unexpected commands: %s", got)
 	}
 
+	// The last bot takes the data job's timer and the service with it.
 	f.runner.others = ""
-	if out, err = stop(); err != nil || out["market_service"] != "stopped" || f.runner.calls[len(f.runner.calls)-1] != disable {
+	if out, err = stop(); err != nil || out["market_service"] != "stopped" || f.runner.calls[len(f.runner.calls)-1] != disable || f.runner.calls[len(f.runner.calls)-2] != "systemctl disable --now "+botDataTimer || f.runner.count("systemctl") != 2 {
 		t.Fatalf("the last bot did not stop the service: %v %v %v", out, err, f.runner.calls)
 	}
+	// A timer that cannot be turned off does not keep the service running.
+	f.runner.fail["systemctl disable --now "+botDataTimer] = true
+	if out, err = stop(); err != nil || out["market_service"] != "stopped" || f.runner.calls[len(f.runner.calls)-1] != disable {
+		t.Fatalf("a timer that stayed on kept the service: %v %v %v", out, err, f.runner.calls)
+	}
+	delete(f.runner.fail, "systemctl disable --now "+botDataTimer)
 
 	f.runner.fail["docker ps"] = true
 	if out, err = stop(); err != nil || out["market_service"] != "unknown" || f.runner.count("systemctl") != 0 {
