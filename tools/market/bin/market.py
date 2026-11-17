@@ -9051,14 +9051,19 @@ def session_evidence_historical_scope(
     return False
 
 
-def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+def command_session_evidence(args: argparse.Namespace, *, session_provider=None) -> tuple[dict[str, Any], int]:
+    # ``session_provider`` and a missing ``--output``: see command_quote.
     if not args.context:
         raise CliError(2, "context_required", "Session Evidence必須提供活動任務Context")
     _, context_path, context_hash = require_read_only_shioaji_context(args.context)
-    output_path = governed_market_json_output_path(
-        args.output,
-        root=session_evidence_root(),
-        error_prefix="session_evidence",
+    output_path = (
+        governed_market_json_output_path(
+            args.output,
+            root=session_evidence_root(),
+            error_prefix="session_evidence",
+        )
+        if args.output is not None
+        else None
     )
     product = args.product.upper()
     trading_date = parse_date(args.date, "交易日期")
@@ -9087,7 +9092,7 @@ def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], 
     # The Host Gateway has a 150s outer timeout. Leave room for login/logout and
     # serialization; near + next calls and every retry share this one budget.
     deadline = time_module.monotonic() + 100.0
-    with realtime_market_session() as (api, sdk_version):
+    with (session_provider or realtime_market_session)() as (api, sdk_version):
         for attempt in range(1, args.max_attempts + 1):
             attempted_at = now_iso()
             try:
@@ -9228,7 +9233,7 @@ def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], 
             "session_sha256": session_hash,
             "attempts": attempts,
             "maximum_attempts": args.max_attempts,
-            "artifact": str(output_path),
+            "artifact": str(output_path) if output_path is not None else None,
             "read_only": True,
             "account_queries": False,
             "subscribe_trade": False,
@@ -9773,11 +9778,12 @@ def explicit_month_contract_code(api: Any, product: str, delivery_month: str) ->
 
 
 def serve_handlers(context: str) -> dict[str, Callable[[dict[str, Any], Callable[[], Any]], tuple[dict[str, Any], int]]]:
-    """The service's two broker requests, each run through the real CLI command.
+    """The service's three broker requests, each run through the real CLI command.
 
-    A request names a product and a delivery month; the dated contract is
-    looked up once a day and the command then revalidates everything exactly
-    as it does for the CLI. Nothing is written: the answer is the envelope.
+    A request names a product and a delivery month (the day session's bars: a
+    near and a next month); the dated contract is looked up once a day and the
+    command then revalidates everything exactly as it does for the CLI.
+    Nothing is written: the answer is the envelope.
     """
     parser = build_parser()
     codes: dict[tuple[str, str, str], str] = {}
@@ -9827,7 +9833,32 @@ def serve_handlers(context: str) -> dict[str, Callable[[dict[str, Any], Callable
         args.output = None
         return command_opening_window(args, session_provider=session)
 
-    return {"quote": quote, "opening-window": opening_window}
+    def session_evidence(request: dict[str, Any], provider: Callable[[], Any]) -> tuple[dict[str, Any], int]:
+        # One attempt and no wait: the caller holds the single session meanwhile,
+        # and the service counts how often a day this may be asked.
+        session = tool_session(provider)
+        near = month_code(request["product"], request["near_month"], session)
+        following = month_code(request["product"], request["next_month"], session)
+        args = parser.parse_args(
+            ["session-evidence", "--product", request["product"], "--near-contract", near, "--next-contract", following, "--date", request["date"],
+             "--max-attempts", "1", "--retry-interval-seconds", "0", "--context", context, "--format", "json", "--output", "unused"]
+        )
+        args.output = None
+        with session():
+            try:
+                return command_session_evidence(args, session_provider=session)
+            except CliError as exc:
+                # The command reports a broker call that timed out or broke under
+                # its own code, once its session block has ended, so the session
+                # would be kept. Here that is the one session every bot shares:
+                # say it was the data service, which lets the session go, and the
+                # next request logs in afresh.
+                if exc.error_code == "day_session_evidence_unavailable" and exc.details.get("last_error_code") == "market_data_service_error":
+                    where = exc.details.get("last_error_details")
+                    raise CliError(6, "market_data_service_error", "唯讀日盤資料呼叫失敗", where if isinstance(where, dict) else {}) from exc
+                raise
+
+    return {"quote": quote, "opening-window": opening_window, "session-evidence": session_evidence}
 
 
 # The broker allows one person five connections, one per api.login(), shared

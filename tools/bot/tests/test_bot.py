@@ -4535,8 +4535,13 @@ class BotAgainstTheRealServiceTest(unittest.TestCase):
         quiet = lambda *_args, **_fields: None  # noqa: E731
         budget = market_service.LoginBudget(root / "logins.json", 5)
         self.session = market_service.MarketSession(session, budget, keeps_session=lambda exc: True, log=quiet)
+        def unused_handler(request: dict, provider):
+            # 日盤 K 棒那一種請求是主機的資料工作在問，bot 不問。
+            raise AssertionError(request["command"])
+
         served = market_service.MarketService(
-            self.session, budget, {"quote": quote_handler, "opening-window": window_handler}, envelope=tool_envelope, guard_seconds=None, log=quiet
+            self.session, budget, {"quote": quote_handler, "opening-window": window_handler, "session-evidence": unused_handler},
+            envelope=tool_envelope, guard_seconds=None, log=quiet,
         )
         stop, listening = threading.Event(), threading.Event()
         thread = threading.Thread(

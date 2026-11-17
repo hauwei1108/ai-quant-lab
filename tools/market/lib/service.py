@@ -320,10 +320,13 @@ def _is_age(value: Any) -> bool:
 
 
 # Every request is exactly these fields; anything else is refused before the
-# session is touched.
+# session is touched. The fourth one, the completed day session's minute bars
+# of a near and a next contract, is the Owner's decision of 2026-11-17
+# (workspace/decisions/2026-11-17-bot-data-sync.md); one more is his again.
 REQUEST_FIELDS: dict[str, dict[str, Callable[[Any], bool]]] = {
     "quote": {"product": _PRODUCTS.__contains__, "delivery_month": _is_month, "max_age_seconds": _is_age},
     "opening-window": {"product": _PRODUCTS.__contains__, "delivery_month": _is_month, "date": _is_date, "through": _is_opening_through},
+    "session-evidence": {"product": _PRODUCTS.__contains__, "date": _is_date, "near_month": _is_month, "next_month": _is_month},
     "status": {},
 }
 # A quote asked again within this many seconds is answered from memory, so
@@ -336,6 +339,17 @@ WINDOW_ATTEMPTS_PER_DAY = 6
 # counts kbars queries per person and day (270 during the session), a quota
 # Paper's own opening window and the Owner's other programs draw on too.
 WINDOW_ATTEMPTS_PER_DAY_ALL = 12
+# The day session's bars exist once it has closed (13:45). They are read
+# before the night session opens (15:00): one such request holds the single
+# session for two whole-day kbars queries, up to a minute when the broker is
+# slow, and from 15:00 the bots need it for prices.
+SESSION_EVIDENCE_OPENS = "13:45"
+SESSION_EVIDENCE_CLOSES = "14:55"
+# One request is two kbars queries (near and next) and is not retried here: a
+# failing one may be asked this many times a day, and all of them together this
+# many, whatever product or months they name.
+SESSION_EVIDENCE_ATTEMPTS_PER_DAY = 3
+SESSION_EVIDENCE_ATTEMPTS_PER_DAY_ALL = 6
 
 
 class MarketService:
@@ -353,6 +367,7 @@ class MarketService:
         guard_seconds: float | None = 120.0,
         today: Callable[[], date] = taipei_today,
         clock: Callable[[], float] = time.monotonic,
+        now: Callable[[], datetime] = taipei_now,
         log: Callable[..., None] = _log,
     ) -> None:
         if set(handlers) != set(REQUEST_FIELDS) - {"status"}:
@@ -368,12 +383,15 @@ class MarketService:
         self.guard_seconds = guard_seconds
         self._today = today
         self._clock = clock
+        self._now = now
         self._log = log
         self._started = clock()
         self._recent: deque[float] = deque()
         self._quotes: dict[str, tuple[float, dict[str, Any]]] = {}
         self._windows: dict[str, dict[str, Any]] = {}
         self._window_attempts: dict[str, int] = {}
+        self._sessions: dict[str, dict[str, Any]] = {}
+        self._session_attempts: dict[str, int] = {}
         self._day = today()
         self._empty_answers = 0
         self._served = 0
@@ -391,6 +409,8 @@ class MarketService:
             self._day = self._today()
             self._windows.clear()
             self._window_attempts.clear()
+            self._sessions.clear()
+            self._session_attempts.clear()
             self._quotes.clear()
 
     def _error(self, command: str, code: str, message: str, details: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -464,9 +484,31 @@ class MarketService:
                 raise ServiceError("opening_window_attempts_exhausted", "今天這個開盤區間已問過上限次數", {"limit": WINDOW_ATTEMPTS_PER_DAY}, 6)
             if sum(self._window_attempts.values()) >= WINDOW_ATTEMPTS_PER_DAY_ALL:
                 raise ServiceError("opening_window_attempts_exhausted", "今天所有開盤區間合計已問過上限次數", {"limit": WINDOW_ATTEMPTS_PER_DAY_ALL}, 6)
+        if command == "session-evidence":
+            if request["date"] != self._today().isoformat():
+                raise ServiceError("session_evidence_date_not_current", "日盤 K 棒只接受當前台北交易日", exit_code=2)
+            if request["next_month"] <= request["near_month"]:
+                raise ServiceError("request_invalid", "次月必須晚於近月", {"field": "next_month"}, 2)
+            if key in self._sessions:
+                return self._sessions[key]
+            if not SESSION_EVIDENCE_OPENS <= self._now().astimezone(TAIPEI).strftime("%H:%M") < SESSION_EVIDENCE_CLOSES:
+                raise ServiceError(
+                    "session_evidence_window_closed",
+                    "日盤 K 棒只在日盤收盤後、夜盤開盤前受理",
+                    {"opens": SESSION_EVIDENCE_OPENS, "closes": SESSION_EVIDENCE_CLOSES},
+                    6,
+                )
+            if self._session_attempts.get(key, 0) >= SESSION_EVIDENCE_ATTEMPTS_PER_DAY:
+                raise ServiceError("session_evidence_attempts_exhausted", "今天這一份日盤 K 棒已問過上限次數", {"limit": SESSION_EVIDENCE_ATTEMPTS_PER_DAY}, 6)
+            if sum(self._session_attempts.values()) >= SESSION_EVIDENCE_ATTEMPTS_PER_DAY_ALL:
+                raise ServiceError(
+                    "session_evidence_attempts_exhausted", "今天所有日盤 K 棒合計已問過上限次數", {"limit": SESSION_EVIDENCE_ATTEMPTS_PER_DAY_ALL}, 6
+                )
         self._admit_broker_query()
         if command == "opening-window":
             self._window_attempts[key] = self._window_attempts.get(key, 0) + 1
+        elif command == "session-evidence":
+            self._session_attempts[key] = self._session_attempts.get(key, 0) + 1
         try:
             envelope, _ = self._handlers[command](request, self._session.acquire)
         except BaseException as exc:
@@ -485,7 +527,7 @@ class MarketService:
             self._quotes = {name: held for name, held in self._quotes.items() if now - held[0] < QUOTE_REUSE_SECONDS}
             self._quotes[key] = (now, envelope)
         elif envelope["status"] == "ok":
-            self._windows[key] = envelope
+            (self._windows if command == "opening-window" else self._sessions)[key] = envelope
         return envelope
 
     def handle(self, raw: bytes) -> bytes:

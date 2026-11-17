@@ -94,6 +94,7 @@ def line(**fields) -> bytes:
 
 QUOTE = {"command": "quote", "product": "TMF", "delivery_month": "202612", "max_age_seconds": 15}
 WINDOW = {"command": "opening-window", "product": "TX", "delivery_month": "202612", "date": "2026-11-16", "through": "09:00"}
+EVIDENCE = {"command": "session-evidence", "product": "TMF", "date": "2026-11-16", "near_month": "202612", "next_month": "202701"}
 
 
 class LoginBudgetTest(unittest.TestCase):
@@ -382,6 +383,8 @@ class MarketServiceTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.clock = Clock()
         self.day = Day()
+        # The wall clock: only the day session's bars look at the time of day.
+        self.at = "14:02"
         self.broker = Broker()
         self.events: list[tuple[str, dict]] = []
         self.calls: list[dict] = []
@@ -394,15 +397,20 @@ class MarketServiceTest(unittest.TestCase):
         self.service = service.MarketService(
             self.session,
             self.budget,
-            {"quote": self.run_command, "opening-window": self.run_command},
+            {"quote": self.run_command, "opening-window": self.run_command, "session-evidence": self.run_command},
             envelope=envelope,
             tool_errors=(ToolError,),
             requests_per_minute=30,
             guard_seconds=None,
             today=self.day,
             clock=self.clock,
+            now=self.wall_clock,
             log=log,
         )
+
+    def wall_clock(self) -> datetime:
+        hour, minute = self.at.split(":")
+        return datetime(self.day.value.year, self.day.value.month, self.day.value.day, int(hour), int(minute), 30, tzinfo=service.TAIPEI)
 
     def run_command(self, request: dict, provider) -> tuple[dict, int]:
         """Stand in for the Tool command: use the shared session, then answer as scripted."""
@@ -440,7 +448,7 @@ class MarketServiceTest(unittest.TestCase):
         self.assertEqual(self.refused(line(**QUOTE).replace(b'"schema_version": 1', b'"schema_version": "1"'))["code"], "request_invalid")
 
     def test_requests_outside_the_fixed_list_are_refused(self) -> None:
-        for command in ("contracts", "session-evidence", "execution-submit", "serve", "", None, 7, ["quote"]):
+        for command in ("contracts", "kbars", "session_evidence", "execution-submit", "serve", "", None, 7, ["quote"]):
             with self.subTest(command=command):
                 self.assertEqual(self.refused(line(command=command))["code"], "request_command_not_allowed")
         self.assertEqual(self.refused(b'{"schema_version":1}\n')["code"], "request_command_not_allowed")
@@ -449,6 +457,10 @@ class MarketServiceTest(unittest.TestCase):
         self.assertEqual(self.refused(line(**QUOTE, contract="TMFR1"))["code"], "request_invalid")
         self.assertEqual(self.refused(line(**QUOTE, output="/tmp/x.json"))["code"], "request_invalid")
         self.assertEqual(self.refused(line(command="status", product="TMF"))["code"], "request_invalid")
+        # The day session's bars name two months and a date: no contract code, no file, no retry count, no rehearsal.
+        for extra in ({"near_contract": "TMFR1"}, {"output": "/tmp/x.json"}, {"max_attempts": 3}, {"allow_historical_rehearsal": True}):
+            self.assertEqual(self.refused(line(**EVIDENCE, **extra))["code"], "request_invalid")
+        self.assertEqual(self.refused(line(**{name: value for name, value in EVIDENCE.items() if name != "next_month"}))["code"], "request_invalid")
         missing = {name: value for name, value in QUOTE.items() if name != "max_age_seconds"}
         self.assertEqual(self.refused(line(**missing))["code"], "request_invalid")
         bad_values = [
@@ -461,6 +473,9 @@ class MarketServiceTest(unittest.TestCase):
             (WINDOW, "through", "9:00"), (WINDOW, "through", "24:00"), (WINDOW, "through", "09:00:00"),
             # Outside what the Tool reads as an opening window: refused before the broker is asked.
             (WINDOW, "through", "08:45"), (WINDOW, "through", "09:16"), (WINDOW, "through", "13:30"), (WINDOW, "through", "00:00"),
+            (EVIDENCE, "product", "MXF"), (EVIDENCE, "date", "2026/11/16"), (EVIDENCE, "date", 20261116),
+            (EVIDENCE, "near_month", "TMFR1"), (EVIDENCE, "near_month", "202613"), (EVIDENCE, "near_month", 202612),
+            (EVIDENCE, "next_month", "TMFR2"), (EVIDENCE, "next_month", "2027-01"), (EVIDENCE, "next_month", None),
         ]
         for base, name, value in bad_values:
             with self.subTest(field=name, value=value):
@@ -571,6 +586,120 @@ class MarketServiceTest(unittest.TestCase):
         self.service.tick()
         self.assertEqual(self.ask(**WINDOW)["error"]["code"], "opening_window_date_not_current")
         self.assertEqual(self.ask(**{**WINDOW, "date": "2026-11-17"})["data"]["n"], 2)
+
+    def test_the_day_sessions_bars_are_asked_once_a_day_when_they_work(self) -> None:
+        first = self.ask(**EVIDENCE)
+        self.assertEqual((first["status"], first["command"], self.calls), ("ok", "session-evidence", [{"schema_version": 1, **EVIDENCE}]))
+        self.clock.advance(600)
+        self.assertEqual(self.ask(**EVIDENCE), first)
+        # What was read is still handed out after the night session has opened.
+        self.at = "15:12"
+        self.assertEqual(self.ask(**EVIDENCE), first)
+        self.assertEqual((len(self.calls), self.broker.logins), (1, 1))
+        # Another product is another request.
+        self.at = "14:02"
+        self.assertEqual(self.ask(**{**EVIDENCE, "product": "TX"})["data"]["n"], 2)
+
+    def test_the_day_sessions_bars_are_only_for_today_and_two_months_in_order(self) -> None:
+        answer = self.ask(**{**EVIDENCE, "date": "2026-11-13"})
+        self.assertEqual(answer["error"]["code"], "session_evidence_date_not_current")
+        for near, following in (("202612", "202612"), ("202701", "202612")):
+            answer = self.ask(**{**EVIDENCE, "near_month": near, "next_month": following})
+            self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("request_invalid", {"field": "next_month"}))
+        self.assertEqual((self.calls, self.broker.logins), ([], 0))
+
+    def test_the_day_sessions_bars_are_read_only_between_the_close_and_the_night_open(self) -> None:
+        self.assertEqual((service.SESSION_EVIDENCE_OPENS, service.SESSION_EVIDENCE_CLOSES), ("13:45", "14:55"))
+        for at in ("00:00", "08:44", "09:01", "13:44", "14:55", "15:00", "23:59"):
+            self.at = at
+            answer = self.ask(**EVIDENCE)
+            self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("session_evidence_window_closed", {"opens": "13:45", "closes": "14:55"}), at)
+        self.assertEqual((self.calls, self.broker.logins), ([], 0))
+        # A refusal for the hour is not one of the day's attempts.
+        for index, at in enumerate(("13:45", "14:54")):
+            self.at = at
+            self.assertEqual(self.ask(**{**EVIDENCE, "product": ("TMF", "TX")[index]})["status"], "ok", at)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_only_good_day_session_bars_are_kept(self) -> None:
+        self.answers.append(envelope("session-evidence", status="stale", data={"n": 0}))
+        self.assertEqual(self.ask(**EVIDENCE)["status"], "stale")
+        again = self.ask(**EVIDENCE)
+        self.assertEqual((again["status"], len(self.calls)), ("ok", 2))
+        self.assertEqual(self.ask(**EVIDENCE), again)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_failing_day_session_bars_stop_being_asked(self) -> None:
+        self.assertEqual(service.SESSION_EVIDENCE_ATTEMPTS_PER_DAY, 3)
+        self.answers = [ToolError("day_session_evidence_unavailable")] * service.SESSION_EVIDENCE_ATTEMPTS_PER_DAY
+        for _ in range(service.SESSION_EVIDENCE_ATTEMPTS_PER_DAY):
+            self.assertEqual(self.ask(**EVIDENCE)["error"]["code"], "day_session_evidence_unavailable")
+            self.clock.advance(600)
+        answer = self.ask(**EVIDENCE)
+        self.assertEqual(
+            (answer["error"]["code"], answer["error"]["details"]),
+            ("session_evidence_attempts_exhausted", {"limit": service.SESSION_EVIDENCE_ATTEMPTS_PER_DAY}),
+        )
+        self.assertEqual(len(self.calls), service.SESSION_EVIDENCE_ATTEMPTS_PER_DAY)
+        # The other product, and tomorrow, are separate.
+        self.assertEqual(self.ask(**{**EVIDENCE, "product": "TX"})["status"], "ok")
+        self.day.value = date(2026, 11, 17)
+        self.service.tick()
+        self.assertEqual(self.ask(**{**EVIDENCE, "date": "2026-11-17"})["status"], "ok")
+
+    def test_all_day_session_bars_together_stop_being_asked(self) -> None:
+        # A caller that keeps changing the months gets no more broker queries
+        # than the day's total: each request is two whole-day kbars queries.
+        self.assertEqual(service.SESSION_EVIDENCE_ATTEMPTS_PER_DAY_ALL, 6)
+        answered = self.ask(**EVIDENCE)
+        self.assertEqual(answered["status"], "ok")
+        variants = [
+            {**EVIDENCE, "product": product, "near_month": near, "next_month": following}
+            for product in ("TX", "TMF") for near, following in (("202611", "202612"), ("202612", "202702"), ("202701", "202702"), ("202702", "202703"))
+        ]
+        self.assertGreater(len(variants), service.SESSION_EVIDENCE_ATTEMPTS_PER_DAY_ALL)
+        asked = 1
+        for variant in variants:
+            self.clock.advance(60)
+            self.answers.append(ToolError("contract_not_found"))
+            answer = self.ask(**variant)
+            if asked < service.SESSION_EVIDENCE_ATTEMPTS_PER_DAY_ALL:
+                asked += 1
+                self.assertEqual(answer["error"]["code"], "contract_not_found")
+            else:
+                self.answers.pop()
+                self.assertEqual(
+                    (answer["error"]["code"], answer["error"]["details"]),
+                    ("session_evidence_attempts_exhausted", {"limit": service.SESSION_EVIDENCE_ATTEMPTS_PER_DAY_ALL}),
+                )
+        self.assertEqual(len(self.calls), service.SESSION_EVIDENCE_ATTEMPTS_PER_DAY_ALL)
+        # What was already answered is still given from memory; quotes and opening windows have their own counts.
+        self.assertEqual(self.ask(**EVIDENCE), answered)
+        self.assertEqual(self.ask(**QUOTE)["status"], "ok")
+        self.assertEqual(self.ask(**WINDOW)["status"], "ok")
+        self.day.value = date(2026, 11, 17)
+        self.service.tick()
+        self.assertEqual(self.ask(**{**EVIDENCE, "date": "2026-11-17"})["status"], "ok")
+
+    def test_yesterdays_day_session_bars_are_forgotten(self) -> None:
+        self.ask(**EVIDENCE)
+        self.assertEqual(len(self.service._sessions), 1)
+        self.day.value = date(2026, 11, 17)
+        self.service.tick()
+        # Some hundred kilobytes a day would otherwise stay in memory until the restart.
+        self.assertEqual(self.service._sessions, {})
+        self.assertEqual(self.ask(**EVIDENCE)["error"]["code"], "session_evidence_date_not_current")
+        self.assertEqual(self.ask(**{**EVIDENCE, "date": "2026-11-17"})["data"]["n"], 2)
+
+    def test_day_session_bars_count_as_a_broker_query_and_a_busy_minute_is_not_an_attempt(self) -> None:
+        for index in range(30):
+            self.assertEqual(self.ask(**{**QUOTE, "max_age_seconds": index + 1})["status"], "ok")
+        for _ in range(service.SESSION_EVIDENCE_ATTEMPTS_PER_DAY + 1):
+            self.assertEqual(self.ask(**EVIDENCE)["error"]["code"], "market_service_busy")
+        self.assertEqual(len(self.calls), 30)
+        self.clock.advance(60)
+        self.assertEqual(self.ask(**EVIDENCE)["status"], "ok")
+        self.assertEqual(len(self.calls), 31)
 
     def test_broker_queries_per_minute_are_capped(self) -> None:
         for index in range(30):
@@ -783,7 +912,7 @@ class MarketServiceTest(unittest.TestCase):
 
     def test_a_broker_request_and_the_logout_run_under_the_hang_guard(self) -> None:
         guarded = service.MarketService(
-            self.session, self.budget, {"quote": self.run_command, "opening-window": self.run_command},
+            self.session, self.budget, {"quote": self.run_command, "opening-window": self.run_command, "session-evidence": self.run_command},
             envelope=envelope, tool_errors=(ToolError,), guard_seconds=120.0, today=self.day, clock=self.clock, log=lambda *_a, **_k: None,
         )
         with patch.object(service.faulthandler, "dump_traceback_later") as armed, patch.object(
@@ -809,7 +938,9 @@ class MarketServiceTest(unittest.TestCase):
             self.assertEqual((armed.call_count, disarmed.call_count), (1, 1))
 
     def test_handlers_must_cover_exactly_the_broker_requests(self) -> None:
-        for handlers in ({}, {"quote": self.run_command}, {"quote": self.run_command, "opening-window": self.run_command, "contracts": self.run_command}):
+        every = {"quote": self.run_command, "opening-window": self.run_command, "session-evidence": self.run_command}
+        self.assertEqual(sorted(service.REQUEST_FIELDS), ["opening-window", "quote", "session-evidence", "status"])
+        for handlers in ({}, {"quote": self.run_command}, {name: every[name] for name in ("quote", "opening-window")}, {**every, "contracts": self.run_command}):
             with self.assertRaises(ValueError):
                 service.MarketService(self.session, self.budget, handlers, envelope=envelope)
 
@@ -835,7 +966,8 @@ class ServeTest(unittest.TestCase):
                 return envelope(request["command"], data={"session": session}), 0
 
         self.service = service.MarketService(
-            self.session, self.budget, {"quote": run_command, "opening-window": run_command}, envelope=envelope, guard_seconds=None, log=log
+            self.session, self.budget, {"quote": run_command, "opening-window": run_command, "session-evidence": run_command},
+            envelope=envelope, guard_seconds=None, log=log
         )
         self.stop = threading.Event()
         self.result: list[str] = []
