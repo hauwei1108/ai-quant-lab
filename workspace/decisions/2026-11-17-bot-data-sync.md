@@ -56,7 +56,7 @@ bot 自己不抓資料。它把舊 Paper 的行情資料夾（`/srv/aiql/paper/w
 
 ## 明確不包含
 
-- 不關、不改舊 Paper：它的容器、gateway、Context、Release、名單、鎖、帳本與排程都不動，並行期間照常自己抓資料。什麼時候關見 `2026-11-17-old-paper-close-timing.md`；關的那一次仍要 Owner 當次點名。
+- 不關舊 Paper，也不改它的程式與設定：它的容器、gateway、Context、Release、名單、鎖、帳本與排程都不動，並行期間照常自己抓資料。它讀的行情資料夾和 bot 是同一個，所以資料工作寫進去的檔它也讀得到（「影響檢查」第 6 點）。什麼時候關見 `2026-11-17-old-paper-close-timing.md`；關的那一次仍要 Owner 當次點名。
 - 不開 Live，不授予任何實單或 Paper 權限，不改任何 Risk 上限。bot 的設定檔照舊只接受 `mode: simulation`。
 - 不是換版許可。把這些程式裝上主機照 `2026-11-12-paper-stage-agent-authority.md` 第一節第 3 項的每一個條件辦。
 - 不加新的資料來源，不改策略規則、訊號算法、口數與停損；bot 的程式不改，行情資料夾的位置不變。
@@ -65,7 +65,7 @@ bot 自己不抓資料。它把舊 Paper 的行情資料夾（`/srv/aiql/paper/w
 
 ## 做法
 
-- 並行期間兩邊抓的是同一份資料：公開資料先到的先寫，後到的看到已經有就不重抓；K 棒照第二節第 3 點。
+- 並行期間兩邊抓的是同一批資料、寫同一個資料夾。兩份日線（`market data ensure`）：資料夾裡已經有驗證過的那一天，後到的就不再向 FinMind 抓。類股報酬指數與加權指數收盤（`market data sync`）：兩邊各抓一次、各寫一份快照。K 棒照第二節第 3 點。
 - 主機上才看得到的兩件事，在第一個交易日觀察之前記為 `not_observed`：資料容器真的連得到 FinMind 與證交所、行情服務真的向永豐讀到整天的 K 棒。
 - 有 bot 在跑的時段不手動跑會登入永豐的程式（`2026-11-15-owner-shioaji-connections.md`）照舊；資料工作自己不登入永豐。
 
@@ -75,14 +75,15 @@ bot 自己不抓資料。它把舊 Paper 的行情資料夾（`/srv/aiql/paper/w
 2. Risk、Broker、Execution、Reconciliation：現行程式不動。資料工作與新請求不呼叫 Risk、Broker Tool 或 gateway。Shioaji SDK 的載入點不變（`tools/broker/lib/session.py`、`tools/market/lib/sources.py`）。
 3. Context、Policy、Strategy、CLI Contract：Market Tool 的 `serve` 多回答一種請求，`session-evidence` 指令的結果可以不寫檔直接交給服務（`tools/market/CLI.md`、`tools/REGISTRY.yaml`）。Context、策略版本與凍結的 Signal 設定不變。`rules/security.md` 補上 FinMind 金鑰的這個讀者。
 4. 部署、排程、回滾與測試：主機控制包多兩個單元檔與一個動作 `bot-data`；新增的排程只有第二節第 1 點那一個定時器，交易排程不變。行情服務、資料工作與單元檔各有測試；主機控制面的修改回報前經 `safety-reviewer`。回滾見下。
-5. 秘密、通知與資料安全：FinMind 金鑰多一個讀者（資料容器，唯讀掛載，只在那個容器的行程環境裡）；永豐金鑰的讀者不變。沒有新的通知管道。永豐的查詢額度：收盤後每天最多多 12 個 K 棒查詢。
+5. 秘密、通知與資料安全：FinMind 金鑰多一個讀者（資料容器，唯讀掛載，只在那個容器的行程環境裡）；永豐金鑰的讀者不變。沒有新的通知管道。永豐的查詢額度：收盤後每天最多多 12 個 K 棒查詢。行情服務閒置十分鐘就登出，所以資料工作有請求要送的每一輪最多讓它重新登入一次：平常一天一到兩次，定時的四輪合計最多四次（同一個身分、同一條連線，算在服務自己一天 40 次的登入上限裡）。
+6. 舊 Paper 讀到的資料：並行期間舊 Paper 的程式沒有變，但它和 bot 讀同一個資料夾，有兩處會用到資料工作寫的東西。一是日線：資料工作 07:40 抓到之後，舊 Paper 08:15 的 `market data ensure` 用的就是那一份，不再自己向 FinMind 抓。二是 `tx-basis-<日期>.json`：舊 Paper 的 B1 讀資料夾裡每一份這個檔名的可用檔，所以它自己 14:00 沒抓到、由資料工作在 14:20 之後寫的那一天，隔天早上它讀得到前一天的 TX 13:30 價格，B1 可以照規則判斷；沒有資料工作時，它那個早上會記缺資料而不進場。受影響的只有舊 Paper 的模擬判斷與模擬單，口數、Risk 與上限照舊。舊 Paper 的證據只記檔案的路徑與雜湊，看不出檔是誰寫的；資料工作的狀態檔裡那一天 `tx_bars` 的 `source` 是 `bot_data` 時，就是資料工作寫的。
 
 ## Rollback
 
 - 馬上停：`bot-stop` 每一個 bot，最後一個停掉時資料工作的定時器跟著停用。
-- 只停資料工作、bot 留著：另開 PR 拿掉它，隨下一次換版生效。並行期間它出錯不影響 bot，舊 Paper 自己抓的那一份還在。
+- 只停資料工作、bot 留著：Owner 在主機執行 `sudo systemctl disable --now aiql-bot-data.timer`（下一次 `bot-start` 會再啟用它）。要永久拿掉就另開 PR，那一版的控制包要停用定時器並移除兩個單元檔，隨下一次換版生效。並行期間它出錯不影響 bot，舊 Paper 自己抓的那一份還在。
 - 收回第四種請求：另開 PR 把它從 `REQUEST_FIELDS` 拿掉並另立 Decision 寫明取代本檔。沒有人問的時候它不會動。
-- 舊 Paper 這次完全沒被改到，它那一邊沒有要退的東西。
+- 舊 Paper 的程式與設定這次沒有改，它那一邊沒有要退的東西。資料工作停掉之後，它讀到的新資料又只有自己抓的（「影響檢查」第 6 點）；已經寫進資料夾的檔留著，和舊 Paper 自己抓的是同一種檔。
 
 ## 狀態
 

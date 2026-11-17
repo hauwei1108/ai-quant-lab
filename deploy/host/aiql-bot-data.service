@@ -23,6 +23,9 @@ ExecStopPost=-/usr/bin/docker rm -f aiql-market-data-sync
 # The program stops fetching public data at 08:10, thirty minutes after the
 # first morning run; this backstops a run that hangs anyway.
 TimeoutStartSec=35min
-# Data for a dry run: it yields to everything else.
+# Data for a dry run: the control program yields to everything else. The
+# data container is docker's child, not this unit's: its processor share and
+# memory are bounded by the program's own `docker run` arguments, and its
+# disk IO is not lowered.
 Nice=10
 IOSchedulingClass=idle

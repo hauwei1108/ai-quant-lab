@@ -623,13 +623,15 @@ tools:
         daily_login_limit_maximum: 200
         login_counted_before_attempt: true
         failed_login_pause_seconds: [30, 600]
+        session_evidence_failure_counted_in_consecutive_login_failures: false
         broker_requests_admitted_per_minute_maximum: 30
         quote_reuse_seconds: 2
         opening_window_through_range_taipei: ["08:46", "09:15"]
         opening_window_attempts_per_request_per_day_maximum: 6
         opening_window_attempts_all_requests_per_day_maximum: 12
         opening_window_attempt_counts: in_memory_reset_on_restart
-        session_evidence_asked_by: paper_host_bot_data_job_not_by_bots
+        session_evidence_asked_by: paper_host_bot_data_job
+        session_evidence_caller_checked: false_any_program_that_reaches_the_socket_shares_the_daily_attempts
         session_evidence_request_selects: product_current_taipei_date_near_month_and_later_next_month
         session_evidence_window_taipei: ["13:45", "14:55"]
         session_evidence_tool_attempts_per_request: 1

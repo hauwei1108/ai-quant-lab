@@ -507,7 +507,7 @@ Market CLI 不會把正／負斜率解讀為 long、short、Carry 優勢、Regim
 
 ### 行情服務（`serve`）
 
-`quote`、`opening-window` 每呼叫一次就登入永豐一次。永豐對同一個人限制 5 條連線、每天 1000 次登入，額度和 Owner 其他程式共用，所以每分鐘都要報價的策略 bot（`tools/bot`）不直接呼叫這兩個命令，改問這個常駐服務。`serve` 是同一個 Market Tool、同一個唯讀行情 Session，只是一個行程持有一條連線、經 Unix socket 回答固定的四種請求。它不查帳戶、不訂閱成交回報、不下單，也不寫任何 Artifact。第四種（`session-evidence`，當天收完的日盤一分鐘 K 棒）是 Owner 2026-11-17 決定加的（`workspace/decisions/2026-11-17-bot-data-sync.md`），由 Paper 主機的資料工作（`aiql-agent-paper bot-data run`）在收盤後問，bot 自己不問；再加一種請求是另一個 Owner 決定。
+`quote`、`opening-window` 每呼叫一次就登入永豐一次。永豐對同一個人限制 5 條連線、每天 1000 次登入，額度和 Owner 其他程式共用，所以每分鐘都要報價的策略 bot（`tools/bot`）不直接呼叫這兩個命令，改問這個常駐服務。`serve` 是同一個 Market Tool、同一個唯讀行情 Session，只是一個行程持有一條連線、經 Unix socket 回答固定的四種請求。它不查帳戶、不訂閱成交回報、不下單，也不寫任何 Artifact。第四種（`session-evidence`，當天收完的日盤一分鐘 K 棒）是 Owner 2026-11-17 決定加的（`workspace/decisions/2026-11-17-bot-data-sync.md`），由 Paper 主機的資料工作（`aiql-agent-paper bot-data run`）在收盤後問。bot 的程式不送這種請求，但服務不分辨請求是誰送的：連得到這個 socket 的程式都能問，共用下面同一組每日次數。再加一種請求是另一個 Owner 決定。
 
 啟動：Context 必須批准 `sinopac_shioaji` 的 `production_market_data` 唯讀登入（與 `quote` 相同）；Shioaji 金鑰由環境提供，缺少時不開 socket 直接以 `secret_unavailable` 結束。`--check` 只驗證 Context 與參數並回報設定，不登入、不開 socket。`--socket`、`--state-dir`、`--restart-when-changed` 必須是絕對路徑；socket 權限固定 `0660`，`--socket-gid` 指定群組。
 
@@ -528,7 +528,7 @@ Market CLI 不會把正／負斜率解讀為 long、short、Carry 優勢、Regim
 
 - 有請求才登入；閒置 `--idle-seconds`（預設 600 秒）登出；一個 Session 最長 8 小時，跨台北日期一律登出。
 - 每個台北日期最多登入 `--daily-login-limit` 次（預設 40）。次數在登入前先寫入 `<state-dir>/logins.json`，重啟不會歸零；寫不進去就不登入。
-- 登入失敗或 Session 被換掉之後，下一次登入先等 30 秒，連續失敗每次加倍，最長 600 秒。
+- 登入失敗或 Session 被換掉之後，下一次登入先等 30 秒，連續失敗每次加倍，最長 600 秒。`session-evidence` 請求造成的那一次照樣讓下一次登入先等，但不算進連續失敗的次數：它在下午沒有其他請求的時段一連失敗幾次，不會讓 bot 在夜盤開盤後自己重新登入時等得更久。
 - 每分鐘最多受理 30 個要向永豐查的請求（超過回 `market_service_busy`）；同一個報價請求 2 秒內重複詢問直接回上一筆，不算在內。
 - 開盤區間只接受當前台北日期，`through` 只接受 `08:46` 到 `09:15`。同一個開盤區間當天成功一次後都回同一份；在那之前同一個請求最多向永豐問 6 次，所有開盤區間合計（成功的那一次也算）一天最多 12 次。這兩個次數只記在記憶體，服務重啟後重新算。
 - 日盤 K 棒（`session-evidence`）只接受當前台北日期，而且只在台北 13:45（日盤收盤）到 14:55（夜盤開盤前）之間向永豐問；一次請求是近月與次月各一次整天的 K 棒查詢，佔住唯一的 Session 最久約一分鐘。同一個請求當天成功一次後都回同一份（過了 14:55 也照回）；在那之前同一個請求最多向永豐問 3 次，所有日盤 K 棒請求合計一天最多 6 次，次數同樣只記在記憶體。向永豐的查詢逾時或斷線時，服務以 `market_data_service_error` 回報並登出，下一個請求重新登入（CLI 與 Host Broker gateway 走的 `session-evidence` 不變，仍回 `day_session_evidence_unavailable`）。

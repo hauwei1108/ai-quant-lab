@@ -681,6 +681,51 @@ class MarketServiceTest(unittest.TestCase):
         self.service.tick()
         self.assertEqual(self.ask(**{**EVIDENCE, "date": "2026-11-17"})["status"], "ok")
 
+    def test_failing_day_session_bars_do_not_lengthen_the_pause_the_bots_logins_meet(self) -> None:
+        # The bars are asked a few times in an afternoon in which no bot asks
+        # anything, so no answer in between would clear the count of failures.
+        waits = []
+        for _ in range(service.SESSION_EVIDENCE_ATTEMPTS_PER_DAY):
+            self.answers.append(RuntimeError("the data service"))
+            self.assertEqual(self.ask(**EVIDENCE)["error"]["code"], "internal_error")
+            self.assertFalse(self.session.is_open)
+            waits.append(self.ask(**QUOTE)["error"]["details"]["retry_after_seconds"])
+            self.clock.advance(600)
+        # Each failure delays the login that replaces its session as a first failure does.
+        self.assertEqual(waits, [31, 31, 31])
+        # A login that fails for the bars is not counted either.
+        self.broker.fail_login = RuntimeError("no login")
+        self.assertEqual(self.ask(**{**EVIDENCE, "product": "TX"})["error"]["code"], "internal_error")
+        self.assertEqual(self.ask(**QUOTE)["error"]["details"], {"retry_after_seconds": 31})
+        self.broker.fail_login = None
+        # At the night open a bot's failing request is a first failure too...
+        self.at = "15:00"
+        self.clock.advance(600)
+        self.answers.append(RuntimeError("a quote"))
+        self.assertEqual(self.ask(**QUOTE)["error"]["code"], "internal_error")
+        self.assertEqual(self.ask(**QUOTE)["error"]["details"], {"retry_after_seconds": 31})
+        # ...and the bots' own failures still add up from there.
+        self.clock.advance(31)
+        self.answers.append(RuntimeError("another quote"))
+        self.assertEqual(self.ask(**QUOTE)["error"]["code"], "internal_error")
+        self.assertEqual(self.ask(**QUOTE)["error"]["details"], {"retry_after_seconds": 61})
+
+    def test_failing_day_session_bars_leave_the_count_of_the_bots_failures_as_it_was(self) -> None:
+        for wait in (31, 61):
+            self.answers.append(RuntimeError("a quote"))
+            self.assertEqual(self.ask(**QUOTE)["error"]["code"], "internal_error")
+            self.assertEqual(self.ask(**QUOTE)["error"]["details"], {"retry_after_seconds": wait})
+            self.clock.advance(wait)
+        # After two failures in a row the bars fail: the pause that sets is the next step up...
+        self.answers.append(RuntimeError("the data service"))
+        self.assertEqual(self.ask(**EVIDENCE)["error"]["code"], "internal_error")
+        self.assertEqual(self.ask(**QUOTE)["error"]["details"], {"retry_after_seconds": 121})
+        # ...and the bots' next failure is their third, not their fourth.
+        self.clock.advance(121)
+        self.answers.append(RuntimeError("a third quote"))
+        self.assertEqual(self.ask(**QUOTE)["error"]["code"], "internal_error")
+        self.assertEqual(self.ask(**QUOTE)["error"]["details"], {"retry_after_seconds": 121})
+
     def test_yesterdays_day_session_bars_are_forgotten(self) -> None:
         self.ask(**EVIDENCE)
         self.assertEqual(len(self.service._sessions), 1)

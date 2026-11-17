@@ -181,6 +181,14 @@ class LoginBudget:
         self._failures = 0
         self._retry_at = 0.0
 
+    def failures(self) -> int:
+        """Failures in a row so far: what the next pause is counted from."""
+        return self._failures
+
+    def recount(self, failures: int) -> None:
+        """Count that many failures in a row again. A pause that is running still runs."""
+        self._failures = failures
+
 
 class MarketSession:
     """The one session: opened when asked, closed when idle, old, failing or the day turns."""
@@ -509,6 +517,7 @@ class MarketService:
             self._window_attempts[key] = self._window_attempts.get(key, 0) + 1
         elif command == "session-evidence":
             self._session_attempts[key] = self._session_attempts.get(key, 0) + 1
+        failures = self._budget.failures()
         try:
             envelope, _ = self._handlers[command](request, self._session.acquire)
         except BaseException as exc:
@@ -517,6 +526,13 @@ class MarketService:
                 if self._empty_answers >= EMPTY_ANSWERS_BEFORE_NEW_SESSION:
                     self._empty_answers = 0
                     self._session.drop("empty_answers")
+            if command == "session-evidence":
+                # This request comes a few times in an afternoon in which no bot
+                # asks anything, so no answer in between clears the count of
+                # failures. The pause its failure set still runs; the count is
+                # put back, so the bots' own logins from the night open are
+                # retried as they would be had it never come.
+                self._budget.recount(failures)
             raise
         if not isinstance(envelope, dict) or envelope.get("status") not in ("ok", "stale"):
             raise ServiceError("market_service_response_invalid", "行情指令沒有回傳有效結果", exit_code=6)
