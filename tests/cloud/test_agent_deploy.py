@@ -5,8 +5,10 @@ The deploy script's host paths are rewritten into a temporary directory and
 its PATH gets a stub directory first (flock, tar, sha256sum stay real). Each
 case checks that bad arguments and requests, downgrades, wrong digests or image
 IDs, a busy lock and a changed bundle are refused, that a research-host build
-is imported at any time of day, that a verified bundle reaches install-control
-and a verified Dashboard image reaches release-dashboard, both with fd 9 closed.
+is imported at any time of day, that an import first clears what older releases
+left on the volume without touching a release still in use, that a verified
+bundle reaches install-control and a verified Dashboard image reaches
+release-dashboard, both with fd 9 closed.
 """
 from __future__ import annotations
 
@@ -16,11 +18,13 @@ import io
 import json
 import os
 import resource
+import shutil
 from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
 import unittest
+import unittest.mock
 
 import yaml
 
@@ -29,6 +33,8 @@ SCRIPT = ROOT / "deploy/host/aiql-agent-deploy"
 TEMPLATE = ROOT / "deploy/aws-host/template.yaml"
 COMMIT = "a" * 40
 OLDER = "b" * 40
+# The last import before COMMIT in the cleanup cases.
+WAITING = "7" * 40
 HOST = "ai-quant-lab-artifactbucket-rmywyeyqr838.s3.ap-east-2.amazonaws.com"
 LAYERS = ["sha256:" + "1" * 64, "sha256:" + "2" * 64]
 CONFIG = json.dumps({"os": "linux", "architecture": "arm64", "rootfs": {"type": "layers", "diff_ids": LAYERS}}).encode()
@@ -39,15 +45,27 @@ MANIFEST = json.dumps({"schemaVersion": 2, "config": {"digest": CONFIG_ID},
                        "layers": [{"digest": "sha256:" + "3" * 64}] * len(LAYERS)}).encode()
 LOCAL_ID = "sha256:" + hashlib.sha256(MANIFEST).hexdigest()
 
-# git: records calls; merge-base answers from AIQL_FAKE_ANCESTORS ("x..y" pairs);
-# worktree add creates the directory.
+# git: records calls; merge-base answers from AIQL_FAKE_ANCESTORS ("x..y" pairs) and fails
+# as git does for a commit it does not have when the second one is in AIQL_FAKE_UNPLACED;
+# worktree add creates the directory and, as git does, refuses a path it still has on
+# record ("$AIQL_CALLS.worktrees") even when the directory is gone; worktree remove takes a
+# checkout on record away and fails for any other path; worktree prune forgets the paths
+# whose directory is gone.
 GIT = r'''#!/bin/bash
 echo "git $*" >> "$AIQL_CALLS"
 args=("$@"); test "${args[0]}" = -C && args=("${args[@]:2}")
 case "${args[0]}" in
   fetch|cat-file) exit 0 ;;
-  merge-base) case " $AIQL_FAKE_ANCESTORS " in *" ${args[2]}..${args[3]} "*) exit 0 ;; *) exit 1 ;; esac ;;
-  worktree) test "${args[1]}" = add && mkdir -p "${args[4]}"; exit 0 ;;
+  merge-base) case " ${AIQL_FAKE_UNPLACED:-} " in *" ${args[3]} "*) exit 128 ;; esac
+    case " $AIQL_FAKE_ANCESTORS " in *" ${args[2]}..${args[3]} "*) exit 0 ;; *) exit 1 ;; esac ;;
+  worktree) record="$AIQL_CALLS.worktrees"; touch "$record"
+    case "${args[1]}" in
+      add) grep -qxF -- "${args[4]}" "$record" && exit 128
+        mkdir -p "${args[4]}"; echo "${args[4]}" >> "$record" ;;
+      remove) path="${args[-1]}"; grep -qxF -- "$path" "$record" || exit 128
+        rm -rf -- "$path"; kept=$(grep -vxF -- "$path" "$record" || true); printf '%s' "${kept:+$kept$'\n'}" > "$record" ;;
+      prune) kept=$(while read -r path; do test -d "$path" && echo "$path"; done < "$record"); printf '%s' "${kept:+$kept$'\n'}" > "$record" ;;
+    esac; exit 0 ;;
 esac
 exit 0
 '''
@@ -57,15 +75,64 @@ echo "curl $*" >> "$AIQL_CALLS"
 while test $# -gt 0; do case "$1" in -o) out=$2; shift 2 ;; https://*) url=${1%%\?*}; shift ;; *) shift ;; esac; done
 cp "$AIQL_FIXTURES/${url##*/}" "$out"
 '''
-# docker: load reports AIQL_FAKE_TAG; inspect answers the ID, the layers and the platform.
+# docker: load reports AIQL_FAKE_TAG; inspect answers the ID, the layers and the platform;
+# image ls of the Runtime repository answers AIQL_FAKE_RUNTIME_IMAGES ("tag id" lines) when set;
+# image rm fails when AIQL_FAKE_IMAGE_IN_USE is set, as docker does for an image a container uses,
+# and records whether fd 9 (the lock) was still open. Listing the Runtime repository writes
+# another image into the pointer file AIQL_FAKE_POINTER_MOVES names, as a finished switch does.
+# AIQL_FAKE_SWITCH_BEGINS ("checkout|bundle|sweep|image file") writes that file, as a switch that
+# begins while the cleanup runs writes its pending record: when mv sets the first checkout or
+# the first bundle directory aside, when ionice removes the first directory set aside, or when
+# docker removes the first image.
 DOCKER = r'''#!/bin/bash
 echo "docker $*" >> "$AIQL_CALLS"
 case "$1" in
   load) echo "Loaded image: $AIQL_FAKE_TAG" ;;
-  image) case "$2" in inspect) echo "$AIQL_FAKE_ID $AIQL_FAKE_LAYERS $AIQL_FAKE_PLATFORM" ;; ls) echo "$AIQL_FAKE_TAG"; echo aiql-dashboard:older ;; esac ;;
+  image) case "$2" in inspect) echo "$AIQL_FAKE_ID $AIQL_FAKE_LAYERS $AIQL_FAKE_PLATFORM" ;;
+    ls) if test -n "${AIQL_FAKE_POINTER_MOVES:-}" && [[ "$*" == *aiql-paper-runtime* ]]; then echo "sha256:$(printf '5%.0s' {1..64})" > "$AIQL_FAKE_POINTER_MOVES"; fi
+      if test -n "${AIQL_FAKE_RUNTIME_IMAGES:-}" && [[ "$*" == *aiql-paper-runtime* ]]; then printf '%s\n' "$AIQL_FAKE_RUNTIME_IMAGES"; else echo "$AIQL_FAKE_TAG"; echo aiql-dashboard:older; fi ;;
+    rm) if test -e /proc/self/fd/9; then echo "lock open during docker image rm" >> "$AIQL_CALLS"; fi
+      if test "${AIQL_FAKE_SWITCH_BEGINS%% *}" = image; then echo "{}" > "${AIQL_FAKE_SWITCH_BEGINS#* }"; fi
+      test -z "${AIQL_FAKE_IMAGE_IN_USE:-}" || exit 1 ;; esac ;;
 esac
 '''
 PASS = '#!/bin/bash\nwhile test "${1#-}" != "$1"; do shift 2; done\nexec "$@"\n'
+# ionice: as PASS, but a removal of a path that contains AIQL_FAKE_REMOVAL_CUT_SHORT does nothing and fails.
+IONICE = r'''#!/bin/bash
+while test "${1#-}" != "$1"; do shift 2; done
+if test "${AIQL_FAKE_SWITCH_BEGINS%% *}" = sweep && test "$1" = rm && [[ "$*" == *"/.aiql-pruned-"* ]]; then echo "{}" > "${AIQL_FAKE_SWITCH_BEGINS#* }"; fi
+if test -n "${AIQL_FAKE_REMOVAL_CUT_SHORT:-}" && test "$1" = rm && [[ "$*" == *"$AIQL_FAKE_REMOVAL_CUT_SHORT"* ]]; then exit 1; fi
+exec "$@"
+'''
+# mv: the real one; after it sets a Host Broker copy aside, the link AIQL_FAKE_BROKER_MOVES names
+# ("link target") points at that target, as an install that changes the copy in service does.
+MV = r'''#!/bin/bash
+REAL_MV "$@" || exit $?
+case "${AIQL_FAKE_SWITCH_BEGINS%% *}" in
+  checkout) set_aside="/.aiql-pruned-aiql-paper-build-" ;;
+  bundle) set_aside="/.aiql-pruned-aiql-host-control-" ;;
+  *) set_aside= ;;
+esac
+if test -n "$set_aside" && [[ "$*" == *"$set_aside"* ]]; then echo "{}" > "${AIQL_FAKE_SWITCH_BEGINS#* }"; fi
+if test -n "${AIQL_FAKE_BROKER_MOVES:-}" && [[ "$*" == *"/releases/.pruned-"* ]]; then
+  read -r link target <<< "$AIQL_FAKE_BROKER_MOVES"
+  ln -sfn "$target" "$link"
+fi
+exit 0
+'''
+# df: the root volume has AIQL_FAKE_FREE_KIB free (20 GiB when unset), and 20 GiB once the path
+# named by AIQL_FAKE_FULL_WHILE_PRESENT is gone.
+DF = r'''#!/bin/bash
+free=${AIQL_FAKE_FREE_KIB:-20971520}
+if test -n "${AIQL_FAKE_FULL_WHILE_PRESENT:-}" && ! test -e "$AIQL_FAKE_FULL_WHILE_PRESENT"; then free=20971520; fi
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/root 41152736 1 $free 1% /"
+'''
+# basename: the real one, but it fails for a path that contains AIQL_FAKE_BASENAME_FAILS.
+BASENAME = r'''#!/bin/bash
+if test -n "${AIQL_FAKE_BASENAME_FAILS:-}" && [[ "$*" == *"$AIQL_FAKE_BASENAME_FAILS"* ]]; then exit 1; fi
+exec REAL_BASENAME "$@"
+'''
 # aiql-agent-paper: records its arguments and whether fd 9 (the lock) leaked; AIQL_FAKE_RELEASE sets the exit code.
 PAPER = r'''#!/bin/bash
 echo "aiql-agent-paper $*" >> "$AIQL_CALLS"
@@ -81,10 +148,12 @@ class AgentDeployTests(unittest.TestCase):
         self.addCleanup(subprocess.run, ["rm", "-rf", str(self.tmp)])
         self.stubs = self.tmp / "stubs"
         self.stubs.mkdir()
-        for name, body in (("git", GIT), ("curl", CURL), ("docker", DOCKER), ("nice", PASS), ("ionice", PASS), ("aiql-agent-paper", PAPER)):
+        for name, body in (("git", GIT), ("curl", CURL), ("docker", DOCKER), ("nice", PASS), ("ionice", IONICE), ("df", DF), ("aiql-agent-paper", PAPER),
+                           ("mv", MV.replace("REAL_MV", shutil.which("mv") or "/bin/mv")),
+                           ("basename", BASENAME.replace("REAL_BASENAME", shutil.which("basename") or "/usr/bin/basename"))):
             (self.stubs / name).write_text(body)
             (self.stubs / name).chmod(0o755)
-        for name in ("opt", "state", "lock", "etc", "fixtures"):
+        for name in ("opt", "state", "lock", "etc", "fixtures", "deployments"):
             (self.tmp / name).mkdir()
         (self.tmp / "etc" / "host-control.conf").write_text(
             "PROJECT_NAME='ai-quant-lab'\nCONTROL_BUNDLE_SHA256='" + "0" * 64 + "'\n")
@@ -93,19 +162,21 @@ class AgentDeployTests(unittest.TestCase):
                          ("/opt/", f"{self.tmp}/opt/"),
                          ("/var/lib/aiql-host/", f"{self.tmp}/state/"),
                          ("/run/lock", f"{self.tmp}/lock"),
-                         ("/etc/aiql/", f"{self.tmp}/etc/")):
+                         ("/etc/aiql/", f"{self.tmp}/etc/"),
+                         ("/srv/aiql/deployments/", f"{self.tmp}/deployments/")):
             self.assertIn(old, text)
             text = text.replace(old, new)
         self.script = self.tmp / "aiql-agent-deploy"
         self.script.write_text(text)
         self.calls = self.tmp / "calls"
         self.calls.touch()
+        self.worktrees = Path(str(self.calls) + ".worktrees")  # the checkouts the git stub has on record
 
     def run_deploy(self, action: str, argument: str, *, ancestors: str = "", extra: list[str] | None = None,
                    tag: str = "aiql-paper-runtime:" + COMMIT[:12], layers: list[str] = LAYERS, local_id: str = LOCAL_ID,
                    platform: str = "linux/arm64", memory_limit: int | None = None,
                    release_exit: int = 0) -> subprocess.CompletedProcess[str]:
-        env = dict(os.environ, AIQL_FAKE_ANCESTORS=ancestors, AIQL_CALLS=str(self.calls), AIQL_FAKE_RELEASE=str(release_exit),
+        env = dict({"AIQL_FAKE_SWITCH_BEGINS": ""}, **os.environ, AIQL_FAKE_ANCESTORS=ancestors, AIQL_CALLS=str(self.calls), AIQL_FAKE_RELEASE=str(release_exit),
                    AIQL_FIXTURES=str(self.tmp / "fixtures"), AIQL_FAKE_TAG=tag, AIQL_FAKE_ID=local_id,
                    AIQL_FAKE_LAYERS=json.dumps(layers, separators=(",", ":")),
                    AIQL_FAKE_PLATFORM=platform)
@@ -282,6 +353,329 @@ class AgentDeployTests(unittest.TestCase):
         self.assertNotIn("curl", self.calls.read_text())
         # The imported bundle installs like a built one did.
         self.assertEqual(self.run_deploy("install-control", bundle_sha).returncode, 0)
+
+    def old_release(self, letter: str) -> tuple[str, list[Path]]:
+        """An earlier import: its image ID, then its build checkout, bundle directory and Host Broker copy."""
+        image, bundle = "sha256:" + letter * 64, letter * 64
+        build = self.tmp / "opt" / f"aiql-paper-build-{letter * 12}"
+        build.mkdir()
+        (build / "agent-build.json").write_text(json.dumps({"image_id": image, "bundle_sha256": bundle, "source_sha": letter * 40}))
+        (build / "scripts").mkdir()
+        directory = self.tmp / "opt" / f"aiql-host-control-{bundle[:8]}"
+        directory.mkdir()
+        copy = self.tmp / "opt" / "aiql" / "host-broker" / "releases" / (letter * 64)
+        copy.mkdir(parents=True)
+        (copy / "gateway.py").write_text("")
+        return image, [build, directory, copy]
+
+    def host_with_releases(self) -> dict[str, object]:
+        """A host that imported five releases: Paper runs 4, 5 came before it, the Live
+        skeleton still holds 8, 7 is the last import and waits for its switch, and 6
+        was imported before the release Paper runs and belongs to nothing. Beside them
+        lie what interrupted work leaves: a checkout without a result, an unpacked
+        bundle never renamed, a bundle directory and a Host Broker copy half removed,
+        an image loaded by an import that then failed, and things that only look alike."""
+        subprocess.run(["rm", "-rf", *(str(self.tmp / name) for name in ("opt", "state", "deployments", "outside"))])
+        for name in ("opt", "state", "deployments", "outside"):
+            (self.tmp / name).mkdir()
+        opt, releases = self.tmp / "opt", self.tmp / "opt" / "aiql" / "host-broker" / "releases"
+        host: dict[str, object] = {}
+        for name, letter in (("current", "4"), ("previous", "5"), ("unused", "6"), ("waiting", "7"), ("live", "8")):
+            host[name], host[name + "_paths"] = self.old_release(letter)
+        for pointer, name in (("paper.current", "current"), ("paper.previous", "previous"), ("live.current", "live")):
+            (self.tmp / "deployments" / pointer).write_text(f"{host[name]}\n")
+        (self.tmp / "deployments" / "paper.host-broker-required").write_text("")
+        (self.tmp / "state" / "agent-last-build").write_text(WAITING + "\n")
+        (releases.parent / "current").symlink_to(releases / ("4" * 64))
+        leftovers = [opt / ("aiql-paper-build-" + "e" * 12), opt / "aiql-host-control-99999999.AbCd12",
+                     opt / ".aiql-pruned-aiql-host-control-99999999", releases / (".pruned-" + "9" * 64)]
+        installed = opt / "aiql-host-control-00000000"
+        lookalikes = [opt / "aiql-paper-build-notacommit", opt / "aiql-host-control-other", opt / ".aiql-pruned-other",
+                      releases / ".staging-123", releases / ".pruned-notes", releases / "notes", opt / "ai-quant-lab"]
+        for path in (*leftovers, installed, *lookalikes):
+            path.mkdir()
+        (self.tmp / "outside" / "keep").write_text("kept")
+        linked = opt / ("aiql-paper-build-" + "c" * 12)
+        linked.symlink_to(self.tmp / "outside")
+        host.update(leftovers=leftovers, installed=installed, lookalikes=[*lookalikes, linked], outside=self.tmp / "outside" / "keep")
+        # As on a real host, git has every build checkout on record.
+        self.worktrees.write_text("".join(f"{path}\n" for path in sorted(opt.glob("aiql-paper-build-*")) if not path.is_symlink()))
+        host["images"] = "\n".join(f"aiql-paper-runtime:{str(host[name])[7:19]} {host[name]}" for name in ("current", "previous", "unused", "waiting", "live")) + \
+            f"\naiql-paper-runtime:{COMMIT[:12]} sha256:{'f' * 64}\naiql-paper-runtime:hand-tagged sha256:{'6' * 64}"
+        return host
+
+    def import_on(self, host: dict[str, object], *, succeeds: bool = True, ancestors: str = "",
+                  **environment: str) -> tuple[subprocess.CompletedProcess[str], list[str], list[Path]]:
+        """Imports COMMIT on that host; returns the result, the image tags docker was asked
+        to remove before the image was loaded, and what the import itself wrote. No import
+        there was made after the release Paper runs unless `ancestors` says so."""
+        image_sha, bundle_sha = self.fixtures()
+        self.calls.write_text("")
+        with unittest.mock.patch.dict(os.environ, {"AIQL_FAKE_RUNTIME_IMAGES": str(host["images"]), **environment}):
+            result = self.run_deploy("import-release", self.request(image_sha, bundle_sha), ancestors=f"{COMMIT}..origin/main {WAITING}..{COMMIT} {ancestors}")
+        if succeeds:
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout.strip().splitlines()[-1])["status"], "imported")
+        calls = self.calls.read_text().split("docker load")[0].splitlines()
+        removed = [line.split()[-1] for line in calls if line.startswith("docker image rm")]
+        written = [self.tmp / "opt" / f"aiql-paper-build-{COMMIT[:12]}", self.tmp / "opt" / f"aiql-host-control-{bundle_sha[:8]}"]
+        return result, removed, written
+
+    def assert_untouched(self, host: dict[str, object], written: list[Path], names: tuple[str, ...]) -> None:
+        kept = [path for name in names for path in host[name + "_paths"]] + [host["installed"], *host["lookalikes"], *written]  # type: ignore[union-attr,list-item]
+        self.assertEqual([path for path in kept if not path.is_dir()], [])
+        self.assertEqual(host["outside"].read_text(), "kept")  # type: ignore[union-attr]
+
+    def test_an_import_first_removes_what_older_releases_left_and_keeps_every_release_in_use(self) -> None:
+        host = self.host_with_releases()
+        result, removed, written = self.import_on(host)
+        # Paper's release, the one before it, the Live skeleton's and the one waiting for its switch stay whole.
+        self.assert_untouched(host, written, ("current", "previous", "live", "waiting"))
+        # The release nothing uses goes, and so does the image a failed import of this commit left.
+        self.assertEqual(sorted(removed), ["aiql-paper-runtime:" + "6" * 12, "aiql-paper-runtime:" + COMMIT[:12]])
+        self.assertEqual([path for path in (*host["unused_paths"], *host["leftovers"]) if path.exists() or path.is_symlink()], [])  # type: ignore[misc]
+        self.assertIn("cleanup=done builds=2 bundles=3 broker_copies=2 images=2", result.stderr.splitlines())
+        # Nothing stays set aside, and git has forgotten the checkouts that are gone.
+        releases = self.tmp / "opt" / "aiql" / "host-broker" / "releases"
+        self.assertEqual(sorted(path.name for path in [*(self.tmp / "opt").glob(".aiql-pruned-*"), *releases.glob(".pruned-*")]),
+                         [".aiql-pruned-other", ".pruned-notes"])
+        record = self.worktrees.read_text().splitlines()
+        self.assertEqual([checkout for checkout in record if not Path(checkout).is_dir()], [])
+        self.assertIn(str(written[0]), record)
+        # The lock is not handed to anything the cleanup starts, and nothing is forced.
+        self.assertNotIn("lock open", self.calls.read_text())
+        self.assertFalse(any(" -f" in line or "--force" in line for line in self.calls.read_text().splitlines() if line.startswith("docker")))
+        # The import then loads the image it had just cleared away and records it.
+        self.assertIn("docker load -q -i", self.calls.read_text())
+        self.assertEqual((self.tmp / "state" / "agent-last-build").read_text(), COMMIT + "\n")
+
+    def test_the_cleanup_runs_before_the_free_space_check(self) -> None:
+        # The volume is too full until the unused release's checkout is gone: the import goes through.
+        host = self.host_with_releases()
+        build = host["unused_paths"][0]  # type: ignore[index]
+        result, removed, written = self.import_on(host, AIQL_FAKE_FREE_KIB="10485759", AIQL_FAKE_FULL_WHILE_PRESENT=str(build))
+        self.assertIn("cleanup=done builds=2 bundles=3 broker_copies=2 images=2", result.stderr.splitlines())
+        # Still too full after the cleanup: refused before anything is downloaded, with the cleanup reported.
+        host = self.host_with_releases()
+        result, removed, written = self.import_on(host, succeeds=False, AIQL_FAKE_FREE_KIB="10485759")
+        self.assertEqual(self.error(result), "disk_space_low")
+        self.assertIn("cleanup=done builds=2 bundles=3 broker_copies=2 images=2", result.stderr.splitlines())
+        self.assertNotIn("curl", self.calls.read_text())
+        self.assertFalse((self.tmp / "opt" / f"aiql-paper-build-{COMMIT[:12]}" / "agent-build.json").exists())
+        self.assertEqual((self.tmp / "state" / "agent-last-build").read_text(), WAITING + "\n")
+        # Exactly the limit is enough.
+        host = self.host_with_releases()
+        self.import_on(host, AIQL_FAKE_FREE_KIB="10485760")
+
+    def test_the_cleanup_does_nothing_when_an_operation_is_unfinished_or_a_record_cannot_be_trusted(self) -> None:
+        def pending(name: str):
+            return lambda: (self.tmp / "state" / name).write_text("{}")
+
+        def pointer(name: str, value: str | None):
+            path = self.tmp / "deployments" / name
+            return lambda: path.unlink() if value is None else path.write_text(value)
+
+        def linked_pointer() -> None:
+            (self.tmp / "outside" / "pointer").write_text("sha256:" + "5" * 64 + "\n")
+            (self.tmp / "deployments" / "paper.previous").unlink()
+            (self.tmp / "deployments" / "paper.previous").symlink_to(self.tmp / "outside" / "pointer")
+
+        def record(letter: str, content: str | None):
+            path = self.tmp / "opt" / ("aiql-paper-build-" + letter * 12) / "agent-build.json"
+            return lambda: path.unlink() if content is None else path.write_text(content)
+
+        def last_import(content: str | None):
+            return record("7", content)
+
+        def facts(letter: str, **change: str) -> str:
+            return json.dumps({"image_id": "sha256:" + letter * 64, "bundle_sha256": letter * 64, "source_sha": letter * 40, **change})
+
+        for change, reason in ((pending("paper-switch.pending.json"), "operation_pending"),
+                               (pending("host-control-install.pending.json"), "operation_pending"),
+                               (pending("portfolio-repair.pending.json"), "operation_pending"),
+                               (lambda: (self.tmp / "state" / "paper-switch.pending.json").symlink_to(self.tmp / "state" / "gone"), "operation_pending"),
+                               (pointer("paper.current", None), "paper_pointer_missing"),
+                               (pointer("paper.current", "aiql-paper-runtime:latest\n"), "pointer_invalid"),
+                               (pointer("paper.current", ""), "pointer_invalid"),
+                               (pointer("paper.previous", "sha256:" + "5" * 63 + "\n"), "pointer_invalid"),
+                               (pointer("live.current", "sha256:" + "8" * 64 + " extra\n"), "pointer_invalid"),
+                               (pointer("live.previous", "unknown\n"), "pointer_invalid"),
+                               (linked_pointer, "pointer_invalid"),
+                               (last_import(None), "last_import_unreadable"),
+                               (last_import("{}"), "last_import_unreadable"),
+                               (last_import(facts("7", image_id="sha256:7")), "last_import_unreadable"),
+                               (last_import(facts("7", bundle_sha256="7" * 63)), "last_import_unreadable"),
+                               (last_import(facts("7", source_sha="7" * 12)), "last_import_unreadable"),
+                               (last_import(json.dumps({"image_id": "sha256:" + "7" * 64, "bundle_sha256": "7" * 64})), "last_import_unreadable"),
+                               # No import on record for the image Paper runs: what came after it cannot be told.
+                               (record("4", None), "current_build_unknown"),
+                               (record("4", facts("4", image_id="sha256:" + "0" * 64)), "current_build_unknown"),
+                               (record("4", json.dumps({"image_id": "sha256:" + "4" * 64, "bundle_sha256": "4" * 64})), "current_build_unknown")):
+            with self.subTest(reason=reason):
+                host = self.host_with_releases()
+                change()
+                result, removed, written = self.import_on(host)
+                self.assertEqual(removed, [])
+                self.assert_untouched(host, written, ("current", "previous", "live", "unused"))
+                self.assertEqual([path for path in (*host["leftovers"], *host["waiting_paths"]) if not path.is_dir()], [])  # type: ignore[misc]
+                self.assertIn(f"cleanup=skipped reason={reason}", result.stderr.splitlines())
+
+    def test_an_image_goes_only_when_the_listing_can_be_compared_and_docker_allows_it(self) -> None:
+        # The listing names images another way than the pointers do: nothing can be compared, every image stays.
+        host = self.host_with_releases()
+        host["images"] = str(host["images"]).replace("sha256:" + "4" * 64, "sha256:" + "d" * 64)
+        result, removed, written = self.import_on(host)
+        self.assertEqual(removed, [])
+        self.assertIn("cleanup=done builds=2 bundles=3 broker_copies=2 images=unverified", result.stderr.splitlines())
+        # A container still uses the old image: docker refuses, the import still succeeds and says so.
+        host = self.host_with_releases()
+        result, removed, written = self.import_on(host, AIQL_FAKE_IMAGE_IN_USE="1")
+        self.assertEqual(sorted(removed), ["aiql-paper-runtime:" + "6" * 12, "aiql-paper-runtime:" + COMMIT[:12]])
+        self.assert_untouched(host, written, ("current", "previous", "live", "waiting"))
+        self.assertIn("cleanup=done builds=2 bundles=3 broker_copies=2 images=0", result.stderr.splitlines())
+
+    def test_the_first_import_on_a_host_and_the_host_broker_copy_in_service(self) -> None:
+        # Nothing was imported here before: no last import to keep, the pointers alone decide.
+        host = self.host_with_releases()
+        (self.tmp / "state" / "agent-last-build").unlink()
+        result, removed, written = self.import_on(host)
+        self.assert_untouched(host, written, ("current", "previous", "live"))
+        self.assertEqual([path for path in host["waiting_paths"] if path.exists()], [])  # type: ignore[union-attr]
+        self.assertIn("cleanup=done builds=3 bundles=4 broker_copies=3 images=3", result.stderr.splitlines())
+        # The Host Broker copy in service stays even when no pointer names its image.
+        host = self.host_with_releases()
+        releases = self.tmp / "opt" / "aiql" / "host-broker" / "releases"
+        (releases.parent / "current").unlink()
+        (releases.parent / "current").symlink_to(releases / ("6" * 64))
+        result, removed, written = self.import_on(host)
+        build, bundle, copy = host["unused_paths"]  # type: ignore[misc]
+        self.assertTrue(copy.is_dir() and (copy / "gateway.py").is_file())
+        self.assertFalse(build.exists() or bundle.exists())
+        self.assert_untouched(host, written, ("current", "previous", "live", "waiting"))
+        self.assertIn("cleanup=done builds=2 bundles=3 broker_copies=1 images=2", result.stderr.splitlines())
+        # The copy in service cannot be read: no copy is moved, only what was already set aside goes.
+        for broken in ("missing", "not a release"):
+            with self.subTest(current=broken):
+                host = self.host_with_releases()
+                (releases.parent / "current").unlink()
+                if broken == "not a release":
+                    (releases.parent / "current").symlink_to(releases / "notes")
+                result, removed, written = self.import_on(host)
+                self.assertTrue(host["unused_paths"][2].is_dir())  # type: ignore[index]
+                self.assertIn("cleanup=done builds=2 bundles=3 broker_copies=1 images=2", result.stderr.splitlines())
+        # The copy in service changes while the copies are gone through: it is read again for each one.
+        host = self.host_with_releases()
+        (self.tmp / "state" / "agent-last-build").unlink()
+        result, removed, written = self.import_on(host, AIQL_FAKE_BROKER_MOVES=f"{releases.parent / 'current'} {releases / ('7' * 64)}")
+        self.assertFalse(host["unused_paths"][2].exists())  # type: ignore[index]
+        self.assertTrue((host["waiting_paths"][2] / "gateway.py").is_file())  # type: ignore[index,operator]
+        self.assertIn("cleanup=done builds=3 bundles=4 broker_copies=2 images=3", result.stderr.splitlines())
+
+    def test_every_import_made_after_the_release_paper_runs_is_kept(self) -> None:
+        current, unused, tag = "4" * 40, "6" * 40, "aiql-paper-runtime:" + COMMIT[:12]
+        everything = ("current", "previous", "live", "waiting", "unused")
+        # 6 was imported after the release Paper runs and may still wait for its switch,
+        # although 7 and now this import followed it: it stays whole.
+        host = self.host_with_releases()
+        result, removed, written = self.import_on(host, ancestors=f"{current}..{unused} {current}..{WAITING}")
+        self.assert_untouched(host, written, everything)
+        self.assertEqual(removed, [tag])
+        self.assertIn("cleanup=done builds=1 bundles=2 broker_copies=1 images=1", result.stderr.splitlines())
+        # A commit git cannot place is kept as well.
+        host = self.host_with_releases()
+        result, removed, written = self.import_on(host, AIQL_FAKE_UNPLACED=unused)
+        self.assert_untouched(host, written, everything)
+        self.assertEqual(removed, [tag])
+        self.assertIn("cleanup=done builds=1 bundles=2 broker_copies=1 images=1", result.stderr.splitlines())
+        # Two imports recorded the image Paper runs. The older of them is the release
+        # Paper runs, so 6, imported between the two, is still after it.
+        host = self.host_with_releases()
+        twin = self.tmp / "opt" / ("aiql-paper-build-" + "9" * 12)
+        twin.mkdir()
+        (twin / "agent-build.json").write_text(json.dumps({"image_id": host["current"], "bundle_sha256": "4" * 64, "source_sha": "9" * 40}))
+        result, removed, written = self.import_on(host, ancestors=f"{'9' * 40}..{current} {'9' * 40}..{unused}")
+        self.assert_untouched(host, written, everything)
+        self.assertTrue(twin.is_dir())
+        self.assertEqual(removed, [tag])
+
+    def test_the_cleanup_stops_once_something_begins_or_papers_pointer_moves(self) -> None:
+        pending = self.tmp / "state" / "paper-switch.pending.json"
+        still_there = ("current", "previous", "live", "waiting")
+        opt = self.tmp / "opt"
+        set_aside = [opt / (".aiql-pruned-aiql-paper-build-" + letter * 12) for letter in "6e"]
+        # A switch saves its pending record while the first old checkout is set aside: nothing else is touched.
+        host = self.host_with_releases()
+        result, removed, written = self.import_on(host, AIQL_FAKE_SWITCH_BEGINS=f"checkout {pending}")
+        build, bundle, copy = host["unused_paths"]  # type: ignore[misc]
+        self.assertTrue(set_aside[0].is_dir() and not build.exists() and not set_aside[1].exists())
+        self.assertEqual([path for path in (bundle, copy, *host["leftovers"]) if not path.is_dir()], [])  # type: ignore[misc]
+        self.assertEqual(removed, [])
+        self.assert_untouched(host, written, still_there)
+        self.assertIn("cleanup=stopped builds=0 bundles=0 broker_copies=0 images=0", result.stderr.splitlines())
+        # It begins while the first bundle directory is set aside: the next one is not touched, and nothing is removed yet.
+        host = self.host_with_releases()
+        result, removed, written = self.import_on(host, AIQL_FAKE_SWITCH_BEGINS=f"bundle {pending}")
+        build, bundle, copy = host["unused_paths"]  # type: ignore[misc]
+        self.assertEqual([path for path in set_aside if not path.is_dir()], [])
+        self.assertTrue((opt / ".aiql-pruned-aiql-host-control-66666666").is_dir() and not bundle.exists())
+        self.assertTrue(copy.is_dir() and (opt / "aiql-host-control-99999999.AbCd12").is_dir())
+        self.assertEqual(removed, [])
+        self.assert_untouched(host, written, still_there)
+        self.assertIn("cleanup=stopped builds=0 bundles=0 broker_copies=0 images=0", result.stderr.splitlines())
+        # It begins while the directories set aside are removed: no Host Broker copy is moved.
+        host = self.host_with_releases()
+        result, removed, written = self.import_on(host, AIQL_FAKE_SWITCH_BEGINS=f"sweep {pending}")
+        self.assertTrue(host["unused_paths"][2].is_dir() and host["leftovers"][3].is_dir())  # type: ignore[index]
+        self.assertEqual(removed, [])
+        self.assert_untouched(host, written, still_there)
+        self.assertIn("cleanup=stopped builds=2 bundles=3 broker_copies=0 images=0", result.stderr.splitlines())
+        # It begins while the first image is removed: the second stays.
+        host = self.host_with_releases()
+        result, removed, written = self.import_on(host, AIQL_FAKE_SWITCH_BEGINS=f"image {pending}")
+        self.assertEqual(removed, ["aiql-paper-runtime:" + "6" * 12])
+        self.assert_untouched(host, written, still_there)
+        self.assertIn("cleanup=stopped builds=2 bundles=3 broker_copies=2 images=1", result.stderr.splitlines())
+        # A switch finished meanwhile and Paper's pointer names another image: no image is compared against the old one.
+        host = self.host_with_releases()
+        result, removed, written = self.import_on(host, AIQL_FAKE_POINTER_MOVES=str(self.tmp / "deployments" / "paper.current"))
+        self.assertEqual(removed, [])
+        self.assert_untouched(host, written, still_there)
+        self.assertIn("cleanup=stopped builds=2 bundles=3 broker_copies=2 images=0", result.stderr.splitlines())
+
+    def test_a_removal_cut_short_leaves_nothing_under_a_name_that_is_looked_up_again(self) -> None:
+        host = self.host_with_releases()
+        result, removed, written = self.import_on(host, AIQL_FAKE_REMOVAL_CUT_SHORT="6" * 8)
+        build, bundle, copy = host["unused_paths"]  # type: ignore[misc]
+        # The checkout, the bundle directory and the Host Broker copy were set aside before their
+        # removal failed: upgrade-paired cannot find a checkout without its scripts by its record,
+        # an import cannot reuse half a bundle directory, an install half a Host Broker copy.
+        self.assertFalse(build.exists() or bundle.exists() or copy.exists())
+        self.assertEqual([path for path in (build.parent / (".aiql-pruned-" + build.name), bundle.parent / (".aiql-pruned-" + bundle.name),
+                                            copy.parent / (".pruned-" + copy.name)) if not path.is_dir()], [])
+        self.assert_untouched(host, written, ("current", "previous", "live", "waiting"))
+        self.assertIn("cleanup=done builds=1 bundles=2 broker_copies=1 images=2", result.stderr.splitlines())
+
+    def test_an_import_goes_on_when_git_still_has_its_checkout_on_record(self) -> None:
+        # A cleanup that stopped after it set checkouts aside left them on git's record. One of
+        # them is the checkout of the commit imported now, whose earlier import never finished.
+        image_sha, bundle_sha = self.fixtures()
+        build = self.tmp / "opt" / f"aiql-paper-build-{COMMIT[:12]}"
+        kept = self.tmp / "opt" / ("aiql-paper-build-" + "4" * 12)
+        kept.mkdir()
+        self.worktrees.write_text(f"{build}\n{kept}\n")
+        result = self.run_deploy("import-release", self.request(image_sha, bundle_sha), ancestors=f"{COMMIT}..origin/main")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((build / "agent-build.json").is_file())
+        # git forgot only the checkout that was gone.
+        self.assertEqual(self.worktrees.read_text().splitlines(), [str(kept), str(build)])
+
+    def test_a_command_that_fails_inside_the_cleanup_does_not_fail_the_import(self) -> None:
+        # No bundle directory can be named: none is touched, the rest is cleaned and the import goes on.
+        host = self.host_with_releases()
+        result, removed, written = self.import_on(host, AIQL_FAKE_BASENAME_FAILS="aiql-host-control-")
+        self.assertTrue(host["unused_paths"][1].is_dir())  # type: ignore[index]
+        self.assert_untouched(host, written, ("current", "previous", "live", "waiting"))
+        self.assertIn("cleanup=done builds=2 bundles=0 broker_copies=2 images=2", result.stderr.splitlines())
 
     def test_a_dashboard_build_is_released_only_from_main_when_digest_tag_config_and_platform_match(self) -> None:
         on_main = f"{COMMIT}..origin/main"
