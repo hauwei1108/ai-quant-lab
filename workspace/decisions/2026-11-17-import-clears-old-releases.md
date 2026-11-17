@@ -68,3 +68,4 @@ Owner 說一句即可：另開 PR 拿掉 `import-release` 裡呼叫清理的那�
 - 2026-11-17 11:24：`approved`。Owner 的選擇見 `decision_source`。
 - 上主機：隨 2026-11-17 收盤後的換版安裝；換版結果在對話回報。
 - 主機上第一次清理：`not_observed`，等這一版換上去之後的下一次匯入。
+- 2026-11-17 13:55：含這段程式的版本（`main` 68f4dc8，release `paper-aws-20261117-bots-68f4dc84`，控制包 `c461f3c51cb847b43d39fe26dd1f7aaff44f806bbc93db884d94531ca0a3d8c2`）已用 `upgrade-paired` 換上主機（13:51:21～13:55:04，`paper_upgrade_applied`，沒有還原），主機已安裝的 `aiql-agent-deploy` 從這時起帶有清理。主機上第一次清理仍是 `not_observed`，等下一次 `import-release`。
