@@ -17,8 +17,10 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -241,21 +243,78 @@ class CommandCoverageTests(unittest.TestCase):
         for name in retired:
             self.assertFalse((directory / name).exists(), name)
 
-    def test_host_command_argument_fits_the_paired_upgrade_but_not_presigned_urls(self):
-        # 2026-11-18: the day's upgrade-paired argument was 407 characters and the check stopped at
-        # 200, so a release could only go through the AWS connector, which had expired that morning.
-        text = (REPO / ".github" / "workflows" / "host-command.yml").read_text(encoding="utf-8")
-        checks = re.findall(r'\[\[ "\$ARGUMENT" =~ \^\[A-Za-z0-9_\.:/=-\]\{0,(\d+)\}\$ \]\]', text)
-        self.assertEqual(len(checks), 1, "one argument check, same character class as the Document")
-        limit = int(checks[0])
-        upgrade = re.compile(r"^[A-Za-z0-9_.:/=-]{0,%d}$" % limit)
+    # 2026-11-18: that day's upgrade-paired argument was 407 characters and the input check stopped
+    # at 200, so a release could only go through the AWS connector, which had expired that morning.
+    # The paired upgrade now gets a shape check of its own; every other argument keeps the 200 bound,
+    # which no presigned URL fits (the safety review found a token-less research-export or
+    # upload-runs request would fit a plain 600 bound: 599 and 577 characters).
+    TODAY_PAIRED = (
+        "paper-aws-20261117-bots-68f4dc84/d8ddb65b3912716ed884d48bb9c37e6bc6c362fc294c68fd28b399559cf49e0b/"
+        "51c5634fe850972793b7bf2d242cf460b50d0e7faedd6159f99911d361c71bf6/"
+        "sha256:0e1329da7cb065135d98d3ad708c17f2c0602431201e5b5a0ca12cabb4fb4e0f/paper-aws-20261118-botdata-037820e3/"
+        "sha256:a03c649546ae929d46705afbce7a5ab97646ea2a5b367d022b3b8ec53aa7b0f1/"
+        "ff9c229c37c6173336aca26c16205c17f172ef88f983a6c03013a64011d79ebb"
+    )
+
+    def _host_command_input_cases(self):
         release, sha, image = "r" * 128, "a" * 64, "sha256:" + "b" * 64
         longest = "/".join([release, sha, sha, image, release, image, sha])
+        self.assertEqual(len(self.TODAY_PAIRED), 407)
         self.assertEqual(len(longest), 596)
-        self.assertRegex(longest, upgrade)
-        # import-release carries two presigned URLs (well over a thousand characters); they are
-        # bearer links and must not become workflow inputs, so the bound stays far below them.
-        self.assertLess(limit, 1000)
+        blob = "eyJzY2hlbWFfdmVyc2lvbiI6MSwidXBsb2FkX3VybCI6Imh0dHBzOi8v" * 11  # base64url, like a request
+        recover = sha + "/paper-aws-20261118-botdata-037820e3-20261118T055012Z.json"
+        return [
+            # (host, action, argument, accepted)
+            ("paper", "upgrade-paired", self.TODAY_PAIRED, True),
+            ("paper", "upgrade-paired", longest, True),
+            ("paper", "upgrade-paired", blob[:400], False),
+            ("paper", "upgrade-paired", self.TODAY_PAIRED + "/extra", False),
+            ("paper", "upgrade-paired-recover", recover, True),
+            ("paper", "upgrade-paired-recover", sha + "/" + blob[:300] + ".json", False),
+            ("paper", "research-export", "rd-20261105-09:" + blob[:584], False),
+            ("research", "upload-runs", blob[:577], False),
+            ("research", "upgrade-paired", self.TODAY_PAIRED, False),
+            ("paper", "status", "", True),
+            ("paper", "timeline", "a" * 200, True),
+            ("paper", "timeline", "a" * 201, False),
+            ("paper", "timeline", "2026-11-18;id", False),
+        ]
+
+    def _host_command_check_step(self):
+        text = (REPO / ".github" / "workflows" / "host-command.yml").read_text(encoding="utf-8")
+        block = text.split("- name: Check inputs", 1)[1].split("      - name:", 1)[0]
+        lines = block.split("run: |\n", 1)[1].splitlines()
+        return "\n".join(line[10:] for line in lines) + "\n"
+
+    def test_host_command_argument_shapes_without_bash(self):
+        step = self._host_command_check_step()
+        paired = re.search(r"^paired='([^']+)'$", step, re.M).group(1)
+        paired_recover = re.search(r"^paired_recover='([^']+)'$", step, re.M).group(1)
+        self.assertIn('if [[ "$HOST" == paper && "$ACTION" == upgrade-paired ]]; then', step)
+        self.assertIn('elif [[ "$HOST" == paper && "$ACTION" == upgrade-paired-recover ]]; then', step)
+        self.assertEqual(step.count("{0,200}"), 2, "every other argument keeps the 200 bound")
+        self.assertNotRegex(step, r"\{0,(?!200\}|40\}|127\}|149\})\d+\}", "no other repetition bound")
+        generic = re.compile(r"^[A-Za-z0-9_.:/=-]{0,200}$")
+        for host, action, argument, accepted in self._host_command_input_cases():
+            if host == "paper" and action == "upgrade-paired":
+                matched = re.fullmatch(paired.strip("^$"), argument) is not None
+            elif host == "paper" and action == "upgrade-paired-recover":
+                matched = re.fullmatch(paired_recover.strip("^$"), argument) is not None
+            else:
+                matched = generic.fullmatch(argument) is not None
+            self.assertEqual(matched, accepted, (host, action, len(argument)))
+
+    def test_host_command_check_step_runs_in_bash(self):
+        bash = shutil.which("bash")
+        if bash is None:
+            self.skipTest("bash is not installed")
+        step = self._host_command_check_step()
+        with tempfile.TemporaryDirectory() as directory:
+            for host, action, argument, accepted in self._host_command_input_cases():
+                env = {"PATH": os.environ.get("PATH", ""), "HOST": host, "ACTION": action, "ARGUMENT": argument,
+                       "WAIT_MINUTES": "5", "GITHUB_ENV": str(Path(directory) / "github_env")}
+                result = subprocess.run([bash, "-c", step], env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode == 0, accepted, (host, action, len(argument), result.stdout))
 
     def test_host_command_holds_the_role_in_the_step_that_assumes_it(self):
         # First real run, 2026-11-13: the role was assumed, then the same step's identity check ran
