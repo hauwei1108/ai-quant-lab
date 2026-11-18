@@ -2,8 +2,10 @@
 
 bot 向主機上的行情服務（`market serve`）要報價。那個服務持有一條永豐的唯讀
 行情連線，所有 bot 共用，登入次數與查詢頻率也由它自己限制；bot 不碰金鑰、
-不登入永豐，也碰不到舊 Paper 的 broker 通道。bot 能問的只有兩件事：某商品
-某交割月份現在的報價，以及當天的開盤區間。
+不登入永豐，也碰不到舊 Paper 的 broker 通道。bot 能問的只有三件事：某商品
+某交割月份現在的報價、開盤前預約當天的開盤區間，以及開盤後取回那個區間。
+開盤區間的 K 棒是行情服務從開盤那一刻起用逐筆成交組出來的，所以要先預約；
+沒預約到的那一天就沒有開盤區間。
 """
 from __future__ import annotations
 
@@ -47,6 +49,9 @@ class Quote:
 
 class Market(Protocol):
     def quote(self, product: str, delivery_month: str, max_age_seconds: int) -> Quote: ...
+
+    def watch_opening_window(self, product: str, delivery_month: str, day: date, through: str) -> None:
+        """開盤前預約當天的開盤區間；已經預約過再問一次也算成功。"""
 
     def opening_window(self, product: str, delivery_month: str, day: date, through: str) -> dict[str, Any]:
         """回傳 Market Tool 的 opening-window envelope（整份，給訊號程式當證據）。"""
@@ -131,6 +136,12 @@ class ServiceMarket:
             observed_at=str(observation.get("observed_at", "")),
             open=opening,
         )
+
+    def watch_opening_window(self, product: str, delivery_month: str, day: date, through: str) -> None:
+        asked = {"product": product, "delivery_month": delivery_month, "date": day.isoformat(), "through": through}
+        data = self._ask({"command": "opening-window-watch", **asked})["data"]
+        if any(data.get(name) != value for name, value in asked.items()) or data.get("watching") is not True or data.get("account_queries") is not False:
+            raise MarketUnavailable("opening_window_watch_invalid")
 
     def opening_window(self, product: str, delivery_month: str, day: date, through: str) -> dict[str, Any]:
         envelope = self._ask(

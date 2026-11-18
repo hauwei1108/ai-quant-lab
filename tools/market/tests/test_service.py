@@ -13,7 +13,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -94,7 +94,232 @@ def line(**fields) -> bytes:
 
 QUOTE = {"command": "quote", "product": "TMF", "delivery_month": "202612", "max_age_seconds": 15}
 WINDOW = {"command": "opening-window", "product": "TX", "delivery_month": "202612", "date": "2026-11-16", "through": "09:00"}
+WATCH = {**WINDOW, "command": "opening-window-watch"}
+
+
+def trade(clock: str, price: float, volume: int = 1, day: str = "2026-11-16") -> tuple:
+    """One pushed trade as the SDK gives it: a wall-clock time without a zone, a price as text."""
+    return datetime.fromisoformat(f"{day}T{clock}"), str(price), volume, str(price * volume * 200)
+
+
+def opening_trades(collector, *, skip: tuple[str, ...] = (), day: str = "2026-11-16", end: bool = True) -> None:
+    """Two trades in every minute from 08:45 to 08:59: each bar opens at 27000 + its minute and closes one higher.
+
+    They are never more than 30 seconds apart, and unless ``end`` is False a
+    trade stamped 09:00:00 follows: the one that tells the window nothing of
+    its own is still on the way.
+    """
+    for minute in range(45, 60):
+        if f"08:{minute + 1:02d}" in skip or (minute == 59 and "09:00" in skip):
+            continue
+        collector.add(*trade(f"08:{minute}:15", 27000 + minute, day=day), simulated=False)
+        collector.add(*trade(f"08:{minute}:45", 27001 + minute, 2, day=day), simulated=False)
+    if end:
+        collector.add(*trade("09:00:00", 28000, day=day), simulated=False)
+
+
 EVIDENCE = {"command": "session-evidence", "product": "TMF", "date": "2026-11-16", "near_month": "202612", "next_month": "202701"}
+
+
+class OpeningWindowCollectorTest(unittest.TestCase):
+    """Minute bars from pushed trades: what counts, where a trade lands, and when there is no window."""
+
+    def setUp(self) -> None:
+        self.collector = service.OpeningWindowCollector(date(2026, 11, 16), "09:00")
+        self.after = datetime(2026, 11, 16, 9, 1, tzinfo=service.TAIPEI)
+
+    def bars(self) -> list[dict]:
+        return self.collector.window(self.after)["bars"]
+
+    def refused(self) -> tuple[str, dict]:
+        with self.assertRaises(service.ServiceError) as raised:
+            self.collector.window(self.after)
+        return raised.exception.error_code, raised.exception.details
+
+    def test_a_trade_belongs_to_the_bar_that_ends_at_the_next_whole_minute(self) -> None:
+        opening_trades(self.collector)
+        # The first trade of 08:45 is the 08:46 bar's open; the last of 08:59 is the 09:00 bar's close.
+        bars = self.bars()
+        self.assertEqual([bar["timestamp"][11:16] for bar in bars], [f"08:{minute}" for minute in range(46, 60)] + ["09:00"])
+        self.assertEqual((bars[0]["open"], bars[-1]["close"]), (27045.0, 27060.0))
+        for bar in bars:
+            self.assertTrue(bar["low"] <= min(bar["open"], bar["close"]) and bar["high"] >= max(bar["open"], bar["close"]))
+            self.assertEqual(set(bar), {"timestamp", "open", "high", "low", "close", "volume", "amount"})
+
+    def test_trial_matches_and_trades_outside_the_window_are_not_part_of_it(self) -> None:
+        opening_trades(self.collector)
+        before = self.bars()
+        # Trial matches before the open (and one flagged inside the window), the
+        # night session's last trades, and everything from 09:00:00 on.
+        self.collector.add(*trade("08:44:59.999", 1.0), simulated=False)
+        self.collector.add(*trade("08:30:00", 1.0), simulated=True)
+        self.collector.add(*trade("08:50:00", 1.0), simulated=True)
+        self.collector.add(*trade("08:50:00", 1.0), simulated=1)
+        self.collector.add(*trade("09:00:00", 1.0), simulated=False)
+        self.collector.add(*trade("09:00:30", 99999.0), simulated=False)
+        self.collector.add(*trade("05:00:00", 1.0), simulated=False)
+        self.collector.add(*trade("08:50:00", 1.0, day="2026-11-13"), simulated=False)
+        self.assertEqual(self.bars(), before)
+        self.assertEqual(self.collector.window(self.after)["trade_count"], 30)
+
+    def test_a_trade_time_with_a_zone_is_read_in_taipei_time(self) -> None:
+        opening_trades(self.collector, end=False)
+        self.collector.add(datetime(2026, 11, 16, 0, 46, 30, tzinfo=timezone.utc), "30000", 1, simulated=False)
+        self.collector.add(*trade("09:00:00", 28000.0), simulated=False)
+        self.assertEqual(self.bars()[1]["high"], 30000.0)
+
+    def test_high_low_volume_and_amount_are_of_every_trade_of_the_minute(self) -> None:
+        opening_trades(self.collector, end=False)
+        self.collector.add(*trade("08:45:20", 26900.0, 4), simulated=False)
+        self.collector.add(*trade("08:45:30", 27100.0, 5), simulated=False)
+        # No amount pushed: price times volume.
+        self.collector.add(datetime(2026, 11, 16, 8, 45, 40), "27050", 1, None, simulated=False)
+        self.collector.add(*trade("09:00:00", 28000.0), simulated=False)
+        first = self.bars()[0]
+        self.assertEqual((first["open"], first["high"], first["low"], first["close"], first["volume"]), (27045.0, 27100.0, 26900.0, 27046.0, 13.0))
+        self.assertEqual(first["amount"], (27045.0 + 27046.0 * 2 + 26900.0 * 4 + 27100.0 * 5) * 200 + 27050.0)
+
+    def test_a_trade_pushed_out_of_order_lands_where_its_own_time_puts_it(self) -> None:
+        self.collector.add(*trade("08:45:30", 27010.0), simulated=False)
+        self.collector.add(*trade("08:45:10", 27005.0), simulated=False)
+        self.collector.add(*trade("08:45:50", 27020.0), simulated=False)
+        self.collector.add(*trade("08:45:40", 27015.0), simulated=False)
+        # Two trades of the same instant: the later push is the later trade.
+        self.collector.add(*trade("08:45:50", 27021.0), simulated=False)
+        bar = self.collector._bars[datetime(2026, 11, 16, 8, 46, tzinfo=service.TAIPEI)]
+        self.assertEqual((bar["open"], bar["close"]), (27005.0, 27021.0))
+
+    def test_no_window_before_one_minute_past_its_last_label(self) -> None:
+        opening_trades(self.collector)
+        for moment in (datetime(2026, 11, 16, 8, 59, 59), datetime(2026, 11, 16, 9, 0, 59, 999999)):
+            with self.assertRaises(service.ServiceError) as raised:
+                self.collector.window(moment.replace(tzinfo=service.TAIPEI))
+            self.assertEqual(raised.exception.error_code, "opening_window_incomplete")
+        self.assertEqual(len(self.bars()), 15)
+
+    def test_a_minute_without_a_trade_means_no_window(self) -> None:
+        # A minute without a trade is a stretch of more than 30 seconds without one.
+        opening_trades(self.collector, skip=("08:53",))
+        self.assertEqual(self.refused(), ("opening_window_watch_lost", {"reason": "trade_gap"}))
+        self.assertEqual(self.collector.state(self.after), "lost")
+
+    def test_a_stretch_of_more_than_thirty_seconds_without_a_trade_means_no_window(self) -> None:
+        for clocks, lost in (
+            (("08:45:30", "08:46:00"), ""),
+            (("08:45:30.001",), "trade_gap"),
+            (("08:45:10", "08:45:40.001"), "trade_gap"),
+            # Counted to the window's end: a first trade after it says the same about the last half minute.
+            (("08:45:30", "08:46:00", "09:05:00"), "trade_gap"),
+        ):
+            with self.subTest(clocks=clocks):
+                collector = service.OpeningWindowCollector(date(2026, 11, 16), "08:47")
+                for clock in clocks:
+                    collector.add(*trade(clock, 27000.0), simulated=False)
+                self.assertEqual(collector.lost(), lost)
+        quiet_end = service.OpeningWindowCollector(date(2026, 11, 16), "08:46")
+        quiet_end.add(*trade("08:45:30", 27000.0), simulated=False)
+        quiet_end.add(*trade("08:47:00", 27001.0), simulated=False)
+        self.assertEqual((quiet_end.lost(), quiet_end.ended), ("", True))
+
+    def test_no_window_until_a_trade_from_after_its_end_has_arrived(self) -> None:
+        opening_trades(self.collector, end=False)
+        self.assertEqual(self.refused(), ("opening_window_end_not_seen", {}))
+        self.assertEqual((self.collector.state(self.after), self.collector.ended), ("incomplete", False))
+        # A trade of the window's last second that arrives after 09:00:00 on the clock is still part of it.
+        self.collector.add(*trade("08:59:59.999", 27100.0), simulated=False)
+        self.collector.add(*trade("09:00:00", 28000.0), simulated=False)
+        self.assertEqual((self.bars()[-1]["close"], self.collector.ended, self.collector.state(self.after)), (27100.0, True, "complete"))
+        # Later trades from after the window change nothing.
+        self.collector.add(*trade("09:00:01", 1.0), simulated=False)
+        self.assertEqual(self.bars()[-1]["close"], 27100.0)
+        # One of the window pushed after that was missing from it: there is no window.
+        self.collector.add(*trade("08:59:59.999", 26500.0), simulated=False)
+        self.assertEqual(self.refused(), ("opening_window_watch_lost", {"reason": "trade_out_of_order"}))
+
+    def test_only_a_readable_trade_of_the_same_day_says_the_window_is_over(self) -> None:
+        for bad in (trade("09:00:00", 1.0, day="2026-11-17"), trade("09:00:00", "x"), trade("09:00:00", 1.0, 0)):
+            with self.subTest(bad=bad):
+                self.setUp()
+                opening_trades(self.collector, end=False)
+                self.collector.add(*bad, simulated=False)
+                self.assertEqual((self.collector.ended, self.collector.lost()), (False, "tick_invalid"))
+        # Trial matches and earlier days do not either, and are not an error.
+        self.setUp()
+        opening_trades(self.collector, end=False)
+        self.collector.add(*trade("09:00:00", 1.0), simulated=True)
+        self.collector.add(*trade("13:00:00", 1.0, day="2026-11-13"), simulated=False)
+        self.assertEqual((self.collector.ended, self.collector.lost()), (False, ""))
+
+    def test_pushes_before_the_open_are_counted_as_evidence_the_stream_was_live(self) -> None:
+        self.collector.add(*trade("08:44:00", 1.0), simulated=True)
+        self.collector.add(*trade("08:44:30", 1.0), simulated=False)
+        self.collector.add(*trade("08:44:30", 1.0, day="2026-11-13"), simulated=False)
+        opening_trades(self.collector)
+        self.assertEqual(self.collector.window(self.after)["pushes_before_open"], 1)
+
+    def test_a_push_that_cannot_be_a_trade_means_no_window(self) -> None:
+        for bad in (
+            dict(price="0"), dict(price="-1"), dict(price="nan"), dict(price="inf"), dict(price=None), dict(price="x"),
+            dict(volume=0), dict(volume=-1), dict(volume=1.5), dict(volume=None),
+            dict(simulated=None), dict(simulated="0"), dict(when="2026-11-16T08:50:00"), dict(when=None),
+        ):
+            with self.subTest(bad=bad):
+                self.setUp()
+                opening_trades(self.collector, end=False)
+                fields = {"when": datetime(2026, 11, 16, 8, 50), "price": "27000", "volume": 1, "simulated": False, **bad}
+                self.collector.add(fields["when"], fields["price"], fields["volume"], simulated=fields["simulated"])
+                self.assertEqual(self.refused(), ("opening_window_watch_lost", {"reason": "tick_invalid"}))
+                self.assertEqual(self.collector.state(self.after), "lost")
+
+    def test_a_stream_lost_before_the_end_was_seen_means_no_window_and_after_it_changes_nothing(self) -> None:
+        opening_trades(self.collector)
+        self.collector.lose("stream_down", datetime(2026, 11, 16, 9, 0, 1, tzinfo=service.TAIPEI))
+        self.assertEqual(len(self.bars()), 15)
+        # Without the later trade the clock does not help: a trade of the window may have been on its way.
+        self.setUp()
+        opening_trades(self.collector, end=False)
+        self.collector.lose("PRIVATE text", datetime(2026, 11, 16, 9, 0, 30, tzinfo=service.TAIPEI))
+        self.assertEqual(self.refused(), ("opening_window_watch_lost", {"reason": "stream_lost"}))
+        # The first reason stays, and later trades change nothing.
+        self.collector.lose("stream_down", datetime(2026, 11, 16, 8, 50, tzinfo=service.TAIPEI))
+        self.collector.add(*trade("09:00:00", 1.0), simulated=False)
+        self.assertEqual(self.refused(), ("opening_window_watch_lost", {"reason": "stream_lost"}))
+
+    def test_the_states_of_a_window(self) -> None:
+        at = lambda clock: datetime.fromisoformat(f"2026-11-16T{clock}+08:00")  # noqa: E731
+        self.assertEqual(self.collector.state(at("08:40:00")), "collecting")
+        opening_trades(self.collector)
+        self.assertEqual((self.collector.state(at("08:59:59")), self.collector.state(at("09:00:00"))), ("collecting", "complete"))
+
+    def test_trades_pushed_from_another_thread_while_the_window_is_read(self) -> None:
+        opening_trades(self.collector)
+        stop = threading.Event()
+
+        def push() -> None:
+            while not stop.is_set():
+                self.collector.add(*trade("09:00:30", 27052.5), simulated=False)
+
+        pusher = threading.Thread(target=push, daemon=True)
+        pusher.start()
+        try:
+            for _ in range(200):
+                window = self.collector.window(self.after)
+                self.assertEqual(
+                    window["bars_sha256"],
+                    service.hashlib.sha256(json.dumps(window["bars"], ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")).hexdigest(),
+                )
+        finally:
+            stop.set()
+            pusher.join(5)
+
+    def test_other_ends_of_the_window(self) -> None:
+        early = service.OpeningWindowCollector(date(2026, 11, 16), "08:46")
+        early.add(*trade("08:45:00", 27000.0), simulated=False)
+        early.add(*trade("08:45:30", 27000.0), simulated=False)
+        early.add(*trade("08:46:00", 1.0), simulated=False)
+        self.assertEqual([bar["timestamp"][11:16] for bar in early.window(datetime(2026, 11, 16, 8, 47, tzinfo=service.TAIPEI))["bars"]], ["08:46"])
+        late = service.OpeningWindowCollector(date(2026, 11, 16), "09:15")
+        self.assertEqual(len(late._expected()), 30)
 
 
 class LoginBudgetTest(unittest.TestCase):
@@ -389,6 +614,8 @@ class MarketServiceTest(unittest.TestCase):
         self.events: list[tuple[str, dict]] = []
         self.calls: list[dict] = []
         self.answers: list = []
+        self.collectors: list = []
+        self.released: list[str] = []
         log = lambda event, **fields: self.events.append((event, fields))  # noqa: E731
         self.budget = service.LoginBudget(Path(self.temp.name) / "logins.json", 40, today=self.day, clock=self.clock)
         self.session = service.MarketSession(
@@ -397,7 +624,9 @@ class MarketServiceTest(unittest.TestCase):
         self.service = service.MarketService(
             self.session,
             self.budget,
-            {"quote": self.run_command, "opening-window": self.run_command, "session-evidence": self.run_command},
+            {"quote": self.run_command, "session-evidence": self.run_command},
+            watch=self.run_watch,
+            window_envelope=self.window_envelope,
             envelope=envelope,
             tool_errors=(ToolError,),
             requests_per_minute=30,
@@ -420,6 +649,26 @@ class MarketServiceTest(unittest.TestCase):
             if isinstance(answer, BaseException):
                 raise answer
             return answer, 0
+
+    def run_watch(self, request: dict, provider, collector) -> dict:
+        """Stand in for the Tool's subscription: use the shared session, keep the collector."""
+        self.calls.append(request)
+        with provider():
+            if self.answers and isinstance(self.answers[0], BaseException):
+                raise self.answers.pop(0)
+            self.collectors.append(collector)
+            return {"contract": "TXFL6", "delivery_month": request["delivery_month"], "release": lambda: self.released.append(request["through"])}
+
+    def window_envelope(self, request: dict, watched: dict, window: dict, evaluated_at: datetime) -> dict:
+        return envelope("opening-window", data={"contract": watched["contract"], "evaluated_at": evaluated_at.isoformat(), **window})
+
+    def watched(self, **changes) -> dict:
+        """Watch the window before the open, feed it a whole opening, and move to 09:01."""
+        self.at = "08:40"
+        self.assertEqual(self.ask(**{**WATCH, **changes})["status"], "ok")
+        opening_trades(self.collectors[-1], day=changes.get("date", "2026-11-16"))
+        self.at = "09:01"
+        return {**WINDOW, **changes}
 
     def ask(self, **fields) -> dict:
         raw = self.service.handle(line(**fields))
@@ -506,86 +755,239 @@ class MarketServiceTest(unittest.TestCase):
         self.answers.append(envelope("quote", status="stale", data={"observation": {"fresh": False}}))
         self.assertEqual(self.ask(**QUOTE)["status"], "stale")
 
-    def test_only_a_good_opening_window_is_kept_for_the_day(self) -> None:
-        self.answers.append(envelope("opening-window", status="stale", data={"n": 0}))
-        self.assertEqual(self.ask(**WINDOW)["status"], "stale")
-        again = self.ask(**WINDOW)
-        self.assertEqual((again["status"], len(self.calls)), ("ok", 2))
-        self.assertEqual(self.ask(**WINDOW), again)
-        self.assertEqual(len(self.calls), 2)
-
     def test_quotes_too_old_to_reuse_are_not_kept(self) -> None:
         for index in range(5):
             self.assertEqual(self.ask(**{**QUOTE, "max_age_seconds": index + 1})["status"], "ok")
             self.clock.advance(3)
         self.assertEqual(len(self.service._quotes), 1)
 
-    def test_an_opening_window_is_asked_once_a_day_when_it_works(self) -> None:
-        first = self.ask(**WINDOW)
-        self.assertEqual(first["status"], "ok")
-        self.clock.advance(3600)
-        self.assertEqual(self.ask(**WINDOW), first)
-        self.assertEqual(len(self.calls), 1)
-        self.assertEqual(self.ask(**{**WINDOW, "through": "09:15"})["data"]["n"], 2)
-        self.assertEqual(self.ask(**{**WINDOW, "through": "08:46"})["data"]["n"], 3)
-
     def test_an_opening_window_is_only_for_today(self) -> None:
-        answer = self.ask(**{**WINDOW, "date": "2026-11-13"})
-        self.assertEqual(answer["error"]["code"], "opening_window_date_not_current")
+        for command in ("opening-window", "opening-window-watch"):
+            answer = self.ask(**{**WINDOW, "command": command, "date": "2026-11-13"})
+            self.assertEqual(answer["error"]["code"], "opening_window_date_not_current")
         self.assertEqual((self.calls, self.broker.logins), ([], 0))
 
-    def test_a_failing_opening_window_stops_being_asked(self) -> None:
-        self.answers = [ToolError("opening_window_incomplete")] * service.WINDOW_ATTEMPTS_PER_DAY
-        for _ in range(service.WINDOW_ATTEMPTS_PER_DAY):
-            self.assertEqual(self.ask(**WINDOW)["error"]["code"], "opening_window_incomplete")
-            self.clock.advance(10)
+    def test_a_watched_window_is_answered_from_its_trades_and_never_from_the_broker(self) -> None:
+        window = self.watched()
+        self.assertEqual((self.broker.logins, self.calls), (1, [{"schema_version": 1, **WATCH}]))
+        answer = self.ask(**window)
+        self.assertEqual((answer["status"], answer["command"]), ("ok", "opening-window"))
+        data = answer["data"]
+        self.assertEqual((data["contract"], data["bar_count"], data["bar_label"], data["bars_basis"], data["trade_count"]), ("TXFL6", 15, "minute_end", "realtime_trades", 30))
+        self.assertEqual((data["first_bar_at"], data["last_bar_at"]), ("2026-11-16T08:46:00+08:00", "2026-11-16T09:00:00+08:00"))
+        first, last = data["bars"][0], data["bars"][-1]
+        self.assertEqual(first, {"timestamp": "2026-11-16T08:46:00+08:00", "open": 27045.0, "high": 27046.0, "low": 27045.0, "close": 27046.0, "volume": 3.0, "amount": 27045.0 * 200 + 27046.0 * 400})
+        self.assertEqual((last["open"], last["close"]), (27059.0, 27060.0))
+        # The same hash the signal runtime recomputes over the bars.
+        self.assertEqual(data["bars_sha256"], service.hashlib.sha256(json.dumps(data["bars"], ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")).hexdigest())
+        # Kept for the day; asking again, or a quote in between, costs nothing more.
+        self.clock.advance(3600)
+        self.assertEqual(self.ask(**window), answer)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_window_nobody_watched_is_refused_without_asking_the_broker(self) -> None:
+        self.at = "09:01"
         answer = self.ask(**WINDOW)
-        self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("opening_window_attempts_exhausted", {"limit": service.WINDOW_ATTEMPTS_PER_DAY}))
-        self.assertEqual(len(self.calls), service.WINDOW_ATTEMPTS_PER_DAY)
-        # Another window, and tomorrow, are separate.
-        self.assertEqual(self.ask(**{**WINDOW, "product": "TMF"})["status"], "ok")
-        self.day.value = date(2026, 11, 17)
-        self.service.tick()
-        self.assertEqual(self.ask(**{**WINDOW, "date": "2026-11-17"})["status"], "ok")
+        self.assertEqual((answer["status"], answer["error"]["code"]), ("error", "opening_window_not_watched"))
+        # Another end or month than the one watched was not watched either.
+        self.watched()
+        for other in ({"through": "09:15"}, {"delivery_month": "202701"}, {"product": "TMF"}):
+            self.assertEqual(self.ask(**{**WINDOW, **other})["error"]["code"], "opening_window_not_watched")
+        self.assertEqual(len(self.calls), 1)
 
-    def test_all_opening_windows_together_stop_being_asked(self) -> None:
-        # A caller that keeps changing the month or the end gets no more broker
-        # queries than the day's total: the broker counts kbars per person.
-        answered = self.ask(**WINDOW)
-        self.assertEqual(answered["status"], "ok")
-        variants = [
-            {**WINDOW, "product": product, "delivery_month": month, "through": through}
-            for product in ("TX", "TMF") for month in ("202612", "202701", "202702") for through in ("08:50", "09:05", "09:10")
-        ]
-        self.assertGreater(len(variants), service.WINDOW_ATTEMPTS_PER_DAY_ALL)
-        asked = 1
-        for variant in variants:
+    def test_a_watch_is_taken_only_before_the_open(self) -> None:
+        for clock, accepted in (("08:29", False), ("08:30", True), ("08:43", True), ("08:44", False), ("08:45", False), ("09:01", False), ("14:00", False)):
+            with self.subTest(clock=clock):
+                self.setUp()
+                self.at = clock
+                answer = self.ask(**WATCH)
+                if accepted:
+                    self.assertEqual((answer["status"], answer["data"]["watching"]), ("ok", True))
+                    self.assertEqual({name: answer["data"][name] for name in ("read_only", "account_queries", "subscribe_trade", "order_effect")},
+                                     {"read_only": True, "account_queries": False, "subscribe_trade": False, "order_effect": "none"})
+                else:
+                    self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("opening_window_watch_closed", {"opens": "08:30", "closes": "08:44"}))
+                    self.assertEqual((self.calls, self.broker.logins), ([], 0))
+
+    def test_watching_again_is_answered_from_memory_even_after_the_open(self) -> None:
+        self.at = "08:40"
+        first = self.ask(**WATCH)
+        for clock in ("08:41", "08:50", "09:05"):
+            self.at = clock
+            self.assertEqual(self.ask(**WATCH), first)
+        self.assertEqual((len(self.calls), len(self.collectors), self.broker.logins), (1, 1, 1))
+
+    def test_a_failed_watch_is_tried_again_and_stops_being_tried(self) -> None:
+        self.at = "08:35"
+        self.answers = [ToolError("contract_not_found")] * service.WATCH_ATTEMPTS_PER_DAY
+        for _ in range(service.WATCH_ATTEMPTS_PER_DAY):
+            self.assertEqual(self.ask(**WATCH)["error"]["code"], "contract_not_found")
             self.clock.advance(10)
-            self.answers.append(ToolError("contract_not_found"))
-            answer = self.ask(**variant)
-            if asked < service.WINDOW_ATTEMPTS_PER_DAY_ALL:
-                asked += 1
-                self.assertEqual(answer["error"]["code"], "contract_not_found")
-            else:
-                self.answers.pop()
-                self.assertEqual(
-                    (answer["error"]["code"], answer["error"]["details"]),
-                    ("opening_window_attempts_exhausted", {"limit": service.WINDOW_ATTEMPTS_PER_DAY_ALL}),
-                )
-        self.assertEqual(len(self.calls), service.WINDOW_ATTEMPTS_PER_DAY_ALL)
-        # What was already answered is still given from memory, and a quote is not a window.
-        self.assertEqual(self.ask(**WINDOW), answered)
-        self.assertEqual(self.ask(**QUOTE)["status"], "ok")
-        self.day.value = date(2026, 11, 17)
-        self.service.tick()
-        self.assertEqual(self.ask(**{**WINDOW, "date": "2026-11-17"})["status"], "ok")
+        answer = self.ask(**WATCH)
+        self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("opening_window_watch_attempts_exhausted", {"limit": service.WATCH_ATTEMPTS_PER_DAY}))
+        self.assertEqual((len(self.calls), self.collectors), (service.WATCH_ATTEMPTS_PER_DAY, []))
+        self.at = "09:01"
+        self.assertEqual(self.ask(**WINDOW)["error"]["code"], "opening_window_not_watched")
 
-    def test_yesterdays_window_is_forgotten(self) -> None:
-        self.ask(**WINDOW)
+    def test_only_a_few_windows_are_watched_at_once(self) -> None:
+        self.at = "08:40"
+        self.assertEqual(self.ask(**WATCH)["status"], "ok")
+        self.assertEqual(self.ask(**{**WATCH, "product": "TMF"})["status"], "ok")
+        answer = self.ask(**{**WATCH, "through": "09:15"})
+        self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("opening_window_watch_limit", {"limit": service.WATCH_LIMIT}))
+        self.assertEqual(len(self.calls), service.WATCH_LIMIT)
+
+    def test_a_window_is_refused_until_its_last_bar_is_complete(self) -> None:
+        window = self.watched()
+        for clock in ("08:50", "09:00"):
+            self.at = clock
+            self.assertEqual(self.ask(**window)["error"]["code"], "opening_window_incomplete")
+        self.at = "09:01"
+        self.assertEqual(self.ask(**window)["status"], "ok")
+
+    def test_a_window_with_a_minute_without_trades_is_refused(self) -> None:
+        self.at = "08:40"
+        self.ask(**WATCH)
+        opening_trades(self.collectors[0], skip=("08:53",))
+        self.at = "09:01"
+        answer = self.ask(**WINDOW)
+        self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("opening_window_watch_lost", {"reason": "trade_gap"}))
+        # A refusal is not kept: it is the same refusal when asked again.
+        self.assertEqual(self.ask(**WINDOW)["error"]["code"], "opening_window_watch_lost")
+
+    def test_a_window_whose_end_was_not_seen_is_refused_until_it_is(self) -> None:
+        self.at = "08:40"
+        self.ask(**WATCH)
+        opening_trades(self.collectors[0], end=False)
+        self.at = "09:01"
+        self.assertEqual(self.ask(**WINDOW)["error"]["code"], "opening_window_end_not_seen")
+        self.assertEqual(self.ask(command="status")["data"]["opening_window_watch"], "incomplete")
+        self.collectors[0].add(*trade("09:00:00", 28000.0), simulated=False)
+        self.assertEqual(self.ask(**WINDOW)["status"], "ok")
+
+    def test_the_session_is_kept_while_a_window_is_watched_and_let_go_after(self) -> None:
+        self.at = "08:40"
+        self.ask(**WATCH)
+        # 08:40:30 to 09:00:00 is 1170 s; the session is held 120 s past that.
+        self.clock.advance(1170 + 119)
+        self.service.tick()
+        self.assertTrue(self.session.is_open)
+        self.clock.advance(1)
+        self.service.tick()
+        self.assertFalse(self.session.is_open)
+        self.assertEqual(self.events[-1], ("logout", {"reason": "idle"}))
+
+    def test_the_subscription_is_ended_once_a_trade_from_after_the_window_has_arrived(self) -> None:
+        self.at = "08:40"
+        self.ask(**WATCH)
+        opening_trades(self.collectors[0], end=False)
+        self.at = "09:00"
+        self.service.tick()
+        # 09:00 on the clock is not enough: a trade of 08:59:59 may still be on its way.
+        self.assertEqual(self.released, [])
+        self.collectors[0].add(*trade("09:00:00", 28000.0), simulated=False)
+        self.service.tick()
+        self.service.tick()
+        self.assertEqual(self.released, ["09:00"])
+
+    def test_without_that_trade_the_subscription_is_ended_a_minute_after_the_window(self) -> None:
+        self.at = "08:40"
+        self.ask(**WATCH)
+        self.at = "09:00"
+        self.service.tick()
+        self.assertEqual(self.released, [])
+        self.at = "09:01"
+        self.service.tick()
+        self.service.tick()
+        self.assertEqual(self.released, ["09:00"])
+
+    def test_a_session_that_ends_before_the_last_bar_loses_the_window(self) -> None:
+        self.at = "08:40"
+        self.ask(**WATCH)
+        opening_trades(self.collectors[0], end=False)
+        self.at = "08:50"
+        # A quote the broker did not answer drops the shared session.
+        self.answers.append(RuntimeError("PRIVATE"))
+        self.assertEqual(self.ask(**QUOTE)["error"]["code"], "internal_error")
+        self.assertFalse(self.session.is_open)
+        self.at = "09:01"
+        answer = self.ask(**WINDOW)
+        self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("opening_window_watch_lost", {"reason": "session_closed"}))
+        self.assertEqual(self.ask(command="status")["data"]["opening_window_watch"], "lost")
+        # The subscription went with the session: there is nothing left to end, and no login is made to end it.
+        self.service.tick()
+        self.assertEqual((self.released, self.broker.logins), ([], 1))
+        # It is not watched again today: the opening trade cannot be had back, and asking again says so.
+        self.at = "08:43"
+        again = self.ask(**WATCH)
+        self.assertEqual((again["error"]["code"], again["error"]["details"]), ("opening_window_watch_lost", {"reason": "session_closed"}))
+        self.assertEqual(len(self.collectors), 1)
+
+    def test_a_session_that_ends_after_the_last_bar_keeps_the_window(self) -> None:
+        window = self.watched()
+        self.session.close("idle")
+        self.assertEqual(self.ask(**window)["status"], "ok")
+
+    def test_yesterdays_windows_and_watches_are_forgotten(self) -> None:
+        window = self.watched()
+        self.ask(**window)
         self.day.value = date(2026, 11, 17)
         self.service.tick()
-        self.assertEqual(self.ask(**WINDOW)["error"]["code"], "opening_window_date_not_current")
-        self.assertEqual(self.ask(**{**WINDOW, "date": "2026-11-17"})["data"]["n"], 2)
+        self.assertEqual(self.ask(**window)["error"]["code"], "opening_window_date_not_current")
+        self.assertEqual(self.ask(**{**window, "date": "2026-11-17"})["error"]["code"], "opening_window_not_watched")
+        self.assertEqual(self.ask(command="status")["data"]["opening_window_watch"], "none")
+        again = self.watched(date="2026-11-17")
+        self.assertEqual(self.ask(**again)["data"]["first_bar_at"], "2026-11-17T08:46:00+08:00")
+
+    def test_the_days_own_bars_are_compared_with_the_watched_window(self) -> None:
+        def reference(changed: dict | None = None, *, normalization: str = "taipei_wall_clock_epoch_repaired_bar_end", month: str = "202612") -> dict:
+            bars = [
+                {"timestamp": f"2026-11-16T08:{minute}:00+08:00", "open": 27000.0 + minute, "high": 27001.0 + minute, "low": 27000.0 + minute,
+                 "close": 27001.0 + minute, "volume": 9.0, "timestamp_normalization": normalization}
+                for minute in range(45, 60)
+            ]
+            for index, fields in (changed or {}).items():
+                bars[index].update(fields)
+            return envelope("session-evidence", data={"contracts": [{"delivery_month": month, "bars": bars}, {"delivery_month": "202701", "bars": []}]})
+
+        evidence = {**EVIDENCE, "product": "TX"}
+        cases = (
+            (reference(), ("match", 0, "match")),
+            # A different volume is not a different price.
+            (reference({3: {"high": 27999.0}}), ("mismatch", 1, "match")),
+            (reference({0: {"open": 26000.0, "low": 26000.0}, 14: {"close": 27500.0}}), ("mismatch", 2, "mismatch")),
+            # Bars stamped another way, or of another month, are not this window's reference.
+            (reference(normalization="taipei_wall_clock_epoch_repaired"), ("not_compared", 0, "")),
+            (reference(month="202611"), ("not_compared", 0, "")),
+        )
+        for answer, expected in cases:
+            with self.subTest(expected=expected):
+                self.setUp()
+                self.watched()
+                self.assertEqual(self.ask(command="status")["data"]["opening_window_check"], "not_compared")
+                self.at = "14:02"
+                self.answers.append(answer)
+                self.assertEqual(self.ask(**evidence)["status"], "ok")
+                status = self.ask(command="status")["data"]
+                self.assertEqual(
+                    (status["opening_window_watch"], status["opening_window_check"], status["opening_window_check_differing_bars"], status["opening_window_check_signal_prices"]),
+                    ("complete", *expected),
+                )
+        # Another product's bars say nothing about a TX window; a window that never completed has nothing to compare.
+        self.setUp()
+        self.watched()
+        self.at = "14:02"
+        self.answers.append(reference())
+        self.ask(**EVIDENCE)
+        self.assertEqual(self.ask(command="status")["data"]["opening_window_check"], "not_compared")
+        self.setUp()
+        self.at = "08:40"
+        self.ask(**WATCH)
+        self.at = "14:02"
+        self.answers.append(reference())
+        self.ask(**evidence)
+        status = self.ask(command="status")["data"]
+        self.assertEqual((status["opening_window_watch"], status["opening_window_check"]), ("incomplete", "not_compared"))
 
     def test_the_day_sessions_bars_are_asked_once_a_day_when_they_work(self) -> None:
         first = self.ask(**EVIDENCE)
@@ -673,10 +1075,9 @@ class MarketServiceTest(unittest.TestCase):
                     ("session_evidence_attempts_exhausted", {"limit": service.SESSION_EVIDENCE_ATTEMPTS_PER_DAY_ALL}),
                 )
         self.assertEqual(len(self.calls), service.SESSION_EVIDENCE_ATTEMPTS_PER_DAY_ALL)
-        # What was already answered is still given from memory; quotes and opening windows have their own counts.
+        # What was already answered is still given from memory; quotes have their own count.
         self.assertEqual(self.ask(**EVIDENCE), answered)
         self.assertEqual(self.ask(**QUOTE)["status"], "ok")
-        self.assertEqual(self.ask(**WINDOW)["status"], "ok")
         self.day.value = date(2026, 11, 17)
         self.service.tick()
         self.assertEqual(self.ask(**{**EVIDENCE, "date": "2026-11-17"})["status"], "ok")
@@ -775,6 +1176,8 @@ class MarketServiceTest(unittest.TestCase):
                 "session_open": False, "login_approved": True, "logins_today": 0, "daily_login_limit": 40, "uptime_seconds": 0,
                 "requests_served": 0, "requests_failed": 0,
                 "last_error": "", "last_error_command": "", "last_error_stage": "", "last_error_exception": "",
+                "opening_window_watch": "none", "opening_window_check": "not_compared",
+                "opening_window_check_differing_bars": 0, "opening_window_check_signal_prices": "",
                 "read_only": True, "account_queries": False, "order_effect": "none",
             },
         )
@@ -831,20 +1234,20 @@ class MarketServiceTest(unittest.TestCase):
         self.assertFalse(self.session.is_open)
 
     def test_the_log_says_at_which_step_a_tool_failure_happened_and_nothing_else(self) -> None:
-        # The opening window fails as internal_error with the step it stopped at
+        # A Tool command can fail as internal_error with the step it stopped at
         # (tools/market/bin/market.py); on the host the journal is where that is read.
-        self.answers.append(ToolError("internal_error", "開盤區間讀取發生未預期錯誤", {"failure_stage": "kbars_request", "exception_type": "TimeoutError"}))
-        answer = self.ask(**WINDOW)
+        self.answers.append(ToolError("internal_error", "讀取發生未預期錯誤", {"failure_stage": "kbars_request", "exception_type": "TimeoutError"}))
+        answer = self.ask(**EVIDENCE)
         self.assertEqual(answer["error"]["details"], {"failure_stage": "kbars_request", "exception_type": "TimeoutError"})
         self.assertEqual(
             self.events[-1],
-            ("request_failed", {"command": "opening-window", "error": "internal_error", "failure_stage": "kbars_request", "exception_type": "TimeoutError"}),
+            ("request_failed", {"command": "session-evidence", "error": "internal_error", "failure_stage": "kbars_request", "exception_type": "TimeoutError"}),
         )
         # The host's bot-status reads the same three words from the status answer.
         status = self.ask(command="status")["data"]
         self.assertEqual(
             (status["last_error"], status["last_error_command"], status["last_error_stage"], status["last_error_exception"]),
-            ("internal_error", "opening-window", "kbars_request", "TimeoutError"),
+            ("internal_error", "session-evidence", "kbars_request", "TimeoutError"),
         )
         # Anything that is not one word stays out of the journal, and so does every other detail.
         for stage, kind in (("PRIVATE sdk text", "TimeoutError"), ("x" * 65, 7), ({"nested": 1}, None)):
@@ -870,14 +1273,16 @@ class MarketServiceTest(unittest.TestCase):
         for index in range(40):  # more than a minute's worth: the refusal is not a broker query
             answer = self.ask(**{**QUOTE, "max_age_seconds": index + 1})
             self.assertEqual((answer["status"], answer["error"]["code"]), ("error", "market_login_not_approved"))
-        for _ in range(service.WINDOW_ATTEMPTS_PER_DAY + 1):
+        self.at = "08:40"
+        for _ in range(service.WATCH_ATTEMPTS_PER_DAY + 1):
+            self.assertEqual(self.ask(**WATCH)["error"]["code"], "market_login_not_approved")
             self.assertEqual(self.ask(**WINDOW)["error"]["code"], "market_login_not_approved")
         self.assertEqual((self.calls, self.broker.logins, self.budget.used()), ([], 0, 0))
         status = self.ask(command="status")["data"]
         self.assertEqual((status["login_approved"], status["session_open"], status["last_error"]), (False, False, "market_login_not_approved"))
         # Approved again (a new Context means a new process in practice): nothing was used up.
         self.session.login_approved = True
-        self.assertEqual(self.ask(**WINDOW)["status"], "ok")
+        self.assertEqual(self.ask(**WATCH)["status"], "ok")
 
     def test_a_request_to_stop_the_process_is_not_answered_as_a_failure(self) -> None:
         for stop in (KeyboardInterrupt(), SystemExit(0)):
@@ -963,7 +1368,8 @@ class MarketServiceTest(unittest.TestCase):
 
     def test_a_broker_request_and_the_logout_run_under_the_hang_guard(self) -> None:
         guarded = service.MarketService(
-            self.session, self.budget, {"quote": self.run_command, "opening-window": self.run_command, "session-evidence": self.run_command},
+            self.session, self.budget, {"quote": self.run_command, "session-evidence": self.run_command},
+            watch=self.run_watch, window_envelope=self.window_envelope,
             envelope=envelope, tool_errors=(ToolError,), guard_seconds=120.0, today=self.day, clock=self.clock, log=lambda *_a, **_k: None,
         )
         with patch.object(service.faulthandler, "dump_traceback_later") as armed, patch.object(
@@ -989,11 +1395,12 @@ class MarketServiceTest(unittest.TestCase):
             self.assertEqual((armed.call_count, disarmed.call_count), (1, 1))
 
     def test_handlers_must_cover_exactly_the_broker_requests(self) -> None:
-        every = {"quote": self.run_command, "opening-window": self.run_command, "session-evidence": self.run_command}
-        self.assertEqual(sorted(service.REQUEST_FIELDS), ["opening-window", "quote", "session-evidence", "status"])
-        for handlers in ({}, {"quote": self.run_command}, {name: every[name] for name in ("quote", "opening-window")}, {**every, "contracts": self.run_command}):
+        every = {"quote": self.run_command, "session-evidence": self.run_command}
+        self.assertEqual(sorted(service.REQUEST_FIELDS), ["opening-window", "opening-window-watch", "quote", "session-evidence", "status"])
+        # An opening window is not a broker query: a handler for it is refused like any other extra.
+        for handlers in ({}, {"quote": self.run_command}, {**every, "opening-window": self.run_command}, {**every, "contracts": self.run_command}):
             with self.assertRaises(ValueError):
-                service.MarketService(self.session, self.budget, handlers, envelope=envelope)
+                service.MarketService(self.session, self.budget, handlers, watch=self.run_watch, window_envelope=self.window_envelope, envelope=envelope)
 
 
 @unittest.skipUnless(HAS_UNIX_SOCKETS, "Unix domain sockets are unavailable")
@@ -1017,7 +1424,8 @@ class ServeTest(unittest.TestCase):
                 return envelope(request["command"], data={"session": session}), 0
 
         self.service = service.MarketService(
-            self.session, self.budget, {"quote": run_command, "opening-window": run_command, "session-evidence": run_command},
+            self.session, self.budget, {"quote": run_command, "session-evidence": run_command},
+            watch=lambda *_: {}, window_envelope=lambda *_: {},
             envelope=envelope, guard_seconds=None, log=log
         )
         self.stop = threading.Event()

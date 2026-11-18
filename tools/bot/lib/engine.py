@@ -129,7 +129,9 @@ class Engine:
             return TickResult("idle", "waiting")
         opens, closes = self.strategy.entry_window(now.date())
         if now < opens:
-            return TickResult("idle", "waiting")
+            prepare = getattr(self.strategy, "prepare_entry", None)
+            note = prepare(now, self.market) if prepare is not None and not self.stopped() else None
+            return TickResult("idle", note or "waiting")
         if now >= closes:
             return self._window_closed(now, day)
         if self.stopped():

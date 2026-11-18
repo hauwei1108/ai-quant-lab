@@ -130,7 +130,7 @@ stdout 最後一行是 JSON envelope：`schema_version`、`tool`、`command`、`
 
 - `--state-dir/book.sqlite`：帳本，只能新增，UPDATE 與 DELETE 由 trigger 拒絕。
 - `--state-dir/heartbeat.json`：`run` 每個 tick 覆寫一次，只有時間與那次的結果。
-- D1 把當天的開盤區間存成 `workspace/data/market/realtime/bot-<名稱>-opening-window-<日期>.json`（訊號程式只收這個目錄裡的檔），一天一個，每次判斷都重新向行情服務要、重新寫。
+- D1 把當天的開盤區間存成 `workspace/data/market/realtime/bot-<名稱>-opening-window-<日期>.json`（訊號程式只收這個目錄裡的檔），一天一個，每次判斷都重新向行情服務要、重新寫。開盤區間的 K 棒是行情服務從 08:45 起用逐筆成交組的，所以 D1 在交易日 08:35 到 08:43 每分鐘先向行情服務預約一次（`opening-window-watch`；重複預約由服務從記憶體回答）。預約不寫帳本，`heartbeat.json` 那一分鐘的結果是 `opening_window_watched` 或 `opening_window_watch_failed:<原因>`。沒預約到的那一天，09:01 的判斷是 `opening_window_unavailable:opening_window_not_watched`，當天空手（`workspace/decisions/2026-11-18-opening-window-from-ticks.md`）。
 - 在主機上 bot 的容器檔案系統是唯讀的：寫得到的只有 `--state-dir`（主機上那個 bot 自己的資料夾）、上面那個 `realtime` 目錄與 `/tmp`，後兩個只在容器的記憶體裡，容器重啟就清空。
 
 不存秘密、帳號或券商憑證。

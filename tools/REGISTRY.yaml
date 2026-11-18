@@ -602,10 +602,14 @@ tools:
         command: serve
         purpose: one_shared_read_only_session_for_strategy_bots
         transport: unix_socket_one_json_line_per_connection
-        requests: [quote, opening-window, session-evidence, status]
+        requests: [quote, opening-window-watch, opening-window, session-evidence, status]
         request_list_owner_decisions:
           - workspace/decisions/2026-11-13-bot-host-actions-and-market-service.md
           - workspace/decisions/2026-11-17-bot-data-sync.md
+          - workspace/decisions/2026-11-18-opening-window-from-ticks.md
+        opening_window_source: market_trades_subscribed_before_the_open_on_the_same_session_never_a_kbars_query
+        opening_window_watch_accepted: "08:30_to_08:44"
+        market_trade_subscription: watched_contract_only_not_subscribe_trade
         request_selects: product_and_delivery_month_only
         explicit_contract_lookup: once_per_taipei_date_excluding_r1_r2
         artifact: none

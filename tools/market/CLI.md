@@ -507,7 +507,7 @@ Market CLI 不會把正／負斜率解讀為 long、short、Carry 優勢、Regim
 
 ### 行情服務（`serve`）
 
-`quote`、`opening-window` 每呼叫一次就登入永豐一次。永豐對同一個人限制 5 條連線、每天 1000 次登入，額度和 Owner 其他程式共用，所以每分鐘都要報價的策略 bot（`tools/bot`）不直接呼叫這兩個命令，改問這個常駐服務。`serve` 是同一個 Market Tool、同一個唯讀行情 Session，只是一個行程持有一條連線、經 Unix socket 回答固定的四種請求。它不查帳戶、不訂閱成交回報、不下單，也不寫任何 Artifact。第四種（`session-evidence`，當天收完的日盤一分鐘 K 棒）是 Owner 2026-11-17 決定加的（`workspace/decisions/2026-11-17-bot-data-sync.md`），由 Paper 主機的資料工作（`aiql-agent-paper bot-data run`）在收盤後問。bot 的程式不送這種請求，但服務不分辨請求是誰送的：連得到這個 socket 的程式都能問，共用下面同一組每日次數。再加一種請求是另一個 Owner 決定。
+`quote`、`opening-window` 每呼叫一次就登入永豐一次。永豐對同一個人限制 5 條連線、每天 1000 次登入，額度和 Owner 其他程式共用，所以每分鐘都要報價的策略 bot（`tools/bot`）不直接呼叫這兩個命令，改問這個常駐服務。`serve` 是同一個 Market Tool、同一個唯讀行情 Session，只是一個行程持有一條連線、經 Unix socket 回答固定的五種請求。它不查帳戶、不訂閱帳戶的委託與成交回報、不下單，也不寫任何 Artifact。第四種（`session-evidence`，當天收完的日盤一分鐘 K 棒）是 Owner 2026-11-17 決定加的（`workspace/decisions/2026-11-17-bot-data-sync.md`），由 Paper 主機的資料工作（`aiql-agent-paper bot-data run`）在收盤後問。bot 的程式不送這種請求，但服務不分辨請求是誰送的：連得到這個 socket 的程式都能問，共用下面同一組每日次數。第五種（`opening-window-watch`，開盤前預約當天的開盤區間）是 Owner 2026-11-18 決定加的（`workspace/decisions/2026-11-18-opening-window-from-ticks.md`）：服務的開盤區間不向永豐查歷史 K 棒，而是在開盤前訂閱那個契約的逐筆成交（市場行情，走同一條連線，不是另一條），自己組出一分鐘 K 棒。再加一種請求是另一個 Owner 決定。
 
 啟動：Context 必須批准 `sinopac_shioaji` 的 `production_market_data` 唯讀登入（與 `quote` 相同）；Shioaji 金鑰由環境提供，缺少時不開 socket 直接以 `secret_unavailable` 結束。`--check` 只驗證 Context 與參數並回報設定，不登入、不開 socket。`--socket`、`--state-dir`、`--restart-when-changed` 必須是絕對路徑；socket 權限固定 `0660`，`--socket-gid` 指定群組。
 
@@ -517,12 +517,13 @@ Market CLI 不會把正／負斜率解讀為 long、short、Carry 優勢、Regim
 
 ```
 {"schema_version":1,"command":"quote","product":"TX|TMF","delivery_month":"YYYYMM","max_age_seconds":1-300}
+{"schema_version":1,"command":"opening-window-watch","product":"TX|TMF","delivery_month":"YYYYMM","date":"YYYY-MM-DD","through":"HH:MM"}
 {"schema_version":1,"command":"opening-window","product":"TX|TMF","delivery_month":"YYYYMM","date":"YYYY-MM-DD","through":"HH:MM"}
 {"schema_version":1,"command":"session-evidence","product":"TX|TMF","date":"YYYY-MM-DD","near_month":"YYYYMM","next_month":"YYYYMM"}
 {"schema_version":1,"command":"status"}
 ```
 
-請求只指定商品與交割月份（`session-evidence` 是近月與次月兩個月份，次月必須晚於近月），不能指定契約代碼、輸出路徑、重試次數或其他命令；服務每個台北日期查一次該月份唯一的明確到期契約（排除 `R1`／`R2`），再交給 `quote`、`opening-window`、`session-evidence` 原本的程式照 CLI 的規則重新驗證（`session-evidence` 固定只試一次、不接受歷史演練）。回應是一行 Market Tool envelope：這三種的 `data` 和 CLI 相同，只有 `artifact` 是 `null`；`status` 以 `serve-status` 回報連線是否開著、Context 准不准登入（`login_approved`）、今天登入次數與上限、已回答與失敗的請求數、最後一個錯誤碼，以及那一次失敗的請求種類、步驟與例外類別名稱（`last_error_command`、`last_error_stage`、`last_error_exception`；沒有就是空字串）。一條連線只回答一個請求。
+請求只指定商品與交割月份（`session-evidence` 是近月與次月兩個月份，次月必須晚於近月），不能指定契約代碼、輸出路徑、重試次數或其他命令；服務每個台北日期查一次該月份唯一的明確到期契約（排除 `R1`／`R2`），再交給 `quote`、`session-evidence` 原本的程式照 CLI 的規則重新驗證（`session-evidence` 固定只試一次、不接受歷史演練）。回應是一行 Market Tool envelope：這兩種的 `data` 和 CLI 相同，只有 `artifact` 是 `null`；`opening-window` 的 `data` 欄位和 CLI 相同（`artifact` 是 `null`），K 棒是服務用逐筆成交組的，所以另外帶 `bars_basis: realtime_trades`、`trade_count` 與 `pushes_before_open`（開盤前收到的推送筆數，多半是試撮；是「開盤前訂閱已經通了」的證據，0 不擋回答），`timestamp_normalization` 是 `exchange_trade_time_minute_end`；`opening-window-watch` 回 `watching: true` 與請求的四個欄位；`status` 以 `serve-status` 回報連線是否開著、Context 准不准登入（`login_approved`）、今天登入次數與上限、已回答與失敗的請求數、最後一個錯誤碼，以及那一次失敗的請求種類、步驟與例外類別名稱（`last_error_command`、`last_error_stage`、`last_error_exception`；沒有就是空字串），以及今天預約的開盤區間收得如何（`opening_window_watch`：`none`、`collecting`、`complete`、`incomplete`、`lost`）與它和永豐自己的 K 棒比對的結果（`opening_window_check`：`not_compared`、`match`、`mismatch`；`opening_window_check_differing_bars` 是價格不同的根數；`opening_window_check_signal_prices` 是第一根開盤與最後一根收盤是否一致，沒比到是空字串）。一條連線只回答一個請求。
 
 對永豐的用量上限（都由服務自己執行，不靠呼叫端）：
 
@@ -530,16 +531,21 @@ Market CLI 不會把正／負斜率解讀為 long、short、Carry 優勢、Regim
 - 每個台北日期最多登入 `--daily-login-limit` 次（預設 40）。次數在登入前先寫入 `<state-dir>/logins.json`，重啟不會歸零；寫不進去就不登入。
 - 登入失敗或 Session 被換掉之後，下一次登入先等 30 秒，連續失敗每次加倍，最長 600 秒。`session-evidence` 請求造成的那一次照樣讓下一次登入先等，但不算進連續失敗的次數：它在下午沒有其他請求的時段一連失敗幾次，不會讓 bot 在夜盤開盤後自己重新登入時等得更久。
 - 每分鐘最多受理 30 個要向永豐查的請求（超過回 `market_service_busy`）；同一個報價請求 2 秒內重複詢問直接回上一筆，不算在內。
-- 開盤區間只接受當前台北日期，`through` 只接受 `08:46` 到 `09:15`。同一個開盤區間當天成功一次後都回同一份；在那之前同一個請求最多向永豐問 6 次，所有開盤區間合計（成功的那一次也算）一天最多 12 次。這兩個次數只記在記憶體，服務重啟後重新算。
+- 開盤區間（預約與取回）只接受當前台北日期，`through` 只接受 `08:46` 到 `09:15`。
+  - 預約（`opening-window-watch`）只在 08:30 到 08:44 之間受理（其他時間回 `opening_window_watch_closed`）：太晚訂閱可能漏掉開盤那一筆，而區間的第一個價就是它。服務登入（已登入就沿用）、訂閱那個月份唯一的明確到期契約的逐筆成交。看的是訂閱完成的時間，不是請求送到的時間：登入或查契約拖到開盤前 30 秒內才訂閱好，服務就退訂並回 `opening_window_watch_late`，那一次不算預約到。已經預約過的區間再問一次直接回「已經在收」，任何時間都一樣，不再問永豐；那個區間已經不可信時，再問回的是 `opening_window_watch_lost`，不重新訂閱（開盤那一筆拿不回來）。同時最多 2 個區間，同一個契約當天只收一個區間（都是 `opening_window_watch_limit`）；預約失敗一天最多再試到 12 次（`opening_window_watch_attempts_exhausted`）。
+  - 有預約時，連線從預約起到區間最後一根之後 120 秒不做閒置登出。退訂不看時鐘到了沒有：成交是照順序推送的，所以收到一筆成交時間在區間結束（含）之後的成交，才知道區間裡的都到了，再多留 5 秒才退訂（這 5 秒內若又來一筆區間內的成交，表示推送順序亂了，那個區間不可信）；一直沒收到，區間結束後 60 秒退訂。
+  - 組法：成交時間在 [08:45:00, 最後一根的標記時間) 之內、不是試撮（`simtrade`）的每一筆，歸到下一個整分鐘結束的那一根（08:45:00.000 那一筆是標 `08:46` 那一根的開盤），和永豐一分鐘 K 棒同一種標法。開高低收是那一分鐘的第一、最高、最低、最後一筆的價，量與金額是加總。
+  - 取回（`opening-window`）不向永豐查任何東西：最後一根標記後一分鐘起回答，成功一次後當天都回同一份。沒在開盤前預約回 `opening_window_not_watched`；在收到區間結束之後的那一筆成交以前，連線結束、SDK 回報斷線或重新連線（斷線期間的成交不會補送）、收到讀不懂的成交，或連續超過 30 秒沒有任何成交（開盤這 15 分鐘 TX 近月不會這麼久沒成交，這麼久沒有就當成推送斷了），回 `opening_window_watch_lost`（`details.reason`：`session_closed`、`stream_down`、`tick_invalid`、`trade_gap`、`trade_out_of_order`；別的日期的成交、讀不懂的成交都算 `tick_invalid`，不能拿來當「區間結束了」的依據）；到了時間還沒收到區間結束之後的成交回 `opening_window_end_not_seen`（之後收到就能回答）；某一分鐘沒有成交回 `opening_window_bar_missing`；太早回 `opening_window_incomplete`。這幾種都不會改用歷史 K 棒查詢或別的資料補，服務在收的期間重啟也一樣是那一天沒有。
+  - 收盤後服務回答同一天、同一商品的 `session-evidence` 時，順手把其中同一月份 08:46 到 `through` 的幾根和早上組的比對（只比開高低收），結果放在 `status` 的 `opening_window_check` 幾個欄位並在 stderr 記一行 `opening_window_check`。沒有那一份、月份不同或服務重啟過就是 `not_compared`。
 - 日盤 K 棒（`session-evidence`）只接受當前台北日期，而且只在台北 13:45（日盤收盤）到 14:55（夜盤開盤前）之間向永豐問；一次請求是近月與次月各一次整天的 K 棒查詢，佔住唯一的 Session 最久約一分鐘。同一個請求當天成功一次後都回同一份（過了 14:55 也照回）；在那之前同一個請求最多向永豐問 3 次，所有日盤 K 棒請求合計一天最多 6 次，次數同樣只記在記憶體。向永豐的查詢逾時或斷線時，服務以 `market_data_service_error` 回報並登出，下一個請求重新登入（CLI 與 Host Broker gateway 走的 `session-evidence` 不變，仍回 `day_session_evidence_unavailable`）。
 - 連續 3 次拿不到 Snapshot（`quote_unavailable`）就登出，下一個請求重新登入。
 - 向永豐的一次呼叫（含登出）120 秒沒有回來，行程直接結束，由 supervisor 重啟；stderr 只留各執行緒停在哪個檔案哪一行。
 - `--restart-when-changed` 指向的不是這份程式所在的 release 時（換版；啟動當下就已經不是也算），服務登出後正常結束，讓 supervisor 以新版程式重啟。
 - 每天台北 06:00（夜盤收盤後、日盤開盤前）服務登出後正常結束，由 supervisor 重啟成新的行程，SDK 佔用的記憶體與它的 log 不會一直累積。手上的請求先回答完才結束。沒有 supervisor 時它就是在 06:00 停下來。
 
-服務自己的錯誤碼：`request_invalid`、`request_command_not_allowed`、`opening_window_date_not_current`、`session_evidence_date_not_current`（exit 語意同 `2`）、`market_login_not_approved`、`market_login_limit_reached`（`5`）、`market_login_backoff`、`market_service_busy`、`opening_window_attempts_exhausted`、`session_evidence_window_closed`、`session_evidence_attempts_exhausted`、`market_service_response_invalid`、`internal_error`（`6`）、`market_login_count_unwritable`（`3`）；其餘是 `quote`、`opening-window`、`session-evidence` 原本的錯誤碼。只有 Market Tool 自己的錯誤會把錯誤碼與訊息交給呼叫端；其他例外（含 SDK 丟出來的）一律是 `internal_error`，只帶例外類別名稱，不帶 SDK 訊息。
+服務自己的錯誤碼：`request_invalid`、`request_command_not_allowed`、`opening_window_date_not_current`、`session_evidence_date_not_current`（exit 語意同 `2`）、`market_login_not_approved`、`market_login_limit_reached`（`5`）、`market_login_backoff`、`market_service_busy`、`opening_window_watch_closed`、`opening_window_watch_limit`、`opening_window_watch_attempts_exhausted`、`opening_window_watch_late`、`session_evidence_window_closed`、`session_evidence_attempts_exhausted`、`market_service_response_invalid`、`internal_error`（`6`）、`market_login_count_unwritable`（`3`）、`opening_window_not_watched`、`opening_window_watch_lost`、`opening_window_incomplete`、`opening_window_end_not_seen`、`opening_window_bar_missing`（`4`）；其餘是 `quote`、`session-evidence` 原本的錯誤碼。只有 Market Tool 自己的錯誤會把錯誤碼與訊息交給呼叫端；其他例外（含 SDK 丟出來的）一律是 `internal_error`，只帶例外類別名稱，不帶 SDK 訊息。
 
-副作用只有 `<state-dir>/logins.json`（日期與次數）。stderr 每個事件一行 JSON（`listening`、`login`、`logout`、`login_failed`、`request_failed`），只有事件名稱、次數與錯誤碼，沒有請求內容、行情或秘密；`request_failed` 在失敗帶有步驟名稱（`failure_stage`，例如開盤區間停在 `kbars_request`）或例外類別名稱（`exception_type`）時一併記下，各只收一個單字。收到 SIGTERM、換版或到了每天的重啟時間，都先登出再結束，並以 `serve` envelope 回報 `stopped`（`terminated`／`release_changed`／`daily_restart`）。服務的報價同樣不代表 Market Regime、Signal、Portfolio Decision 或 Risk Approval。
+副作用只有 `<state-dir>/logins.json`（日期與次數）。stderr 每個事件一行 JSON（`listening`、`login`、`logout`、`login_failed`、`request_failed`、`opening_window_check`），只有事件名稱、次數與錯誤碼，沒有請求內容、行情或秘密；`request_failed` 在失敗帶有步驟名稱（`failure_stage`，例如日盤 K 棒停在 `kbars_request`）或例外類別名稱（`exception_type`）時一併記下，各只收一個單字。收到 SIGTERM、換版或到了每天的重啟時間，都先登出再結束，並以 `serve` envelope 回報 `stopped`（`terminated`／`release_changed`／`daily_restart`）。服務的報價同樣不代表 Market Regime、Signal、Portfolio Decision 或 Risk Approval。
 
 ## 完整日盤營運證據與延遲對帳
 

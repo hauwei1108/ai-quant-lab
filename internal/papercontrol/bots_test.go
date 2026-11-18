@@ -816,6 +816,7 @@ func TestTheMarketServiceIsAskedOnlyForItsStatusAndOnlyKnownFieldsAreKept(t *tes
 	answer := `{"schema_version":1,"tool":"market","command":"serve-status","status":"ok","data":{` +
 		`"session_open":true,"login_approved":false,"logins_today":3,"daily_login_limit":40,"uptime_seconds":120,"requests_served":7,"requests_failed":1,"last_error":"internal_error",` +
 		`"last_error_command":"opening-window","last_error_stage":"kbars_request","last_error_exception":"TimeoutError",` +
+		`"opening_window_watch":"complete","opening_window_check":"mismatch","opening_window_check_differing_bars":2,"opening_window_check_signal_prices":"match",` +
 		`"read_only":true,"account":"A123456789","note":"free text"},"error":null}` + "\n"
 	socket, requests := serveBotMarket(t, answer)
 	got, err := askBotMarket(context.Background(), socket)
@@ -826,7 +827,8 @@ func TestTheMarketServiceIsAskedOnlyForItsStatusAndOnlyKnownFieldsAreKept(t *tes
 		t.Fatalf("unexpected request %q", request)
 	}
 	want := map[string]any{"session_open": true, "login_approved": false, "logins_today": float64(3), "daily_login_limit": float64(40), "uptime_seconds": float64(120), "requests_served": float64(7), "requests_failed": float64(1), "last_error": "internal_error",
-		"last_error_command": "opening-window", "last_error_stage": "kbars_request", "last_error_exception": "TimeoutError"}
+		"last_error_command": "opening-window", "last_error_stage": "kbars_request", "last_error_exception": "TimeoutError",
+		"opening_window_watch": "complete", "opening_window_check": "mismatch", "opening_window_check_differing_bars": float64(2), "opening_window_check_signal_prices": "match"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("unexpected answer %v", got)
 	}
@@ -855,10 +857,15 @@ func TestAMarketServiceAnswerThatIsNotItsStatusIsRefused(t *testing.T) {
 	}
 	// A code that is not a code is dropped, never passed on; so is a step or
 	// a class name that is not one word, or that is not there.
-	socket, _ = serveBotMarket(t, `{"tool":"market","command":"serve-status","status":"ok","data":{"last_error":"Traceback (most recent call last)","logins_today":"3",`+
+	socket, _ = serveBotMarket(t, `{"tool":"market","command":"serve-status","status":"ok","data":{"last_error":"Traceback (most recent call last)","logins_today":"3","opening_window_watch":"27045.5 PRIVATE","opening_window_check":"","opening_window_check_signal_prices":null,"opening_window_check_differing_bars":27045.5,`+
 		`"last_error_command":"quote; rm","last_error_stage":"kbars request","last_error_exception":"`+strings.Repeat("E", 65)+`"}}`+"\n")
 	if got, err := askBotMarket(context.Background(), socket); err != nil || len(got) != 0 {
 		t.Fatalf("free text was kept: %v %v", got, err)
+	}
+	// A number where a word belongs, or a price where a count of bars belongs, is not shown.
+	socket, _ = serveBotMarket(t, `{"tool":"market","command":"serve-status","status":"ok","data":{"opening_window_watch":27045.5,"opening_window_check":27045,"opening_window_check_signal_prices":true,"opening_window_check_differing_bars":27045}}`+"\n")
+	if got, err := askBotMarket(context.Background(), socket); err != nil || len(got) != 0 {
+		t.Fatalf("a price was kept: %v %v", got, err)
 	}
 	socket, _ = serveBotMarket(t, `{"tool":"market","command":"serve-status","status":"ok","data":{"last_error":"","last_error_command":"","last_error_stage":7,"last_error_exception":null}}`+"\n")
 	if got, err := askBotMarket(context.Background(), socket); err != nil || len(got) != 0 {

@@ -40,6 +40,11 @@ class Strategy(Protocol):
     def exit_reason(self, now: datetime, position: Position) -> str | None:
         """持有中每分鐘問一次；回原因就出場，回 None 就續抱。"""
 
+    # 選用：`prepare_entry(now, market) -> str | None`。交易日進場時段開始前、
+    # 空手而且還沒判斷時，引擎每分鐘叫一次，讓策略先向行情服務預約它之後要的
+    # 資料。回一個原因碼給 log，或 None 表示這一分鐘沒事要做。它不能進場，
+    # 出錯也只是那一分鐘沒準備到。
+
 
 def load_strategy(config: BotConfig, calendar: TradingCalendar, **options: Any) -> Strategy:
     if config.plugin == "opening_weakness":

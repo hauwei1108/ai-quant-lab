@@ -5,6 +5,8 @@
 （strategies/library/tmf-day-session-opening-weakness-short/0.1.0.yaml）：
 
 - 契約：當天的近月，結算日當天起用次月；訊號用同一個月份的 TX。
+- 開盤區間：行情服務從 08:45 起用逐筆成交組 K 棒，所以開盤前要先預約
+  （08:35 到 08:43 每分鐘問一次）；沒預約到的那一天就是空手。
 - 進場：09:01 起的進場時段內判斷一次；過了時段就是當天空手，不補單。
 - 出場：13:40，月結算日 13:25；日內策略不留倉。
 - 沒有 Regime 門檻（凍結規則：Regime 只記錄、不擋進場）。
@@ -29,6 +31,11 @@ from . import EntryDecision
 
 ROOT = Path(os.environ.get("AIQL_REPOSITORY_ROOT") or Path(__file__).resolve().parents[4])
 TAIPEI = ZoneInfo("Asia/Taipei")
+
+# 行情服務在 08:44 前受理預約（tools/market/lib/service.py 的 WATCH_CLOSES）；
+# bot 每分鐘第 5 秒判斷一次，所以最後一次是 08:43:05。
+WATCH_FROM = time(8, 35)
+WATCH_UNTIL = time(8, 44)
 
 FLAT_REASONS = {
     "prior_close_not_below_ma",
@@ -106,6 +113,22 @@ class OpeningWeakness:
         staged.write_text(json.dumps(envelope, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
         os.replace(staged, path)
         return path
+
+    def prepare_entry(self, now: datetime, market: Market) -> str | None:
+        # bot 每分鐘重新載入一次，不記得上一分鐘預約過沒有；行情服務記得，
+        # 同一個區間再問一次只是回「已經在收」，不會再問永豐。
+        day = now.date()
+        if not WATCH_FROM <= now.time() < WATCH_UNTIL:
+            return None
+        try:
+            month = self.calendar.front_delivery_month(day)
+        except CalendarUnknown:
+            return "opening_window_watch_failed:expiry_unverified"
+        try:
+            market.watch_opening_window("TX", month, day, self.through)
+        except MarketUnavailable as exc:
+            return f"opening_window_watch_failed:{exc.code}"
+        return "opening_window_watched"
 
     def decide_entry(self, now: datetime, market: Market) -> EntryDecision:
         day = now.date()

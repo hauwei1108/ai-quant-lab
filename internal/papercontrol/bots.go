@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -391,6 +392,9 @@ func askBotMarket(ctx context.Context, socket string) (map[string]any, error) {
 		return nil, errors.New("market service answer invalid")
 	}
 	answer := map[string]any{}
+	// The opening_window_* fields say whether today's opening window was
+	// collected from trades and whether it agreed with the broker's own bars
+	// after the close: fixed words and a count, never a price.
 	for _, key := range []string{"session_open", "login_approved", "logins_today", "daily_login_limit", "uptime_seconds", "requests_served", "requests_failed", "last_error"} {
 		switch value := envelope.Data[key].(type) {
 		case bool, float64:
@@ -400,6 +404,16 @@ func askBotMarket(ctx context.Context, socket string) (map[string]any, error) {
 				answer[key] = value
 			}
 		}
+	}
+	// Each of these is kept only in its own shape: three fixed words, and a
+	// count of bars that is a whole number no larger than a window has bars.
+	for _, key := range []string{"opening_window_watch", "opening_window_check", "opening_window_check_signal_prices"} {
+		if value, ok := envelope.Data[key].(string); ok && botMarketCode.MatchString(value) {
+			answer[key] = value
+		}
+	}
+	if value, ok := envelope.Data["opening_window_check_differing_bars"].(float64); ok && value >= 0 && value <= 30 && value == math.Trunc(value) {
+		answer["opening_window_check_differing_bars"] = value
 	}
 	for _, key := range []string{"last_error_command", "last_error_stage", "last_error_exception"} {
 		if value, ok := envelope.Data[key].(string); ok && botMarketWord.MatchString(value) {
