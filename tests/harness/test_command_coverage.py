@@ -241,6 +241,22 @@ class CommandCoverageTests(unittest.TestCase):
         for name in retired:
             self.assertFalse((directory / name).exists(), name)
 
+    def test_host_command_argument_fits_the_paired_upgrade_but_not_presigned_urls(self):
+        # 2026-11-18: the day's upgrade-paired argument was 407 characters and the check stopped at
+        # 200, so a release could only go through the AWS connector, which had expired that morning.
+        text = (REPO / ".github" / "workflows" / "host-command.yml").read_text(encoding="utf-8")
+        checks = re.findall(r'\[\[ "\$ARGUMENT" =~ \^\[A-Za-z0-9_\.:/=-\]\{0,(\d+)\}\$ \]\]', text)
+        self.assertEqual(len(checks), 1, "one argument check, same character class as the Document")
+        limit = int(checks[0])
+        upgrade = re.compile(r"^[A-Za-z0-9_.:/=-]{0,%d}$" % limit)
+        release, sha, image = "r" * 128, "a" * 64, "sha256:" + "b" * 64
+        longest = "/".join([release, sha, sha, image, release, image, sha])
+        self.assertEqual(len(longest), 596)
+        self.assertRegex(longest, upgrade)
+        # import-release carries two presigned URLs (well over a thousand characters); they are
+        # bearer links and must not become workflow inputs, so the bound stays far below them.
+        self.assertLess(limit, 1000)
+
     def test_host_command_holds_the_role_in_the_step_that_assumes_it(self):
         # First real run, 2026-11-13: the role was assumed, then the same step's identity check ran
         # without credentials (NoCredentials), because $GITHUB_ENV only reaches the later steps.
