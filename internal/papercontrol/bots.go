@@ -391,7 +391,11 @@ func askBotMarket(ctx context.Context, socket string) (map[string]any, error) {
 		return nil, errors.New("market service answer invalid")
 	}
 	answer := map[string]any{}
-	for _, key := range []string{"session_open", "login_approved", "logins_today", "daily_login_limit", "uptime_seconds", "requests_served", "requests_failed", "last_error"} {
+	// The opening_window_* fields say whether today's opening window was
+	// collected from trades and whether it agreed with the broker's own bars
+	// after the close: fixed words and a count, never a price.
+	for _, key := range []string{"session_open", "login_approved", "logins_today", "daily_login_limit", "uptime_seconds", "requests_served", "requests_failed", "last_error",
+		"opening_window_watch", "opening_window_check", "opening_window_check_differing_bars", "opening_window_check_signal_prices"} {
 		switch value := envelope.Data[key].(type) {
 		case bool, float64:
 			answer[key] = value

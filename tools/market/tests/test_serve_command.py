@@ -30,7 +30,12 @@ CONFIRMED_CONNECTIONS = (
     "shioaji_connection_budget:\n  owner_other_programs: 1\n"
     "  owner_confirmation: workspace/decisions/2026-11-16-owner-shioaji-connections.md\n"
 )
+MONDAY_0840 = datetime(2026, 11, 16, 8, 40, 5, tzinfo=market_cli.TAIPEI)
 MONDAY_0901 = datetime(2026, 11, 16, 9, 1, 2, tzinfo=market_cli.TAIPEI)
+WINDOW = {"command": "opening-window", "product": "TX", "delivery_month": "202612", "date": "2026-11-16", "through": "09:00"}
+WATCH = {**WINDOW, "command": "opening-window-watch"}
+# What the Tool reads of the SDK module when it subscribes.
+SDK = SimpleNamespace(QuoteType=SimpleNamespace(Tick="tick"), QuoteVersion=SimpleNamespace(v1="v1"))
 MONDAY_1402 = datetime(2026, 11, 16, 14, 2, 5, tzinfo=market_cli.TAIPEI)
 DAY_BARS = {"command": "session-evidence", "product": "TMF", "date": "2026-11-16", "near_month": "202612", "next_month": "202701"}
 
@@ -83,6 +88,37 @@ class LegacyApi:
         self.kbars_calls: list[str] = []
         self.kbars_failure: BaseException | None = None
         self.empty_snapshots = False
+        self.subscriptions: list[tuple[str, str, str]] = []
+        self.unsubscribed: list[str] = []
+        self.subscribe_failure: BaseException | None = None
+        self.on_trade = None
+        self.on_down = None
+
+    def set_on_tick_fop_v1_callback(self, callback) -> None:
+        self.on_trade = callback
+
+    def set_session_down_callback(self, callback) -> None:
+        self.on_down = callback
+
+    def subscribe(self, contract, quote_type, version) -> None:
+        if self.subscribe_failure is not None:
+            raise self.subscribe_failure
+        self.subscriptions.append((contract.code, quote_type, version))
+
+    def unsubscribe(self, contract, quote_type, version) -> None:
+        self.unsubscribed.append(contract.code)
+
+    def push(self, clock: str, price: float, *, code: str = "TXFL6", volume: int = 1, simtrade: object = False, day: str = "2026-11-16") -> None:
+        """One trade as Shioaji 1.7 pushes it: text prices and a wall-clock time without a zone."""
+        self.on_trade(SimpleNamespace(
+            code=code, datetime=datetime.fromisoformat(f"{day}T{clock}"), close=str(price), volume=volume,
+            amount=str(price * volume), total_volume=0, simtrade=simtrade,
+        ))
+
+    def push_opening(self, *, code: str = "TXFL6") -> None:
+        for minute in range(45, 60):
+            self.push(f"08:{minute}:00", 27000.0 + minute, code=code)
+            self.push(f"08:{minute}:59.5", 27001.0 + minute, code=code, volume=2)
 
     def snapshots(self, contracts, timeout):
         self.snapshot_calls.extend(contract.code for contract in contracts)
@@ -197,8 +233,13 @@ class ServeHandlersTest(ServeFixture):
             clock=lambda: self.monotonic,
             log=lambda *_args, **_fields: None,
         )
+        sdk = patch.object(market_cli, "quiet_import_shioaji", return_value=SDK)
+        sdk.start()
+        self.addCleanup(sdk.stop)
+        handlers = market_cli.serve_handlers(str(self.context))
         self.service = service.MarketService(
-            self.session, self.budget, market_cli.serve_handlers(str(self.context)), envelope=market_cli.make_envelope,
+            self.session, self.budget, {name: handlers[name] for name in service.BROKER_QUERIES},
+            watch=handlers["opening-window-watch"], window_envelope=handlers["opening-window"], envelope=market_cli.make_envelope,
             tool_errors=(market_cli.CliError,),
             guard_seconds=None, today=lambda: self.now.date(), clock=lambda: self.monotonic, now=lambda: self.now,
             log=lambda *_args, **_fields: None,
@@ -217,8 +258,11 @@ class ServeHandlersTest(ServeFixture):
     def ask(self, **fields) -> dict:
         return json.loads(self.service.handle(line(**fields)))
 
+    def watch(self) -> None:
+        self.now = MONDAY_0840
+        self.assertEqual(self.ask(**WATCH)["status"], "ok")
+
     def test_the_service_accepts_exactly_the_window_ends_the_tool_reads(self) -> None:
-        # The Tool finds a wrong end only after its kbars query; the service refuses it before.
         self.assertEqual(service.OPENING_WINDOW_FIRST_THROUGH, market_cli.OPENING_WINDOW_FIRST_BAR.strftime("%H:%M"))
         self.assertEqual(service.OPENING_WINDOW_LATEST_THROUGH, market_cli.OPENING_WINDOW_LATEST_THROUGH.strftime("%H:%M"))
         for through in ("08:45", "09:16"):
@@ -265,26 +309,139 @@ class ServeHandlersTest(ServeFixture):
         self.assertEqual(self.api.snapshot_calls, ["TMFL6", "TMFL6", "TMFL6", "TXFL6", "TMFL6"])
         self.assertEqual((self.logins, self.budget.used()), (2, 1))  # the second login is the new day's first
 
-    def test_an_opening_window_is_the_commands_own_answer_kept_for_the_day(self) -> None:
-        request = {"command": "opening-window", "product": "TX", "delivery_month": "202612", "date": "2026-11-16", "through": "09:00"}
-        answer = self.ask(**request)
+    def test_a_watch_subscribes_the_months_dated_contract_to_market_trades_only(self) -> None:
+        self.now = MONDAY_0840
+        answer = self.ask(**WATCH)
+        self.assertEqual((answer["tool"], answer["command"], answer["status"], answer["error"]), ("market", "opening-window-watch", "ok", None))
+        self.assertEqual(
+            answer["data"],
+            {"product": "TX", "delivery_month": "202612", "date": "2026-11-16", "through": "09:00", "watching": True,
+             "read_only": True, "account_queries": False, "subscribe_trade": False, "order_effect": "none"},
+        )
+        self.assertEqual(self.api.subscriptions, [("TXFL6", "tick", "v1")])
+        self.assertTrue(callable(self.api.on_trade) and callable(self.api.on_down))
+        self.assertEqual((self.logins, self.api.kbars_calls, self.api.snapshot_calls), (1, [], []))
+        self.assertEqual(self.files_written(), ["state/logins.json"])
+        # Asked again by a bot that restarted: nothing more is subscribed.
+        self.ask(**WATCH)
+        self.assertEqual(len(self.api.subscriptions), 1)
+
+    def test_an_opening_window_is_built_from_the_pushed_trades_and_no_bars_are_queried(self) -> None:
+        self.watch()
+        # Before the open: trial matches. During it: the watched contract and another one.
+        self.api.push("08:44:50", 26000.0, simtrade=True)
+        self.api.push_opening()
+        self.api.push_opening(code="TMFL6")
+        self.api.push("09:00:00", 30000.0)
+        self.now = MONDAY_0901
+        answer = self.ask(**WINDOW)
         self.assertEqual((answer["command"], answer["status"]), ("opening-window", "ok"))
         data = answer["data"]
         self.assertEqual((data["product"], data["contract"], data["canonical_contract"], data["date"], data["through"]), ("TX", "TXFL6", "TXF202612", "2026-11-16", "09:00"))
         self.assertEqual((data["bar_count"], data["first_bar_at"], data["last_bar_at"]), (15, "2026-11-16T08:46:00+08:00", "2026-11-16T09:00:00+08:00"))
         self.assertEqual((data["completed"], data["read_only"], data["account_queries"], data["subscribe_trade"], data["order_effect"]), (True, True, False, False, "none"))
+        self.assertEqual((data["source"], data["source_environment"], data["session"], data["bar_label"], data["bars_basis"]), ("sinopac_shioaji", "production_market_data", "day", "minute_end", "realtime_trades"))
+        self.assertEqual((data["sdk_version"], data["delivery_month"], data["evaluated_at"], data["trade_count"]), ("1.7.7", "202612", MONDAY_0901.isoformat(), 30))
         self.assertIsNone(data["artifact"])
-        self.assertRegex(data["bars_sha256"], r"^[a-f0-9]{64}$")
+        self.assertEqual((data["bars"][0]["open"], data["bars"][0]["close"], data["bars"][-1]["open"], data["bars"][-1]["close"]), (27045.0, 27046.0, 27059.0, 27060.0))
+        self.assertEqual(data["bars"][0]["volume"], 3.0)
+        self.assertEqual(answer["evidence"][0]["path"], str(self.context.resolve()))
         self.monotonic += 1800
-        self.assertEqual(self.ask(**request), answer)
-        self.assertEqual(self.api.kbars_calls, ["TXFL6"])
+        self.assertEqual(self.ask(**WINDOW), answer)
+        self.assertEqual((self.api.kbars_calls, self.logins), ([], 1))
         self.assertEqual(self.files_written(), ["state/logins.json"])
 
-    def test_an_opening_window_asked_too_early_is_refused_by_the_command(self) -> None:
+    def test_the_signal_runtime_accepts_a_window_built_from_trades(self) -> None:
+        from tools.backtest.bin import backtest as backtest_cli
+
+        self.watch()
+        self.api.push_opening()
+        self.now = MONDAY_0901
+        answer = self.ask(**WINDOW)
+        realtime = self.data_root / "realtime"
+        realtime.mkdir(parents=True)
+        saved = realtime / "bot-d1-opening-window-2026-11-16.json"
+        saved.write_text(json.dumps(answer, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+        with patch.object(backtest_cli, "OPENING_WINDOW_ROOT", realtime):
+            envelope, path, _ = backtest_cli.load_opening_window_evidence(str(saved), as_of=date(2026, 11, 16), through="09:00")
+            self.assertEqual((path, envelope["data"]["bars"][0]["open"], envelope["data"]["bars"][-1]["close"]), (saved.resolve(), 27045.0, 27060.0))
+            # One price changed after the fact no longer matches the hash.
+            answer["data"]["bars"][-1]["close"] = 26000.0
+            saved.write_text(json.dumps(answer), encoding="utf-8")
+            with self.assertRaises(backtest_cli.CliError) as raised:
+                backtest_cli.load_opening_window_evidence(str(saved), as_of=date(2026, 11, 16), through="09:00")
+            self.assertEqual(raised.exception.error_code, "opening_window_invalid")
+
+    def test_the_subscription_ends_with_the_windows_last_bar(self) -> None:
+        self.watch()
+        self.now = datetime(2026, 11, 16, 8, 59, 59, tzinfo=market_cli.TAIPEI)
+        self.service.tick()
+        self.assertEqual(self.api.unsubscribed, [])
+        self.now = datetime(2026, 11, 16, 9, 0, 0, tzinfo=market_cli.TAIPEI)
+        self.service.tick()
+        self.service.tick()
+        self.assertEqual(self.api.unsubscribed, ["TXFL6"])
+        # A trade the SDK still pushes after that goes nowhere.
+        self.api.push("09:00:01", 1.0)
+
+    def test_an_opening_window_asked_too_early_or_never_watched_is_refused(self) -> None:
+        answer = self.ask(**WINDOW)
+        self.assertEqual(answer["error"]["code"], "opening_window_not_watched")
+        self.watch()
+        self.api.push_opening()
         self.now = datetime(2026, 11, 16, 9, 0, 59, tzinfo=market_cli.TAIPEI)
-        answer = self.ask(command="opening-window", product="TX", delivery_month="202612", date="2026-11-16", through="09:00")
-        self.assertEqual(answer["error"]["code"], "opening_window_incomplete")
+        self.assertEqual(self.ask(**WINDOW)["error"]["code"], "opening_window_incomplete")
         self.assertTrue(self.session.is_open)
+        self.assertEqual((self.logins, self.api.kbars_calls), (1, []))
+
+    def test_a_stream_the_sdk_reports_down_or_a_push_it_cannot_read_loses_the_window(self) -> None:
+        for name, break_it, reason in (
+            ("down", lambda: self.api.on_down(), "stream_down"),
+            ("unreadable", lambda: self.api.on_trade(), "tick_invalid"),
+            ("no trial-match flag", lambda: self.api.push("08:50:00", 27000.0, simtrade=None), "tick_invalid"),
+            ("price is not a number", lambda: self.api.push("08:50:00", "PRIVATE"), "tick_invalid"),
+        ):
+            with self.subTest(name=name):
+                self.setUp()
+                self.watch()
+                self.api.push_opening()
+                self.now = datetime(2026, 11, 16, 8, 50, 0, tzinfo=market_cli.TAIPEI)
+                break_it()
+                self.now = MONDAY_0901
+                raw = self.service.handle(line(**WINDOW))
+                answer = json.loads(raw)
+                self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("opening_window_watch_lost", {"reason": reason}))
+                self.assertNotIn(b"PRIVATE", raw)
+                self.assertEqual(self.api.kbars_calls, [])
+        # Reported down only after the last bar: the window stands.
+        self.setUp()
+        self.watch()
+        self.api.push_opening()
+        self.now = MONDAY_0901
+        self.api.on_down()
+        self.assertEqual(self.ask(**WINDOW)["status"], "ok")
+
+    def test_a_subscription_the_sdk_refuses_is_the_data_services_failure_and_replaces_the_session(self) -> None:
+        self.api.subscribe_failure = TimeoutError("PRIVATE sdk message")
+        self.now = MONDAY_0840
+        raw = self.service.handle(line(**WATCH))
+        answer = json.loads(raw)
+        self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("market_data_service_error", {"exception_type": "TimeoutError"}))
+        self.assertNotIn(b"PRIVATE", raw)
+        self.assertFalse(self.session.is_open)
+        # Nothing is collected for it, and a later try (after the pause) starts from nothing.
+        self.api.subscribe_failure = None
+        self.assertEqual(self.ask(**WATCH)["error"]["code"], "market_login_backoff")
+        self.monotonic += 31
+        self.assertEqual(self.ask(**WATCH)["status"], "ok")
+        self.assertEqual((self.api.subscriptions, self.logins), ([("TXFL6", "tick", "v1")], 2))
+
+    def test_a_watch_of_a_month_with_no_contract_keeps_the_session_and_subscribes_nothing(self) -> None:
+        self.now = MONDAY_0840
+        answer = self.ask(**{**WATCH, "delivery_month": "202703"})
+        self.assertEqual(answer["error"]["code"], "contract_not_found")
+        self.assertTrue(self.session.is_open)
+        self.assertEqual(self.api.subscriptions, [])
 
     def test_a_month_with_no_contract_is_an_error_that_keeps_the_session(self) -> None:
         answer = self.ask(command="quote", product="TMF", delivery_month="202703", max_age_seconds=15)
@@ -297,30 +454,27 @@ class ServeHandlersTest(ServeFixture):
         first = self.ask(command="quote", product="TMF", delivery_month="202612", max_age_seconds=15)
         self.assertEqual((first["error"]["code"], first["error"]["details"]), ("market_data_service_error", {"exception_type": "TimeoutError"}))
         self.login_failure = None
-        for request in (
-            {"command": "quote", "product": "TMF", "delivery_month": "202612", "max_age_seconds": 15},
-            {"command": "opening-window", "product": "TX", "delivery_month": "202612", "date": "2026-11-16", "through": "09:00"},
-        ):
+        self.now = MONDAY_0840
+        for request in ({"command": "quote", "product": "TMF", "delivery_month": "202612", "max_age_seconds": 15}, WATCH):
             answer = self.ask(**request)
             self.assertEqual(answer["error"]["code"], "market_login_backoff", request["command"])
             self.assertEqual(answer["error"]["details"], {"retry_after_seconds": 31})
         self.assertEqual((self.logins, self.budget.used()), (0, 1))
 
     def test_a_refused_login_inside_the_command_is_not_reported_as_an_unexpected_failure(self) -> None:
-        request = {"command": "opening-window", "product": "TX", "delivery_month": "202612", "date": "2026-11-16", "through": "09:15"}
-        self.now = datetime(2026, 11, 16, 9, 16, 5, tzinfo=market_cli.TAIPEI)
+        self.now = MONDAY_0840
         self.assertEqual(self.ask(command="quote", product="TX", delivery_month="202612", max_age_seconds=15)["status"], "ok")
         self.session.close("test")  # the month's contract is known, the session is gone
         self.budget.limit = 1
-        answer = self.ask(**request)
+        answer = self.ask(**WATCH)
         self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("market_login_limit_reached", {"limit": 1}))
 
-    def test_an_unexpected_sdk_failure_names_its_step_and_replaces_the_session(self) -> None:
-        self.api.kbars_failure = AttributeError("PRIVATE sdk message")
-        raw = self.service.handle(line(command="opening-window", product="TX", delivery_month="202612", date="2026-11-16", through="09:00"))
+    def test_an_unexpected_sdk_failure_replaces_the_session(self) -> None:
+        with patch.object(self.api, "snapshots", side_effect=AttributeError("PRIVATE sdk message")):
+            raw = self.service.handle(line(command="quote", product="TMF", delivery_month="202612", max_age_seconds=15))
         answer = json.loads(raw)
         self.assertEqual(answer["error"]["code"], "internal_error")
-        self.assertEqual(answer["error"]["details"], {"failure_stage": "kbars_request", "exception_type": "AttributeError"})
+        self.assertEqual(answer["error"]["details"], {"exception_type": "AttributeError"})
         self.assertNotIn(b"PRIVATE", raw)
         self.assertFalse(self.session.is_open)
         self.assertEqual(self.logouts, 1)
@@ -534,7 +688,7 @@ class CommandServeTest(ServeFixture):
             {
                 "source": "sinopac_shioaji", "source_environment": "production_market_data",
                 "socket": "/run/aiql-market/market.sock", "state_dir": "/var/lib/aiql-market",
-                "daily_login_limit": 40, "idle_seconds": 600, "requests": ["opening-window", "quote", "session-evidence", "status"],
+                "daily_login_limit": 40, "idle_seconds": 600, "requests": ["opening-window", "opening-window-watch", "quote", "session-evidence", "status"],
                 # This Context does not say how many connections the Owner's other programs hold.
                 "login_approved": False,
                 "shioaji_connections": {

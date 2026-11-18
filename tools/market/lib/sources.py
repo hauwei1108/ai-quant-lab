@@ -4810,3 +4810,43 @@ def realtime_session(
             with contextlib.suppress(Exception):
                 with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
                     api.logout()
+
+
+def subscribe_futures_trades(sdk: Any, api: Any, contract: Any, on_trade: Any, on_down: Any):
+    """Subscribe one futures contract's market trades on a logged-in session.
+
+    Market data only: this is the quote stream of the contract (every trade the
+    exchange reports, trial matches flagged), not ``subscribe_trade``, the
+    account's own order and fill reports, which stays off. A subscription is
+    not another connection; it rides the session's login. ``on_trade`` gets
+    each pushed trade and ``on_down`` is told when the SDK reports the session
+    down; both run on the SDK's thread. Returns a callable that ends the
+    subscription and never raises.
+    """
+
+    stream = api if callable(getattr(api, "subscribe", None)) else getattr(api, "quote", None)
+    owner = api if callable(getattr(api, "set_on_tick_fop_v1_callback", None)) else stream
+    kinds = getattr(sdk, "QuoteType", None) or getattr(getattr(sdk, "constant", None), "QuoteType", None)
+    versions = getattr(sdk, "QuoteVersion", None) or getattr(getattr(sdk, "constant", None), "QuoteVersion", None)
+    output = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            owner.set_on_tick_fop_v1_callback(on_trade)
+            down = getattr(api, "set_session_down_callback", None)
+            if callable(down):
+                down(on_down)
+            stream.subscribe(contract, quote_type=kinds.Tick, version=versions.v1)
+    except Exception as exc:
+        raise MarketSourceError(
+            6,
+            "market_data_service_error",
+            "永豐即時行情訂閱失敗",
+            {"exception_type": type(exc).__name__},
+        ) from exc
+
+    def unsubscribe() -> None:
+        with contextlib.suppress(Exception):
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                stream.unsubscribe(contract, quote_type=kinds.Tick, version=versions.v1)
+
+    return unsubscribe

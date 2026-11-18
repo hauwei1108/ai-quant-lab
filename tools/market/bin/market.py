@@ -8675,9 +8675,10 @@ def completed_opening_window(
     }
 
 
-def command_opening_window(args: argparse.Namespace, *, session_provider=None) -> tuple[dict[str, Any], int]:
-    # ``session_provider`` and a missing ``--output``: see command_quote.
-    # 2026-11-12 and 11-13: the first live reads ended as a bare internal_error.
+def command_opening_window(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    # The CLI's own read: one login and one kbars query. The market service
+    # does not come here; it answers a window from the trades it collected
+    # (serve_handlers). 2026-11-12 and 11-13: the first live reads ended as a bare internal_error.
     # An unexpected failure now names the step and the exception class only;
     # the SDK message, the request and the traceback stay out.
     stage = "context"
@@ -8697,7 +8698,7 @@ def command_opening_window(args: argparse.Namespace, *, session_provider=None) -
         if trading_date != evaluated_at.date():
             raise CliError(2, "opening_window_date_not_current", "開盤區間只接受當前台北交易日")
         stage = "session_login"
-        with (session_provider or realtime_market_session)() as (api, sdk_version):
+        with realtime_market_session() as (api, sdk_version):
             stage = "contract_lookup"
             contract = resolve_futures_contract(api, product, contract_code)
             stage = "kbars_request"
@@ -9778,15 +9779,40 @@ def explicit_month_contract_code(api: Any, product: str, delivery_month: str) ->
 
 
 def serve_handlers(context: str) -> dict[str, Callable[[dict[str, Any], Callable[[], Any]], tuple[dict[str, Any], int]]]:
-    """The service's three broker requests, each run through the real CLI command.
+    """What the service does with the session, each through the Tool's own code.
 
     A request names a product and a delivery month (the day session's bars: a
-    near and a next month); the dated contract is looked up once a day and the
-    command then revalidates everything exactly as it does for the CLI.
-    Nothing is written: the answer is the envelope.
+    near and a next month); the dated contract is looked up once a day.
+    ``quote`` and ``session-evidence`` run the real CLI command, which
+    revalidates everything exactly as it does for the CLI. ``opening-window-watch``
+    subscribes the contract's trades and hands them to the service's collector;
+    ``opening-window`` wraps the bars the collector built as the command's own
+    answer. Nothing is written: the answer is the envelope.
     """
     parser = build_parser()
     codes: dict[tuple[str, str, str], str] = {}
+    # The windows being collected, by contract code: the SDK pushes every
+    # subscribed trade to one callback.
+    sinks: dict[str, Any] = {}
+
+    def on_trade(*pushed: Any) -> None:
+        # Runs on the SDK's thread and must not raise. A push that cannot be
+        # read may have been any window's trade, so none of them can be trusted.
+        try:
+            trade = pushed[-1]
+            sink = sinks.get(str(object_value(trade, "code") or ""))
+            if sink is not None:
+                sink.add(
+                    object_value(trade, "datetime"), object_value(trade, "close"), object_value(trade, "volume"),
+                    object_value(trade, "amount"), simulated=object_value(trade, "simtrade"),
+                )
+        except Exception:  # noqa: BLE001
+            for sink in list(sinks.values()):
+                sink.lose("tick_invalid", current_time())
+
+    def on_down(*_: Any) -> None:
+        for sink in list(sinks.values()):
+            sink.lose("stream_down", current_time())
 
     def tool_session(provider: Callable[[], Any]) -> Callable[[], Any]:
         # The service refuses a login in its own error type (limit reached,
@@ -9823,15 +9849,63 @@ def serve_handlers(context: str) -> dict[str, Callable[[dict[str, Any], Callable
         args.output = None
         return command_quote(args, session_provider=session)
 
-    def opening_window(request: dict[str, Any], provider: Callable[[], Any]) -> tuple[dict[str, Any], int]:
+    def opening_window_watch(request: dict[str, Any], provider: Callable[[], Any], collector: Any) -> dict[str, Any]:
+        # Market data only: the contract's trades, never the account's own
+        # fills (``subscribe_trade`` stays off at login).
+        require_read_only_shioaji_context(context)
         session = tool_session(provider)
-        code = month_code(request["product"], request["delivery_month"], session)
-        args = parser.parse_args(
-            ["opening-window", "--product", request["product"], "--contract", code, "--date", request["date"], "--through", request["through"],
-             "--context", context, "--format", "json", "--output", "unused"]
+        product, month = request["product"], request["delivery_month"]
+        code = month_code(product, month, session)
+        sdk = quiet_import_shioaji()
+        with session() as (api, sdk_version):
+            contract = resolve_futures_contract(api, product, code)
+            if str(object_value(futures_contract_info(api, contract), "delivery_month") or "") != month:
+                raise CliError(4, "contract_delivery_month_invalid", "契約的交割月份與要求不一致")
+            for stale in [name for name, sink in sinks.items() if sink.opens.date() != collector.opens.date()]:
+                del sinks[stale]
+            sinks[code] = collector
+            try:
+                unsubscribe = market_sources.subscribe_futures_trades(sdk, api, contract, on_trade, on_down)
+            except market_sources.MarketSourceError as exc:
+                sinks.pop(code, None)
+                raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+        def release() -> None:
+            sinks.pop(code, None)
+            unsubscribe()
+
+        return {"contract": code, "delivery_month": month, "sdk_version": sdk_version, "release": release}
+
+    def opening_window(request: dict[str, Any], watched: dict[str, Any], window: dict[str, Any], evaluated_at: datetime) -> dict[str, Any]:
+        # The same answer as the CLI's ``opening-window``; ``bars_basis`` says
+        # these bars were built from pushed trades, not read as minute bars.
+        _, context_path, context_hash = require_read_only_shioaji_context(context)
+        product, month = request["product"], watched["delivery_month"]
+        return make_envelope(
+            "opening-window",
+            data={
+                "source": "sinopac_shioaji",
+                "source_environment": "production_market_data",
+                "sdk_version": watched["sdk_version"],
+                "product": product,
+                "contract": watched["contract"],
+                "delivery_month": month,
+                "canonical_contract": f"TMF{month}" if product == "TMF" else f"TXF{month}",
+                "date": request["date"],
+                "session": "day",
+                "through": request["through"],
+                "timezone": "Asia/Taipei",
+                "completed": True,
+                "evaluated_at": evaluated_at.isoformat(),
+                "artifact": None,
+                "read_only": True,
+                "account_queries": False,
+                "subscribe_trade": False,
+                "order_effect": "none",
+                **window,
+            },
+            evidence=[{"type": "task_context", "path": str(context_path), "sha256": context_hash}],
         )
-        args.output = None
-        return command_opening_window(args, session_provider=session)
 
     def session_evidence(request: dict[str, Any], provider: Callable[[], Any]) -> tuple[dict[str, Any], int]:
         # One attempt and no wait: the caller holds the single session meanwhile,
@@ -9858,7 +9932,7 @@ def serve_handlers(context: str) -> dict[str, Callable[[dict[str, Any], Callable
                     raise CliError(6, "market_data_service_error", "唯讀日盤資料呼叫失敗", where if isinstance(where, dict) else {}) from exc
                 raise
 
-    return {"quote": quote, "opening-window": opening_window, "session-evidence": session_evidence}
+    return {"quote": quote, "opening-window": opening_window, "opening-window-watch": opening_window_watch, "session-evidence": session_evidence}
 
 
 # The broker allows one person five connections, one per api.login(), shared
@@ -9907,7 +9981,8 @@ def command_serve(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     """Run the read-only market service until it is stopped.
 
     One production market-data session is shared by every caller of the Unix
-    socket. No account query, no order, no Artifact; the only file it writes
+    socket. No account query, no order, no Artifact; the only subscription is
+    to a watched contract's market trades, never to the account's fills; the only file it writes
     is its own count of today's logins.
     """
     if not args.context:
@@ -9954,7 +10029,11 @@ def command_serve(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         login_approved=connections["login_approved"],
         idle_seconds=float(args.idle_seconds),
     )
-    service = market_service.MarketService(session, budget, serve_handlers(str(context_path)), envelope=make_envelope, tool_errors=(CliError,))
+    handlers = serve_handlers(str(context_path))
+    service = market_service.MarketService(
+        session, budget, {name: handlers[name] for name in market_service.BROKER_QUERIES},
+        watch=handlers["opening-window-watch"], window_envelope=handlers["opening-window"], envelope=make_envelope, tool_errors=(CliError,),
+    )
     # The link is compared with the release this code runs from, not with where
     # it points by now: it may already have moved while this process started.
     stopped = market_service.serve(

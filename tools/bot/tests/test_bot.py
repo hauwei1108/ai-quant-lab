@@ -63,6 +63,13 @@ class FakeMarket:
         self.window_fail: str | None = None
         self.quotes: list[tuple[str, str, int]] = []
         self.windows: list[tuple[str, str, str, str]] = []
+        self.watch_fail: str | None = None
+        self.watches: list[tuple[str, str, str, str]] = []
+
+    def watch_opening_window(self, product: str, delivery_month: str, day: date, through: str) -> None:
+        self.watches.append((product, delivery_month, day.isoformat(), through))
+        if self.watch_fail:
+            raise MarketUnavailable(self.watch_fail)
 
     def quote(self, product: str, delivery_month: str, max_age_seconds: int) -> Quote:
         self.quotes.append((product, delivery_month, max_age_seconds))
@@ -136,6 +143,50 @@ class BotFixture(unittest.TestCase):
     def tick(self, engine: Engine, clock: str, day: str = DAY):
         self.now = at(clock, day)
         return engine.tick(self.now)
+
+
+class OpeningWindowWatchTest(BotFixture):
+    """D1 的開盤區間是行情服務從開盤起自己組的，bot 要在開盤前預約。"""
+
+    def test_the_window_is_put_under_watch_before_the_open_and_only_then(self) -> None:
+        runner = signal("short", "signal_short")
+        engine = self.engine(runner)
+        for clock, asked in (("08:34", 0), ("08:35", 1), ("08:36", 2), ("08:43", 3), ("08:44", 3), ("08:45", 3), ("09:00", 3)):
+            result = self.tick(engine, clock)
+            self.assertEqual(result.action, "idle")
+            self.assertEqual(len(self.market.watches), asked, clock)
+            self.assertEqual(result.reason, "opening_window_watched" if "08:35" <= clock < "08:44" else "waiting", clock)
+        self.assertEqual(set(self.market.watches), {("TX", "202611", DAY, "09:00")})
+        # 預約不是判斷：沒有問開盤區間、沒有報價、沒有跑訊號，帳本也沒有紀錄。
+        self.assertEqual((self.market.windows, self.market.quotes, runner.calls), ([], [], []))
+        self.assertFalse(engine.book.judged(DAY))
+
+    def test_a_failed_watch_is_only_noted_and_asked_again_the_next_minute(self) -> None:
+        engine = self.engine(signal("short", "signal_short"))
+        self.market.watch_fail = "market_login_backoff"
+        self.assertEqual(self.tick(engine, "08:35").reason, "opening_window_watch_failed:market_login_backoff")
+        self.market.watch_fail = None
+        self.assertEqual(self.tick(engine, "08:36").reason, "opening_window_watched")
+        self.assertFalse(engine.book.judged(DAY))
+
+    def test_the_watch_names_the_next_month_from_the_settlement_day(self) -> None:
+        engine = self.engine(signal("short", "signal_short"))
+        self.tick(engine, "08:35", "2026-11-18")
+        self.assertEqual(self.market.watches, [("TX", "202612", "2026-11-18", "09:00")])
+
+    def test_nothing_is_watched_on_a_closed_day_while_holding_or_when_stopped(self) -> None:
+        engine = self.engine(signal("short", "signal_short"))
+        self.tick(engine, "08:35", "2026-11-15")  # 週日
+        (self.state / "STOP").write_text("", encoding="utf-8")
+        self.tick(engine, "08:36")
+        self.assertEqual(self.market.watches, [])
+
+    def test_only_the_opening_weakness_plugin_prepares(self) -> None:
+        from tools.bot.lib.strategies import daily_open, multi_day, night_session
+
+        for module in (daily_open, multi_day, night_session):
+            self.assertFalse([name for name in vars(module) if name == "prepare_entry"])
+            self.assertNotIn("prepare_entry", (ROOT / "tools" / "bot" / "lib" / "strategies" / (module.__name__.rsplit(".", 1)[1] + ".py")).read_text(encoding="utf-8"))
 
 
 class EntryTest(BotFixture):
@@ -4526,11 +4577,20 @@ class BotAgainstTheRealServiceTest(unittest.TestCase):
             with provider():
                 return tool_envelope("quote", data=quote_data(product=request["product"], delivery_month=request["delivery_month"])), 0
 
-        def window_handler(request: dict, provider):
+        self.collectors: list = []
+
+        def watch_handler(request: dict, provider, collector):
             self.seen.append(request)
             with provider():
-                month = request["delivery_month"]
-                return tool_envelope("opening-window", data=window_data(delivery_month=month, canonical_contract="TXF" + month, date=request["date"], through=request["through"])), 0
+                self.collectors.append(collector)
+                return {"delivery_month": request["delivery_month"], "release": lambda: None}
+
+        def window_envelope(request: dict, watched: dict, window: dict, evaluated_at):
+            month = watched["delivery_month"]
+            return tool_envelope("opening-window", data=window_data(delivery_month=month, canonical_contract="TXF" + month, date=request["date"], through=request["through"], bars=window["bars"]))
+
+        # 行情服務自己看的時間：預約只在開盤前受理，開盤區間要等最後一根收完。
+        self.clock = "08:40"
 
         quiet = lambda *_args, **_fields: None  # noqa: E731
         budget = market_service.LoginBudget(root / "logins.json", 5)
@@ -4540,8 +4600,10 @@ class BotAgainstTheRealServiceTest(unittest.TestCase):
             raise AssertionError(request["command"])
 
         served = market_service.MarketService(
-            self.session, budget, {"quote": quote_handler, "opening-window": window_handler, "session-evidence": unused_handler},
+            self.session, budget, {"quote": quote_handler, "session-evidence": unused_handler},
+            watch=watch_handler, window_envelope=window_envelope,
             envelope=tool_envelope, guard_seconds=None, log=quiet,
+            now=lambda: datetime.fromisoformat(f"{today}T{self.clock}:05+08:00"),
         )
         stop, listening = threading.Event(), threading.Event()
         thread = threading.Thread(
@@ -4564,10 +4626,27 @@ class BotAgainstTheRealServiceTest(unittest.TestCase):
     def test_quote_and_opening_window_round_trip(self) -> None:
         result = self.market.quote("TMF", "202612", 60)
         self.assertEqual((result.contract, result.delivery_month, result.last, result.high), ("TMFK6", "202612", 27000.0, 27050.0))
-        window = self.market.opening_window("TX", "202612", date.fromisoformat(self.today), "09:00")
+        day = date.fromisoformat(self.today)
+        self.market.watch_opening_window("TX", "202612", day, "09:00")
+        self.market.watch_opening_window("TX", "202612", day, "09:00")  # 再問一次只是「已經在收」
+        for minute in range(45, 60):
+            self.collectors[0].add(datetime.fromisoformat(f"{self.today}T08:{minute}:10"), "27000", 1, simulated=False)
+        self.clock = "09:01"
+        window = self.market.opening_window("TX", "202612", day, "09:00")
         self.assertEqual(window["data"]["canonical_contract"], "TXF202612")
-        self.assertEqual([item["command"] for item in self.seen], ["quote", "opening-window"])
+        self.assertEqual(len(window["data"]["bars"]), 15)
+        self.assertEqual([item["command"] for item in self.seen], ["quote", "opening-window-watch"])
         self.assertTrue(self.session.is_open)
+
+    def test_a_window_nobody_watched_before_the_open_is_refused(self) -> None:
+        self.clock = "09:01"
+        with self.assertRaises(MarketUnavailable) as raised:
+            self.market.opening_window("TX", "202612", date.fromisoformat(self.today), "09:00")
+        self.assertEqual(raised.exception.code, "opening_window_not_watched")
+        with self.assertRaises(MarketUnavailable) as raised:
+            self.market.watch_opening_window("TX", "202612", date.fromisoformat(self.today), "09:00")
+        self.assertEqual(raised.exception.code, "opening_window_watch_closed")
+        self.assertEqual(self.seen, [])
 
     def test_the_services_own_refusal_reaches_the_bot_by_its_code(self) -> None:
         with self.assertRaises(MarketUnavailable) as raised:
