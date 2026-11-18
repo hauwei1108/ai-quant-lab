@@ -102,13 +102,22 @@ def trade(clock: str, price: float, volume: int = 1, day: str = "2026-11-16") ->
     return datetime.fromisoformat(f"{day}T{clock}"), str(price), volume, str(price * volume * 200)
 
 
-def opening_trades(collector, *, skip: tuple[str, ...] = (), day: str = "2026-11-16") -> None:
-    """Two trades in every minute from 08:45 to 08:59: each bar opens at 27000 + its minute and closes one higher."""
+def opening_trades(collector, *, skip: tuple[str, ...] = (), day: str = "2026-11-16", end: bool = True) -> None:
+    """Two trades in every minute from 08:45 to 08:59: each bar opens at 27000 + its minute and closes one higher.
+
+    They are never more than 30 seconds apart, and unless ``end`` is False a
+    trade stamped 09:00:00 follows: the one that tells the window nothing of
+    its own is still on the way.
+    """
     for minute in range(45, 60):
         if f"08:{minute + 1:02d}" in skip or (minute == 59 and "09:00" in skip):
             continue
-        collector.add(*trade(f"08:{minute}:00", 27000 + minute, day=day), simulated=False)
-        collector.add(*trade(f"08:{minute}:59.999", 27001 + minute, 2, day=day), simulated=False)
+        collector.add(*trade(f"08:{minute}:15", 27000 + minute, day=day), simulated=False)
+        collector.add(*trade(f"08:{minute}:45", 27001 + minute, 2, day=day), simulated=False)
+    if end:
+        collector.add(*trade("09:00:00", 28000, day=day), simulated=False)
+
+
 EVIDENCE = {"command": "session-evidence", "product": "TMF", "date": "2026-11-16", "near_month": "202612", "next_month": "202701"}
 
 
@@ -129,7 +138,7 @@ class OpeningWindowCollectorTest(unittest.TestCase):
 
     def test_a_trade_belongs_to_the_bar_that_ends_at_the_next_whole_minute(self) -> None:
         opening_trades(self.collector)
-        # The opening trade at 08:45:00.000 is the 08:46 bar's open; 08:59:59.999 is the 09:00 bar's close.
+        # The first trade of 08:45 is the 08:46 bar's open; the last of 08:59 is the 09:00 bar's close.
         bars = self.bars()
         self.assertEqual([bar["timestamp"][11:16] for bar in bars], [f"08:{minute}" for minute in range(46, 60)] + ["09:00"])
         self.assertEqual((bars[0]["open"], bars[-1]["close"]), (27045.0, 27060.0))
@@ -154,16 +163,18 @@ class OpeningWindowCollectorTest(unittest.TestCase):
         self.assertEqual(self.collector.window(self.after)["trade_count"], 30)
 
     def test_a_trade_time_with_a_zone_is_read_in_taipei_time(self) -> None:
-        opening_trades(self.collector)
+        opening_trades(self.collector, end=False)
         self.collector.add(datetime(2026, 11, 16, 0, 46, 30, tzinfo=timezone.utc), "30000", 1, simulated=False)
+        self.collector.add(*trade("09:00:00", 28000.0), simulated=False)
         self.assertEqual(self.bars()[1]["high"], 30000.0)
 
     def test_high_low_volume_and_amount_are_of_every_trade_of_the_minute(self) -> None:
-        opening_trades(self.collector)
+        opening_trades(self.collector, end=False)
         self.collector.add(*trade("08:45:20", 26900.0, 4), simulated=False)
         self.collector.add(*trade("08:45:30", 27100.0, 5), simulated=False)
         # No amount pushed: price times volume.
         self.collector.add(datetime(2026, 11, 16, 8, 45, 40), "27050", 1, None, simulated=False)
+        self.collector.add(*trade("09:00:00", 28000.0), simulated=False)
         first = self.bars()[0]
         self.assertEqual((first["open"], first["high"], first["low"], first["close"], first["volume"]), (27045.0, 27100.0, 26900.0, 27046.0, 13.0))
         self.assertEqual(first["amount"], (27045.0 + 27046.0 * 2 + 26900.0 * 4 + 27100.0 * 5) * 200 + 27050.0)
@@ -187,9 +198,40 @@ class OpeningWindowCollectorTest(unittest.TestCase):
         self.assertEqual(len(self.bars()), 15)
 
     def test_a_minute_without_a_trade_means_no_window(self) -> None:
-        opening_trades(self.collector, skip=("09:00",))
-        self.assertEqual(self.refused(), ("opening_window_bar_missing", {"missing_bars": ["09:00"]}))
-        self.assertEqual(self.collector.state(self.after), "incomplete")
+        # A minute without a trade is a stretch of more than 30 seconds without one.
+        opening_trades(self.collector, skip=("08:53",))
+        self.assertEqual(self.refused(), ("opening_window_watch_lost", {"reason": "trade_gap"}))
+        self.assertEqual(self.collector.state(self.after), "lost")
+
+    def test_a_stretch_of_more_than_thirty_seconds_without_a_trade_means_no_window(self) -> None:
+        for clocks, lost in (
+            (("08:45:30", "08:46:00"), ""),
+            (("08:45:30.001",), "trade_gap"),
+            (("08:45:10", "08:45:40.001"), "trade_gap"),
+            # Counted to the window's end: a first trade after it says the same about the last half minute.
+            (("08:45:30", "08:46:00", "09:05:00"), "trade_gap"),
+        ):
+            with self.subTest(clocks=clocks):
+                collector = service.OpeningWindowCollector(date(2026, 11, 16), "08:47")
+                for clock in clocks:
+                    collector.add(*trade(clock, 27000.0), simulated=False)
+                self.assertEqual(collector.lost(), lost)
+        quiet_end = service.OpeningWindowCollector(date(2026, 11, 16), "08:46")
+        quiet_end.add(*trade("08:45:30", 27000.0), simulated=False)
+        quiet_end.add(*trade("08:47:00", 27001.0), simulated=False)
+        self.assertEqual((quiet_end.lost(), quiet_end.ended), ("", True))
+
+    def test_no_window_until_a_trade_from_after_its_end_has_arrived(self) -> None:
+        opening_trades(self.collector, end=False)
+        self.assertEqual(self.refused(), ("opening_window_end_not_seen", {}))
+        self.assertEqual((self.collector.state(self.after), self.collector.ended), ("incomplete", False))
+        # A trade of the window's last second that arrives after 09:00:00 on the clock is still part of it.
+        self.collector.add(*trade("08:59:59.999", 27100.0), simulated=False)
+        self.collector.add(*trade("09:00:00", 28000.0), simulated=False)
+        self.assertEqual((self.bars()[-1]["close"], self.collector.ended, self.collector.state(self.after)), (27100.0, True, "complete"))
+        # Once the end has been seen nothing changes the window, not even a trade stamped inside it.
+        self.collector.add(*trade("08:59:59.999", 1.0), simulated=False)
+        self.assertEqual(self.bars()[-1]["close"], 27100.0)
 
     def test_a_push_that_cannot_be_a_trade_means_no_window(self) -> None:
         for bad in (
@@ -199,22 +241,24 @@ class OpeningWindowCollectorTest(unittest.TestCase):
         ):
             with self.subTest(bad=bad):
                 self.setUp()
-                opening_trades(self.collector)
+                opening_trades(self.collector, end=False)
                 fields = {"when": datetime(2026, 11, 16, 8, 50), "price": "27000", "volume": 1, "simulated": False, **bad}
                 self.collector.add(fields["when"], fields["price"], fields["volume"], simulated=fields["simulated"])
                 self.assertEqual(self.refused(), ("opening_window_watch_lost", {"reason": "tick_invalid"}))
                 self.assertEqual(self.collector.state(self.after), "lost")
 
-    def test_a_stream_lost_before_the_last_label_means_no_window_and_after_it_changes_nothing(self) -> None:
+    def test_a_stream_lost_before_the_end_was_seen_means_no_window_and_after_it_changes_nothing(self) -> None:
         opening_trades(self.collector)
-        self.collector.lose("stream_down", datetime(2026, 11, 16, 9, 0, tzinfo=service.TAIPEI))
-        self.collector.lose("PRIVATE text", datetime(2026, 11, 16, 9, 0, 1, tzinfo=service.TAIPEI))
+        self.collector.lose("stream_down", datetime(2026, 11, 16, 9, 0, 1, tzinfo=service.TAIPEI))
         self.assertEqual(len(self.bars()), 15)
-        self.collector.lose("PRIVATE text", datetime(2026, 11, 16, 8, 59, 59, tzinfo=service.TAIPEI))
+        # Without the later trade the clock does not help: a trade of the window may have been on its way.
+        self.setUp()
+        opening_trades(self.collector, end=False)
+        self.collector.lose("PRIVATE text", datetime(2026, 11, 16, 9, 0, 30, tzinfo=service.TAIPEI))
         self.assertEqual(self.refused(), ("opening_window_watch_lost", {"reason": "stream_lost"}))
         # The first reason stays, and later trades change nothing.
         self.collector.lose("stream_down", datetime(2026, 11, 16, 8, 50, tzinfo=service.TAIPEI))
-        self.collector.add(*trade("08:50:00", 1.0), simulated=False)
+        self.collector.add(*trade("09:00:00", 1.0), simulated=False)
         self.assertEqual(self.refused(), ("opening_window_watch_lost", {"reason": "stream_lost"}))
 
     def test_the_states_of_a_window(self) -> None:
@@ -247,6 +291,7 @@ class OpeningWindowCollectorTest(unittest.TestCase):
     def test_other_ends_of_the_window(self) -> None:
         early = service.OpeningWindowCollector(date(2026, 11, 16), "08:46")
         early.add(*trade("08:45:00", 27000.0), simulated=False)
+        early.add(*trade("08:45:30", 27000.0), simulated=False)
         early.add(*trade("08:46:00", 1.0), simulated=False)
         self.assertEqual([bar["timestamp"][11:16] for bar in early.window(datetime(2026, 11, 16, 8, 47, tzinfo=service.TAIPEI))["bars"]], ["08:46"])
         late = service.OpeningWindowCollector(date(2026, 11, 16), "09:15")
@@ -779,12 +824,22 @@ class MarketServiceTest(unittest.TestCase):
     def test_a_window_with_a_minute_without_trades_is_refused(self) -> None:
         self.at = "08:40"
         self.ask(**WATCH)
-        opening_trades(self.collectors[0], skip=("08:46", "08:53"))
+        opening_trades(self.collectors[0], skip=("08:53",))
         self.at = "09:01"
         answer = self.ask(**WINDOW)
-        self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("opening_window_bar_missing", {"missing_bars": ["08:46", "08:53"]}))
+        self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("opening_window_watch_lost", {"reason": "trade_gap"}))
         # A refusal is not kept: it is the same refusal when asked again.
-        self.assertEqual(self.ask(**WINDOW)["error"]["code"], "opening_window_bar_missing")
+        self.assertEqual(self.ask(**WINDOW)["error"]["code"], "opening_window_watch_lost")
+
+    def test_a_window_whose_end_was_not_seen_is_refused_until_it_is(self) -> None:
+        self.at = "08:40"
+        self.ask(**WATCH)
+        opening_trades(self.collectors[0], end=False)
+        self.at = "09:01"
+        self.assertEqual(self.ask(**WINDOW)["error"]["code"], "opening_window_end_not_seen")
+        self.assertEqual(self.ask(command="status")["data"]["opening_window_watch"], "incomplete")
+        self.collectors[0].add(*trade("09:00:00", 28000.0), simulated=False)
+        self.assertEqual(self.ask(**WINDOW)["status"], "ok")
 
     def test_the_session_is_kept_while_a_window_is_watched_and_let_go_after(self) -> None:
         self.at = "08:40"
@@ -798,13 +853,26 @@ class MarketServiceTest(unittest.TestCase):
         self.assertFalse(self.session.is_open)
         self.assertEqual(self.events[-1], ("logout", {"reason": "idle"}))
 
-    def test_the_subscription_is_ended_once_the_last_bar_is_complete(self) -> None:
+    def test_the_subscription_is_ended_once_a_trade_from_after_the_window_has_arrived(self) -> None:
         self.at = "08:40"
         self.ask(**WATCH)
-        self.at = "08:59"
+        opening_trades(self.collectors[0], end=False)
+        self.at = "09:00"
+        self.service.tick()
+        # 09:00 on the clock is not enough: a trade of 08:59:59 may still be on its way.
+        self.assertEqual(self.released, [])
+        self.collectors[0].add(*trade("09:00:00", 28000.0), simulated=False)
+        self.service.tick()
+        self.service.tick()
+        self.assertEqual(self.released, ["09:00"])
+
+    def test_without_that_trade_the_subscription_is_ended_a_minute_after_the_window(self) -> None:
+        self.at = "08:40"
+        self.ask(**WATCH)
+        self.at = "09:00"
         self.service.tick()
         self.assertEqual(self.released, [])
-        self.at = "09:00"
+        self.at = "09:01"
         self.service.tick()
         self.service.tick()
         self.assertEqual(self.released, ["09:00"])
@@ -812,7 +880,7 @@ class MarketServiceTest(unittest.TestCase):
     def test_a_session_that_ends_before_the_last_bar_loses_the_window(self) -> None:
         self.at = "08:40"
         self.ask(**WATCH)
-        opening_trades(self.collectors[0])
+        opening_trades(self.collectors[0], end=False)
         self.at = "08:50"
         # A quote the broker did not answer drops the shared session.
         self.answers.append(RuntimeError("PRIVATE"))
@@ -825,9 +893,10 @@ class MarketServiceTest(unittest.TestCase):
         # The subscription went with the session: there is nothing left to end, and no login is made to end it.
         self.service.tick()
         self.assertEqual((self.released, self.broker.logins), ([], 1))
-        # It is not watched again today: the opening trade cannot be had back.
+        # It is not watched again today: the opening trade cannot be had back, and asking again says so.
         self.at = "08:43"
-        self.assertEqual(self.ask(**WATCH)["status"], "ok")
+        again = self.ask(**WATCH)
+        self.assertEqual((again["error"]["code"], again["error"]["details"]), ("opening_window_watch_lost", {"reason": "session_closed"}))
         self.assertEqual(len(self.collectors), 1)
 
     def test_a_session_that_ends_after_the_last_bar_keeps_the_window(self) -> None:

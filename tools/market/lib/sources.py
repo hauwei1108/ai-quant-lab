@@ -4812,6 +4812,23 @@ def realtime_session(
                     api.logout()
 
 
+# Solace session events as Shioaji passes them on (response code, event code,
+# info, event text): 1 and 2 are a session that went down, 12 one that is
+# reconnecting and 13 one that reconnected. 0 (up) and 16 (subscribed or
+# unsubscribed) are the ordinary ones. An event that cannot be read, or whose
+# text speaks of a reconnect or a session going down, counts as a break.
+STREAM_BREAK_EVENT_CODES = frozenset({1, 2, 12, 13})
+
+
+def session_event_breaks_stream(event: Any) -> bool:
+    try:
+        code = event[1]
+        words = " ".join(str(item) for item in event[2:]).lower()
+    except Exception:  # noqa: BLE001
+        return True
+    return code in STREAM_BREAK_EVENT_CODES or "reconnect" in words or "down" in words or "disconnect" in words
+
+
 def subscribe_futures_trades(sdk: Any, api: Any, contract: Any, on_trade: Any, on_down: Any):
     """Subscribe one futures contract's market trades on a logged-in session.
 
@@ -4820,7 +4837,8 @@ def subscribe_futures_trades(sdk: Any, api: Any, contract: Any, on_trade: Any, o
     account's own order and fill reports, which stays off. A subscription is
     not another connection; it rides the session's login. ``on_trade`` gets
     each pushed trade and ``on_down`` is told when the SDK reports the session
-    down; both run on the SDK's thread. Returns a callable that ends the
+    down, reconnecting or reconnected (trades sent meanwhile are not sent
+    again); both run on the SDK's thread. Returns a callable that ends the
     subscription and never raises.
     """
 
@@ -4835,6 +4853,9 @@ def subscribe_futures_trades(sdk: Any, api: Any, contract: Any, on_trade: Any, o
             down = getattr(api, "set_session_down_callback", None)
             if callable(down):
                 down(on_down)
+            events = getattr(api, "set_event_callback", None)
+            if callable(events):
+                events(lambda *event: on_down() if session_event_breaks_stream(event) else None)
             stream.subscribe(contract, quote_type=kinds.Tick, version=versions.v1)
     except Exception as exc:
         raise MarketSourceError(

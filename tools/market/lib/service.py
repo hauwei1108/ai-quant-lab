@@ -137,6 +137,17 @@ WATCH_ATTEMPTS_PER_DAY = 12
 # The session is kept this long past the window's last bar, so the answer at
 # one minute past it never needs a new login.
 WATCH_HOLD_AFTER_SECONDS = 120.0
+# The subscription must be live this long before the open: a login that took
+# so long that the opening trade may already have gone by is not a watch.
+WATCH_LIVE_BEFORE_OPEN_SECONDS = 30.0
+# The contracts watched trade many times a second at the open. A stretch this
+# long without a trade inside the window (from the open to the first trade,
+# between two trades, from the last trade to the window's end) is taken as
+# trades that never arrived, a reconnect the SDK did not report for one.
+WATCH_LONGEST_GAP_SECONDS = 30.0
+# A subscription is ended once a trade from after the window's end has shown
+# that every trade of the window has been pushed, or this long after the end.
+WATCH_RELEASE_AFTER_SECONDS = 60.0
 
 
 def _minute(day: date, value: str) -> datetime:
@@ -153,6 +164,12 @@ class OpeningWindowCollector:
     matches before the open and trades from the window's last label on are not
     part of it. A value that cannot be a trade, or a stream reported broken
     before the window's end, makes the whole window unusable for the day.
+
+    Trades are pushed in order, so the window is known to be whole only once a
+    trade stamped at or after its end has arrived: until then one of its own
+    may still be on the way, and a stream that died quietly looks the same as
+    a quiet market. A window without that later trade, or with a stretch of
+    WATCH_LONGEST_GAP_SECONDS without any trade, is refused.
     """
 
     def __init__(self, day: date, through: str) -> None:
@@ -162,6 +179,14 @@ class OpeningWindowCollector:
         self._bars: dict[datetime, dict[str, Any]] = {}
         self._ticks = 0
         self._lost = ""
+        self._latest = self.opens
+        self._ended = False
+
+    @property
+    def ended(self) -> bool:
+        """A trade from after the window's end has arrived: nothing of the window is still on the way."""
+        with self._lock:
+            return self._ended
 
     def add(self, when: datetime, price: Any, volume: Any, amount: Any = None, *, simulated: Any) -> None:
         try:
@@ -174,7 +199,14 @@ class OpeningWindowCollector:
                 if simulated:
                     return
                 at = when.replace(tzinfo=TAIPEI) if when.tzinfo is None else when.astimezone(TAIPEI)
-                if at < self.opens or at >= self.closes:
+                if at < self.opens or self._ended:
+                    return
+                if (min(at, self.closes) - self._latest).total_seconds() > WATCH_LONGEST_GAP_SECONDS:
+                    self._lost = "trade_gap"
+                    return
+                self._latest = max(self._latest, at)
+                if at >= self.closes:
+                    self._ended = True
                     return
                 traded, lots = float(price), float(volume)
                 if not (math.isfinite(traded) and traded > 0 and math.isfinite(lots) and lots > 0 and lots.is_integer()):
@@ -207,10 +239,14 @@ class OpeningWindowCollector:
             self._lost = "tick_invalid"
 
     def lose(self, reason: str, at: datetime) -> None:
-        """The stream cannot be trusted from ``at`` on; it matters only before the window's end."""
+        """The stream cannot be trusted from ``at`` on; it matters until the window is known to be whole."""
         with self._lock:
-            if not self._lost and at.astimezone(TAIPEI) < self.closes:
+            if not self._lost and not self._ended:
                 self._lost = reason if _CODE.fullmatch(reason) else "stream_lost"
+
+    def lost(self) -> str:
+        with self._lock:
+            return self._lost
 
     def _expected(self) -> list[datetime]:
         first = self.opens + timedelta(minutes=1)
@@ -222,17 +258,19 @@ class OpeningWindowCollector:
                 return "lost"
             if now.astimezone(TAIPEI) < self.closes:
                 return "collecting"
-            return "complete" if all(label in self._bars for label in self._expected()) else "incomplete"
+            return "complete" if self._ended and all(label in self._bars for label in self._expected()) else "incomplete"
 
     def window(self, now: datetime) -> dict[str, Any]:
         """Every bar of the window, or the refusal that says why there is none."""
         if now.astimezone(TAIPEI) < self.closes + timedelta(minutes=1):
             raise ServiceError("opening_window_incomplete", "開盤區間最後一根一分鐘 K 棒尚未完成")
         with self._lock:
-            lost, ticks = self._lost, self._ticks
+            lost, ticks, ended = self._lost, self._ticks, self._ended
             held = {label: dict(bar) for label, bar in self._bars.items()}
         if lost:
             raise ServiceError("opening_window_watch_lost", "開盤區間的逐筆成交中途不可信，今天不提供", {"reason": lost})
+        if not ended:
+            raise ServiceError("opening_window_end_not_seen", "還沒收到區間結束之後的成交，無法確認區間內的成交都到了")
         expected = self._expected()
         missing = [label.strftime("%H:%M") for label in expected if label not in held]
         if missing:
@@ -626,7 +664,9 @@ class MarketService:
         """End the subscription of every window whose last bar is complete."""
         now = self._now()
         for held in self._watches.values():
-            if held["released"] or now.astimezone(TAIPEI) < held["collector"].closes:
+            collector = held["collector"]
+            # Not at the window's end itself: a trade of its last second may still be on the way.
+            if held["released"] or not (collector.ended or (now - collector.closes).total_seconds() >= WATCH_RELEASE_AFTER_SECONDS):
                 continue
             held["released"] = True
             if self._session.is_open and self._session.generation == held["generation"]:
@@ -805,13 +845,22 @@ class MarketService:
                   "read_only": True, "account_queries": False, "subscribe_trade": False, "order_effect": "none"},
         )
         if watched in self._watches:
+            lost = self._watches[watched]["collector"].lost()
+            if lost:
+                # Said again every time: the opening trade cannot be had back, so it is not watched anew.
+                raise ServiceError("opening_window_watch_lost", "開盤區間的逐筆成交中途不可信，今天不提供", {"reason": lost})
             return answer
         clock = self._now().astimezone(TAIPEI).strftime("%H:%M")
         if not WATCH_OPENS <= clock < WATCH_CLOSES:
             raise ServiceError(
                 "opening_window_watch_closed", "開盤區間只在開盤前受理預約", {"opens": WATCH_OPENS, "closes": WATCH_CLOSES}, 6
             )
-        if len(self._watches) >= WATCH_LIMIT:
+        same_contract = any(
+            (asked["product"], asked["delivery_month"]) == (request["product"], request["delivery_month"])
+            for asked in map(json.loads, self._watches)
+        )
+        if same_contract or len(self._watches) >= WATCH_LIMIT:
+            # One window a contract: the SDK pushes a contract's trades to one place.
             raise ServiceError("opening_window_watch_limit", "今天預約的開盤區間已達上限", {"limit": WATCH_LIMIT}, 6)
         if self._watch_attempts >= WATCH_ATTEMPTS_PER_DAY:
             raise ServiceError("opening_window_watch_attempts_exhausted", "今天預約開盤區間已試過上限次數", {"limit": WATCH_ATTEMPTS_PER_DAY}, 6)
@@ -822,6 +871,11 @@ class MarketService:
         if not isinstance(info, dict) or not callable(info.get("release")) or not self._session.is_open:
             raise ServiceError("market_service_response_invalid", "行情指令沒有回傳有效結果", exit_code=6)
         self._budget.answered()
+        if (collector.opens - self._now()).total_seconds() < WATCH_LIVE_BEFORE_OPEN_SECONDS:
+            # The login or the lookup took so long that the opening trade may have gone by.
+            with contextlib.suppress(Exception):
+                info["release"]()
+            raise ServiceError("opening_window_watch_late", "訂閱來不及在開盤前完成，今天不提供這個開盤區間", exit_code=6)
         self._watches[watched] = {"collector": collector, "info": info, "generation": self._session.generation, "released": False}
         self._session.hold(max(0.0, (collector.closes - self._now()).total_seconds()) + WATCH_HOLD_AFTER_SECONDS)
         return answer

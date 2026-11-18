@@ -93,6 +93,10 @@ class LegacyApi:
         self.subscribe_failure: BaseException | None = None
         self.on_trade = None
         self.on_down = None
+        self.on_event = None
+
+    def set_event_callback(self, callback) -> None:
+        self.on_event = callback
 
     def set_on_tick_fop_v1_callback(self, callback) -> None:
         self.on_trade = callback
@@ -115,10 +119,13 @@ class LegacyApi:
             amount=str(price * volume), total_volume=0, simtrade=simtrade,
         ))
 
-    def push_opening(self, *, code: str = "TXFL6") -> None:
+    def push_opening(self, *, code: str = "TXFL6", end: bool = True) -> None:
+        """Two trades a minute, never more than 30 s apart, then (unless ``end`` is False) the first trade after the window."""
         for minute in range(45, 60):
-            self.push(f"08:{minute}:00", 27000.0 + minute, code=code)
-            self.push(f"08:{minute}:59.5", 27001.0 + minute, code=code, volume=2)
+            self.push(f"08:{minute}:15", 27000.0 + minute, code=code)
+            self.push(f"08:{minute}:45", 27001.0 + minute, code=code, volume=2)
+        if end:
+            self.push("09:00:00", 28000.0, code=code)
 
     def snapshots(self, contracts, timeout):
         self.snapshot_calls.extend(contract.code for contract in contracts)
@@ -222,6 +229,7 @@ class ServeHandlersTest(ServeFixture):
         self.logins = 0
         self.logouts = 0
         self.login_failure: BaseException | None = None
+        self.login_done_at: datetime | None = None
         self.monotonic = 5000.0
         self.budget = service.LoginBudget(self.root / "state" / "logins.json", 5, today=lambda: self.now.date(), clock=lambda: self.monotonic)
         self.session = service.MarketSession(
@@ -250,6 +258,8 @@ class ServeHandlersTest(ServeFixture):
         if self.login_failure is not None:
             raise self.login_failure
         self.logins += 1
+        if self.login_done_at is not None:
+            self.now = self.login_done_at
         try:
             yield self.api, "1.7.7"
         finally:
@@ -330,9 +340,12 @@ class ServeHandlersTest(ServeFixture):
         self.watch()
         # Before the open: trial matches. During it: the watched contract and another one.
         self.api.push("08:44:50", 26000.0, simtrade=True)
-        self.api.push_opening()
+        self.api.push_opening(end=False)
         self.api.push_opening(code="TMFL6")
+        # A trade of the last second that arrives late is still the 09:00 bar's; the first one after it is not.
+        self.api.push("08:59:59.9", 27060.0)
         self.api.push("09:00:00", 30000.0)
+        self.api.push("08:59:59.9", 1.0)
         self.now = MONDAY_0901
         answer = self.ask(**WINDOW)
         self.assertEqual((answer["command"], answer["status"]), ("opening-window", "ok"))
@@ -341,10 +354,10 @@ class ServeHandlersTest(ServeFixture):
         self.assertEqual((data["bar_count"], data["first_bar_at"], data["last_bar_at"]), (15, "2026-11-16T08:46:00+08:00", "2026-11-16T09:00:00+08:00"))
         self.assertEqual((data["completed"], data["read_only"], data["account_queries"], data["subscribe_trade"], data["order_effect"]), (True, True, False, False, "none"))
         self.assertEqual((data["source"], data["source_environment"], data["session"], data["bar_label"], data["bars_basis"]), ("sinopac_shioaji", "production_market_data", "day", "minute_end", "realtime_trades"))
-        self.assertEqual((data["sdk_version"], data["delivery_month"], data["evaluated_at"], data["trade_count"]), ("1.7.7", "202612", MONDAY_0901.isoformat(), 30))
+        self.assertEqual((data["sdk_version"], data["delivery_month"], data["evaluated_at"], data["trade_count"]), ("1.7.7", "202612", MONDAY_0901.isoformat(), 31))
         self.assertIsNone(data["artifact"])
         self.assertEqual((data["bars"][0]["open"], data["bars"][0]["close"], data["bars"][-1]["open"], data["bars"][-1]["close"]), (27045.0, 27046.0, 27059.0, 27060.0))
-        self.assertEqual(data["bars"][0]["volume"], 3.0)
+        self.assertEqual((data["bars"][0]["volume"], data["bars"][-1]["volume"]), (3.0, 4.0))
         self.assertEqual(answer["evidence"][0]["path"], str(self.context.resolve()))
         self.monotonic += 1800
         self.assertEqual(self.ask(**WINDOW), answer)
@@ -372,17 +385,52 @@ class ServeHandlersTest(ServeFixture):
                 backtest_cli.load_opening_window_evidence(str(saved), as_of=date(2026, 11, 16), through="09:00")
             self.assertEqual(raised.exception.error_code, "opening_window_invalid")
 
-    def test_the_subscription_ends_with_the_windows_last_bar(self) -> None:
+    def test_the_subscription_ends_once_a_trade_from_after_the_window_has_arrived(self) -> None:
         self.watch()
-        self.now = datetime(2026, 11, 16, 8, 59, 59, tzinfo=market_cli.TAIPEI)
-        self.service.tick()
-        self.assertEqual(self.api.unsubscribed, [])
+        self.api.push_opening(end=False)
         self.now = datetime(2026, 11, 16, 9, 0, 0, tzinfo=market_cli.TAIPEI)
+        self.service.tick()
+        # The clock alone does not end it: a trade of 08:59:59 may still be on its way.
+        self.assertEqual(self.api.unsubscribed, [])
+        self.api.push("08:59:59.9", 27090.0)
+        self.api.push("09:00:00", 28000.0)
         self.service.tick()
         self.service.tick()
         self.assertEqual(self.api.unsubscribed, ["TXFL6"])
         # A trade the SDK still pushes after that goes nowhere.
         self.api.push("09:00:01", 1.0)
+        self.now = MONDAY_0901
+        self.assertEqual(self.ask(**WINDOW)["data"]["bars"][-1]["close"], 27090.0)
+
+    def test_without_a_later_trade_the_subscription_ends_a_minute_after_the_window_and_there_is_no_window(self) -> None:
+        self.watch()
+        self.api.push_opening(end=False)
+        self.now = datetime(2026, 11, 16, 9, 0, 59, tzinfo=market_cli.TAIPEI)
+        self.service.tick()
+        self.assertEqual(self.api.unsubscribed, [])
+        self.now = MONDAY_0901
+        self.service.tick()
+        self.assertEqual(self.api.unsubscribed, ["TXFL6"])
+        self.assertEqual(self.ask(**WINDOW)["error"]["code"], "opening_window_end_not_seen")
+        self.assertEqual(self.api.kbars_calls, [])
+
+    def test_a_subscription_finished_too_close_to_the_open_is_ended_and_refused(self) -> None:
+        # The request came in time, but the login took until 08:44:31: the opening trade may be missed.
+        self.now = MONDAY_0840
+        self.login_done_at = datetime(2026, 11, 16, 8, 44, 31, tzinfo=market_cli.TAIPEI)
+        answer = self.ask(**WATCH)
+        self.assertEqual(answer["error"]["code"], "opening_window_watch_late")
+        self.assertEqual((self.api.subscriptions, self.api.unsubscribed), ([("TXFL6", "tick", "v1")], ["TXFL6"]))
+        # A login that ends 30 s before the open is in time.
+        self.setUp()
+        self.now, self.login_done_at = MONDAY_0840, datetime(2026, 11, 16, 8, 44, 30, tzinfo=market_cli.TAIPEI)
+        self.assertEqual(self.ask(**WATCH)["status"], "ok")
+        self.setUp()
+        self.now, self.login_done_at = MONDAY_0840, datetime(2026, 11, 16, 8, 44, 31, tzinfo=market_cli.TAIPEI)
+        self.ask(**WATCH)
+        self.api.push_opening()
+        self.now = MONDAY_0901
+        self.assertEqual(self.ask(**WINDOW)["error"]["code"], "opening_window_not_watched")
 
     def test_an_opening_window_asked_too_early_or_never_watched_is_refused(self) -> None:
         answer = self.ask(**WINDOW)
@@ -394,31 +442,53 @@ class ServeHandlersTest(ServeFixture):
         self.assertTrue(self.session.is_open)
         self.assertEqual((self.logins, self.api.kbars_calls), (1, []))
 
-    def test_a_stream_the_sdk_reports_down_or_a_push_it_cannot_read_loses_the_window(self) -> None:
+    def test_a_stream_the_sdk_reports_broken_or_a_push_it_cannot_read_loses_the_window(self) -> None:
         for name, break_it, reason in (
             ("down", lambda: self.api.on_down(), "stream_down"),
+            ("reconnecting", lambda: self.api.on_event(0, 12, "Session reconnecting", "PRIVATE"), "stream_down"),
+            ("reconnected", lambda: self.api.on_event(0, 13, "Session reconnected", "PRIVATE"), "stream_down"),
+            ("event that cannot be read", lambda: self.api.on_event(), "stream_down"),
             ("unreadable", lambda: self.api.on_trade(), "tick_invalid"),
-            ("no trial-match flag", lambda: self.api.push("08:50:00", 27000.0, simtrade=None), "tick_invalid"),
-            ("price is not a number", lambda: self.api.push("08:50:00", "PRIVATE"), "tick_invalid"),
+            ("no trial-match flag", lambda: self.api.push("08:59:50", 27000.0, simtrade=None), "tick_invalid"),
+            ("price is not a number", lambda: self.api.push("08:59:50", "PRIVATE"), "tick_invalid"),
         ):
             with self.subTest(name=name):
                 self.setUp()
                 self.watch()
-                self.api.push_opening()
-                self.now = datetime(2026, 11, 16, 8, 50, 0, tzinfo=market_cli.TAIPEI)
+                self.api.push_opening(end=False)
+                # After 09:00 on the clock too: until a later trade arrives, one of the window's may be missing.
+                self.now = datetime(2026, 11, 16, 9, 0, 20, tzinfo=market_cli.TAIPEI)
                 break_it()
+                self.api.push("09:00:00", 28000.0)
                 self.now = MONDAY_0901
                 raw = self.service.handle(line(**WINDOW))
                 answer = json.loads(raw)
                 self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("opening_window_watch_lost", {"reason": reason}))
                 self.assertNotIn(b"PRIVATE", raw)
                 self.assertEqual(self.api.kbars_calls, [])
-        # Reported down only after the last bar: the window stands.
+                # Asked to watch it again: the same refusal, and nothing more is subscribed.
+                self.now = MONDAY_0840
+                self.assertEqual(self.ask(**WATCH)["error"]["code"], "opening_window_watch_lost")
+                self.assertEqual(len(self.api.subscriptions), 1)
+        # Reported only after a trade from after the window arrived, or an ordinary event: the window stands.
         self.setUp()
         self.watch()
+        self.api.on_event(0, 0, "Session up", "PRIVATE")
+        self.api.on_event(200, 16, "Subscribe or Unsubscribe ok", "PRIVATE")
+        self.api.push_opening()
+        self.api.on_down()
+        self.api.on_event(0, 12, "Session reconnecting", "PRIVATE")
+        self.now = MONDAY_0901
+        self.assertEqual(self.ask(**WINDOW)["status"], "ok")
+
+    def test_a_second_window_of_the_same_contract_is_refused(self) -> None:
+        self.watch()
+        answer = self.ask(**{**WATCH, "through": "09:15"})
+        self.assertEqual(answer["error"]["code"], "opening_window_watch_limit")
+        self.assertEqual(len(self.api.subscriptions), 1)
+        # The first one still gets the contract's trades.
         self.api.push_opening()
         self.now = MONDAY_0901
-        self.api.on_down()
         self.assertEqual(self.ask(**WINDOW)["status"], "ok")
 
     def test_a_subscription_the_sdk_refuses_is_the_data_services_failure_and_replaces_the_session(self) -> None:

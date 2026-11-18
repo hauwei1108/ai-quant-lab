@@ -4629,9 +4629,15 @@ class BotAgainstTheRealServiceTest(unittest.TestCase):
         day = date.fromisoformat(self.today)
         self.market.watch_opening_window("TX", "202612", day, "09:00")
         self.market.watch_opening_window("TX", "202612", day, "09:00")  # 再問一次只是「已經在收」
+        # 成交相隔不超過 30 秒；09:00:00 那一筆讓服務知道區間裡的成交都到了。
         for minute in range(45, 60):
-            self.collectors[0].add(datetime.fromisoformat(f"{self.today}T08:{minute}:10"), "27000", 1, simulated=False)
+            for second in (15, 45):
+                self.collectors[0].add(datetime.fromisoformat(f"{self.today}T08:{minute}:{second}"), "27000", 1, simulated=False)
         self.clock = "09:01"
+        with self.assertRaises(MarketUnavailable) as raised:
+            self.market.opening_window("TX", "202612", day, "09:00")
+        self.assertEqual(raised.exception.code, "opening_window_end_not_seen")
+        self.collectors[0].add(datetime.fromisoformat(f"{self.today}T09:00:00"), "27000", 1, simulated=False)
         window = self.market.opening_window("TX", "202612", day, "09:00")
         self.assertEqual(window["data"]["canonical_contract"], "TXF202612")
         self.assertEqual(len(window["data"]["bars"]), 15)

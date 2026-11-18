@@ -9871,7 +9871,8 @@ def serve_handlers(context: str) -> dict[str, Callable[[dict[str, Any], Callable
                 raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
         def release() -> None:
-            sinks.pop(code, None)
+            if sinks.get(code) is collector:
+                del sinks[code]
             unsubscribe()
 
         return {"contract": code, "delivery_month": month, "sdk_version": sdk_version, "release": release}
