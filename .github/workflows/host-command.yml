@@ -51,7 +51,21 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$ACTION" =~ ^[a-z][a-z0-9-]{0,40}$ ]] || { echo "action must match [a-z][a-z0-9-]{0,40}"; exit 1; }
-          [[ "$ARGUMENT" =~ ^[A-Za-z0-9_.:/=-]{0,200}$ ]] || { echo "argument must match [A-Za-z0-9_.:/=-]{0,200}"; exit 1; }
+          # An argument stays within 200 characters, short of any presigned URL (exports, imports and
+          # build transfers carry one; the bare URL alone is about 380), so none becomes a workflow
+          # input. The paired upgrade is longer and is checked against its exact shape instead:
+          # <before release>/<context sha256>/<program sha256>/<before image>/<target release>/
+          # <target image>/<bundle sha256> (596 at most: scripts/paper-upgrade-request.py caps release
+          # IDs at 128), and its recovery <bundle sha256>/<request file name>.
+          paired='^[A-Za-z0-9._-]{1,128}/[a-f0-9]{64}/[a-f0-9]{64}/sha256:[a-f0-9]{64}/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/sha256:[a-f0-9]{64}/[a-f0-9]{64}$'
+          paired_recover='^[a-f0-9]{64}/[A-Za-z0-9][A-Za-z0-9._-]{0,149}\.json$'
+          if [[ "$HOST" == paper && "$ACTION" == upgrade-paired ]]; then
+            [[ "$ARGUMENT" =~ $paired ]] || { echo "upgrade-paired argument must be <release>/<context sha256>/<program sha256>/<image>/<release>/<image>/<bundle sha256>"; exit 1; }
+          elif [[ "$HOST" == paper && "$ACTION" == upgrade-paired-recover ]]; then
+            [[ "$ARGUMENT" =~ $paired_recover ]] || { echo "upgrade-paired-recover argument must be <bundle sha256>/<request file>.json"; exit 1; }
+          else
+            [[ "$ARGUMENT" =~ ^[A-Za-z0-9_.:/=-]{0,200}$ ]] || { echo "argument must match [A-Za-z0-9_.:/=-]{0,200}"; exit 1; }
+          fi
           [[ "$WAIT_MINUTES" =~ ^[0-9]{1,3}$ ]] && (( WAIT_MINUTES >= 1 && WAIT_MINUTES <= 170 )) || { echo "wait_minutes must be 1-170"; exit 1; }
           case "$HOST" in
             paper)    echo "INSTANCE_ID=i-03f68dda93a361e03" >> "$GITHUB_ENV"; echo "DOCUMENT=ai-quant-lab-agent-paper-ops" >> "$GITHUB_ENV" ;;
