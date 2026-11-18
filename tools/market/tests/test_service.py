@@ -229,9 +229,33 @@ class OpeningWindowCollectorTest(unittest.TestCase):
         self.collector.add(*trade("08:59:59.999", 27100.0), simulated=False)
         self.collector.add(*trade("09:00:00", 28000.0), simulated=False)
         self.assertEqual((self.bars()[-1]["close"], self.collector.ended, self.collector.state(self.after)), (27100.0, True, "complete"))
-        # Once the end has been seen nothing changes the window, not even a trade stamped inside it.
-        self.collector.add(*trade("08:59:59.999", 1.0), simulated=False)
+        # Later trades from after the window change nothing.
+        self.collector.add(*trade("09:00:01", 1.0), simulated=False)
         self.assertEqual(self.bars()[-1]["close"], 27100.0)
+        # One of the window pushed after that was missing from it: there is no window.
+        self.collector.add(*trade("08:59:59.999", 26500.0), simulated=False)
+        self.assertEqual(self.refused(), ("opening_window_watch_lost", {"reason": "trade_out_of_order"}))
+
+    def test_only_a_readable_trade_of_the_same_day_says_the_window_is_over(self) -> None:
+        for bad in (trade("09:00:00", 1.0, day="2026-11-17"), trade("09:00:00", "x"), trade("09:00:00", 1.0, 0)):
+            with self.subTest(bad=bad):
+                self.setUp()
+                opening_trades(self.collector, end=False)
+                self.collector.add(*bad, simulated=False)
+                self.assertEqual((self.collector.ended, self.collector.lost()), (False, "tick_invalid"))
+        # Trial matches and earlier days do not either, and are not an error.
+        self.setUp()
+        opening_trades(self.collector, end=False)
+        self.collector.add(*trade("09:00:00", 1.0), simulated=True)
+        self.collector.add(*trade("13:00:00", 1.0, day="2026-11-13"), simulated=False)
+        self.assertEqual((self.collector.ended, self.collector.lost()), (False, ""))
+
+    def test_pushes_before_the_open_are_counted_as_evidence_the_stream_was_live(self) -> None:
+        self.collector.add(*trade("08:44:00", 1.0), simulated=True)
+        self.collector.add(*trade("08:44:30", 1.0), simulated=False)
+        self.collector.add(*trade("08:44:30", 1.0, day="2026-11-13"), simulated=False)
+        opening_trades(self.collector)
+        self.assertEqual(self.collector.window(self.after)["pushes_before_open"], 1)
 
     def test_a_push_that_cannot_be_a_trade_means_no_window(self) -> None:
         for bad in (
@@ -273,7 +297,7 @@ class OpeningWindowCollectorTest(unittest.TestCase):
 
         def push() -> None:
             while not stop.is_set():
-                self.collector.add(*trade("08:52:30", 27052.5), simulated=False)
+                self.collector.add(*trade("09:00:30", 27052.5), simulated=False)
 
         pusher = threading.Thread(target=push, daemon=True)
         pusher.start()

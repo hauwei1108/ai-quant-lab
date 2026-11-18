@@ -147,7 +147,8 @@ WATCH_LIVE_BEFORE_OPEN_SECONDS = 30.0
 WATCH_LONGEST_GAP_SECONDS = 30.0
 # A subscription is ended once a trade from after the window's end has shown
 # that every trade of the window has been pushed, or this long after the end.
-WATCH_RELEASE_AFTER_SECONDS = 60.0
+WATCH_RELEASE_AFTER_SECONDS = 60
+WATCH_RELEASE_GRACE_SECONDS = 5.0
 
 
 def _minute(day: date, value: str) -> datetime:
@@ -181,6 +182,7 @@ class OpeningWindowCollector:
         self._lost = ""
         self._latest = self.opens
         self._ended = False
+        self._before_open = 0
 
     @property
     def ended(self) -> bool:
@@ -199,7 +201,21 @@ class OpeningWindowCollector:
                 if simulated:
                     return
                 at = when.replace(tzinfo=TAIPEI) if when.tzinfo is None else when.astimezone(TAIPEI)
-                if at < self.opens or self._ended:
+                if at < self.opens:
+                    self._before_open += at.date() == self.opens.date()
+                    return
+                traded, lots = float(price), float(volume)
+                if not (math.isfinite(traded) and traded > 0 and math.isfinite(lots) and lots > 0 and lots.is_integer()):
+                    self._lost = "tick_invalid"
+                    return
+                if at.date() != self.opens.date():
+                    # A trade stamped another day cannot say that today's window is over.
+                    self._lost = "tick_invalid"
+                    return
+                if self._ended:
+                    # Pushed after a later trade: the window answered without it would be wrong.
+                    if at < self.closes:
+                        self._lost = "trade_out_of_order"
                     return
                 if (min(at, self.closes) - self._latest).total_seconds() > WATCH_LONGEST_GAP_SECONDS:
                     self._lost = "trade_gap"
@@ -207,10 +223,6 @@ class OpeningWindowCollector:
                 self._latest = max(self._latest, at)
                 if at >= self.closes:
                     self._ended = True
-                    return
-                traded, lots = float(price), float(volume)
-                if not (math.isfinite(traded) and traded > 0 and math.isfinite(lots) and lots > 0 and lots.is_integer()):
-                    self._lost = "tick_invalid"
                     return
                 try:
                     value = float(amount)
@@ -265,7 +277,7 @@ class OpeningWindowCollector:
         if now.astimezone(TAIPEI) < self.closes + timedelta(minutes=1):
             raise ServiceError("opening_window_incomplete", "開盤區間最後一根一分鐘 K 棒尚未完成")
         with self._lock:
-            lost, ticks, ended = self._lost, self._ticks, self._ended
+            lost, ticks, ended, before_open = self._lost, self._ticks, self._ended, self._before_open
             held = {label: dict(bar) for label, bar in self._bars.items()}
         if lost:
             raise ServiceError("opening_window_watch_lost", "開盤區間的逐筆成交中途不可信，今天不提供", {"reason": lost})
@@ -287,6 +299,8 @@ class OpeningWindowCollector:
             "timestamp_normalization": "exchange_trade_time_minute_end",
             "bars_basis": "realtime_trades",
             "trade_count": ticks,
+            # Pushes (trial matches) received before the open: evidence that the stream was live by then.
+            "pushes_before_open": before_open,
             "bars": bars,
             "bars_sha256": hashlib.sha256(json.dumps(bars, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")).hexdigest(),
         }
@@ -666,7 +680,9 @@ class MarketService:
         for held in self._watches.values():
             collector = held["collector"]
             # Not at the window's end itself: a trade of its last second may still be on the way.
-            if held["released"] or not (collector.ended or (now - collector.closes).total_seconds() >= WATCH_RELEASE_AFTER_SECONDS):
+            past = (now - collector.closes).total_seconds()
+            # With the later trade a few seconds more, so one of the window pushed out of order is still seen.
+            if held["released"] or not ((collector.ended and past >= WATCH_RELEASE_GRACE_SECONDS) or past >= WATCH_RELEASE_AFTER_SECONDS):
                 continue
             held["released"] = True
             if self._session.is_open and self._session.generation == held["generation"]:

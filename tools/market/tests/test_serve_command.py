@@ -345,7 +345,6 @@ class ServeHandlersTest(ServeFixture):
         # A trade of the last second that arrives late is still the 09:00 bar's; the first one after it is not.
         self.api.push("08:59:59.9", 27060.0)
         self.api.push("09:00:00", 30000.0)
-        self.api.push("08:59:59.9", 1.0)
         self.now = MONDAY_0901
         answer = self.ask(**WINDOW)
         self.assertEqual((answer["command"], answer["status"]), ("opening-window", "ok"))
@@ -394,13 +393,26 @@ class ServeHandlersTest(ServeFixture):
         self.assertEqual(self.api.unsubscribed, [])
         self.api.push("08:59:59.9", 27090.0)
         self.api.push("09:00:00", 28000.0)
+        # Kept five seconds more, so a trade of the window pushed out of order would still be seen.
+        self.now = datetime(2026, 11, 16, 9, 0, 4, tzinfo=market_cli.TAIPEI)
+        self.service.tick()
+        self.assertEqual(self.api.unsubscribed, [])
+        self.now = datetime(2026, 11, 16, 9, 0, 5, tzinfo=market_cli.TAIPEI)
         self.service.tick()
         self.service.tick()
         self.assertEqual(self.api.unsubscribed, ["TXFL6"])
         # A trade the SDK still pushes after that goes nowhere.
-        self.api.push("09:00:01", 1.0)
+        self.api.push("08:59:59.9", 1.0)
         self.now = MONDAY_0901
         self.assertEqual(self.ask(**WINDOW)["data"]["bars"][-1]["close"], 27090.0)
+
+    def test_a_trade_of_the_window_pushed_after_a_later_one_loses_the_window(self) -> None:
+        self.watch()
+        self.api.push_opening()
+        self.api.push("08:59:59.9", 26500.0)
+        self.now = MONDAY_0901
+        answer = self.ask(**WINDOW)
+        self.assertEqual((answer["error"]["code"], answer["error"]["details"]), ("opening_window_watch_lost", {"reason": "trade_out_of_order"}))
 
     def test_without_a_later_trade_the_subscription_ends_a_minute_after_the_window_and_there_is_no_window(self) -> None:
         self.watch()
