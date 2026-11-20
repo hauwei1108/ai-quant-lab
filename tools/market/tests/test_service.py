@@ -1021,11 +1021,32 @@ class MarketServiceTest(unittest.TestCase):
         self.restarted()
         self.assertEqual(self.ask(command="status")["data"]["opening_window_check"], "not_compared")
 
+    def test_a_comparison_that_cannot_be_saved_leaves_no_older_result_behind(self) -> None:
+        path = Path(self.temp.name) / "opening-window-check.json"
+        path.write_text('{"date":"2026-11-16","result":"match","differing_bars":0,"signal_prices":"match"}', encoding="utf-8")
+        self.restarted()
+        bars = [
+            {"timestamp": f"2026-11-16T08:{minute}:00+08:00", "open": 26000.0, "high": 27001.0 + minute, "low": 26000.0,
+             "close": 27001.0 + minute, "volume": 9.0, "timestamp_normalization": "taipei_wall_clock_epoch_repaired_bar_end"}
+            for minute in range(45, 60)
+        ]
+        self.watched()
+        self.at = "14:02"
+        self.answers.append(envelope("session-evidence", data={"contracts": [{"delivery_month": "202612", "bars": bars}]}))
+        with patch.object(service.os, "replace", side_effect=OSError("disk full")):
+            self.assertEqual(self.ask(**{**EVIDENCE, "product": "TX"})["status"], "ok")
+        self.assertEqual(self.ask(command="status")["data"]["opening_window_check"], "mismatch")
+        self.assertIn(("opening_window_check_unsaved", {}), self.events)
+        self.assertFalse(path.exists())
+        self.restarted()
+        self.assertEqual(self.ask(command="status")["data"]["opening_window_check"], "not_compared")
+
     def test_a_saved_comparison_that_cannot_be_read_is_none(self) -> None:
         path = Path(self.temp.name) / "opening-window-check.json"
         for saved in ("not json", "[]", '{"date":"2026-11-16","result":"match","differing_bars":31,"signal_prices":"match"}',
                       '{"date":"2026-11-16","result":"PRIVATE","differing_bars":0,"signal_prices":"match"}',
-                      '{"date":"2026-11-16","result":"match","differing_bars":true,"signal_prices":"match"}'):
+                      '{"date":"2026-11-16","result":"match","differing_bars":true,"signal_prices":"match"}',
+                      '{"date":"2026-11-16","result":"match","differing_bars":0}'):
             with self.subTest(saved=saved):
                 path.write_text(saved, encoding="utf-8")
                 self.restarted()
@@ -1033,6 +1054,13 @@ class MarketServiceTest(unittest.TestCase):
         path.write_text('{"date":"2026-11-16","result":"match","differing_bars":0,"signal_prices":"match"}', encoding="utf-8")
         self.restarted()
         self.assertEqual(self.ask(command="status")["data"]["opening_window_check"], "match")
+        # A link in its place is not followed.
+        target = Path(self.temp.name) / "elsewhere.json"
+        target.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+        path.unlink()
+        path.symlink_to(target)
+        self.restarted()
+        self.assertEqual(self.ask(command="status")["data"]["opening_window_check"], "not_compared")
 
     def test_the_day_sessions_bars_are_asked_once_a_day_when_they_work(self) -> None:
         first = self.ask(**EVIDENCE)

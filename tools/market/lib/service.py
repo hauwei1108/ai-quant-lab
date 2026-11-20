@@ -31,6 +31,7 @@ import json
 import os
 import re
 import signal
+import stat
 import socketserver
 import hashlib
 import math
@@ -904,8 +905,13 @@ class MarketService:
         if self._check_path is None:
             return {"result": "not_compared"}
         try:
-            saved = json.loads(self._check_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            # Only a small regular file the service wrote itself; anything else is no result.
+            descriptor = os.open(self._check_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+            with os.fdopen(descriptor, "rb") as handle:
+                if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                    return {"result": "not_compared"}
+                saved = json.loads(handle.read(1024).decode("utf-8"))
+        except Exception:  # noqa: BLE001 - a file that cannot be read is no result, never a failed start
             return {"result": "not_compared"}
         if not isinstance(saved, dict) or saved.get("date") != self._day.isoformat():
             return {"result": "not_compared"}
@@ -928,7 +934,11 @@ class MarketService:
             staged.write_text(json.dumps({"date": self._day.isoformat(), **self._window_check}, separators=(",", ":")) + "\n", encoding="utf-8")
             os.replace(staged, self._check_path)
         except OSError:
-            # Only the report after a restart is lost; the comparison itself stands and is in the journal.
+            # An older result left in the file would be reported after a restart
+            # in place of this one: remove it, so a restart says not_compared.
+            for leftover in (staged, self._check_path):
+                with contextlib.suppress(OSError):
+                    leftover.unlink()
             self._log("opening_window_check_unsaved")
 
     def _check_windows(self, request: dict[str, Any], evidence: dict[str, Any]) -> None:

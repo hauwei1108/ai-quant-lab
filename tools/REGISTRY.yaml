@@ -613,7 +613,7 @@ tools:
         request_selects: product_and_delivery_month_only
         explicit_contract_lookup: once_per_taipei_date_excluding_r1_r2
         artifact: none
-        state_file: logins_json_date_and_count_only
+        state_file: logins_json_date_and_count_and_opening_window_check_json
         login: on_first_request
         login_requires_context_connection_budget: owner_other_programs_count_and_owner_confirmation_decision
         shioaji_connections_per_person_limit: 5
