@@ -48,3 +48,11 @@ live_effect: none
 ## 狀態
 
 - 2026-11-20：核准（上面的卡片）。
+- 2026-11-20：PR #310 於 11:5x（台北時間）合併（merge commit `61283fa`）。
+- 2026-11-20：生效。連接器當時已登入（`hauwei-admin`，AdministratorAccess），Agent 照卡片的說明以 `main` `61283fa` 的範本更新 stack `ai-quant-lab-github-host-command`：change set `build-transfer-20261120` 只有 `HostCommandRole` 的 Modify（Policies，不重建），新參數 `ArtifactBucketName` 用預設值、其他參數沿用原值，執行後 `UPDATE_COMPLETE`。
+
+## 驗證結果（2026-11-20）
+
+- IAM 政策模擬：`s3:PutObject` `transfers/paper/builds/<commit12>/runtime-image.tar.gz`、`s3:GetObject` `…/host-control.tar.gz` 為 `allowed`；同前綴的 `dashboard-image.tar.gz`、`development/` 下的物件、`s3:DeleteObject`、`s3:ListBucket` 都是 `implicitDeny`。
+- bucket 沒有 bucket policy，預設加密 SSE-S3（AES256），所以「已知風險」第一點不成立。
+- 真的以這個角色搬一次檔：`not_observed`，等下一次換版。
