@@ -81,6 +81,13 @@ const (
 	botDataCompareUntil = "16:00"
 )
 
+// botDataTaiexFrom is where the TAIEX close history the bots read starts: the
+// signal_data_start_date of B1's frozen signal config
+// (workspace/research/cycles/research-20261101-batch-6/b1-paper-signal-0.1.0.yaml).
+// The signal program wants one snapshot that covers that day through the last
+// completed one; a snapshot of a single day cannot be joined to older ones.
+const botDataTaiexFrom = "2026-01-02"
+
 // The public items in the order they are fetched; taiex_close needs tx_daily.
 var botDataPublicItems = []string{"tmf_daily", "tx_daily", "sector_index", "taiex_close"}
 
@@ -561,8 +568,17 @@ func (r *botDataRun) fetch(ctx context.Context, image, market, name, end string,
 		if !recoveryDate.MatchString(completed) || completed > end {
 			return "market_summary_date_invalid"
 		}
-		_, code = tool("data", "sync", "--source", "finmind", "--dataset", "taiex-price-index", "--product", "TAIEX-PRICE-INDEX", "--start", completed, "--end", completed)
-		return code
+		synced, code := tool("data", "sync", "--source", "finmind", "--dataset", "taiex-price-index", "--product", "TAIEX-PRICE-INDEX", "--start", botDataTaiexFrom, "--end", completed)
+		if code != "" {
+			return code
+		}
+		// The whole range comes back even before the provider has the last
+		// day's close; such a snapshot is kept but does not count, so the next
+		// round tries again and its snapshot, written later, is the one read.
+		if recoveryString(recoveryMap(synced["data"]), "data_end") != completed {
+			return "taiex_close_not_published"
+		}
+		return ""
 	}
 	return "item_unknown"
 }
