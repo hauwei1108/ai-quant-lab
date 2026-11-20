@@ -62,6 +62,26 @@ class TaiexPriceIndexLoaderTests(unittest.TestCase):
                     BACKTEST.load_finmind_taiex_price_index(date(2026, 3, 2), date(2026, 3, 3))
                 self.assertEqual(caught.exception.error_code, "taiex_price_index_integrity_failed")
 
+    def test_single_day_snapshots_alone_do_not_reach_back_and_a_history_snapshot_from_the_start_does(self):
+        # The host's index the way B1 found it on 2026-11-18: one snapshot a day.
+        # The bots' data job now fetches from the signal's start to the last
+        # completed day every day, and that snapshot alone answers.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp = Path(temp_dir)
+            for day, close in (("2026-11-17", 27000.0), ("2026-11-18", 27100.0)):
+                root = write_taiex(temp, [taiex(day, close)])
+            with patch.object(BACKTEST, "FINMIND_TAIEX_PRICE_INDEX_ROOT", root):
+                with self.assertRaises(BACKTEST.CliError) as caught:
+                    BACKTEST.load_finmind_taiex_price_index(date(2026, 1, 2), date(2026, 11, 18))
+                self.assertEqual(caught.exception.error_code, "taiex_price_index_bounded_snapshot_missing")
+                write_taiex(temp, [taiex("2026-01-02", 23000.0), taiex("2026-11-17", 27000.0), taiex("2026-11-18", 27100.0)])
+                closes, evidence = BACKTEST.load_finmind_taiex_price_index(date(2026, 1, 2), date(2026, 11, 18))
+                self.assertEqual(closes, {"2026-01-02": 23000.0, "2026-11-17": 27000.0, "2026-11-18": 27100.0})
+                self.assertEqual(len(evidence), 1)
+                # A day the data job missed: yesterday's history snapshot still covers the start; the last day is simply absent.
+                closes, _ = BACKTEST.load_finmind_taiex_price_index(date(2026, 1, 2), date(2026, 11, 19))
+                self.assertNotIn("2026-11-19", closes)
+
 
 class SignalInputBuilderTests(unittest.TestCase):
     def test_basis_inputs_pair_the_1330_bar_contract_and_close_with_the_index_close(self):

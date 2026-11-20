@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -110,6 +111,11 @@ func (r *botDataRunner) Run(ctx context.Context, c Command) (CommandResult, erro
 		}
 		if answer, found := r.tools[best]; found {
 			return CommandResult{Stdout: []byte(answer.stdout), ExitCode: answer.exit}, answer.err
+		}
+		if strings.HasPrefix(tool, "data sync --source finmind --dataset taiex-price-index ") {
+			// The provider has every day asked for.
+			end := tool[strings.LastIndex(tool, " ")+1:]
+			return CommandResult{Stdout: []byte(`{"status":"ok","data":{"data_end":"` + end + `"}}` + "\n")}, nil
 		}
 		return CommandResult{Stdout: []byte(`{"status":"ok","data":{}}` + "\n")}, nil
 	}
@@ -611,7 +617,7 @@ var botDataPublicTools = []string{
 	"data ensure --dataset futures-daily --product TX --start 2021-01-04 --end 2026-11-18",
 	"data sync --source twse --dataset sector-total-return --product TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN --start 2021-01-04 --end 2026-11-18",
 	"summary --product TX --session day",
-	"data sync --source finmind --dataset taiex-price-index --product TAIEX-PRICE-INDEX --start 2026-11-17 --end 2026-11-17",
+	"data sync --source finmind --dataset taiex-price-index --product TAIEX-PRICE-INDEX --start 2026-01-02 --end 2026-11-17",
 }
 
 func TestBotDataFetchesThePublicDataWithTheOldPapersCommandsInOneShotContainers(t *testing.T) {
@@ -648,7 +654,8 @@ func TestBotDataFetchesThePublicDataWithTheOldPapersCommandsInOneShotContainers(
 			t.Fatalf("a secret other than the read-only FinMind token is named: %s", call)
 		}
 	}
-	// The same commands the old Paper runs before its own decision.
+	// The old Paper runs the same commands before its own decision, except that
+	// it fetches the TAIEX close of one day and the data job the whole history B1 reads.
 	source, err := os.ReadFile("capability_market.go")
 	if err != nil {
 		t.Fatal(err)
@@ -802,7 +809,7 @@ func TestBotDataRecordsWhyAPublicCommandFailedAndTriesAgainAFewTimes(t *testing.
 	if item := fx.item("tx_daily"); !reflect.DeepEqual(item, botDataItem{Status: "ok", Attempts: 2, At: "07:50"}) {
 		t.Fatalf("unexpected item after a retry: %+v", item)
 	}
-	if runs := fx.runner.toolRuns(); !reflect.DeepEqual(runs, []string{botDataPublicTools[1], botDataPublicTools[3], "data sync --source finmind --dataset taiex-price-index --product TAIEX-PRICE-INDEX --start 2026-11-18 --end 2026-11-18"}) {
+	if runs := fx.runner.toolRuns(); !reflect.DeepEqual(runs, []string{botDataPublicTools[1], botDataPublicTools[3], "data sync --source finmind --dataset taiex-price-index --product TAIEX-PRICE-INDEX --start 2026-01-02 --end 2026-11-18"}) {
 		t.Fatalf("the retry ran %v", runs)
 	}
 }
@@ -1862,5 +1869,42 @@ func TestBotStatusShowsTheDataJobAndTheHostsMemory(t *testing.T) {
 	removeBotPath(t, fx.meminfo)
 	if out, _ := BotStatus(context.Background(), fx.cfg); out["host_memory"] != "unavailable" {
 		t.Fatalf("a missing file: %v", out["host_memory"])
+	}
+}
+
+func TestBotDataCountsTheIndexOnlyWhenItReachesTXsCompletedDay(t *testing.T) {
+	// FinMind answers the whole range before it has the last day's close.
+	fx := botDataHost(t, botDataTestDay+" 07:40:00")
+	fx.runner.tools["data sync --source finmind --dataset taiex-price-index"] = botDataToolAnswer{stdout: `{"status":"ok","data":{"data_end":"2026-11-17"}}` + "\n"}
+	fx.run()
+	if item := fx.item("taiex_close"); item.Status != "failed" || item.Code != "taiex_close_not_published" || item.Attempts != 1 {
+		t.Fatalf("a snapshot without the completed day counted: %+v", item)
+	}
+	delete(fx.runner.tools, "data sync --source finmind --dataset taiex-price-index")
+	fx.at("07:50:00")
+	fx.run()
+	if item := fx.item("taiex_close"); !reflect.DeepEqual(item, botDataItem{Status: "ok", Attempts: 2, At: "07:50"}) {
+		t.Fatalf("unexpected item after the retry: %+v", item)
+	}
+}
+
+func TestBotDataFetchesTheIndexFromB1sSignalStart(t *testing.T) {
+	// The signal program wants one snapshot from B1's signal_data_start_date on;
+	// a later config that starts earlier must move this constant with it.
+	bot, err := os.ReadFile(filepath.Join("..", "..", "strategies", "bots", "b1-basis-deviation.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := regexp.MustCompile(`(?m)^\s*signal_config:\s*['"]?([^'"\s]+)`).FindSubmatch(bot)
+	if config == nil {
+		t.Fatal("the B1 bot names no signal_config")
+	}
+	signal, err := os.ReadFile(filepath.Join("..", "..", string(config[1])))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := regexp.MustCompile(`(?m)^signal_data_start_date:\s*['"]?(\d{4}-\d{2}-\d{2})`).FindSubmatch(signal)
+	if start == nil || string(start[1]) < botDataTaiexFrom {
+		t.Fatalf("B1 reads the index from %s, the data job fetches it from %s", start, botDataTaiexFrom)
 	}
 }
