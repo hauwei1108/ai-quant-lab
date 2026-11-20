@@ -10034,6 +10034,7 @@ def command_serve(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     service = market_service.MarketService(
         session, budget, {name: handlers[name] for name in market_service.BROKER_QUERIES},
         watch=handlers["opening-window-watch"], window_envelope=handlers["opening-window"], envelope=make_envelope, tool_errors=(CliError,),
+        check_path=state_dir / "opening-window-check.json",
     )
     # The link is compared with the release this code runs from, not with where
     # it points by now: it may already have moved while this process started.

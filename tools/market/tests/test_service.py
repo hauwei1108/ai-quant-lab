@@ -635,6 +635,17 @@ class MarketServiceTest(unittest.TestCase):
             clock=self.clock,
             now=self.wall_clock,
             log=log,
+            check_path=Path(self.temp.name) / "opening-window-check.json",
+        )
+
+    def restarted(self) -> None:
+        """The same host's service started again: a new process, the same state folder."""
+        self.service = service.MarketService(
+            self.session, self.budget, {"quote": self.run_command, "session-evidence": self.run_command},
+            watch=self.run_watch, window_envelope=self.window_envelope, envelope=envelope, tool_errors=(ToolError,),
+            guard_seconds=None, today=self.day, clock=self.clock, now=self.wall_clock,
+            log=lambda event, **fields: self.events.append((event, fields)),
+            check_path=Path(self.temp.name) / "opening-window-check.json",
         )
 
     def wall_clock(self) -> datetime:
@@ -988,6 +999,40 @@ class MarketServiceTest(unittest.TestCase):
         self.ask(**evidence)
         status = self.ask(command="status")["data"]
         self.assertEqual((status["opening_window_watch"], status["opening_window_check"]), ("incomplete", "not_compared"))
+
+    def test_the_days_comparison_is_still_reported_after_a_restart_that_day_and_not_the_next(self) -> None:
+        bars = [
+            {"timestamp": f"2026-11-16T08:{minute}:00+08:00", "open": 27000.0 + minute, "high": 27001.0 + minute, "low": 27000.0 + minute,
+             "close": 27001.0 + minute, "volume": 9.0, "timestamp_normalization": "taipei_wall_clock_epoch_repaired_bar_end"}
+            for minute in range(45, 60)
+        ]
+        bars[3]["high"] = 27999.0
+        self.watched()
+        self.at = "14:02"
+        self.answers.append(envelope("session-evidence", data={"contracts": [{"delivery_month": "202612", "bars": bars}]}))
+        self.ask(**{**EVIDENCE, "product": "TX"})
+        self.restarted()
+        status = self.ask(command="status")["data"]
+        self.assertEqual(
+            (status["opening_window_watch"], status["opening_window_check"], status["opening_window_check_differing_bars"], status["opening_window_check_signal_prices"]),
+            ("none", "mismatch", 1, "match"),
+        )
+        self.day.value = date(2026, 11, 17)
+        self.restarted()
+        self.assertEqual(self.ask(command="status")["data"]["opening_window_check"], "not_compared")
+
+    def test_a_saved_comparison_that_cannot_be_read_is_none(self) -> None:
+        path = Path(self.temp.name) / "opening-window-check.json"
+        for saved in ("not json", "[]", '{"date":"2026-11-16","result":"match","differing_bars":31,"signal_prices":"match"}',
+                      '{"date":"2026-11-16","result":"PRIVATE","differing_bars":0,"signal_prices":"match"}',
+                      '{"date":"2026-11-16","result":"match","differing_bars":true,"signal_prices":"match"}'):
+            with self.subTest(saved=saved):
+                path.write_text(saved, encoding="utf-8")
+                self.restarted()
+                self.assertEqual(self.ask(command="status")["data"]["opening_window_check"], "not_compared")
+        path.write_text('{"date":"2026-11-16","result":"match","differing_bars":0,"signal_prices":"match"}', encoding="utf-8")
+        self.restarted()
+        self.assertEqual(self.ask(command="status")["data"]["opening_window_check"], "match")
 
     def test_the_day_sessions_bars_are_asked_once_a_day_when_they_work(self) -> None:
         first = self.ask(**EVIDENCE)

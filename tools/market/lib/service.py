@@ -626,6 +626,7 @@ class MarketService:
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = taipei_now,
         log: Callable[..., None] = _log,
+        check_path: Path | None = None,
     ) -> None:
         if set(handlers) != BROKER_QUERIES:
             raise ValueError("handlers must cover exactly the service's broker queries")
@@ -654,12 +655,14 @@ class MarketService:
         self._windows: dict[str, dict[str, Any]] = {}
         self._watches: dict[str, dict[str, Any]] = {}
         self._watch_attempts = 0
-        # What the afternoon's comparison with the broker's own bars found.
-        self._window_check: dict[str, Any] = {"result": "not_compared"}
+        # What the afternoon's comparison with the broker's own bars found. It
+        # is kept in a file too, so a restart later that day still reports it.
+        self._check_path = check_path
         session.on_close = self._session_closed
         self._sessions: dict[str, dict[str, Any]] = {}
         self._session_attempts: dict[str, int] = {}
         self._day = today()
+        self._window_check: dict[str, Any] = self._load_window_check()
         self._empty_answers = 0
         self._served = 0
         self._failed = 0
@@ -896,6 +899,38 @@ class MarketService:
         self._session.hold(max(0.0, (collector.closes - self._now()).total_seconds()) + WATCH_HOLD_AFTER_SECONDS)
         return answer
 
+    def _load_window_check(self) -> dict[str, Any]:
+        """Today's comparison as an earlier run of the service wrote it, or none."""
+        if self._check_path is None:
+            return {"result": "not_compared"}
+        try:
+            saved = json.loads(self._check_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"result": "not_compared"}
+        if not isinstance(saved, dict) or saved.get("date") != self._day.isoformat():
+            return {"result": "not_compared"}
+        result, bars, prices = saved.get("result"), saved.get("differing_bars"), saved.get("signal_prices")
+        if (
+            result not in ("match", "mismatch")
+            or isinstance(bars, bool)
+            or not isinstance(bars, int)
+            or not 0 <= bars <= 30
+            or prices not in ("match", "mismatch")
+        ):
+            return {"result": "not_compared"}
+        return {"result": result, "differing_bars": bars, "signal_prices": prices}
+
+    def _save_window_check(self) -> None:
+        if self._check_path is None or self._window_check["result"] == "not_compared":
+            return
+        staged = self._check_path.with_name(self._check_path.name + ".tmp")
+        try:
+            staged.write_text(json.dumps({"date": self._day.isoformat(), **self._window_check}, separators=(",", ":")) + "\n", encoding="utf-8")
+            os.replace(staged, self._check_path)
+        except OSError:
+            # Only the report after a restart is lost; the comparison itself stands and is in the journal.
+            self._log("opening_window_check_unsaved")
+
     def _check_windows(self, request: dict[str, Any], evidence: dict[str, Any]) -> None:
         """The day session's own bars have arrived: compare the watched windows of that product with them."""
         data = evidence.get("data")
@@ -922,6 +957,7 @@ class MarketService:
             if self._window_check["result"] != "mismatch":
                 self._window_check = found if found["result"] != "not_compared" or self._window_check["result"] == "not_compared" else self._window_check
             self._log("opening_window_check", **{name: value for name, value in found.items()})
+            self._save_window_check()
 
     def handle(self, raw: bytes) -> bytes:
         """One request line in, one response line out."""
