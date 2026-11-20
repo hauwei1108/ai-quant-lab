@@ -9,11 +9,11 @@
 # 不是 registry digest。installed 為 false 時其餘欄位為 null。
 paper_current_schema_version: 2
 installed: true
-release_id: paper-aws-20261119-d1ticks-56f065ab
-source_sha: 56f065abb88ebe741da31d4d39c7fa615277c81c
+release_id: paper-aws-20261120-taiex-723499ec
+source_sha: 723499ecbda9fff86d21c4851b1aedeea26202fe
 runtime_image:
-  image_id: sha256:d438982512ea20064dd2b552b419695df1703a82f2d02db3472c3ff3ea852e94
+  image_id: sha256:644461fe3372c81cc4a7eef42908868b294fa6bd817f973956d731153e30f74e
   platform: linux/arm64
-host_bundle_sha256: 57d002e23c98b0a88196da251f31affbe34fb738fb747e4d1cd4dc5f4fbf233f
-installed_at: "2026-11-19T14:44:00+08:00"
+host_bundle_sha256: cc9f9164962790fea85af0eeec52b072fa352994a18266869eb3b61dfeb6e4b4
+installed_at: "2026-11-20T14:29:15+08:00"
 verification: owner_status_required
