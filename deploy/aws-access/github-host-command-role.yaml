@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: GitHub OIDC role for .github/workflows/host-command.yml - send the three fixed-action SSM documents to their three hosts, nothing else.
+Description: GitHub OIDC role for .github/workflows/host-command.yml - send the three fixed-action SSM documents to their three hosts and move Paper build archives through one S3 prefix, nothing else.
 
 # Owner decision 2026-11-06 (workspace/decisions/2026-11-06-github-host-command.md): routine host
 # commands go through GitHub Actions so that they do not depend on the AWS MCP connector's 12-hour
@@ -47,6 +47,10 @@ Parameters:
     Type: String
     Default: i-0505322df6b72ab44
     AllowedPattern: "i-[0-9a-f]{8,17}"
+  ArtifactBucketName:
+    Type: String
+    Default: ai-quant-lab-artifactbucket-rmywyeyqr838
+    AllowedPattern: "[a-z0-9][a-z0-9.-]{2,62}"
   CryptoResearchDocumentName:
     Type: String
     Default: CQL-Research
@@ -122,6 +126,19 @@ Resources:
                 Effect: Allow
                 Action: ec2:StartInstances
                 Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${ResearchHostInstanceId}
+              # Owner decision 2026-11-20 (workspace/decisions/2026-11-20-github-build-transfer.md): the
+              # workflow signs the presigned URLs of one Paper build's two archives, so a release moves
+              # from the research host to the Paper host without the connector. The URL acts as this
+              # role, so the role may put and get those two archives under this one prefix: no list, no
+              # delete, nothing else in the bucket.
+              - Sid: PaperBuildTransfers
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/transfers/paper/builds/*/runtime-image.tar.gz
+                  - !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/transfers/paper/builds/*/host-control.tar.gz
               - Sid: NoSessionsNoDocumentWrites
                 Effect: Deny
                 Action:

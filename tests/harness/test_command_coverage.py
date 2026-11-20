@@ -13,6 +13,7 @@ new command, action or workflow fails CI until it is classified in
 from __future__ import annotations
 
 import ast
+import base64
 import importlib.util
 import json
 import os
@@ -22,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.parse
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -278,7 +280,17 @@ class CommandCoverageTests(unittest.TestCase):
             ("paper", "timeline", "a" * 200, True),
             ("paper", "timeline", "a" * 201, False),
             ("paper", "timeline", "2026-11-18;id", False),
+            # Build transfers: the job signs the URLs, so the inputs are hashes only.
+            ("research", "build-paper-upload", "c" * 40, True),
+            ("research", "build-paper-upload", "c" * 40 + ":" + blob[:100], False),
+            ("paper", "build-paper-upload", "c" * 40, False),
+            ("paper", "import-release-from-build", self.IMPORT_FROM_BUILD, True),
+            ("paper", "import-release-from-build", self.IMPORT_FROM_BUILD + "/x", False),
+            ("paper", "import-release-from-build", "c" * 40 + ":" + blob[:200], False),
+            ("research", "import-release-from-build", self.IMPORT_FROM_BUILD, False),
         ]
+
+    IMPORT_FROM_BUILD = "c" * 40 + "/sha256:" + "d" * 64 + "/" + "e" * 64 + "/" + "f" * 64
 
     def _host_command_check_step(self):
         text = (REPO / ".github" / "workflows" / "host-command.yml").read_text(encoding="utf-8")
@@ -290,13 +302,19 @@ class CommandCoverageTests(unittest.TestCase):
         step = self._host_command_check_step()
         paired = re.search(r"^paired='([^']+)'$", step, re.M).group(1)
         paired_recover = re.search(r"^paired_recover='([^']+)'$", step, re.M).group(1)
+        upload = re.search(r"^upload='([^']+)'$", step, re.M).group(1)
+        import_build = re.search(r"^import_build='([^']+)'$", step, re.M).group(1)
         self.assertIn('if [[ "$HOST" == paper && "$ACTION" == upgrade-paired ]]; then', step)
         self.assertIn('elif [[ "$HOST" == paper && "$ACTION" == upgrade-paired-recover ]]; then', step)
         self.assertEqual(step.count("{0,200}"), 2, "every other argument keeps the 200 bound")
         self.assertNotRegex(step, r"\{0,(?!200\}|40\}|127\}|149\})\d+\}", "no other repetition bound")
         generic = re.compile(r"^[A-Za-z0-9_.:/=-]{0,200}$")
         for host, action, argument, accepted in self._host_command_input_cases():
-            if host == "paper" and action == "upgrade-paired":
+            if action == "build-paper-upload":
+                matched = host == "research" and re.fullmatch(upload.strip("^$"), argument) is not None
+            elif action == "import-release-from-build":
+                matched = host == "paper" and re.fullmatch(import_build.strip("^$"), argument) is not None
+            elif host == "paper" and action == "upgrade-paired":
                 matched = re.fullmatch(paired.strip("^$"), argument) is not None
             elif host == "paper" and action == "upgrade-paired-recover":
                 matched = re.fullmatch(paired_recover.strip("^$"), argument) is not None
@@ -315,6 +333,104 @@ class CommandCoverageTests(unittest.TestCase):
                        "WAIT_MINUTES": "5", "GITHUB_ENV": str(Path(directory) / "github_env")}
                 result = subprocess.run([bash, "-c", step], env=env, capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode == 0, accepted, (host, action, len(argument), result.stdout))
+
+    def _host_command_signer(self):
+        text = (REPO / ".github" / "workflows" / "host-command.yml").read_text(encoding="utf-8")
+        block = text.split("- name: Sign the build transfer", 1)[1].split("      - name:", 1)[0]
+        source = block.split("<<'PY'\n", 1)[1].split("\n          PY\n", 1)[0]
+        source = "\n".join(line[10:] for line in source.splitlines())
+        source = source.split("\ndocument_action, document_argument = main(os.environ)", 1)[0]
+        namespace = {}
+        exec(compile(source, "host-command-signer", "exec"), namespace)
+        return namespace
+
+    def test_host_command_build_transfer_matches_what_the_hosts_accept(self):
+        signer = self._host_command_signer()
+        env = {"AWS_ACCESS_KEY_ID": "ASIAEXAMPLEKEY", "AWS_SECRET_ACCESS_KEY": "example/secret+key",
+               "AWS_SESSION_TOKEN": "token/with+chars=="}
+        commit = "c" * 40
+        host = "ai-quant-lab-artifactbucket-rmywyeyqr838.s3.ap-east-2.amazonaws.com"
+        for action, argument, document_action, keys in (
+            ("build-paper-upload", commit, "build-paper", {"schema_version", "image_url", "bundle_url"}),
+            ("import-release-from-build", self.IMPORT_FROM_BUILD, "import-release",
+             {"schema_version", "image_url", "bundle_url", "image_id", "image_sha256", "bundle_sha256"}),
+        ):
+            with self.subTest(action=action):
+                got_action, got_argument = signer["main"](dict(env, ACTION=action, ARGUMENT=argument))
+                self.assertEqual(got_action, document_action)
+                prefix, encoded = got_argument.split(":", 1)
+                self.assertEqual(prefix, commit)
+                # The documents accept only [A-Za-z0-9_.:/=-] and base64url without padding.
+                self.assertRegex(encoded, r"^[A-Za-z0-9_-]+$")
+                request = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+                self.assertEqual(set(request), keys)
+                self.assertEqual(request["schema_version"], 1)
+                for key, name in (("image_url", "runtime-image.tar.gz"), ("bundle_url", "host-control.tar.gz")):
+                    url = urllib.parse.urlsplit(request[key])
+                    self.assertEqual((url.scheme, url.netloc, url.path, url.fragment),
+                                     ("https", host, "/transfers/paper/builds/cccccccccccc/" + name, ""))
+                    self.assertTrue(urllib.parse.parse_qs(url.query).get("X-Amz-Signature"))
+                if action == "import-release-from-build":
+                    self.assertEqual(request["image_id"], "sha256:" + "d" * 64)
+                    self.assertEqual((request["image_sha256"], request["bundle_sha256"]), ("e" * 64, "f" * 64))
+
+    def test_host_command_signature_known_answer(self):
+        # Runs without botocore (the runner has none): the signatures botocore 1.35.99 gives for
+        # these inputs, checked by test_host_command_signature_is_sigv4 where botocore is installed.
+        import datetime
+        signer = self._host_command_signer()
+        now = datetime.datetime(2026, 11, 20, 3, 30, 0, tzinfo=datetime.timezone.utc)
+        key = "transfers/paper/builds/cccccccccccc/runtime-image.tar.gz"
+        for method, signature in (("PUT", "811277e1b17b80adb4c4fecc8a40a621a53ee96d24e2a093beb6b915cf1c8412"),
+                                  ("GET", "7e51e6bc2ccbd56807f19835a74d8dfe04b871a2474d0df8c04c6279b425c3d4")):
+            url = signer["presign"](method, key, now, "ASIAEXAMPLEKEY", "example/secret+key", "token/with+chars==")
+            self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["X-Amz-Signature"], [signature], method)
+
+    def test_host_command_masks_the_signed_request_before_anything_can_print_it(self):
+        text = (REPO / ".github" / "workflows" / "host-command.yml").read_text(encoding="utf-8")
+        block = text.split("- name: Sign the build transfer", 1)[1].split("      - name:", 1)[0]
+        shell = block.split("\n          PY\n", 1)[1]
+        lines = [line.strip() for line in shell.splitlines() if line.strip()]
+        mask = lines.index('echo "::add-mask::$document_argument"')
+        writes = [i for i, line in enumerate(lines) if "$GITHUB_ENV" in line]
+        self.assertTrue(writes and mask < min(writes), "mask before the value reaches GITHUB_ENV")
+        # Nothing in the step prints the request or the signed argument except the mask itself.
+        for line in lines:
+            if line.startswith("echo") and line != lines[mask] and "$GITHUB_ENV" not in line:
+                self.assertNotIn("$request\"", line)
+                self.assertNotIn("$document_argument", line)
+                self.assertNotIn("${request}", line)
+        summary = text.split("- name: Send the command", 1)[1]
+        self.assertNotIn("DOCUMENT_ARGUMENT", summary.split("parameters=", 1)[1].split("command_id=", 1)[1])
+
+    def test_host_command_signature_is_sigv4(self):
+        # Checked against botocore when it is installed (it is not on the runner the workflow uses,
+        # which is why the workflow signs with the standard library).
+        try:
+            from botocore.auth import S3SigV4QueryAuth
+            from botocore.awsrequest import AWSRequest
+            from botocore.credentials import Credentials
+        except ImportError:
+            self.skipTest("botocore is not installed")
+        import datetime
+        from unittest import mock
+        signer = self._host_command_signer()
+        now = datetime.datetime(2026, 11, 20, 3, 30, 0, tzinfo=datetime.timezone.utc)
+        host = "ai-quant-lab-artifactbucket-rmywyeyqr838.s3.ap-east-2.amazonaws.com"
+        key = "transfers/paper/builds/cccccccccccc/runtime-image.tar.gz"
+        for method in ("PUT", "GET"):
+            with self.subTest(method=method):
+                ours = signer["presign"](method, key, now, "ASIAEXAMPLEKEY", "example/secret+key", "token/with+chars==")
+                request = AWSRequest(method=method, url="https://" + host + "/" + key)
+                auth = S3SigV4QueryAuth(Credentials("ASIAEXAMPLEKEY", "example/secret+key", "token/with+chars=="),
+                                        "s3", "ap-east-2", expires=3000)
+                with mock.patch("botocore.auth.datetime") as clock:
+                    clock.datetime.now.return_value = now.replace(tzinfo=None)
+                    clock.datetime.utcnow.return_value = now.replace(tzinfo=None)
+                    auth.add_auth(request)
+                theirs = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(request.url).query))
+                mine = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(ours).query))
+                self.assertEqual(mine, theirs)
 
     def test_host_command_holds_the_role_in_the_step_that_assumes_it(self):
         # First real run, 2026-11-13: the role was assumed, then the same step's identity check ran

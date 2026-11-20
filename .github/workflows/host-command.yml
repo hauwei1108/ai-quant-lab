@@ -4,7 +4,8 @@ name: Host Command
 # OIDC token for one hour of role ai-quant-lab-github-host-command
 # (deploy/aws-access/github-host-command-role.yaml); no AWS key is stored anywhere.
 # The role can only send the three fixed-action SSM documents to their three hosts,
-# read the results and start the research host. Owner-only actions (Live, secrets,
+# read the results, start the research host and sign the two Paper build transfers
+# (build-paper-upload, import-release-from-build: workspace/decisions/2026-11-20-github-build-transfer.md). Owner-only actions (Live, secrets,
 # bootstrap) are not in any document, so this path cannot reach them either.
 on:
   workflow_dispatch:
@@ -59,7 +60,15 @@ jobs:
           # IDs at 128), and its recovery <bundle sha256>/<request file name>.
           paired='^[A-Za-z0-9._-]{1,128}/[a-f0-9]{64}/[a-f0-9]{64}/sha256:[a-f0-9]{64}/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/sha256:[a-f0-9]{64}/[a-f0-9]{64}$'
           paired_recover='^[a-f0-9]{64}/[A-Za-z0-9][A-Za-z0-9._-]{0,149}\.json$'
-          if [[ "$HOST" == paper && "$ACTION" == upgrade-paired ]]; then
+          # The two build transfers take no URL: the job signs them itself (next step).
+          # build-paper-upload <commit>; import-release-from-build <commit>/<image id>/<image sha256>/<bundle sha256>.
+          upload='^[a-f0-9]{40}$'
+          import_build='^[a-f0-9]{40}/sha256:[a-f0-9]{64}/[a-f0-9]{64}/[a-f0-9]{64}$'
+          if [[ "$ACTION" == build-paper-upload ]]; then
+            [[ "$HOST" == research && "$ARGUMENT" =~ $upload ]] || { echo "build-paper-upload is research only and takes <40-character commit>"; exit 1; }
+          elif [[ "$ACTION" == import-release-from-build ]]; then
+            [[ "$HOST" == paper && "$ARGUMENT" =~ $import_build ]] || { echo "import-release-from-build is paper only and takes <commit>/<image id>/<image sha256>/<bundle sha256>"; exit 1; }
+          elif [[ "$HOST" == paper && "$ACTION" == upgrade-paired ]]; then
             [[ "$ARGUMENT" =~ $paired ]] || { echo "upgrade-paired argument must be <release>/<context sha256>/<program sha256>/<image>/<release>/<image>/<bundle sha256>"; exit 1; }
           elif [[ "$HOST" == paper && "$ACTION" == upgrade-paired-recover ]]; then
             [[ "$ARGUMENT" =~ $paired_recover ]] || { echo "upgrade-paired-recover argument must be <bundle sha256>/<request file>.json"; exit 1; }
@@ -91,6 +100,78 @@ jobs:
             export "${pair##*:}=$value"
           done
           aws sts get-caller-identity --query Arn --output text
+      - name: Sign the build transfer
+        if: inputs.action == 'build-paper-upload' || inputs.action == 'import-release-from-build'
+        run: |
+          set -euo pipefail
+          # Presigned S3 URLs for the two archives of one build, signed with this job's role
+          # (PutObject and GetObject on transfers/paper/builds/* only), so the transfer needs no
+          # connector login. The URLs carry the role's session and are masked; the request goes
+          # to the document unchanged in shape: <commit>:<base64url JSON>, as with the connector.
+          request=$(python3 -I - <<'PY'
+          import base64, datetime, hashlib, hmac, json, os, urllib.parse
+
+          BUCKET_HOST = "ai-quant-lab-artifactbucket-rmywyeyqr838.s3.ap-east-2.amazonaws.com"
+          REGION = "ap-east-2"
+          EXPIRES = 3000  # under the role's one-hour session, which bounds the URL anyway
+
+
+          def quote(value, safe="-_.~"):
+              return urllib.parse.quote(value, safe=safe)
+
+
+          def presign(method, key, now, access_key, secret_key, token):
+              amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+              scope = amz_date[:8] + "/" + REGION + "/s3/aws4_request"
+              query = {
+                  "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+                  "X-Amz-Credential": access_key + "/" + scope,
+                  "X-Amz-Date": amz_date,
+                  "X-Amz-Expires": str(EXPIRES),
+                  "X-Amz-SignedHeaders": "host",
+              }
+              if token:
+                  query["X-Amz-Security-Token"] = token
+              canonical_query = "&".join(quote(k) + "=" + quote(v) for k, v in sorted(query.items()))
+              path = quote("/" + key, safe="/-_.~")
+              canonical = "\n".join([method, path, canonical_query, "host:" + BUCKET_HOST + "\n", "host", "UNSIGNED-PAYLOAD"])
+              to_sign = "\n".join(["AWS4-HMAC-SHA256", amz_date, scope, hashlib.sha256(canonical.encode()).hexdigest()])
+              signing = ("AWS4" + secret_key).encode()
+              for part in (amz_date[:8], REGION, "s3", "aws4_request"):
+                  signing = hmac.new(signing, part.encode(), hashlib.sha256).digest()
+              signature = hmac.new(signing, to_sign.encode(), hashlib.sha256).hexdigest()
+              return "https://" + BUCKET_HOST + path + "?" + canonical_query + "&X-Amz-Signature=" + signature
+
+
+          def main(env):
+              action, argument = env["ACTION"], env["ARGUMENT"]
+              commit = argument.split("/", 1)[0]
+              prefix = "transfers/paper/builds/" + commit[:12] + "/"
+              now = datetime.datetime.now(datetime.timezone.utc)
+              creds = (env["AWS_ACCESS_KEY_ID"], env["AWS_SECRET_ACCESS_KEY"], env.get("AWS_SESSION_TOKEN", ""))
+              if action == "build-paper-upload":
+                  method, document_action, request = "PUT", "build-paper", {"schema_version": 1}
+              elif action == "import-release-from-build":
+                  _, image_id, image_sha, bundle_sha = argument.split("/")
+                  method, document_action = "GET", "import-release"
+                  request = {"schema_version": 1, "image_id": image_id, "image_sha256": image_sha, "bundle_sha256": bundle_sha}
+              else:
+                  raise SystemExit("not a build transfer")
+              request["image_url"] = presign(method, prefix + "runtime-image.tar.gz", now, *creds)
+              request["bundle_url"] = presign(method, prefix + "host-control.tar.gz", now, *creds)
+              encoded = base64.urlsafe_b64encode(json.dumps(request, separators=(",", ":")).encode()).decode().rstrip("=")
+              return document_action, commit + ":" + encoded
+
+
+          document_action, document_argument = main(os.environ)
+          print(document_action + " " + document_argument)
+          PY
+          )
+          document_argument=${request#* }
+          echo "::add-mask::$document_argument"
+          echo "DOCUMENT_ACTION=${request%% *}" >> "$GITHUB_ENV"
+          echo "DOCUMENT_ARGUMENT=$document_argument" >> "$GITHUB_ENV"
+          echo "signed ${request%% *} for ${ARGUMENT%%/*}"
       - name: Start the research host
         if: inputs.action == 'start-instance'
         run: |
@@ -107,10 +188,13 @@ jobs:
         if: inputs.action != 'start-instance'
         run: |
           set -euo pipefail
+          # A build transfer sends its signed request (previous step); every other action is sent as given.
+          document_action=${DOCUMENT_ACTION:-$ACTION}
+          document_argument=${DOCUMENT_ARGUMENT:-$ARGUMENT}
           if [[ "$HOST" == crypto ]]; then
-            parameters=$(jq -cn --arg a "$ACTION" --arg g "$ARGUMENT" '{action: [$a], gitSha: [$g]}')
+            parameters=$(jq -cn --arg a "$document_action" --arg g "$document_argument" '{action: [$a], gitSha: [$g]}')
           else
-            parameters=$(jq -cn --arg a "$ACTION" --arg g "$ARGUMENT" '{action: [$a], argument: [$g]}')
+            parameters=$(jq -cn --arg a "$document_action" --arg g "$document_argument" '{action: [$a], argument: [$g]}')
           fi
           command_id=$(aws ssm send-command --document-name "$DOCUMENT" --instance-ids "$INSTANCE_ID" \
             --parameters "$parameters" --comment "host-command run ${GITHUB_RUN_ID}" --query Command.CommandId --output text)
