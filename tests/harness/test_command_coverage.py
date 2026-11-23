@@ -424,7 +424,11 @@ class CommandCoverageTests(unittest.TestCase):
                 request = AWSRequest(method=method, url="https://" + host + "/" + key)
                 auth = S3SigV4QueryAuth(Credentials("ASIAEXAMPLEKEY", "example/secret+key", "token/with+chars=="),
                                         "s3", "ap-east-2", expires=3000)
-                with mock.patch("botocore.auth.datetime") as clock:
+                # botocore 1.36+ reads the clock through botocore.auth.get_current_datetime;
+                # older releases call datetime.datetime directly. Pin both.
+                with mock.patch("botocore.auth.datetime") as clock, \
+                        mock.patch("botocore.auth.get_current_datetime", create=True,
+                                   return_value=now.replace(tzinfo=None)):
                     clock.datetime.now.return_value = now.replace(tzinfo=None)
                     clock.datetime.utcnow.return_value = now.replace(tzinfo=None)
                     auth.add_auth(request)
