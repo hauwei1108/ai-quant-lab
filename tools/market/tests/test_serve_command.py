@@ -612,6 +612,24 @@ class ServeHandlersTest(ServeFixture):
         loaded, _, _ = market_cli.load_session_evidence_artifact(str(saved), product="TMF", trading_date="2026-11-16")
         self.assertEqual(loaded["data"]["session_sha256"], data["session_sha256"])
 
+    def test_the_data_jobs_tx_capture_is_what_b1s_1330_reader_accepts(self) -> None:
+        # The bots' data job saves the service's TX answer as is under the name
+        # the old Paper uses; B1's signal reads its 13:30 price from there.
+        from tools.backtest.bin import backtest as backtest_cli
+
+        self.now = MONDAY_1402
+        answer = self.ask(**{**DAY_BARS, "product": "TX"})
+        self.assertEqual(answer["status"], "ok")
+        folder = self.data_root / "session-evidence"
+        folder.mkdir(parents=True)
+        (folder / "tx-basis-2026-11-16.json").write_text(json.dumps(answer, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+        with patch.object(backtest_cli, "SESSION_EVIDENCE_ROOT", folder):
+            prices, evidence = backtest_cli.load_operational_basis_1330(date(2026, 11, 16), date(2026, 11, 16))
+        near = answer["data"]["contracts"][0]
+        bar = next(item for item in near["bars"] if item["timestamp"] == "2026-11-16T13:29:00+08:00")
+        self.assertEqual(prices, {"2026-11-16": ("202612", float(bar["close"]))})
+        self.assertEqual([item["type"] for item in evidence], ["operational_basis_session_evidence"])
+
     def test_the_two_months_asked_for_decide_the_contracts(self) -> None:
         self.now = MONDAY_1402
         answer = self.ask(**{**DAY_BARS, "product": "TX"})
