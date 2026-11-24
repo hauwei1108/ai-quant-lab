@@ -64,3 +64,4 @@ Owner 說一句即可回到原來的安排（並行滿 5 個交易日再問）�
 ## 狀態
 
 - 2026-11-17：`approved`。Owner 的選擇見 `decision_source`。本檔合併進 `main` 之後生效。
+- 2026-11-24：Owner 點名關掉舊 Paper，用哪一個動作關、關了之後怎麼換版也一併決定了，見 `2026-11-24-old-paper-closed.md`。本檔要問 Owner 的事已經問完。
