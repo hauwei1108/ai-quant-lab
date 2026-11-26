@@ -4367,7 +4367,18 @@ class BookAndConfigTest(BotFixture):
 
         status = run("status", "--state-dir", str(self.state))["data"]
         self.assertEqual((status["trades"], status["pnl_twd"], status["order_effect"], status["position"]), (1, 860.0, "none", None))
-        self.assertEqual((status["running"], status["last_tick_at"], status["last_skip"]), (False, None, None))
+        self.assertEqual((status["running"], status["last_tick_at"], status["last_skip"], status["last_error"]), (False, None, None, None))
+        # 最近一筆出場的價格都看得到：出場比停損差很多時，分得出是行情跳過去還是報價有問題。
+        last_exit = status["last_exit"]
+        self.assertEqual(
+            (last_exit["at"], last_exit["trading_date"], last_exit["reason"], last_exit["stop_seen_by"], last_exit["entry_at"]),
+            (at("13:40").isoformat(), DAY, "strategy_exit", None, at("09:01").isoformat()),
+        )
+        self.assertEqual(
+            (last_exit["entry_price"], last_exit["stop_price"], last_exit["fill_price"], last_exit["points"], last_exit["pnl_twd"]),
+            (26997.0, 27377.0, 26903.0, 94.0, 860.0),
+        )
+        self.assertEqual(last_exit["quote"], {"last": 26900.0, "bid": 26899.0, "ask": 26901.0, "high": 27050.0, "low": 26950.0, "observed_at": "now"})
         summary = run("summary", "--state-root", str(self.state.parent))["data"]
         self.assertGreaterEqual(summary["total_trades"], 1)
         # 常駐跑過一次就有心跳，status 看得到 bot 還活著。
@@ -4382,6 +4393,11 @@ class BookAndConfigTest(BotFixture):
         self.assertFalse(run("status", "--state-dir", str(self.state))["data"]["running"])
         (self.state / "heartbeat.json").write_text("{broken", encoding="utf-8")
         self.assertFalse(run("status", "--state-dir", str(self.state))["data"]["running"])
+        # 出錯的 tick 那一分鐘沒有看停損：最近一次是什麼時候、什麼例外。
+        book = Book(self.state / "book.sqlite")
+        book.append(at("13:41"), DAY, "error", {"exception_type": "TimeoutError"})
+        book.close()
+        self.assertEqual(run("status", "--state-dir", str(self.state))["data"]["last_error"], {"at": at("13:41").isoformat(), "exception_type": "TimeoutError"})
 
 
 def tool_envelope(command: str, *, status: str = "ok", data: dict | None = None, error: dict | None = None) -> dict:

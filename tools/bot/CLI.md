@@ -24,7 +24,7 @@ bot summary --state-root <dir>
 
 - `tick`：跑一次判斷。持有中先看停損，再問策略要不要出場；空手時只在策略的進場時段內判斷進場。一個 bot 同時最多一筆部位。`--dry-run` 只回報會記什麼（`would_record`），不寫帳本。`--now` 是重播：整個 tick（包含「判斷做完時幾點」）都用那個時間。
 - `run`：常駐，每分鐘第 5 秒跑一次 `tick`，每次寫一筆心跳（`heartbeat.json`）。單次出錯只記一筆 `error`，下一分鐘照常跑。收到 SIGTERM 時做完手上的 tick 就結束（`stopped_by_signal: true`）。有事發生的 tick 先各印一行 JSON，最後一行才是結果 envelope。
-- `status`：一個 bot 的筆數、損益、持倉（含停損價）、最近五次判斷、最近一次讀不到行情的時間與原因（`last_skip`），以及常駐行程是否還活著（`running`：最近 180 秒內有心跳；`last_tick_at`、`last_tick`）。
+- `status`：一個 bot 的筆數、損益、持倉（含停損價）、最近五次判斷、最近一次讀不到行情的時間與原因（`last_skip`）、最近一次 tick 出錯的時間與例外種類（`last_error`；那一分鐘沒有看停損）、最近一筆出場（`last_exit`：出場時間與原因、`stop_seen_by`、進場時間、進場價、停損價、成交價、點數、損益，以及出場那一刻報價的成交價、買賣價、當盤高低與報價時間），以及常駐行程是否還活著（`running`：最近 180 秒內有心跳；`last_tick_at`、`last_tick`）。
 - `summary`：資料夾下所有 bot 的總表。`total_pnl_twd_sum_of_bots` 是各 bot 相加，不是同一個期貨帳戶的損益（真帳戶多空會互抵）。
 
 ## 行為

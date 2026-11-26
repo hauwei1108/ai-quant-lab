@@ -100,6 +100,28 @@ def read_heartbeat(state_dir: Path, now: datetime) -> dict[str, Any]:
     }
 
 
+def exit_summary(event: dict[str, Any]) -> dict[str, Any]:
+    """最近一筆出場：進出場價、停損價、是哪一個條件看到停損，以及出場那一刻的報價。
+
+    出場比停損價差很多時，靠這些分得出是行情真的跳過去，還是報價本身有問題。
+    """
+    payload = event["payload"]
+    quote = payload.get("quote") if isinstance(payload.get("quote"), dict) else {}
+    return {
+        "at": event["at"],
+        "trading_date": event["trading_date"],
+        "reason": payload.get("reason"),
+        "stop_seen_by": payload.get("stop_seen_by"),
+        "entry_at": payload.get("entry_at"),
+        "entry_price": payload.get("entry_price"),
+        "stop_price": payload.get("stop_price"),
+        "fill_price": payload.get("fill_price"),
+        "points": payload.get("points"),
+        "pnl_twd": payload.get("pnl_twd"),
+        "quote": {name: quote.get(name) for name in ("last", "bid", "ask", "high", "low", "observed_at")},
+    }
+
+
 def summarize(config_name: str | None, state_dir: Path) -> dict[str, Any]:
     path = state_dir / "book.sqlite"
     heartbeat = read_heartbeat(state_dir, datetime.now(TAIPEI))
@@ -111,6 +133,7 @@ def summarize(config_name: str | None, state_dir: Path) -> dict[str, Any]:
         position = book.position()
         judgments = book.events(kind="judgment", limit=5)
         skips = book.events(kind="skip", limit=1)
+        errors = book.events(kind="error", limit=1)
         latest = book.events(limit=1)
         return {
             "name": config_name or state_dir.name,
@@ -124,6 +147,9 @@ def summarize(config_name: str | None, state_dir: Path) -> dict[str, Any]:
             "recent_judgments": [{"trading_date": item["trading_date"], "entered": item["payload"].get("entered"), "reason": item["payload"].get("reason")} for item in judgments],
             # 最近一次「行情讀不到」是什麼時候、什麼原因。
             "last_skip": {"at": skips[-1]["at"], "reason": skips[-1]["payload"].get("reason")} if skips else None,
+            # 最近一次 tick 出錯（那一分鐘沒有看停損）是什麼時候、什麼例外。
+            "last_error": {"at": errors[-1]["at"], "exception_type": errors[-1]["payload"].get("exception_type")} if errors else None,
+            "last_exit": exit_summary(trades[-1]) if trades else None,
             "last_event_at": latest[-1]["at"] if latest else None,
             "stopped": (state_dir / "STOP").exists(),
             **heartbeat,
