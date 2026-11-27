@@ -101,7 +101,7 @@ def read_heartbeat(state_dir: Path, now: datetime) -> dict[str, Any]:
 
 
 def exit_summary(event: dict[str, Any]) -> dict[str, Any]:
-    """最近一筆出場：進出場價、停損價、是哪一個條件看到停損，以及出場那一刻的報價。
+    """一筆出場：進出場價、停損價、是哪一個條件看到停損，以及出場那一刻的報價。
 
     出場比停損價差很多時，靠這些分得出是行情真的跳過去，還是報價本身有問題。
     """
@@ -130,6 +130,7 @@ def summarize(config_name: str | None, state_dir: Path) -> dict[str, Any]:
     book = Book(path, dry_run=True)
     try:
         trades = book.trades()
+        stops = [trade for trade in trades if trade["payload"].get("reason") == "protective_stop"]
         position = book.position()
         judgments = book.events(kind="judgment", limit=5)
         skips = book.events(kind="skip", limit=1)
@@ -150,6 +151,8 @@ def summarize(config_name: str | None, state_dir: Path) -> dict[str, Any]:
             # 最近一次 tick 出錯（那一分鐘沒有看停損）是什麼時候、什麼例外。
             "last_error": {"at": errors[-1]["at"], "exception_type": errors[-1]["payload"].get("exception_type")} if errors else None,
             "last_exit": exit_summary(trades[-1]) if trades else None,
+            # 最近一筆停損出場：之後又有別筆出場，停損那筆的價格與報價也還看得到。
+            "last_stop_exit": exit_summary(stops[-1]) if stops else None,
             "last_event_at": latest[-1]["at"] if latest else None,
             "stopped": (state_dir / "STOP").exists(),
             **heartbeat,

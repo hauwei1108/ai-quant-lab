@@ -4379,6 +4379,8 @@ class BookAndConfigTest(BotFixture):
             (26997.0, 27377.0, 26903.0, 94.0, 860.0),
         )
         self.assertEqual(last_exit["quote"], {"last": 26900.0, "bid": 26899.0, "ask": 26901.0, "high": 27050.0, "low": 26950.0, "observed_at": "now"})
+        # 這筆不是停損出場。
+        self.assertIsNone(status["last_stop_exit"])
         summary = run("summary", "--state-root", str(self.state.parent))["data"]
         self.assertGreaterEqual(summary["total_trades"], 1)
         # 常駐跑過一次就有心跳，status 看得到 bot 還活著。
@@ -4398,6 +4400,19 @@ class BookAndConfigTest(BotFixture):
         book.append(at("13:41"), DAY, "error", {"exception_type": "TimeoutError"})
         book.close()
         self.assertEqual(run("status", "--state-dir", str(self.state))["data"]["last_error"], {"at": at("13:41").isoformat(), "exception_type": "TimeoutError"})
+        # 停損出場之後又有一筆照規則出場：最近一筆是後者，停損那筆的報價仍看得到。
+        book = Book(self.state / "book.sqlite")
+        book.append(at("13:42"), DAY, "exit", {"reason": "protective_stop", "stop_seen_by": "last", "stop_price": 27377.0, "fill_price": 27681.0, "pnl_twd": -6900.0, "quote": {"last": 27679.0, "ask": 27679.0, "high": 27700.0}})
+        book.append(at("13:43"), DAY, "exit", {"reason": "strategy_exit", "pnl_twd": 900.0, "quote": {"last": 27000.0}})
+        book.close()
+        status = run("status", "--state-dir", str(self.state))["data"]
+        self.assertEqual((status["last_exit"]["at"], status["last_exit"]["reason"]), (at("13:43").isoformat(), "strategy_exit"))
+        stop_exit = status["last_stop_exit"]
+        self.assertEqual(
+            (stop_exit["at"], stop_exit["reason"], stop_exit["stop_seen_by"], stop_exit["stop_price"], stop_exit["fill_price"], stop_exit["pnl_twd"]),
+            (at("13:42").isoformat(), "protective_stop", "last", 27377.0, 27681.0, -6900.0),
+        )
+        self.assertEqual(stop_exit["quote"], {"last": 27679.0, "bid": None, "ask": 27679.0, "high": 27700.0, "low": None, "observed_at": None})
 
 
 def tool_envelope(command: str, *, status: str = "ok", data: dict | None = None, error: dict | None = None) -> dict:
