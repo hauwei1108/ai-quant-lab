@@ -56,3 +56,10 @@ live_effect: none
 - IAM 政策模擬：`s3:PutObject` `transfers/paper/builds/<commit12>/runtime-image.tar.gz`、`s3:GetObject` `…/host-control.tar.gz` 為 `allowed`；同前綴的 `dashboard-image.tar.gz`、`development/` 下的物件、`s3:DeleteObject`、`s3:ListBucket` 都是 `implicitDeny`。
 - bucket 沒有 bucket policy，預設加密 SSE-S3（AES256），所以「已知風險」第一點不成立。
 - 真的以這個角色搬一次檔：`not_observed`，等下一次換版。
+
+## 驗證結果（2026-11-26～27，第一次真的以這個角色搬檔）
+
+- 2026-11-26 16:43（台北時間，host-command run 45785603552）：`build-paper-upload af24ecd53edc…` 由這個角色簽名，研究機回 `"status":"uploaded"`（image_sha256 `9307a89a…`、bundle `cc9f9164…`）。
+- 2026-11-26 16:45（run 45785873653）：`import-release-from-build` 回 `"status":"imported"`（映像 ID `sha256:faf20578…`、config digest `sha256:bcc3d163…`、`paper_changed: false`），匯入 35 秒，順手清掉 1 個舊版。
+- 2026-11-27 14:30～14:34（run 45952234550）：`upgrade-paired` 換上 `paper-aws-20261127-botexit-af24ecd5`（`paper_upgrade_applied`），這次換版從建版到上主機都沒有用連接器。上面「真的以這個角色搬一次檔」改為已觀察到。
+- 仍要連接器的只剩清 `transfers/paper/builds/af24ecd53edc/`（角色不能刪檔，見「已知風險」第二點）。
