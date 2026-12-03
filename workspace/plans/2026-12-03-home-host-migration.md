@@ -41,18 +41,18 @@ Owner 2026-12-03 決定不續用 AWS，在決定卡選「A. 家裡放一台迷�
    - `host-command.yml` 加 `host=home`，`runs-on: [self-hosted, aiql-home]`；同一主機一次一個指令的 concurrency 保留。Repo 是 private，自架 runner 不吃 Actions 免費分鐘。
    - 為什麼要改：現在的通道靠 AWS IAM 角色與 SSM，離開 AWS 後沒有東西能把指令送進家裡的機器。
 2. **建版（走 PR，同一批）**
-   - 新增 `build-release <40 字元 commit>`：GitHub job 用 `actions/checkout` 取出 `origin/main` 上那個精確 commit，打成 `git archive` 放進 runner 的固定 spool；root 入口核對 commit 與檔案雜湊後在本機建 amd64 映像與控制包，接著照現有 `import-release` 匯入。之後的 `prepare-daily`、`upgrade-paired` 不變。
+   - 新增 `build-release <40 字元 commit>`（`aiql-agent-deploy`）：root 的 `/opt/ai-quant-lab` 經唯讀 deploy key `git fetch`，只建 `origin/main` 上、不早於上一次的 commit，在本機以低優先權建映像與控制包（平台跟著本機），結果記法與 `import-release` 相同。之後的 `prepare-daily`、`upgrade-paired` 不變。
    - 為什麼要改：研究機與 S3 搬檔是 AWS 專用。
 3. **備份**：每天 02:00 把 `/srv/aiql`（不含秘密）與 `/var/lib/aiql-host` 用 SQLite 安全備份方式複製到 `/srv/aiql-backup`，留 7 份。
-4. **一次性搬資料**：切換時把 EC2 上 `/srv/aiql`（bot 帳本、Runtime Evidence SQLite、行情資料）與 `/var/lib/aiql-host` 打包，經現有 `research-export` 的 S3 預簽網址搬一次，新機器 `research-import` 等價的固定動作取回；搬完核對檔案雜湊。不搬 `/etc/aiql/secrets`。
+4. **一次性搬資料**：切換時把 EC2 上 `/srv/aiql` 整個（bot 帳本、Runtime Evidence SQLite、行情資料，含開發環境 `/srv/aiql/development/workspace/data/market` 的 TX 分鐘線：main 81221f2 起資料工作的 `tx_history` 每天從那裡複製 2026-01-02 起的快照給 B1，沒搬 B1 會記 `lookback_history_insufficient`）與 `/var/lib/aiql-host` 打包，經現有 `research-export` 的 S3 預簽網址搬一次，新機器 `research-import` 等價的固定動作取回；搬完核對檔案雜湊。不搬 `/etc/aiql/secrets`。
 5. **作業系統更新**：開 unattended-upgrades 但關掉自動重啟服務（needrestart 設成只列出），重開機排在週末（11/26 曾被自動更新重啟行情服務）。
 6. **文件與決定書**：新決定書取代 `2026-10-27-aws-paper-host.md` 的主機位置；`paper-host.md` 改寫「AWS EC2 主機」「共用研究機」兩節為「家用主機」；切換完成、AWS 刪除後同一變更刪掉 `deploy/aws-host/`、`deploy/aws-research/`、`deploy/aws-access/`、`deploy/research-host/` 與 `host-command.yml` 的 AWS 部分（取代即刪除）。
 
 ## Owner 要做的事（只有 Owner 能做）
 
 1. 確認這台筆電平日（含夜盤到隔天 05:00）都能插電放在家裡開著。
-2. 在 PowerShell（系統管理員）執行 Agent 給的指令裝 WSL2 Ubuntu 24.04，並照步驟改電源與更新設定（約 30 分鐘，Agent 也可以經遠端控制代做大部分）。
-3. 執行一行安裝指令（Agent 準備，內容在 Repo、先給 Owner 看）：裝 Docker、建帳號與目錄、註冊 GitHub runner（Agent 用 `gh api` 產生一次性註冊 token 貼給 Owner）。
+2. 在 PowerShell（系統管理員）執行 Agent 給的指令，裝一個名稱固定為 `aiql-paper` 的 WSL2 Ubuntu 24.04（不設為預設），並照步驟改電源與更新設定（約 30 分鐘）。這個 distribution 裡要 root 的步驟由 Owner 自己執行：開發用的 Agent 被 guard 擋在外面，只經 GitHub runner 送固定指令（2026-12-03 安全檢查）。
+3. 執行一行安裝指令（Agent 準備，內容在 Repo、先給 Owner 看）：裝 Docker、建帳號與目錄、註冊 GitHub runner（註冊 token 由 Owner 在 Settings → Actions → Runners 複製，在提示時輸入；Agent 不經手）。
 4. 放秘密：在新機器輸入 `SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY`、`FINMIND_TOKEN`（Agent 給逐行指令，值只由 Owner 輸入）；確認永豐 API 金鑰沒有綁 IP 白名單，有的話改成家裡的 IP。
 5. 在新機器執行 `sudo aiql-agent-paper validate-shioaji` 與 `bootstrap`（Owner 專屬動作）；時間約在平日 15:15 以後或週末，避開有 bot 在用連線的時段。
 

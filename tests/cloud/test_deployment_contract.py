@@ -417,9 +417,16 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("fail image_archive_mismatch", deploy)
         self.assertIn("reject_image image_layers_mismatch", deploy)
         self.assertIn("reject_image image_id_mismatch", deploy)
-        # Builds never run on the Paper host, so it has no build window any more.
-        for retired in ("build-release", "build_window_closed", "build-runtime-image.sh", "build-host-control.py"):
+        # The AWS Paper host never builds (the research host does) and no host has a build window
+        # any more. The home host builds for itself with build-release
+        # (workspace/plans/2026-12-03-home-host-migration.md): only commits on origin/main, never
+        # older than the last build, for this machine's own platform, at low priority.
+        for retired in ("build_window_closed", "build-host-control.py"):
             self.assertNotIn(retired, deploy, retired)
+        self.assertNotIn("build-release", template)
+        self.assertEqual(deploy.count('merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main'), 3)
+        self.assertEqual(deploy.count('|| fail commit_older_than_last_build'), 2)
+        self.assertIn('nice -n 19 ionice -c 3 bash scripts/build-runtime-image.sh --platform "$platform"', deploy)
         self.assertIn('test "$(sha256sum "$dir/host-control.tar.gz" | cut -d\' \' -f1)" = "$1" || fail bundle_sha256_mismatch', deploy)
         for never in ("/etc/aiql/secrets", "/run/aiql-secrets", "refresh-secrets", "stage-live"):
             self.assertNotIn(never, deploy, never)

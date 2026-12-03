@@ -1,0 +1,56 @@
+#!/bin/bash
+# The Agent's only way into the home Paper host
+# (workspace/plans/2026-12-03-home-host-migration.md). The GitHub runner's user
+# aiql-runner may run this one file as root through sudo and nothing else; it
+# runs one allowlisted aiql-agent-paper or aiql-agent-deploy action, the same
+# list and argument rules as the AWS SSM document ai-quant-lab-agent-paper-ops,
+# except that this host builds its own releases (build-release) instead of
+# importing them from S3. Owner-only actions (stage-live, refresh-secrets,
+# install-host-broker, bootstrap*, validate-shioaji, start, run-host-tool) and
+# anything that reads a secret file are not on it.
+#
+# Every action runs with a clean environment, as under SSM. build-release runs
+# detached in its own transient unit, so a long build never holds the runner
+# that risk-reducing actions (deactivate, safe-close) need: the first call
+# starts it, later calls report building, failed (with the log's tail) or the
+# finished record.
+set -eu
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+run() { exec env -i PATH="$PATH" HOME=/root LANG=C.UTF-8 "$@"; }
+test "$#" -le 2 || { echo usage_invalid >&2; exit 2; }
+action=${1:-}
+argument=${2:-}
+case "$argument" in *[!A-Za-z0-9_.:/=-]*) echo argument_invalid >&2; exit 2 ;; esac
+test "${#argument}" -le 600 || { echo argument_invalid >&2; exit 2; }
+case "$action" in
+  status|recovery-status|complete-recovery|deactivate|safe-close|heal) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; run /usr/local/bin/aiql-agent-paper "$action" ;;
+  timeline|verify-runtime|run-tool|dashboard-read|prepare-daily|migrate-daily|release|acknowledge-alerts) test -n "$argument" || { echo argument_required >&2; exit 2; }; run /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;
+  install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument" || { echo argument_required >&2; exit 2; }; run /usr/local/bin/aiql-agent-deploy "$action" "$argument" ;;
+  build-release)
+    [[ "$argument" =~ ^[a-f0-9]{40}$ ]] || { echo commit_invalid >&2; exit 2; }
+    short=${argument:0:12}
+    unit=aiql-build-release-$short
+    record=/opt/aiql-paper-build-$short/agent-build.json
+    log=/var/lib/aiql-host/build-logs/$short.log
+    if test -f "$record"; then cat "$record"; exit 0; fi
+    case "$(systemctl show -p ActiveState --value "$unit" 2>/dev/null)" in
+      active|activating|deactivating) printf '{"status":"building","source_sha":"%s","live_effect":"none"}\n' "$argument"; exit 0 ;;
+      failed)
+        # Reported once; the next call builds again.
+        printf '{"status":"failed","source_sha":"%s","live_effect":"none"}\n' "$argument"
+        journalctl -u "$unit" -n 20 --no-pager -o cat 2>/dev/null || true
+        tail -n 40 "$log" 2>/dev/null || true
+        systemctl reset-failed "$unit" 2>/dev/null || true
+        exit 1 ;;
+    esac
+    systemctl reset-failed "$unit" 2>/dev/null || true
+    printf '{"status":"started","source_sha":"%s","unit":"%s","live_effect":"none"}\n' "$argument" "$unit"
+    run systemd-run --quiet --unit "$unit" --property=Nice=19 --property=IOSchedulingClass=idle \
+      --property=CPUWeight=20 --property=OOMScoreAdjust=1000 --property=RuntimeMaxSec=5400 /usr/local/bin/aiql-agent-deploy build-release "$argument" ;;
+  install|recover-stale-context|night-probe) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; run /usr/local/bin/aiql-agent-paper "$action" ;;
+  release-development|stop|recovery-order|select-strategy|prepare-input|rehearse|portfolio-rehearse|replay-entry) test -n "$argument" || { echo argument_required >&2; exit 2; }; run /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;
+  logs) case "$argument" in *?:?*) ;; *) echo argument_required >&2; exit 2 ;; esac; run /usr/local/bin/aiql-agent-paper logs "${argument%%:*}" "${argument#*:}" ;;
+  bot-status) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; run /usr/local/bin/aiql-agent-paper bot-status ;;
+  bot-start|bot-stop) test -n "$argument" || { echo argument_required >&2; exit 2; }; run /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;
+  *) echo action_not_allowed >&2; exit 2 ;;
+esac

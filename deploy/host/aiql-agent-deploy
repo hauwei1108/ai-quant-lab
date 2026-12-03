@@ -2,8 +2,9 @@
 # Fixed import and install steps the agent may run through the SSM allowlist
 # document (workspace/decisions/2026-10-29-agent-host-deploy.md,
 # 2026-10-30-build-on-research-host.md, 2026-10-30-agent-dashboard-deploy.md).
-# The research host builds; this script
-# imports only builds of commits already on origin/main whose digests, config and
+# On AWS the research host builds; on a host that builds for itself (the Owner's
+# home machine, workspace/plans/2026-12-03-home-host-migration.md) build-release
+# builds here. This script imports or builds only of commits already on origin/main whose digests, config and
 # layers match, installs only bundles it imported itself, and never reads or prints
 # secrets. Paper changes stay with install-control and Go,
 # which re-verify everything; this script grants no Paper, Risk or Live authority.
@@ -23,7 +24,7 @@ action=$1
 argument=$2
 # If memory runs out during an import, the kernel kills it (and its children)
 # before Paper's trading processes; it ties only with the Dashboard read API.
-if test "$action" = import-release || test "$action" = import-dashboard; then echo 1000 > /proc/self/oom_score_adj || fail oom_score_failed; fi
+if test "$action" = import-release || test "$action" = import-dashboard || test "$action" = build-release; then echo 1000 > /proc/self/oom_score_adj || fail oom_score_failed; fi
 case "$argument" in ''|*[!A-Za-z0-9_.:/=-]*) fail argument_invalid ;; esac
 sha256_hex() { [[ "$1" =~ ^[a-f0-9]{64}$ ]]; }
 # Every argument is checked before anything on the host is touched.
@@ -76,6 +77,17 @@ for key in ("image_url", "image_id", "image_sha256"):
     print(request[key])
 ' "$encoded" "$bucket_host" "$commit" 2>/dev/null) || fail request_invalid
     { read -r image_url; read -r image_id; read -r image_sha; } <<< "$checked"
+    ;;
+  build-release)
+    # <commit>: build this host's Runtime image and Host control bundle from one
+    # commit already on origin/main, on this host, for this host's architecture.
+    commit=$argument
+    [[ "$commit" =~ ^[a-f0-9]{40}$ ]] || fail commit_invalid
+    case "$(uname -m)" in
+      x86_64) platform=linux/amd64 ;;
+      aarch64) platform=linux/arm64 ;;
+      *) fail platform_unsupported ;;
+    esac
     ;;
   install-control) sha256_hex "$argument" || fail bundle_sha256_invalid ;;
   upgrade-paired)
@@ -439,6 +451,78 @@ case "$action" in
     done
     printf '%s\n' "$commit" > "$last_dashboard.tmp"
     mv "$last_dashboard.tmp" "$last_dashboard"
+    ;;
+  build-release)
+    # The bundle's configuration is the installed one with only its SHA-256 changed.
+    test -f /etc/aiql/host-control.conf || fail control_not_installed
+    # BuildKit runs in its own container with a memory limit (setup-home-host.sh
+    # creates it), so a build that runs out of memory is killed inside that limit
+    # instead of the kernel choosing a bot or the market service.
+    docker buildx inspect aiql-build >/dev/null 2>&1 9>&- || fail builder_missing
+    export BUILDX_BUILDER=aiql-build
+    git -C "$repo" fetch --quiet origin main >/dev/null 2>&1 || fail fetch_failed
+    git -C "$repo" cat-file -e "$commit^{commit}" 2>/dev/null || fail commit_unknown
+    git -C "$repo" merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main
+    # No downgrades: the commit must contain the last commit built or imported here.
+    if test -f "$last_build"; then
+      previous=$(cat "$last_build")
+      [[ "$previous" =~ ^[a-f0-9]{40}$ ]] || fail last_build_invalid
+      git -C "$repo" merge-base --is-ancestor "$previous" "$commit" || fail commit_older_than_last_build
+    fi
+    build="/opt/aiql-paper-build-${commit:0:12}"
+    if test -f "$build/agent-build.json"; then cat "$build/agent-build.json"; exit 0; fi
+    if test -e "$build"; then
+      git -C "$repo" worktree remove --force "$build" 2>/dev/null || rm -rf -- "$build"
+    fi
+    git -C "$repo" worktree prune
+    # The build context is this checkout, and upgrade-paired runs its paper-upgrade-request.py.
+    git -C "$repo" worktree add --quiet --detach "$build" "$commit" >/dev/null 2>&1 || fail checkout_failed
+    rm -rf -- /opt/aiql-import.*
+    ( prune_old "$build" "${previous:+/opt/aiql-paper-build-${previous:0:12}}" ) 3>&2 >/dev/null 2>&1 9>&- || true
+    free_kib=$(df -Pk /opt | awk 'NR==2 {print $4}')
+    test "$free_kib" -ge 10485760 || fail disk_space_low
+    staging=$(mktemp -d /opt/aiql-import.XXXXXX)
+    trap 'rm -rf -- "$staging"' EXIT
+    tag="aiql-paper-runtime:${commit:0:12}"
+    # The raw build output stays (root only) so a failure can be read before any retry.
+    install -d -m 0700 /var/lib/aiql-host/build-logs
+    log="/var/lib/aiql-host/build-logs/${commit:0:12}.log"
+    : > "$log"
+    chmod 0600 "$log"
+    # A build that fails anywhere leaves no image under this tag.
+    reject_build() { docker image rm "$tag" >/dev/null 2>&1 9>&- || true; fail "$1"; }
+    # The build runs at low priority so the bots and Paper keep the CPU.
+    built=$(cd "$build" && nice -n 19 ionice -c 3 bash scripts/build-runtime-image.sh --platform "$platform" --tag "$tag" 2>>"$log" 9>&- | tail -n 1) || reject_build image_build_failed
+    local_id=$(python3 -I -c 'import json,sys; i=json.loads(sys.argv[1]); assert i["source_sha"]==sys.argv[2] and i["source_dirty"] is False and i["platform"]==sys.argv[3]; print(i["image_id"])' "$built" "$commit" "$platform" 2>/dev/null) \
+      || reject_build image_build_failed
+    read -r inspected_id _ inspected_platform <<< "$(docker image inspect --format '{{.Id}} {{json .RootFS.Layers}} {{.Os}}/{{.Architecture}}' "$tag")"
+    { test "$inspected_id" = "$local_id" && test "$inspected_platform" = "$platform"; } || reject_build image_platform_mismatch
+    # The bundle is compiled in the Dockerfile's Go stage, so this host needs no Go.
+    nice -n 19 ionice -c 3 docker buildx build --platform "$platform" --target host-control --output "type=local,dest=$staging/bundle" \
+      --file "$build/deploy/container/Dockerfile" "$build" >>"$log" 2>&1 9>&- || reject_build bundle_build_failed
+    test -f "$staging/bundle/host-control.tar.gz" || reject_build bundle_build_failed
+    bundle=$(sha256sum "$staging/bundle/host-control.tar.gz" | cut -d' ' -f1)
+    target="/opt/aiql-host-control-${bundle:0:8}"
+    if ! test -f "$target/host-control.tar.gz"; then
+      unpacked=$(mktemp -d "$target.XXXXXX")
+      cp "$staging/bundle/host-control.tar.gz" "$unpacked/host-control.tar.gz"
+      test "$(sha256sum "$unpacked/host-control.tar.gz" | cut -d' ' -f1)" = "$bundle" || { rm -rf -- "$unpacked"; reject_build bundle_sha256_mismatch; }
+      tar -xzf "$unpacked/host-control.tar.gz" -C "$unpacked" --no-same-owner || { rm -rf -- "$unpacked"; reject_build bundle_unpack_failed; }
+      python3 -I -c 'import json,sys; assert json.load(open(sys.argv[1]))["target"] == sys.argv[2]' \
+        "$unpacked/host-control-build.json" "$platform" 2>/dev/null || { rm -rf -- "$unpacked"; reject_build bundle_platform_mismatch; }
+      sed "s/^CONTROL_BUNDLE_SHA256=.*/CONTROL_BUNDLE_SHA256='$bundle'/" /etc/aiql/host-control.conf > "$unpacked/host-control.conf" || { rm -rf -- "$unpacked"; reject_build bundle_configuration_failed; }
+      chmod 0600 "$unpacked/host-control.conf"
+      rm -rf -- "$target"
+      mv "$unpacked" "$target"
+    fi
+    bundle_dir "$bundle" >/dev/null
+    python3 -B -c 'import json,sys; print(json.dumps({"status":"built","source_sha":sys.argv[1],"image_id":sys.argv[2],"config_digest":sys.argv[2],"image_tag":sys.argv[3],"platform":sys.argv[7],"built_on":"this-host","bundle_sha256":sys.argv[4],"bundle_dir":sys.argv[5],"build_dir":sys.argv[6],"paper_changed":False,"live_effect":"none"},separators=(",",":")))' \
+      "$commit" "$local_id" "$tag" "$bundle" "$target" "$build" "$platform" > "$build/agent-build.json.tmp"
+    mv "$build/agent-build.json.tmp" "$build/agent-build.json"
+    printf '%s\n' "$commit" > "$last_build.tmp"
+    mv "$last_build.tmp" "$last_build"
+    docker builder prune -f --keep-storage 8GB >/dev/null 2>&1 9>&- || true
+    cat "$build/agent-build.json"
     ;;
   install-control)
     dir=$(bundle_dir "$argument")

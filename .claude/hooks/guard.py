@@ -301,7 +301,10 @@ HOOK_KILL_ASSIGN_RE = re.compile("(?:disable" + "AllHooks|allowManaged" + r"Hook
 ORDER_API_EXEMPT_RE = re.compile(r"(?:^|/)tools/broker/bin/broker\.py$")
 SHIOAJI_IMPORT_EXEMPT_RE = re.compile(r"(?:^|/)tools/(?:broker|market)/")
 
-SECRET_DIR_RE = re.compile(r"(?:^|/)\.aws/(?:credentials|sso|cli|login)(?:/|$)")
+SECRET_DIR_RE = re.compile(r"(?:^|/)\.aws/(?:credentials|sso|cli|login)(?:/|$)"
+                           # The home Paper host (workspace/decisions/2026-12-03-home-paper-host.md): its secret
+                           # directory, and its WSL distribution seen from Windows.
+                           r"|(?:^|/)etc/aiql/secrets(?:/|$)|wsl(?:\.localhost|\$)/+aiql-paper(?:/|$)", re.I)
 CREDENTIAL_SCRIPT = "aiql-codex-credential-process"
 BARE_FLAG = "--" + "bare"  # Claude bare mode skips hooks; spelled in parts so scripts stay free of it
 
@@ -429,6 +432,11 @@ ECHO_PROGRAMS = frozenset({"echo", "printf", "write-output", "write", "write-hos
 PYTHON_PROG_RE = re.compile(r"^(?:python[\d.]*w?|py)$")
 INTERPRETER_RE = re.compile(r"^(?:python[\d.]*w?|py|node|nodejs|deno|bun|ruby|perl|php)$")
 GO_OUTPUT_FLAGS = frozenset({"o", "coverprofile", "cpuprofile", "memprofile", "blockprofile", "mutexprofile", "trace", "outputdir"})
+HOME_PAPER_HOST_TEXT_RE = re.compile(r"/etc/aiql/secrets|wsl(?:\.localhost|\$)/+aiql-paper|"
+                                     r"(?<![\w-])wslconfig(?:\.exe)?\b[^\n;&|]*\s/(?:s|setdefault)\b")
+WSL_LIST_FLAGS = frozenset({"-l", "--list", "--status", "--version", "-v", "--help"})
+WSL_DISTRO_ADMIN_FLAGS = frozenset({"--export", "--import", "--import-in-place", "--unregister", "--set-default", "-s",
+                                    "--mount", "--manage", "--set-version", "--install"})
 SECRET_SAMPLE_NAMES = (".env", ".env.local", "server.pem", "server.key", "client.pfx", "shioaji.log")
 AWS_SECRET_SAMPLE_NAMES = ("credentials", "0123456789abcdef0123456789abcdef01234567.json")
 SAFE_ALTERNATIVE = {
@@ -609,7 +617,7 @@ def project_relative(path_norm: str, ctx: Ctx) -> str:
 
 # Every secret path contains one of these substrings (or an 8.3 alias), so a token without them needs no
 # normalization.
-SECRET_HINT_RE = re.compile(r"\.aws|\.env|\.pem|\.key|\.pfx|shioaji\.log|~[0-9]|" + re.escape(CREDENTIAL_SCRIPT), re.I)
+SECRET_HINT_RE = re.compile(r"\.aws|\.env|\.pem|\.key|\.pfx|shioaji\.log|~[0-9]|aiql/secrets|aiql-paper|" + re.escape(CREDENTIAL_SCRIPT), re.I)
 
 
 def aws_dir_of(ctx) -> str:
@@ -1718,7 +1726,23 @@ def unwrap(segment: Segment, ctx: Ctx, depth: int, findings: Findings, dialect=N
             while j < len(rest) and rest[j].startswith("-"):
                 if low[j] == "--cd" and j + 1 < len(rest):
                     chdirs.append(rest[j + 1])
-                j += 2 if low[j] in ("-d", "--distribution", "-u", "--user", "--cd") else 1
+                j += 2 if low[j] in ("-d", "--distribution", "-u", "--user", "--cd", "-t", "--terminate") else 1
+            # The home Paper host is the WSL distribution aiql-paper on the Owner's laptop
+            # (workspace/decisions/2026-12-03-home-paper-host.md). Root there reads the trading
+            # secrets and runs Owner-only actions, and an export copies its disk; the Agent
+            # reaches it only through host-command.yml. Stopping WSL stops Paper.
+            flags = low[:j]
+            users = [low[k + 1] for k in range(j) if low[k] in ("-u", "--user") and k + 1 < len(low)]
+            distros = [low[k + 1] for k in range(j) if low[k] in ("-d", "--distribution") and k + 1 < len(low)]
+            # A command with no named distribution runs in the default one, which may be aiql-paper.
+            unnamed = j < len(rest) and not distros and not any(flag in WSL_LIST_FLAGS for flag in flags)
+            if "root" in users or "0" in users or "aiql-runner" in users or unnamed or \
+                    any("aiql-paper" in item for item in low) or any(flag in WSL_DISTRO_ADMIN_FLAGS for flag in flags):
+                findings.deny("G3", "Root or the runner user in WSL, the Paper host's distribution aiql-paper, a WSL command "
+                              "without -d naming another distribution, and exporting, importing, removing or re-defaulting "
+                              "a WSL distribution are Owner-only.")
+            elif any(flag in ("--shutdown", "--terminate", "-t") for flag in flags):
+                findings.ask("G3", "Stopping WSL stops the home Paper host; confirm with the Owner first.")
             tokens = rest[j:]
             continue
         break
@@ -2152,6 +2176,9 @@ def whole_string_checks(text: str, heur: str, ctx: Ctx, findings: Findings) -> N
             break
     if inline and (INLINE_ENV_RE.search(low) or (INLINE_SPAWN_RE.search(low) and INLINE_DUMP_LITERAL_RE.search(low))):
         findings.deny("G3", "Inline interpreter code may not read environment variables.")
+    if HOME_PAPER_HOST_TEXT_RE.search(flat):
+        findings.deny("G3", "The home Paper host's secrets and its WSL distribution aiql-paper (including from Windows, "
+                      "and making it the default) are Owner-only.")
     for rx in SECRET_TEXT_RES:
         if rx.search(flat) or rx.search(low):
             findings.deny("G3", "Secret files (~/.aws credentials and caches, .env*, *.pem, *.key, *.pfx, shioaji.log, the credential process script) are blocked.")
