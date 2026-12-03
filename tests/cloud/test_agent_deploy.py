@@ -17,6 +17,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import resource
 import shutil
 from pathlib import Path
@@ -89,7 +90,8 @@ DOCKER = r'''#!/bin/bash
 echo "docker $*" >> "$AIQL_CALLS"
 case "$1" in
   load) echo "Loaded image: $AIQL_FAKE_TAG" ;;
-  buildx) for arg; do case "$arg" in type=local,dest=*) dest=${arg#type=local,dest=} ;; esac; done
+  buildx) if test "$2" = inspect; then test -z "${AIQL_FAKE_NO_BUILDER:-}"; exit; fi
+    for arg; do case "$arg" in type=local,dest=*) dest=${arg#type=local,dest=} ;; esac; done
     mkdir -p "$dest"; cp "$AIQL_FIXTURES/host-control.tar.gz" "$dest/" ;;
   builder) exit 0 ;;
   image) case "$2" in inspect) echo "$AIQL_FAKE_ID $AIQL_FAKE_LAYERS $AIQL_FAKE_PLATFORM" ;;
@@ -179,8 +181,10 @@ class AgentDeployTests(unittest.TestCase):
     def run_deploy(self, action: str, argument: str, *, ancestors: str = "", extra: list[str] | None = None,
                    tag: str = "aiql-paper-runtime:" + COMMIT[:12], layers: list[str] = LAYERS, local_id: str = LOCAL_ID,
                    platform: str = "linux/arm64", memory_limit: int | None = None,
-                   release_exit: int = 0, machine: str = "aarch64", checkout: str = "") -> subprocess.CompletedProcess[str]:
-        env = dict({"AIQL_FAKE_SWITCH_BEGINS": ""}, **os.environ, AIQL_FAKE_MACHINE=machine, AIQL_FAKE_CHECKOUT=checkout, AIQL_FAKE_ANCESTORS=ancestors, AIQL_CALLS=str(self.calls), AIQL_FAKE_RELEASE=str(release_exit),
+                   release_exit: int = 0, machine: str = "aarch64", checkout: str = "",
+                   no_builder: str = "") -> subprocess.CompletedProcess[str]:
+        env = dict({"AIQL_FAKE_SWITCH_BEGINS": ""}, **os.environ, AIQL_FAKE_MACHINE=machine, AIQL_FAKE_CHECKOUT=checkout,
+                   AIQL_FAKE_NO_BUILDER=no_builder, AIQL_FAKE_ANCESTORS=ancestors, AIQL_CALLS=str(self.calls), AIQL_FAKE_RELEASE=str(release_exit),
                    AIQL_FIXTURES=str(self.tmp / "fixtures"), AIQL_FAKE_TAG=tag, AIQL_FAKE_ID=local_id,
                    AIQL_FAKE_LAYERS=json.dumps(layers, separators=(",", ":")),
                    AIQL_FAKE_PLATFORM=platform)
@@ -370,6 +374,9 @@ class AgentDeployTests(unittest.TestCase):
         # The home host builds its own release (workspace/plans/2026-12-03-home-host-migration.md).
         on_main = f"{COMMIT}..origin/main"
         self.assertEqual(self.error(self.run_deploy("build-release", COMMIT, machine="riscv64")), "platform_unsupported")
+        # Without its memory-capped build container a build never starts.
+        self.assertEqual(self.error(self.run_deploy("build-release", COMMIT, no_builder="1")), "builder_missing")
+        self.assertNotIn("git", self.calls.read_text())
         self.assertEqual(self.error(self.run_deploy("build-release", COMMIT)), "commit_not_on_main")
         (self.tmp / "state" / "agent-last-build").write_text(OLDER + "\n")
         self.assertEqual(self.error(self.run_deploy("build-release", COMMIT, ancestors=on_main)), "commit_older_than_last_build")
@@ -402,6 +409,10 @@ class AgentDeployTests(unittest.TestCase):
                          ("built", COMMIT, LOCAL_ID, "linux/amd64", bundle_sha, False))
         calls = self.calls.read_text()
         self.assertIn("docker buildx build --platform linux/amd64 --target host-control", calls)
+        # The raw build output stays for root to read.
+        log = self.tmp / "state" / "build-logs" / f"{COMMIT[:12]}.log"
+        self.assertIn("building", log.read_text())
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
         self.assertNotIn("curl", calls)
         self.assertNotIn("docker load", calls)
         self.assertNotIn("docker image rm aiql-paper-runtime:" + COMMIT[:12], calls)
@@ -413,7 +424,7 @@ class AgentDeployTests(unittest.TestCase):
         self.calls.write_text("")
         again = self.run_deploy("build-release", COMMIT, ancestors=f"{on_main} {COMMIT}..{COMMIT}", machine="x86_64")
         self.assertEqual(json.loads(again.stdout.strip().splitlines()[-1]), body)
-        self.assertNotIn("buildx", self.calls.read_text())
+        self.assertNotIn("buildx build", self.calls.read_text())
         # The built bundle installs like an imported one.
         self.assertEqual(self.run_deploy("install-control", bundle_sha).returncode, 0)
 
@@ -865,25 +876,85 @@ class DocumentCommandTests(unittest.TestCase):
             self.assertEqual((refused.returncode, refused.stdout), (2, ""), action)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 HOME_ENTRY = ROOT / "deploy/home-host/aiql-agent-host-command"
+
+
+JOB_CHECK = ROOT / "deploy/home-host/aiql-runner-job-check"
 
 
 class HomeEntryTests(unittest.TestCase):
     """The home host's sudo entry keeps the SSM document's list and rules."""
 
-    def run_entry(self, *args: str) -> subprocess.CompletedProcess[str]:
+    def run_entry(self, *args: str, unit_state: str = "", built: bool = False,
+                  extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as directory:
             stub = Path(directory)
-            for name in ("aiql-agent-paper", "aiql-agent-deploy"):
-                (stub / name).write_text(f'#!/bin/bash\necho "{name} $*"\n')
+            for name in ("aiql-agent-paper", "aiql-agent-deploy", "systemd-run", "journalctl"):
+                # Each stub prints its arguments and the environment variables it was given beyond the clean set.
+                (stub / name).write_text(f'#!/bin/bash\necho "{name} $*"\nenv | grep -vE "^(PATH|HOME|LANG|PWD|SHLVL|_)=" | sed "s/^/env:/"\n')
                 (stub / name).chmod(0o755)
+            (stub / "systemctl").write_text(f'#!/bin/bash\ncase "$1" in show) echo "{unit_state}" ;; *) echo "systemctl $*" >&2 ;; esac\n')
+            (stub / "systemctl").chmod(0o755)
+            record = stub / "opt" / f"aiql-paper-build-{COMMIT[:12]}"
+            if built:
+                record.mkdir(parents=True)
+                (record / "agent-build.json").write_text('{"status":"built"}\n')
             script = stub / "entry"
-            script.write_text(HOME_ENTRY.read_text(encoding="utf-8").replace("/usr/local/bin/", f"{stub}/"))
-            return subprocess.run(["bash", str(script), *args], capture_output=True, text=True, timeout=10)
+            text = HOME_ENTRY.read_text(encoding="utf-8").replace("/usr/local/bin/", f"{stub}/").replace("/opt/", f"{stub}/opt/")
+            text = text.replace("export PATH=", f"export PATH={stub}:")
+            script.write_text(text)
+            env = {"PATH": os.environ["PATH"], "TZ": "UTC", "LC_ALL": "C", **(extra_env or {})}
+            return subprocess.run(["bash", str(script), *args], capture_output=True, text=True, timeout=10, env=env)
+
+    def test_actions_run_with_a_clean_environment(self) -> None:
+        result = self.run_entry("status", extra_env={"GITHUB_TOKEN": "x"})
+        self.assertEqual(result.stdout, "aiql-agent-paper status\n")
+
+    def test_build_release_runs_detached_and_reports_its_state(self) -> None:
+        started = self.run_entry("build-release", COMMIT)
+        self.assertEqual(started.returncode, 0, started.stderr)
+        lines = started.stdout.splitlines()
+        self.assertEqual(json.loads(lines[0])["status"], "started")
+        self.assertTrue(lines[1].startswith(f"systemd-run --quiet --unit aiql-build-release-{COMMIT[:12]} "), lines[1])
+        self.assertIn(f"aiql-agent-deploy build-release {COMMIT}", lines[1])
+        self.assertIn("--property=OOMScoreAdjust=1000", lines[1])
+        building = self.run_entry("build-release", COMMIT, unit_state="active")
+        self.assertEqual(json.loads(building.stdout)["status"], "building")
+        failed = self.run_entry("build-release", COMMIT, unit_state="failed")
+        self.assertEqual((failed.returncode, json.loads(failed.stdout.splitlines()[0])["status"]), (1, "failed"))
+        done = self.run_entry("build-release", COMMIT, built=True, unit_state="active")
+        self.assertEqual(done.stdout, '{"status":"built"}\n')
+        for bad in (COMMIT[:39], COMMIT.upper(), COMMIT + "x"):
+            self.assertEqual(self.run_entry("build-release", bad).returncode, 2, bad)
+
+    def test_the_runner_takes_only_the_owners_host_command_job_on_main(self) -> None:
+        good = {"GITHUB_REPOSITORY": "hauwei1108/ai-quant-lab", "GITHUB_REPOSITORY_ID": "1313810062",
+                "GITHUB_WORKFLOW_REF": "hauwei1108/ai-quant-lab/.github/workflows/host-command.yml@refs/heads/main",
+                "GITHUB_REF": "refs/heads/main", "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_ACTOR_ID": "56538181",
+                "GITHUB_JOB": "send-home"}
+        role = (ROOT / "deploy/aws-access/github-host-command-role.yaml").read_text(encoding="utf-8")
+        for value in ("56538181", "1313810062"):
+            self.assertIn(f'Default: "{value}"', role)
+        check = lambda env: subprocess.run(["bash", str(JOB_CHECK)], env={"PATH": os.environ["PATH"], **env}, capture_output=True, text=True, timeout=10)
+        self.assertEqual(check(good).returncode, 0)
+        for key, value in (("GITHUB_WORKFLOW_REF", "hauwei1108/ai-quant-lab/.github/workflows/host-command.yml@refs/heads/x"),
+                           ("GITHUB_WORKFLOW_REF", "hauwei1108/ai-quant-lab/.github/workflows/other.yml@refs/heads/main"),
+                           ("GITHUB_REF", "refs/heads/x"), ("GITHUB_EVENT_NAME", "push"), ("GITHUB_ACTOR_ID", "1"),
+                           ("GITHUB_JOB", "send"), ("GITHUB_REPOSITORY_ID", "2"), ("GITHUB_REPOSITORY", "someone/ai-quant-lab")):
+            with self.subTest(key=key, value=value):
+                self.assertEqual(check({**good, key: value}).returncode, 1)
+        missing = dict(good)
+        del missing["GITHUB_ACTOR_ID"]
+        self.assertEqual(check(missing).returncode, 1)
+        # The workflow's home job is the one the check names.
+        workflow = (ROOT / ".github/workflows/host-command.yml").read_text(encoding="utf-8")
+        self.assertIn("  send-home:\n    if: inputs.host == 'home'\n    runs-on: [aiql-home]\n", workflow)
+        setup = (ROOT / "deploy/home-host/setup-home-host.sh").read_text(encoding="utf-8")
+        self.assertIn("Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/sbin/aiql-runner-job-check", setup)
+        self.assertNotIn("--disableupdate", setup)
+        self.assertNotIn("--token", setup)
+        for line in ("[automount]\\nenabled=false", "[interop]\\nenabled=false\\nappendWindowsPath=false"):
+            self.assertIn(line, setup)
 
     def test_the_list_is_the_documents_list_with_a_local_build_instead_of_imports(self) -> None:
         template = TEMPLATE.read_text(encoding="utf-8")
@@ -892,10 +963,8 @@ class HomeEntryTests(unittest.TestCase):
         self.assertIn("bot-status", allowed)
         text = HOME_ENTRY.read_text(encoding="utf-8")
         routed = set()
-        for line in text.splitlines():
-            line = line.strip()
-            if ")" in line and not line.startswith(("#", "case", "*)", "test")) and line.split(")")[0].replace("|", "").replace("-", "").isalpha():
-                routed.update(line.split(")")[0].split("|"))
+        for match in re.finditer(r"^  ([a-z|-]+)\)", text, re.M):
+            routed.update(match.group(1).split("|"))
         self.assertEqual(routed, (allowed - {"research-export", "research-import", "import-release", "import-dashboard"}) | {"build-release"})
         for owner_only in ("stage-live", "refresh-secrets", "install-host-broker", "bootstrap", "bootstrap-host", "validate-shioaji",
                            "start", "run-host-tool", "line-notify", "portfolio-recover", "release-dashboard"):
@@ -905,7 +974,7 @@ class HomeEntryTests(unittest.TestCase):
     def test_actions_route_with_the_documents_argument_rules(self) -> None:
         self.assertEqual(self.run_entry("status").stdout, "aiql-agent-paper status\n")
         self.assertEqual(self.run_entry("status", "x").returncode, 2)
-        self.assertEqual(self.run_entry("build-release", COMMIT).stdout, f"aiql-agent-deploy build-release {COMMIT}\n")
+        self.assertIn(f"aiql-agent-deploy build-release {COMMIT}\n", self.run_entry("build-release", COMMIT).stdout)
         self.assertEqual(self.run_entry("build-release").returncode, 2)
         self.assertEqual(self.run_entry("logs", "paper:50").stdout, "aiql-agent-paper logs paper 50\n")
         self.assertEqual(self.run_entry("bot-start", "d1-opening-weakness").stdout, "aiql-agent-paper bot-start d1-opening-weakness\n")
@@ -915,3 +984,7 @@ class HomeEntryTests(unittest.TestCase):
             self.assertEqual((refused.returncode, refused.stdout), (2, ""), argument)
         self.assertEqual(self.run_entry("status", "", "extra").returncode, 2)
         self.assertEqual(self.run_entry("import-release", COMMIT + ":e30").returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

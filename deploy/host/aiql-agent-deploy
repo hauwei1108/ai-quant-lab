@@ -453,6 +453,13 @@ case "$action" in
     mv "$last_dashboard.tmp" "$last_dashboard"
     ;;
   build-release)
+    # The bundle's configuration is the installed one with only its SHA-256 changed.
+    test -f /etc/aiql/host-control.conf || fail control_not_installed
+    # BuildKit runs in its own container with a memory limit (setup-home-host.sh
+    # creates it), so a build that runs out of memory is killed inside that limit
+    # instead of the kernel choosing a bot or the market service.
+    docker buildx inspect aiql-build >/dev/null 2>&1 9>&- || fail builder_missing
+    export BUILDX_BUILDER=aiql-build
     git -C "$repo" fetch --quiet origin main >/dev/null 2>&1 || fail fetch_failed
     git -C "$repo" cat-file -e "$commit^{commit}" 2>/dev/null || fail commit_unknown
     git -C "$repo" merge-base --is-ancestor "$commit" origin/main || fail commit_not_on_main
@@ -477,11 +484,15 @@ case "$action" in
     staging=$(mktemp -d /opt/aiql-import.XXXXXX)
     trap 'rm -rf -- "$staging"' EXIT
     tag="aiql-paper-runtime:${commit:0:12}"
-    log="$staging/build.log"
+    # The raw build output stays (root only) so a failure can be read before any retry.
+    install -d -m 0700 /var/lib/aiql-host/build-logs
+    log="/var/lib/aiql-host/build-logs/${commit:0:12}.log"
+    : > "$log"
+    chmod 0600 "$log"
     # A build that fails anywhere leaves no image under this tag.
     reject_build() { docker image rm "$tag" >/dev/null 2>&1 9>&- || true; fail "$1"; }
     # The build runs at low priority so the bots and Paper keep the CPU.
-    built=$(cd "$build" && nice -n 19 ionice -c 3 bash scripts/build-runtime-image.sh --platform "$platform" --tag "$tag" 2>>"$log" 9>&- | tail -n 1) || fail image_build_failed
+    built=$(cd "$build" && nice -n 19 ionice -c 3 bash scripts/build-runtime-image.sh --platform "$platform" --tag "$tag" 2>>"$log" 9>&- | tail -n 1) || reject_build image_build_failed
     local_id=$(python3 -I -c 'import json,sys; i=json.loads(sys.argv[1]); assert i["source_sha"]==sys.argv[2] and i["source_dirty"] is False and i["platform"]==sys.argv[3]; print(i["image_id"])' "$built" "$commit" "$platform" 2>/dev/null) \
       || reject_build image_build_failed
     read -r inspected_id _ inspected_platform <<< "$(docker image inspect --format '{{.Id}} {{json .RootFS.Layers}} {{.Os}}/{{.Architecture}}' "$tag")"
@@ -496,10 +507,10 @@ case "$action" in
       unpacked=$(mktemp -d "$target.XXXXXX")
       cp "$staging/bundle/host-control.tar.gz" "$unpacked/host-control.tar.gz"
       test "$(sha256sum "$unpacked/host-control.tar.gz" | cut -d' ' -f1)" = "$bundle" || { rm -rf -- "$unpacked"; reject_build bundle_sha256_mismatch; }
-      tar -xzf "$unpacked/host-control.tar.gz" -C "$unpacked" --no-same-owner
+      tar -xzf "$unpacked/host-control.tar.gz" -C "$unpacked" --no-same-owner || { rm -rf -- "$unpacked"; reject_build bundle_unpack_failed; }
       python3 -I -c 'import json,sys; assert json.load(open(sys.argv[1]))["target"] == sys.argv[2]' \
         "$unpacked/host-control-build.json" "$platform" 2>/dev/null || { rm -rf -- "$unpacked"; reject_build bundle_platform_mismatch; }
-      sed "s/^CONTROL_BUNDLE_SHA256=.*/CONTROL_BUNDLE_SHA256='$bundle'/" /etc/aiql/host-control.conf > "$unpacked/host-control.conf"
+      sed "s/^CONTROL_BUNDLE_SHA256=.*/CONTROL_BUNDLE_SHA256='$bundle'/" /etc/aiql/host-control.conf > "$unpacked/host-control.conf" || { rm -rf -- "$unpacked"; reject_build bundle_configuration_failed; }
       chmod 0600 "$unpacked/host-control.conf"
       rm -rf -- "$target"
       mv "$unpacked" "$target"
