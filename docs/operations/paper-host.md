@@ -196,7 +196,7 @@ Owner 2026-12-03 決定離開 AWS，改在自己的 Windows 筆電（WSL2 的 Ub
   - 入口是 `aiql-runner` 唯一能以 root 執行的檔，以乾淨環境執行；白名單與參數規則和 SSM Document 相同，只是沒有 `research-export`、`research-import`、`import-release`、`import-dashboard`，多了 `build-release`。
 - 建版：`build-release <40 字元 commit>` 在背景的 systemd 單元 `aiql-build-release-<commit12>` 執行，不佔住 runner；第一次回 `started`，之後回 `building`、`failed`（附 log 結尾，下一次會重建）或建好的紀錄。`aiql-agent-deploy` 只建 `origin/main` 上、不早於上一次的 commit，平台跟著本機，在 `aiql-build` 容器裡建；原始 log 在 `/var/lib/aiql-host/build-logs/<commit12>.log`（root、0600）。紀錄與 `import-release` 一樣寫進 `/opt/aiql-paper-build-<commit12>/agent-build.json`；之後的 `prepare-daily`、`upgrade-paired` 不變。
 - 備份：`aiql-home-backup.timer` 每天 02:00 把 `/srv/aiql` 與 `/var/lib/aiql-host` 複製到 `/srv/aiql-backup/<日期>`，留 7 份：每個 SQLite 資料庫（看檔頭認，不看檔名）用線上備份，其餘（含事件鏈的 mark 檔）打成一包；空間不夠或任一步失敗，單元就失敗。不含 `/etc/aiql/secrets`。
-- 開發用的 Agent 不進這個 distribution：guard 擋 `wsl -u root`、任何提到 `aiql-paper` 的 `wsl`，以及匯出、匯入、移除或改預設 distribution；`wsl --shutdown`／`--terminate` 要確認。distribution 的預設使用者不要加進 `docker` 群組（等同 root）。
+- 開發用的 Agent 不進這個 distribution：guard 擋 `wsl -u root`／`-u aiql-runner`、沒有用 `-d` 指名其他 distribution 的 `wsl` 指令、任何提到 `aiql-paper` 的 `wsl`、從 Windows 讀 `\\wsl.localhost\aiql-paper`、`/etc/aiql/secrets`，以及匯出、匯入、移除或改預設 distribution（含 `wslconfig /setdefault`）；`wsl --shutdown`／`--terminate` 要確認。`base` 把 distribution 的預設使用者設成 Owner 自己的 Linux 帳號，拒絕 root 或在 `docker` 群組（等同 root）的帳號。
 - 建版逾時：`aiql-build-release-<commit12>` 最多 90 分鐘。BuildKit 映像釘在 `moby/buildkit:v0.35.1` 的 digest。備份失敗時 `aiql-alert` 會在 journal 留一行。
 - 第一次在主機上執行的每一項都還是 `not_observed`。
 

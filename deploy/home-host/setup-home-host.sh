@@ -31,7 +31,12 @@ step_base() {
     # The Linux side must not reach the Owner's Windows account: no Windows drives
     # (they are open to every Linux user and act as the Owner) and no running of
     # Windows programs. systemd runs the services.
-    wanted=$'[boot]\nsystemd=true\n\n[automount]\nenabled=false\nmountFsTab=false\n\n[interop]\nenabled=false\nappendWindowsPath=false\n'
+    # Its default user (what plain `wsl` and \\wsl.localhost\aiql-paper act as) is the
+    # Owner's own Linux user, never root and never in the docker group.
+    owner=${SUDO_USER:-}
+    { test -n "$owner" && test "$owner" != root && id "$owner" >/dev/null 2>&1; } || { echo "run base with sudo from the Owner's own Linux user" >&2; exit 2; }
+    ! id -nG "$owner" | tr ' ' '\n' | grep -qx docker || { echo "$owner is in the docker group (root-equivalent); remove it: gpasswd -d $owner docker" >&2; exit 2; }
+    wanted=$'[boot]\nsystemd=true\n\n[automount]\nenabled=false\nmountFsTab=false\n\n[interop]\nenabled=false\nappendWindowsPath=false\n\n[user]\ndefault='"$owner"$'\n'
     if test "$(cat /etc/wsl.conf 2>/dev/null)" != "${wanted%$'\n'}"; then
       printf '%s' "$wanted" > /etc/wsl.conf
       echo "wrote /etc/wsl.conf: run 'wsl --shutdown' in Windows, reopen Ubuntu, then run base again" >&2

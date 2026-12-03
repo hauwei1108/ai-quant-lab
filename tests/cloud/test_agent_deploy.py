@@ -957,7 +957,7 @@ class HomeEntryTests(unittest.TestCase):
         self.assertNotIn('ACTIONS_RUNNER_INPUT_TOKEN="$token" ./config.sh', setup)
         self.assertIn('    export ACTIONS_RUNNER_INPUT_TOKEN="$token"\n', setup)
         self.assertRegex(setup, r"image=moby/buildkit:v[0-9.]+@sha256:[0-9a-f]{64}")
-        for line in ("[automount]\\nenabled=false", "[interop]\\nenabled=false\\nappendWindowsPath=false"):
+        for line in ("[automount]\\nenabled=false", "[interop]\\nenabled=false\\nappendWindowsPath=false", "[user]\\ndefault="):
             self.assertIn(line, setup)
 
     def test_the_list_is_the_documents_list_with_a_local_build_instead_of_imports(self) -> None:
