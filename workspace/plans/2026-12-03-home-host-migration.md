@@ -51,7 +51,7 @@ Owner 2026-12-03 決定不續用 AWS，在決定卡選「A. 家裡放一台迷�
 ## Owner 要做的事（只有 Owner 能做）
 
 1. 確認這台筆電平日（含夜盤到隔天 05:00）都能插電放在家裡開著。
-2. 在 PowerShell（系統管理員）執行 Agent 給的指令裝 WSL2 Ubuntu 24.04，並照步驟改電源與更新設定（約 30 分鐘，Agent 也可以經遠端控制代做大部分）。
+2. 在 PowerShell（系統管理員）執行 Agent 給的指令，裝一個名稱固定為 `aiql-paper` 的 WSL2 Ubuntu 24.04（不設為預設），並照步驟改電源與更新設定（約 30 分鐘）。這個 distribution 裡要 root 的步驟由 Owner 自己執行：開發用的 Agent 被 guard 擋在外面，只經 GitHub runner 送固定指令（2026-12-03 安全檢查）。
 3. 執行一行安裝指令（Agent 準備，內容在 Repo、先給 Owner 看）：裝 Docker、建帳號與目錄、註冊 GitHub runner（註冊 token 由 Owner 在 Settings → Actions → Runners 複製，在提示時輸入；Agent 不經手）。
 4. 放秘密：在新機器輸入 `SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY`、`FINMIND_TOKEN`（Agent 給逐行指令，值只由 Owner 輸入）；確認永豐 API 金鑰沒有綁 IP 白名單，有的話改成家裡的 IP。
 5. 在新機器執行 `sudo aiql-agent-paper validate-shioaji` 與 `bootstrap`（Owner 專屬動作）；時間約在平日 15:15 以後或週末，避開有 bot 在用連線的時段。

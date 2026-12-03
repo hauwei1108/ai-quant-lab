@@ -429,6 +429,8 @@ ECHO_PROGRAMS = frozenset({"echo", "printf", "write-output", "write", "write-hos
 PYTHON_PROG_RE = re.compile(r"^(?:python[\d.]*w?|py)$")
 INTERPRETER_RE = re.compile(r"^(?:python[\d.]*w?|py|node|nodejs|deno|bun|ruby|perl|php)$")
 GO_OUTPUT_FLAGS = frozenset({"o", "coverprofile", "cpuprofile", "memprofile", "blockprofile", "mutexprofile", "trace", "outputdir"})
+WSL_DISTRO_ADMIN_FLAGS = frozenset({"--export", "--import", "--import-in-place", "--unregister", "--set-default", "-s",
+                                    "--mount", "--manage", "--set-version", "--install"})
 SECRET_SAMPLE_NAMES = (".env", ".env.local", "server.pem", "server.key", "client.pfx", "shioaji.log")
 AWS_SECRET_SAMPLE_NAMES = ("credentials", "0123456789abcdef0123456789abcdef01234567.json")
 SAFE_ALTERNATIVE = {
@@ -1719,6 +1721,18 @@ def unwrap(segment: Segment, ctx: Ctx, depth: int, findings: Findings, dialect=N
                 if low[j] == "--cd" and j + 1 < len(rest):
                     chdirs.append(rest[j + 1])
                 j += 2 if low[j] in ("-d", "--distribution", "-u", "--user", "--cd") else 1
+            # The home Paper host is the WSL distribution aiql-paper on the Owner's laptop
+            # (workspace/decisions/2026-12-03-home-paper-host.md). Root there reads the trading
+            # secrets and runs Owner-only actions, and an export copies its disk; the Agent
+            # reaches it only through host-command.yml. Stopping WSL stops Paper.
+            flags = low[:j]
+            users = [low[k + 1] for k in range(j) if low[k] in ("-u", "--user") and k + 1 < len(low)]
+            if "root" in users or "0" in users or any("aiql-paper" in item for item in low) or \
+                    any(flag in WSL_DISTRO_ADMIN_FLAGS for flag in flags):
+                findings.deny("G3", "Root in WSL, the Paper host's distribution aiql-paper, and exporting, importing, "
+                              "removing or re-defaulting a WSL distribution are Owner-only.")
+            elif any(flag in ("--shutdown", "--terminate", "-t") for flag in flags):
+                findings.ask("G3", "Stopping WSL stops the home Paper host; confirm with the Owner first.")
             tokens = rest[j:]
             continue
         break

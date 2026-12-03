@@ -418,6 +418,27 @@ class RemovedChecksTests(GuardCase):
         ])
 
 
+class HomePaperHostWslTests(GuardCase):
+    # workspace/decisions/2026-12-03-home-paper-host.md: the Paper host is the WSL distribution
+    # aiql-paper on the Owner's laptop; only host-command.yml reaches it.
+    def test_root_and_the_paper_distribution_are_owner_only(self):
+        self.check([
+            ("deny", shell("wsl -u root -- cat /etc/aiql/secrets/SHIOAJI_SECRET_KEY")),
+            ("deny", shell("wsl.exe --user root aiql-agent-paper stage-live")),
+            ("deny", shell("wsl -u 0 id")),
+            ("deny", shell("wsl -d aiql-paper -- ls")),
+            ("deny", shell("wsl --distribution aiql-paper")),
+            ("deny", shell("wsl --export aiql-paper C:\\temp\\paper.tar")),
+            ("deny", shell("wsl --unregister Ubuntu")),
+            ("deny", shell("wsl --set-default aiql-paper")),
+            ("deny", term("wsl -u root")),
+            ("ask", shell("wsl --shutdown")),
+            ("ask", shell("wsl -t Ubuntu")),
+            ("none", shell("wsl -l -v")),
+            ("none", shell("wsl -d Ubuntu -- ls ~")),
+        ])
+
+
 class G3SecretTests(GuardCase):
     def test_secret_commands(self):
         encoded = base64.b64encode("Get-ChildItem env:".encode("utf-16-le")).decode("ascii")

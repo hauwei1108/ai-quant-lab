@@ -879,7 +879,7 @@ class DocumentCommandTests(unittest.TestCase):
 HOME_ENTRY = ROOT / "deploy/home-host/aiql-agent-host-command"
 
 
-JOB_CHECK = ROOT / "deploy/home-host/aiql-runner-job-check"
+JOB_CHECK = ROOT / "deploy/home-host/aiql-runner-job-check.sh"
 
 
 class HomeEntryTests(unittest.TestCase):
@@ -918,6 +918,7 @@ class HomeEntryTests(unittest.TestCase):
         self.assertTrue(lines[1].startswith(f"systemd-run --quiet --unit aiql-build-release-{COMMIT[:12]} "), lines[1])
         self.assertIn(f"aiql-agent-deploy build-release {COMMIT}", lines[1])
         self.assertIn("--property=OOMScoreAdjust=1000", lines[1])
+        self.assertIn("--property=RuntimeMaxSec=5400", lines[1])
         building = self.run_entry("build-release", COMMIT, unit_state="active")
         self.assertEqual(json.loads(building.stdout)["status"], "building")
         failed = self.run_entry("build-release", COMMIT, unit_state="failed")
@@ -950,9 +951,12 @@ class HomeEntryTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/host-command.yml").read_text(encoding="utf-8")
         self.assertIn("  send-home:\n    if: inputs.host == 'home'\n    runs-on: [aiql-home]\n", workflow)
         setup = (ROOT / "deploy/home-host/setup-home-host.sh").read_text(encoding="utf-8")
-        self.assertIn("Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/sbin/aiql-runner-job-check", setup)
+        self.assertIn("Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/sbin/aiql-runner-job-check.sh", setup)
         self.assertNotIn("--disableupdate", setup)
         self.assertNotIn("--token", setup)
+        self.assertNotIn('ACTIONS_RUNNER_INPUT_TOKEN="$token" ./config.sh', setup)
+        self.assertIn('    export ACTIONS_RUNNER_INPUT_TOKEN="$token"\n', setup)
+        self.assertRegex(setup, r"image=moby/buildkit:v[0-9.]+@sha256:[0-9a-f]{64}")
         for line in ("[automount]\\nenabled=false", "[interop]\\nenabled=false\\nappendWindowsPath=false"):
             self.assertIn(line, setup)
 

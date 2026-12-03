@@ -1,6 +1,7 @@
 #!/bin/bash
-# Prepares the Owner's home machine (Ubuntu 24.04 under WSL2, or plain Ubuntu)
-# as the Paper host (workspace/plans/2026-12-03-home-host-migration.md).
+# Prepares the Owner's home machine (Ubuntu 24.04 under WSL2 as the distribution
+# aiql-paper, which the dev Agent's guard keeps it out of, or plain Ubuntu) as
+# the Paper host (workspace/plans/2026-12-03-home-host-migration.md).
 # Run as root from a checkout of this repository, one step at a time:
 #
 #   setup-home-host.sh base     WSL isolation, packages, Docker, build container, users, entry, deploy key
@@ -48,7 +49,9 @@ step_base() {
   # kernel choosing a bot or the market service (aiql-agent-deploy build-release).
   memory_mib=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 1024 / 3 ))
   test "$memory_mib" -le 4096 || memory_mib=4096
+  # BuildKit runs privileged, so its image is pinned (v0.35.1, 2026-11-19).
   docker buildx inspect aiql-build >/dev/null 2>&1 || docker buildx create --name aiql-build --driver docker-container \
+    --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c \
     --driver-opt "memory=${memory_mib}m" --driver-opt "memory-swap=${memory_mib}m" --driver-opt cpu-shares=256 >/dev/null
   docker buildx inspect --bootstrap aiql-build >/dev/null
   # Security updates still install, but nothing is restarted behind the bots' back
@@ -60,7 +63,7 @@ step_base() {
   install -d -m 0700 /etc/aiql/secrets
   install -d -m 0700 /srv/aiql-backup
   install -m 0755 "$here/aiql-agent-host-command" /usr/local/bin/aiql-agent-host-command
-  install -m 0755 "$here/aiql-runner-job-check" /usr/local/sbin/aiql-runner-job-check
+  install -m 0755 "$here/aiql-runner-job-check.sh" /usr/local/sbin/aiql-runner-job-check.sh
   printf '%s\n' 'Defaults:aiql-runner env_reset' 'aiql-runner ALL=(root) NOPASSWD: /usr/local/bin/aiql-agent-host-command' > /etc/sudoers.d/aiql-runner.tmp
   visudo -cf /etc/sudoers.d/aiql-runner.tmp >/dev/null
   chmod 0440 /etc/sudoers.d/aiql-runner.tmp
@@ -79,7 +82,7 @@ step_clone() {
 }
 
 step_runner() {
-  test -x /usr/local/sbin/aiql-runner-job-check || { echo "run base first" >&2; exit 1; }
+  test -x /usr/local/sbin/aiql-runner-job-check.sh || { echo "run base first" >&2; exit 1; }
   read -rsp "runner registration token: " token; echo
   [[ "$token" =~ ^[A-Za-z0-9]{20,64}$ ]] || { echo "token looks wrong" >&2; exit 2; }
   release=$(curl -fsS https://api.github.com/repos/actions/runner/releases/latest)
@@ -96,6 +99,8 @@ step_runner() {
     systemctl disable --now "$(basename "$unit")" || true
     rm -rf -- "$unit" "$unit.d"
   done
+  # The runner unit stops only its main process; whatever an older job left goes too.
+  pkill -KILL -u aiql-runner || true
   rm -rf -- "$runner_home"
   staging=$(mktemp -d)
   curl -fsSL -o "$staging/$file" "https://github.com/actions/runner/releases/download/v$version/$file"
@@ -104,17 +109,24 @@ step_runner() {
   tar -xzf "$staging/$file" -C "$runner_home" --no-same-owner
   rm -rf -- "$staging"
   "$runner_home/bin/installdependencies.sh" >/dev/null
-  chown -R aiql-runner:aiql-runner "$runner_home"
-  # The token goes through the environment of this one process, not the command line.
-  (cd "$runner_home" && runuser -u aiql-runner -- env ACTIONS_RUNNER_INPUT_TOKEN="$token" ./config.sh --unattended \
-    --url https://github.com/hauwei1108/ai-quant-lab --name "$(hostname)-aiql-home" --labels aiql-home --no-default-labels --replace)
+  install -d -o aiql-runner -g aiql-runner "$runner_home/_diag" "$runner_home/_work"
+  chown aiql-runner:aiql-runner "$runner_home"
+  # The token reaches config.sh through the environment only: never in any argv.
+  (
+    export ACTIONS_RUNNER_INPUT_TOKEN="$token"
+    cd "$runner_home" && runuser -u aiql-runner -- ./config.sh --unattended \
+      --url https://github.com/hauwei1108/ai-quant-lab --name "$(hostname)-aiql-home" --labels aiql-home --no-default-labels --replace
+  )
   unset token
+  # Root runs svc.sh while the unpacked files are still root's, then hands the tree over
+  # (the runner updates itself in place).
   (cd "$runner_home" && ./svc.sh install aiql-runner >/dev/null)
+  chown -R aiql-runner:aiql-runner "$runner_home"
   unit=$(cat "$runner_home/.service")
   [[ "$unit" =~ ^actions\.runner\.[A-Za-z0-9._-]+\.service$ ]] || { echo "runner unit unknown" >&2; exit 1; }
   # The job check sits in a root-owned drop-in, out of the runner's reach.
   install -d -m 0755 "/etc/systemd/system/$unit.d"
-  printf '[Service]\nEnvironment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/sbin/aiql-runner-job-check\n' > "/etc/systemd/system/$unit.d/aiql.conf"
+  printf '[Service]\nEnvironment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/sbin/aiql-runner-job-check.sh\n' > "/etc/systemd/system/$unit.d/aiql.conf"
   systemctl daemon-reload
   systemctl enable --now "$unit"
   echo "runner $unit active; the runner updates itself, so keep this machine online"
@@ -149,14 +161,20 @@ find "${roots[@]}" -type f ! -name '*-wal' ! -name '*-shm' ! -name '*-journal' -
       printf '%s\0' "$path" >> "$files"
     fi
   done
-nice -n 19 ionice -c 3 tar --null -T "$files" -czf "$out.partial/files.tar.gz"
+# Files that change or go away while the night session writes are expected (tar exit 1).
+status=0
+nice -n 19 ionice -c 3 tar --null -T "$files" --ignore-failed-read --warning=no-file-changed --warning=no-file-removed \
+  -czf "$out.partial/files.tar.gz" || status=$?
+test "$status" -le 1 || exit "$status"
 rm -f -- "$files"
 rm -rf -- "$out"
 mv "$out.partial" "$out"
 ls -1d /srv/aiql-backup/????-??-?? | head -n -7 | xargs -r rm -rf --
 SCRIPT
   chmod 0755 /usr/local/sbin/aiql-home-backup
-  printf '[Unit]\nDescription=Daily copy of the Paper host state\n[Service]\nType=oneshot\nNice=19\nIOSchedulingClass=idle\nExecStart=/usr/local/sbin/aiql-home-backup\n' > /etc/systemd/system/aiql-home-backup.service
+  # A failed copy leaves a line in the host's alert journal, as the watchdog does.
+  printf '[Unit]\nDescription=Alert: daily copy of the Paper host state failed\n[Service]\nType=oneshot\nExecStart=/usr/bin/systemd-cat -t aiql-alert -p err /bin/echo aiql-home-backup failed\n' > /etc/systemd/system/aiql-home-backup-failed.service
+  printf '[Unit]\nDescription=Daily copy of the Paper host state\nOnFailure=aiql-home-backup-failed.service\n[Service]\nType=oneshot\nNice=19\nIOSchedulingClass=idle\nExecStart=/usr/local/sbin/aiql-home-backup\n' > /etc/systemd/system/aiql-home-backup.service
   printf '[Unit]\nDescription=Daily copy of the Paper host state at 02:00 Taipei\n[Timer]\nOnCalendar=*-*-* 02:00:00 Asia/Taipei\nPersistent=true\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/aiql-home-backup.timer
   systemctl daemon-reload
   systemctl enable --now aiql-home-backup.timer
@@ -170,7 +188,7 @@ step_check() {
   echo "memory_kib: $(awk '/MemTotal/ {print $2}' /proc/meminfo)"
   echo "disk_free_kib: $(df -Pk /srv/aiql | awk 'NR==2 {print $4}')"
   echo "entry: $(test -x /usr/local/bin/aiql-agent-host-command && echo present || echo missing)"
-  echo "job_check: $(grep -ls aiql-runner-job-check /etc/systemd/system/actions.runner.*.service.d/aiql.conf >/dev/null && echo present || echo missing)"
+  echo "job_check: $(grep -ls aiql-runner-job-check.sh /etc/systemd/system/actions.runner.*.service.d/aiql.conf >/dev/null && echo present || echo missing)"
   echo "sudoers: $(test -f /etc/sudoers.d/aiql-runner && echo present || echo missing)"
   echo "repo: $(git -C /opt/ai-quant-lab rev-parse --short origin/main 2>/dev/null || echo missing)"
   echo "runner: $(systemctl is-active "$(cat "$runner_home/.service" 2>/dev/null || echo none)" 2>/dev/null || echo missing)"

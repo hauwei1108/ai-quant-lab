@@ -186,16 +186,18 @@ Paper 先 `safe-close` 並確認零部位與對帳，主控台關掉 instance �
 
 ## 家用主機（搬遷中）
 
-Owner 2026-12-03 決定離開 AWS，改在自己的 Windows 筆電（WSL2 Ubuntu 24.04、amd64、家用台灣 IP）跑 Paper 主機（`workspace/decisions/2026-12-03-home-paper-host.md`、`workspace/plans/2026-12-03-home-host-migration.md`）。切換完成前 EC2 照常運行；切換後本節取代上面的「AWS EC2 主機」與下面的「共用研究機」。
+Owner 2026-12-03 決定離開 AWS，改在自己的 Windows 筆電（WSL2 的 Ubuntu 24.04，distribution 名稱固定 `aiql-paper`、不設為預設；amd64、家用台灣 IP）跑 Paper 主機（`workspace/decisions/2026-12-03-home-paper-host.md`、`workspace/plans/2026-12-03-home-host-migration.md`）。切換完成前 EC2 照常運行；切換後本節取代上面的「AWS EC2 主機」與下面的「共用研究機」。
 
 - 準備：以 root 依序執行 `deploy/home-host/setup-home-host.sh base`、`clone`、`runner`、`backup`，`check` 看現況。之後照「從零安裝」安裝 Paper；秘密與 Owner 專屬動作照舊只由 Owner 做。
   - `base`：WSL 先寫 `/etc/wsl.conf`（systemd、不掛 Windows 磁碟、不能執行 Windows 程式，第一次會要求 `wsl --shutdown` 後重跑），裝套件與 Docker，建記憶體上限為三分之一（最多 4 GiB）的建版容器 `aiql-build`，needrestart 只列出不自動重啟服務，建 `aiql-runner`、sudo 入口、runner 檢查程式與唯讀 deploy key（印出公鑰，由 Owner 加到 Settings → Deploy keys）。
-  - `runner`：提示輸入註冊 token（Owner 在 Settings → Actions → Runners 複製，不放在指令列），下載並核對官方 runner，每次重裝都刪掉舊目錄重新解開；systemd drop-in 設 `ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/sbin/aiql-runner-job-check`。runner 會自己更新，主機要保持上線。
+  - `runner`：提示輸入註冊 token（Owner 在 Settings → Actions → Runners 複製，不放在指令列），下載並核對官方 runner，每次重裝都刪掉舊目錄重新解開；systemd drop-in 設 `ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/sbin/aiql-runner-job-check.sh`。runner 會自己更新，主機要保持上線。
 - Agent 指令：`host-command.yml` 的 `host=home` 在主機的自架 runner（標籤 `aiql-home`，以 `aiql-runner` 執行，只往外連 GitHub、不開 port）執行 `sudo /usr/local/bin/aiql-agent-host-command <action> [<argument>]`。
   - runner 對每個 job 先跑檢查程式：只接受 `main` 上 `host-command.yml` 的 `send-home`、`workflow_dispatch`、Owner 帳號觸發（同 AWS 角色信任的條件），其他 workflow 或分支的 job 在第一步之前就失敗。
   - 入口是 `aiql-runner` 唯一能以 root 執行的檔，以乾淨環境執行；白名單與參數規則和 SSM Document 相同，只是沒有 `research-export`、`research-import`、`import-release`、`import-dashboard`，多了 `build-release`。
 - 建版：`build-release <40 字元 commit>` 在背景的 systemd 單元 `aiql-build-release-<commit12>` 執行，不佔住 runner；第一次回 `started`，之後回 `building`、`failed`（附 log 結尾，下一次會重建）或建好的紀錄。`aiql-agent-deploy` 只建 `origin/main` 上、不早於上一次的 commit，平台跟著本機，在 `aiql-build` 容器裡建；原始 log 在 `/var/lib/aiql-host/build-logs/<commit12>.log`（root、0600）。紀錄與 `import-release` 一樣寫進 `/opt/aiql-paper-build-<commit12>/agent-build.json`；之後的 `prepare-daily`、`upgrade-paired` 不變。
 - 備份：`aiql-home-backup.timer` 每天 02:00 把 `/srv/aiql` 與 `/var/lib/aiql-host` 複製到 `/srv/aiql-backup/<日期>`，留 7 份：每個 SQLite 資料庫（看檔頭認，不看檔名）用線上備份，其餘（含事件鏈的 mark 檔）打成一包；空間不夠或任一步失敗，單元就失敗。不含 `/etc/aiql/secrets`。
+- 開發用的 Agent 不進這個 distribution：guard 擋 `wsl -u root`、任何提到 `aiql-paper` 的 `wsl`，以及匯出、匯入、移除或改預設 distribution；`wsl --shutdown`／`--terminate` 要確認。distribution 的預設使用者不要加進 `docker` 群組（等同 root）。
+- 建版逾時：`aiql-build-release-<commit12>` 最多 90 分鐘。BuildKit 映像釘在 `moby/buildkit:v0.35.1` 的 digest。備份失敗時 `aiql-alert` 會在 journal 留一行。
 - 第一次在主機上執行的每一項都還是 `not_observed`。
 
 ## 共用研究機

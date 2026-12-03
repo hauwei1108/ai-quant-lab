@@ -46,7 +46,7 @@ case "$action" in
     systemctl reset-failed "$unit" 2>/dev/null || true
     printf '{"status":"started","source_sha":"%s","unit":"%s","live_effect":"none"}\n' "$argument" "$unit"
     run systemd-run --quiet --unit "$unit" --property=Nice=19 --property=IOSchedulingClass=idle \
-      --property=CPUWeight=20 --property=OOMScoreAdjust=1000 /usr/local/bin/aiql-agent-deploy build-release "$argument" ;;
+      --property=CPUWeight=20 --property=OOMScoreAdjust=1000 --property=RuntimeMaxSec=5400 /usr/local/bin/aiql-agent-deploy build-release "$argument" ;;
   install|recover-stale-context|night-probe) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; run /usr/local/bin/aiql-agent-paper "$action" ;;
   release-development|stop|recovery-order|select-strategy|prepare-input|rehearse|portfolio-rehearse|replay-entry) test -n "$argument" || { echo argument_required >&2; exit 2; }; run /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;
   logs) case "$argument" in *?:?*) ;; *) echo argument_required >&2; exit 2 ;; esac; run /usr/local/bin/aiql-agent-paper logs "${argument%%:*}" "${argument#*:}" ;;
