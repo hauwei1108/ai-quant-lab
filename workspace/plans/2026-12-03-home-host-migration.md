@@ -1,10 +1,10 @@
-# Paper 主機從 AWS 搬到 Owner 家裡的迷你電腦
+# Paper 主機從 AWS 搬到 Owner 家裡的電腦
 
 狀態：方案，待 Owner 核准。核准前不改任何程式、不關或刪任何 AWS 資源。
 
 ## 目標
 
-Owner 2026-12-03 決定不續用 AWS，並在決定卡選「A. 家裡放一台迷你電腦」。目標：七個策略 bot（與之後的 Paper／Live 路徑）改在 Owner 家裡的一台 Ubuntu 迷你電腦上跑，Agent 照舊不必登入任何雲端就能送固定指令；AWS 上 ai-quant-lab 的資源全部刪除、帳單歸零。
+Owner 2026-12-03 決定不續用 AWS，在決定卡選「A. 家裡放一台迷你電腦」，09:37 改成「裝在我目前這台電腦」（Windows x64 筆電 `laptop-duu3uo3a`），不另外買機器。目標：七個策略 bot（與之後的 Paper／Live 路徑）改在這台筆電的 WSL2 Ubuntu 24.04 裡跑（`paper-host.md` 已支援 WSL2 amd64），Agent 照舊不必登入任何雲端就能送固定指令；AWS 上 ai-quant-lab 的資源全部刪除、帳單歸零。
 
 完成條件（可觀察）：
 
@@ -25,10 +25,18 @@ Owner 2026-12-03 決定不續用 AWS，並在決定卡選「A. 家裡放一台�
 | 每日磁碟快照（DLM） | 已實際觀察 | 改成新機器每天把 `/srv/aiql` 備份到本機另一個目錄（可加 USB 碟） |
 | Dashboard 經 Session Manager port forwarding | 已部署 | 改成只在新機器本機看（維持只綁 localhost） |
 
+## 這台筆電要先設好的（Windows 端）
+
+- WSL2＋Ubuntu 24.04，開 systemd；Docker Engine 裝在 WSL 裡（不用 Docker Desktop）；`.wslconfig` 給 WSL 固定記憶體上限（依筆電記憶體決定，至少 4 GB）。
+- Windows 開機自動啟動 WSL（工作排程器，不必登入），bot 的 systemd 服務跟著起來。
+- 電源：插電時永不睡眠、闔上螢幕不動作；Windows Update 的使用時段設成 07:00～05:00 以外才重開，或週末才更新。
+- 筆電本身的電池就是不斷電，不必另買 UPS；但筆電帶出門、關機、睡著時 bot 就停。
+- Owner 自己在這台電腦上用永豐 API 金鑰的程式，與 bot 的行情服務算在同一個 5 條連線上限內（`shioaji-connection-budget`）。
+
 ## 必要修改
 
 1. **指令通道（走 PR，safety-reviewer）**
-   - 新機器跑 GitHub Actions 自架 runner（標籤 `aiql-home`），以沒有 sudo、不在 docker 群組的使用者 `aiql-runner` 執行；只往外連 GitHub，不開任何 port。
+   - WSL 裡跑 GitHub Actions 自架 runner（標籤 `aiql-home`），以沒有 sudo、不在 docker 群組的使用者 `aiql-runner` 執行；只往外連 GitHub，不開任何 port。
    - 新增 root 固定入口 `/usr/local/bin/aiql-agent-host-command <action> <argument>`：action 白名單、參數字元 `[A-Za-z0-9_.:/=-]` 與長度限制照抄 SSM Document，再呼叫 `aiql-agent-paper`／`aiql-agent-deploy`；sudoers 只放行這一支。Owner 專屬動作（`stage-live`、`refresh-secrets`、`bootstrap*`、`validate-shioaji`、`start`、`run-host-tool`、讀秘密）照舊不在白名單。
    - `host-command.yml` 加 `host=home`，`runs-on: [self-hosted, aiql-home]`；同一主機一次一個指令的 concurrency 保留。Repo 是 private，自架 runner 不吃 Actions 免費分鐘。
    - 為什麼要改：現在的通道靠 AWS IAM 角色與 SSM，離開 AWS 後沒有東西能把指令送進家裡的機器。
@@ -42,8 +50,8 @@ Owner 2026-12-03 決定不續用 AWS，並在決定卡選「A. 家裡放一台�
 
 ## Owner 要做的事（只有 Owner 能做）
 
-1. 買機器：Intel N100／N150、16GB、512GB SSD、有線網路；600VA 左右 UPS；8GB 以上隨身碟。
-2. 依 Agent 提供的圖文步驟裝 Ubuntu 24.04 LTS Server（約 30 分鐘）。
+1. 確認這台筆電平日（含夜盤到隔天 05:00）都能插電放在家裡開著。
+2. 在 PowerShell（系統管理員）執行 Agent 給的指令裝 WSL2 Ubuntu 24.04，並照步驟改電源與更新設定（約 30 分鐘，Agent 也可以經遠端控制代做大部分）。
 3. 執行一行安裝指令（Agent 準備，內容在 Repo、先給 Owner 看）：裝 Docker、建帳號與目錄、註冊 GitHub runner（Agent 用 `gh api` 產生一次性註冊 token 貼給 Owner）。
 4. 放秘密：在新機器輸入 `SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY`、`FINMIND_TOKEN`（Agent 給逐行指令，值只由 Owner 輸入）；確認永豐 API 金鑰沒有綁 IP 白名單，有的話改成家裡的 IP。
 5. 在新機器執行 `sudo aiql-agent-paper validate-shioaji` 與 `bootstrap`（Owner 專屬動作）；時間約在平日 15:15 以後或週末，避開有 bot 在用連線的時段。
@@ -73,12 +81,12 @@ Owner 2026-12-03 決定不續用 AWS，並在決定卡選「A. 家裡放一台�
 
 ## 估工
 
-- Agent：程式與文件約 1～2 個工作串；新機器安裝與切換各一個週末。
-- Owner：買機器；裝 Ubuntu＋貼安裝指令約 1 小時；放秘密與 `validate-shioaji` 約 15 分鐘。
-- 日曆：含寄送約 1～2 週。
+- Agent：程式與文件約 1～2 個工作串；筆電安裝與切換各一個週末。
+- Owner：裝 WSL＋改設定＋貼安裝指令約 1 小時；放秘密與 `validate-shioaji` 約 15 分鐘。
+- 日曆：約 1 週（不用等寄送）。
 
 ## 未知
 
-- 家用網路與停電頻率（`UNKNOWN`，用 UPS 緩衝；真的停掉那天 bot 會記資料沒到、不進場，不會下錯單）。
+- 筆電會不會被帶出門、闔上或關機；家用網路與停電頻率（`UNKNOWN`，用 UPS 緩衝；真的停掉那天 bot 會記資料沒到、不進場，不會下錯單）。
 - 家用 IP 會變動時永豐是否接受（`not_observed`，Owner 的 `validate-shioaji` 判定）。
 - 新機器上 Docker 建 amd64 映像的時間（預期比研究機模擬 arm64 快很多，`not_observed`）。
