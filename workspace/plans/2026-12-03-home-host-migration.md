@@ -28,7 +28,7 @@ Owner 2026-12-03 決定不續用 AWS，在決定卡選「A. 家裡放一台迷�
 ## 這台筆電要先設好的（Windows 端）
 
 - WSL2＋Ubuntu 24.04，開 systemd；Docker Engine 裝在 WSL 裡（不用 Docker Desktop）；`.wslconfig` 給 WSL 固定記憶體上限（依筆電記憶體決定，至少 4 GB）。
-- Windows 開機自動啟動 WSL（工作排程器，不必登入），bot 的 systemd 服務跟著起來。
+- Owner 登入 Windows 時由工作排程器叫醒 WSL，bot 的 systemd 服務跟著起來。2026-12-03 14:29 改：筆電沒有系統管理員權限，Owner 選「筆電用不需權限的做法」，所以重開機後要等 Owner 登入才恢復（原本寫的是開機不必登入）。
 - 電源：插電時永不睡眠、闔上螢幕不動作；Windows Update 的使用時段設成 07:00～05:00 以外才重開，或週末才更新。
 - 筆電本身的電池就是不斷電，不必另買 UPS；但筆電帶出門、關機、睡著時 bot 就停。
 - Owner 自己在這台電腦上用永豐 API 金鑰的程式，與 bot 的行情服務算在同一個 5 條連線上限內（`shioaji-connection-budget`）。

@@ -21,8 +21,9 @@ test "$(id -u)" = 0 || { echo "run as root (sudo)" >&2; exit 2; }
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 repo_url=git@github.com:hauwei1108/ai-quant-lab.git
 runner_home=/opt/actions-runner
-# github.com's published ed25519 host key.
-github_host_key="github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+# github.com's published ed25519 host key, served on ssh.github.com:443 too. Git goes
+# over port 443 because networks such as the Owner's office block port 22.
+github_host_key="[ssh.github.com]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 
 wsl() { grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; }
 
@@ -76,7 +77,7 @@ step_base() {
   install -d -m 0700 /root/.ssh
   test -f /root/.ssh/aiql_deploy || ssh-keygen -q -t ed25519 -N '' -C aiql-home-host -f /root/.ssh/aiql_deploy
   grep -qxF "$github_host_key" /root/.ssh/known_hosts 2>/dev/null || echo "$github_host_key" >> /root/.ssh/known_hosts
-  grep -q '^Host github.com$' /root/.ssh/config 2>/dev/null || printf 'Host github.com\n  IdentityFile /root/.ssh/aiql_deploy\n  IdentitiesOnly yes\n' >> /root/.ssh/config
+  printf 'Host github.com\n  HostName ssh.github.com\n  Port 443\n  IdentityFile /root/.ssh/aiql_deploy\n  IdentitiesOnly yes\n' > /root/.ssh/config
   echo "Add this as a read-only deploy key (Settings → Deploy keys):"
   cat /root/.ssh/aiql_deploy.pub
 }
@@ -94,8 +95,9 @@ step_runner() {
   version=$(jq -r .tag_name <<< "$release"); version=${version#v}
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "runner version unknown" >&2; exit 1; }
   file="actions-runner-linux-x64-$version.tar.gz"
-  # The release notes publish each archive's SHA-256 next to its name.
-  expected=$(jq -r .body <<< "$release" | grep -oE "$file[^0-9a-f]*[0-9a-f]{64}" | grep -oE '[0-9a-f]{64}$' | head -n 1)
+  # The release notes publish each archive's SHA-256 between markers:
+  # <!-- BEGIN SHA linux-x64 -->…<!-- END SHA linux-x64 -->.
+  expected=$(jq -r .body <<< "$release" | grep -oE 'BEGIN SHA linux-x64 -->[0-9a-f]{64}' | grep -oE '[0-9a-f]{64}$' | head -n 1 || true)
   [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo "runner checksum not published" >&2; exit 1; }
   # Root only ever runs scripts from a freshly unpacked, verified copy: an older
   # runner directory (writable by aiql-runner) is removed, never reused.
