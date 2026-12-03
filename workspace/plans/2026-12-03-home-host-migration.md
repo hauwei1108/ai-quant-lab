@@ -41,7 +41,7 @@ Owner 2026-12-03 決定不續用 AWS，在決定卡選「A. 家裡放一台迷�
    - `host-command.yml` 加 `host=home`，`runs-on: [self-hosted, aiql-home]`；同一主機一次一個指令的 concurrency 保留。Repo 是 private，自架 runner 不吃 Actions 免費分鐘。
    - 為什麼要改：現在的通道靠 AWS IAM 角色與 SSM，離開 AWS 後沒有東西能把指令送進家裡的機器。
 2. **建版（走 PR，同一批）**
-   - 新增 `build-release <40 字元 commit>`：GitHub job 用 `actions/checkout` 取出 `origin/main` 上那個精確 commit，打成 `git archive` 放進 runner 的固定 spool；root 入口核對 commit 與檔案雜湊後在本機建 amd64 映像與控制包，接著照現有 `import-release` 匯入。之後的 `prepare-daily`、`upgrade-paired` 不變。
+   - 新增 `build-release <40 字元 commit>`（`aiql-agent-deploy`）：root 的 `/opt/ai-quant-lab` 經唯讀 deploy key `git fetch`，只建 `origin/main` 上、不早於上一次的 commit，在本機以低優先權建映像與控制包（平台跟著本機），結果記法與 `import-release` 相同。之後的 `prepare-daily`、`upgrade-paired` 不變。
    - 為什麼要改：研究機與 S3 搬檔是 AWS 專用。
 3. **備份**：每天 02:00 把 `/srv/aiql`（不含秘密）與 `/var/lib/aiql-host` 用 SQLite 安全備份方式複製到 `/srv/aiql-backup`，留 7 份。
 4. **一次性搬資料**：切換時把 EC2 上 `/srv/aiql` 整個（bot 帳本、Runtime Evidence SQLite、行情資料，含開發環境 `/srv/aiql/development/workspace/data/market` 的 TX 分鐘線：main 81221f2 起資料工作的 `tx_history` 每天從那裡複製 2026-01-02 起的快照給 B1，沒搬 B1 會記 `lookback_history_insufficient`）與 `/var/lib/aiql-host` 打包，經現有 `research-export` 的 S3 預簽網址搬一次，新機器 `research-import` 等價的固定動作取回；搬完核對檔案雜湊。不搬 `/etc/aiql/secrets`。
