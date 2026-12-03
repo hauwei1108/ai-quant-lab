@@ -1,5 +1,5 @@
-# Paper Release 指標。Paper 主機是 AWS 台北的專用 EC2（Owner 2026-10-27 決定，
-# workspace/decisions/2026-10-27-aws-paper-host.md），照本機安裝流程由 Owner 操作。
+# Paper Release 指標。Paper 主機 2026-12-03 起是 Owner 筆電 WSL 的 aiql-paper
+# （workspace/decisions/2026-12-03-home-paper-host.md），照本機安裝流程由 Owner 操作。
 # 每次 release／migrate 成功後由 Agent 更新並 commit；主機側 workspace/automation/
 # runtime-control/ 是工作副本，不進 Git。本檔不授予任何權限，也不證明 Paper 正在
 # 執行：實際狀態以主機上 `aiql-agent-paper status` 的結果為準
@@ -9,11 +9,11 @@
 # 不是 registry digest。installed 為 false 時其餘欄位為 null。
 paper_current_schema_version: 2
 installed: true
-release_id: paper-aws-20261201-stopexit-be7d5d48
-source_sha: be7d5d4806afa2f4bdbf645e748dbb69dba8141c
+release_id: paper-home-20261203-2ea54b90
+source_sha: 2ea54b90e0237f024af568d2e92784ce32854c1b
 runtime_image:
-  image_id: sha256:ea632622db4ab247eb42e29a37b3a2a5fea9e6d84e907ec1e87a59439cae3124
-  platform: linux/arm64
-host_bundle_sha256: cc9f9164962790fea85af0eeec52b072fa352994a18266869eb3b61dfeb6e4b4
-installed_at: "2026-12-01T14:34:06+08:00"
+  image_id: sha256:8139a2efdd7ba59706bfb184b751a193f801436f87a81f14f4840f1ee9965b91
+  platform: linux/amd64
+host_bundle_sha256: 243bf61a73433145a224c949fe25c6655432eab601c9b04d0a637684847faffd
+installed_at: "2026-12-03T15:14:00+08:00"
 verification: owner_status_required

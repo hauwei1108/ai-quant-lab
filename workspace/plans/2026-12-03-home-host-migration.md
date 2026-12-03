@@ -2,6 +2,8 @@
 
 狀態：Owner 2026-12-03 09:40（台北）在決定卡選「可以，一直放家裡開著」，依當時的說明即核准本方案。切換前不關或刪任何 AWS 資源；刪除另問。
 
+實際切換（改變了「週末切換」的條件）：Owner 2026-12-03 14:51「直接切了」、14:55「現在切」，所以平日下午就切，bot 在筆電從零記帳（AWS 帳本留存，刪 AWS 前另存一份）。14:56～15:01 AWS 七個 bot `bot-stop`（E1 15:00 照規則出場後才停）；筆電 15:14 `bootstrap`（映像 `sha256:8139a2ef…`，main `2ea54b90`，在筆電 `build-release`；Context `workspace/context/paper-home-20261203-daily-context.json`）；15:15～15:17 七個 bot `bot-start`。資料沒搬（現有固定動作搬不了 bot 帳本），開發環境的 TX 分鐘線也沒搬。當晚夜盤 bot 錯過 15:00 進場。
+
 ## 目標
 
 Owner 2026-12-03 決定不續用 AWS，在決定卡選「A. 家裡放一台迷你電腦」，09:37 改成「裝在我目前這台電腦」（Windows x64 筆電 `laptop-duu3uo3a`），不另外買機器。目標：七個策略 bot（與之後的 Paper／Live 路徑）改在這台筆電的 WSL2 Ubuntu 24.04 裡跑（`paper-host.md` 已支援 WSL2 amd64），Agent 照舊不必登入任何雲端就能送固定指令；AWS 上 ai-quant-lab 的資源全部刪除、帳單歸零。
