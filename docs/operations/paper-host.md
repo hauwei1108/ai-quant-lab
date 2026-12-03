@@ -188,7 +188,8 @@ Paper 先 `safe-close` 並確認零部位與對帳，主控台關掉 instance �
 
 Owner 2026-12-03 決定離開 AWS，改在自己的 Windows 筆電（WSL2 的 Ubuntu 24.04，distribution 名稱固定 `aiql-paper`、不設為預設；amd64、家用台灣 IP）跑 Paper 主機（`workspace/decisions/2026-12-03-home-paper-host.md`、`workspace/plans/2026-12-03-home-host-migration.md`）。切換完成前 EC2 照常運行；切換後本節取代上面的「AWS EC2 主機」與下面的「共用研究機」。
 
-- Windows 端：Owner 以系統管理員身分開 PowerShell 執行一次 `powershell -ExecutionPolicy Bypass -File deploy\home-host\windows-setup.ps1`：插電時不睡眠、闔上螢幕不動作，`.wslconfig` 給 WSL 一半記憶體（4～8 GiB）且不閒置關閉，安裝 `aiql-paper`（不設為預設），並建開機就啟動、不必登入的排程工作 `aiql-paper keep running`。之後 `wsl -d aiql-paper` 建自己的 Linux 帳號。
+- Windows 端：筆電沒有系統管理員權限，Owner 在一般 PowerShell 執行一次 `powershell -ExecutionPolicy Bypass -File deploy\home-host\windows-setup.ps1`：插電時不睡眠、闔上螢幕不動作，`.wslconfig` 給 WSL 12 GiB 記憶體（所有 distribution 共用同一台 VM）且不閒置關閉，安裝 `aiql-paper`（不設為預設），並建 Owner 登入時叫醒它的排程工作 `aiql-paper keep running`。沒有管理員權限就不能在登入前執行：重開機或更新後，要等 Owner 登入 Windows，bot 才會恢復。之後 `wsl -d aiql-paper` 建自己的 Linux 帳號。
+- 這個 repository 是私有的：`base` 之前先以 root 建 `/root/.ssh/aiql_deploy`、把公鑰加成唯讀 deploy key、把 repository clone 到 `/opt/ai-quant-lab`，再從那裡執行設定程式。git 走 `ssh.github.com` 的 443 埠，因為有些網路（例如公司）擋 22 埠。
 - 準備：以 root 依序執行 `deploy/home-host/setup-home-host.sh base`、`clone`、`runner`、`backup`，`check` 看現況。之後照「從零安裝」安裝 Paper；秘密與 Owner 專屬動作照舊只由 Owner 做。
   - `base`：WSL 先寫 `/etc/wsl.conf`（systemd、不掛 Windows 磁碟、不能執行 Windows 程式，第一次會要求 `wsl --shutdown` 後重跑），裝套件與 Docker，建記憶體上限為三分之一（最多 4 GiB）的建版容器 `aiql-build`，needrestart 只列出不自動重啟服務，建 `aiql-runner`、sudo 入口、runner 檢查程式與唯讀 deploy key（印出公鑰，由 Owner 加到 Settings → Deploy keys）。
   - `runner`：提示輸入註冊 token（Owner 在 Settings → Actions → Runners 複製，不放在指令列），下載並核對官方 runner，每次重裝都刪掉舊目錄重新解開；systemd drop-in 設 `ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/sbin/aiql-runner-job-check.sh`。runner 會自己更新，主機要保持上線。
