@@ -181,6 +181,9 @@ func botDataHost(t *testing.T, stamp string) *botDataFixture {
 	fx.cfg.Now = func() time.Time { return fx.now }
 	fx.market = filepath.Join(fx.data, "market")
 	fx.folder = filepath.Join(fx.market, "session-evidence")
+	// Development's frozen TX tick bars, which B1's history step copies.
+	source, _ := botDataTickRoots(fx.cfg)
+	botDataTickSource(t, source, botDataTickSnapshot{"2026-01-02", "2026-03-31", "a1"})
 	fx.meminfo = filepath.Join(t.TempDir(), "meminfo")
 	if err := os.WriteFile(fx.meminfo, []byte("MemTotal:        3926416 kB\nMemFree:          181204 kB\nMemAvailable:    1432100 kB\nHugePages_Total:       0\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -677,7 +680,7 @@ func TestBotDataFetchesThePublicDataWithTheOldPapersCommandsInOneShotContainers(
 			t.Fatalf("%s: unexpected item %+v", name, item)
 		}
 	}
-	if len(state.Today.Items) != 4 || state.LastRun != (botDataLastRun{At: "07:40", Status: "completed", Phase: "public"}) {
+	if len(state.Today.Items) != 5 || state.Today.Items["tx_history"] != (botDataItem{Status: "ok", Attempts: 1, At: "07:40"}) || state.LastRun != (botDataLastRun{At: "07:40", Status: "completed", Phase: "public"}) {
 		t.Fatalf("unexpected state %+v", state)
 	}
 	// No trading unit, no bars and no file of Paper's control state were touched.
@@ -938,7 +941,7 @@ func TestBotDataThatIsStoppedRemovesItsContainerAndTriesNothingMore(t *testing.T
 	}
 	// The command that was running used its try; what was not started did not.
 	state := fx.state()
-	if !reflect.DeepEqual(state.Today.Items, map[string]botDataItem{"tmf_daily": {Status: "failed", Code: "timeout", Attempts: 1, At: "07:40"}}) ||
+	if !reflect.DeepEqual(state.Today.Items, map[string]botDataItem{"tx_history": {Status: "ok", Attempts: 1, At: "07:40"}, "tmf_daily": {Status: "failed", Code: "timeout", Attempts: 1, At: "07:40"}}) ||
 		state.LastRun != (botDataLastRun{At: "07:40", Status: "stopped", Phase: "public"}) {
 		t.Fatalf("unexpected state %+v", state)
 	}
@@ -1558,7 +1561,7 @@ func TestBotDataComparesItsTMFCaptureWithTheOldPapersAfterTheNightOpen(t *testin
 	// Without a capture of this program's own there is nothing to compare.
 	fx = botDataHost(t, botDataTestDay+" 15:12:00")
 	fx.write(filepath.Join(fx.folder, paper("paper")), mine)
-	if out := fx.run(); out["status"] != "completed" || len(fx.state().Today.Items) != 0 || len(fx.asked) != 0 {
+	if out := fx.run(); out["status"] != "completed" || len(fx.state().Today.Items) != 1 || fx.item("tx_history").Status != "ok" || len(fx.asked) != 0 {
 		t.Fatalf("a comparison without this program's capture: %v %+v", out, fx.state().Today)
 	}
 }
@@ -1569,7 +1572,7 @@ func TestBotDataKeepsTodayAndTheTradingDayBefore(t *testing.T) {
 	fx.at("14:22:00")
 	fx.run()
 	first := fx.state().Today
-	if first.Day != "2026-11-17" || len(first.Items) != 6 || first.NearMonth != "202611" {
+	if first.Day != "2026-11-17" || len(first.Items) != 7 || first.NearMonth != "202611" {
 		t.Fatalf("unexpected first day %+v", first)
 	}
 	// The next morning: yesterday is kept, today starts empty.
@@ -1579,7 +1582,7 @@ func TestBotDataKeepsTodayAndTheTradingDayBefore(t *testing.T) {
 	if state.Previous == nil || !reflect.DeepEqual(*state.Previous, first) {
 		t.Fatalf("yesterday was not kept: %+v", state.Previous)
 	}
-	if state.Today.Day != "2026-11-18" || len(state.Today.Items) != 4 || state.Today.NearMonth != "202612" || state.Today.Items["tmf_daily"].Attempts != 1 {
+	if state.Today.Day != "2026-11-18" || len(state.Today.Items) != 5 || state.Today.NearMonth != "202612" || state.Today.Items["tmf_daily"].Attempts != 1 {
 		t.Fatalf("unexpected today %+v", state.Today)
 	}
 	if _, found := state.Today.Items["tmf_bars"]; found {
@@ -1802,7 +1805,7 @@ func TestBotStatusShowsTheDataJobAndTheHostsMemory(t *testing.T) {
 	}
 	job = out["data_job"].(map[string]any)
 	today := job["today"].(botDataDay)
-	if job["recorded"] != true || today.Day != botDataTestDay || today.TradingDay != "open" || today.NearMonth != "202612" || len(today.Items) != 6 {
+	if job["recorded"] != true || today.Day != botDataTestDay || today.TradingDay != "open" || today.NearMonth != "202612" || len(today.Items) != 7 {
 		t.Fatalf("unexpected report %v", job)
 	}
 	if item := today.Items["sector_index"]; !reflect.DeepEqual(item, botDataItem{Status: "failed", Code: "twse_market_breadth_unavailable", Attempts: 1, At: "07:40"}) {
@@ -1856,7 +1859,7 @@ func TestBotStatusShowsTheDataJobAndTheHostsMemory(t *testing.T) {
 	fx.now = botDataAt(t, "2026-11-20 07:40:00")
 	fx.run()
 	out, _ = BotStatus(context.Background(), fx.cfg)
-	if previous, ok := out["data_job"].(map[string]any)["previous"].(botDataDay); !ok || previous.Day != botDataTestDay || len(previous.Items) != 6 {
+	if previous, ok := out["data_job"].(map[string]any)["previous"].(botDataDay); !ok || previous.Day != botDataTestDay || len(previous.Items) != 7 {
 		t.Fatalf("unexpected previous day %v", out["data_job"])
 	}
 	// A host that does not say how much memory it has is not guessed at.

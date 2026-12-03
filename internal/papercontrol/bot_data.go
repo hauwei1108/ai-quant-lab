@@ -92,7 +92,7 @@ const botDataTaiexFrom = "2026-01-02"
 var botDataPublicItems = []string{"tmf_daily", "tx_daily", "sector_index", "taiex_close"}
 
 var (
-	botDataItems       = append(append([]string{}, botDataPublicItems...), "tmf_bars", "tx_bars")
+	botDataItems       = append(append([]string{}, botDataPublicItems...), "tx_history", "tmf_bars", "tx_bars")
 	botDataStatuses    = []string{"ok", "failed", "skipped", "waiting"}
 	botDataSources     = []string{"paper", "bot_data"}
 	botDataComparisons = []string{"match", "mismatch", "different_contracts", "none"}
@@ -449,6 +449,9 @@ func (r *botDataRun) work(ctx context.Context) (status, phase string) {
 	case "bars":
 		return r.bars(ctx), phase
 	}
+	if !r.history(ctx) {
+		return "state_write_failed", phase
+	}
 	return r.compare(), phase
 }
 
@@ -500,6 +503,9 @@ func (r *botDataRun) public(ctx context.Context, image string) string {
 		return "nothing_due"
 	}
 	end := started.AddDate(0, 0, -1).Format(time.DateOnly)
+	if !r.history(ctx) {
+		return "state_write_failed"
+	}
 	cleared := false
 	for _, name := range botDataPublicItems {
 		if ctx.Err() != nil {
@@ -536,6 +542,29 @@ func (r *botDataRun) public(ctx context.Context, image string) string {
 		})
 	}
 	return "completed"
+}
+
+// history brings B1's frozen 13:30 history into Paper's folder
+// (bot_data_history.go): a file copy on the host, no container and no
+// provider. It runs with the public data and again after the night open, so a
+// release switched in after the close has it before the next morning's
+// signal. Once it is in place a run only reads the two indexes. False only
+// when the try could not be recorded.
+func (r *botDataRun) history(ctx context.Context) bool {
+	if item := r.state.Today.Items["tx_history"]; item.Status == "ok" || item.Attempts >= botDataAttemptLimit || ctx.Err() != nil {
+		return true
+	}
+	if !r.attempt("tx_history") {
+		return false
+	}
+	code := botDataTickHistory(botDataTickRoots(r.cfg))
+	r.set("tx_history", func(item *botDataItem) {
+		item.Status, item.Code = "ok", ""
+		if code != "" {
+			item.Status, item.Code = "failed", code
+		}
+	})
+	return true
 }
 
 func (r *botDataRun) fetch(ctx context.Context, image, market, name, end string, deadline time.Time) string {
