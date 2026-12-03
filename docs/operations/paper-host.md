@@ -184,6 +184,16 @@ Paper 先 `safe-close` 並確認零部位與對帳，主控台關掉 instance �
 
 估計每月約 US$25（t4g.small 運算約 14、公用 IPv4 約 3.7、gp3 60 GiB 約 6、快照 1–2；t4g.medium 合計約 39）。數字由同區 t4g.medium 的實際月費推算，以 Cost Explorer 為準。
 
+## 家用主機（搬遷中）
+
+Owner 2026-12-03 決定離開 AWS，改在自己的 Windows 筆電（WSL2 Ubuntu 24.04、amd64、家用台灣 IP）跑 Paper 主機（`workspace/plans/2026-12-03-home-host-migration.md`）。切換完成前 EC2 照常運行；切換後本節取代上面的「AWS EC2 主機」與下面的「共用研究機」。
+
+- 準備：以 root 依序執行 `deploy/home-host/setup-home-host.sh base`（套件、Docker、時區、`aiql-runner` 帳號、sudo 入口、唯讀 deploy key，needrestart 只列出不自動重啟服務）、`clone`、`runner <註冊 token>`、`backup`，`check` 看現況。之後照「從零安裝」安裝 Paper；秘密與 Owner 專屬動作照舊只由 Owner 做。
+- Agent 指令：`host-command.yml` 的 `host=home` 在主機上的自架 runner（標籤 `aiql-home`，以 `aiql-runner` 執行，只往外連 GitHub、不開 port）執行 `sudo /usr/local/bin/aiql-agent-host-command <action> [<argument>]`。這是 `aiql-runner` 唯一能以 root 執行的檔，白名單與參數規則和 SSM Document 相同，只是沒有 `research-export`、`research-import`、`import-release`、`import-dashboard`，多了 `build-release`。
+- 建版：`build-release <40 字元 commit>` 在本機建 Runtime 映像與控制包（`aiql-agent-deploy`：只建 `origin/main` 上、不早於上一次的 commit，平台跟著本機，低優先權），結果與 `import-release` 一樣寫進 `/opt/aiql-paper-build-<commit12>/agent-build.json`；之後的 `prepare-daily`、`upgrade-paired` 不變。
+- 備份：`aiql-home-backup.timer` 每天 02:00 把 `/srv/aiql` 與 `/var/lib/aiql-host`（SQLite 用線上備份）複製到 `/srv/aiql-backup/<日期>`，留 7 份；不含 `/etc/aiql/secrets`。
+- 第一次在主機上執行的每一項都還是 `not_observed`。
+
 ## 共用研究機
 
 研究機 `i-00a653885562dc4aa`（ap-east-2，t3.xlarge amd64，閒置 60 分鐘自動關機）屬於 crypto-quant-lab，兩個專案共用。研究機上沒有也不得放任何 Shioaji、FinMind、OpenAI 或 Dashboard 秘密，也不跑 Paper。

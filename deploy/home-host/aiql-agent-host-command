@@ -1,0 +1,28 @@
+#!/bin/bash
+# The Agent's only way into the home Paper host
+# (workspace/plans/2026-12-03-home-host-migration.md). The GitHub runner's user
+# aiql-runner may run this one file as root through sudo and nothing else; it
+# runs one allowlisted aiql-agent-paper or aiql-agent-deploy action, the same
+# list and argument rules as the AWS SSM document ai-quant-lab-agent-paper-ops,
+# except that this host builds its own releases (build-release) instead of
+# importing them from S3. Owner-only actions (stage-live, refresh-secrets,
+# install-host-broker, bootstrap*, validate-shioaji, start, run-host-tool) and
+# anything that reads a secret file are not on it.
+set -eu
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+test "$#" -le 2 || { echo usage_invalid >&2; exit 2; }
+action=${1:-}
+argument=${2:-}
+case "$argument" in *[!A-Za-z0-9_.:/=-]*) echo argument_invalid >&2; exit 2 ;; esac
+test "${#argument}" -le 600 || { echo argument_invalid >&2; exit 2; }
+case "$action" in
+  status|recovery-status|complete-recovery|deactivate|safe-close|heal) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" ;;
+  timeline|verify-runtime|run-tool|dashboard-read|prepare-daily|migrate-daily|release|acknowledge-alerts) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;
+  build-release|install-control|upgrade-paired|upgrade-paired-recover) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-deploy "$action" "$argument" ;;
+  install|recover-stale-context|night-probe) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" ;;
+  release-development|stop|recovery-order|select-strategy|prepare-input|rehearse|portfolio-rehearse|replay-entry) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;
+  logs) case "$argument" in *?:?*) ;; *) echo argument_required >&2; exit 2 ;; esac; exec /usr/local/bin/aiql-agent-paper logs "${argument%%:*}" "${argument#*:}" ;;
+  bot-status) test -z "$argument" || { echo argument_not_allowed >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper bot-status ;;
+  bot-start|bot-stop) test -n "$argument" || { echo argument_required >&2; exit 2; }; exec /usr/local/bin/aiql-agent-paper "$action" "$argument" ;;
+  *) echo action_not_allowed >&2; exit 2 ;;
+esac

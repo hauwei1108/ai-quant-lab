@@ -44,7 +44,7 @@ Owner 2026-12-03 決定不續用 AWS，在決定卡選「A. 家裡放一台迷�
    - 新增 `build-release <40 字元 commit>`：GitHub job 用 `actions/checkout` 取出 `origin/main` 上那個精確 commit，打成 `git archive` 放進 runner 的固定 spool；root 入口核對 commit 與檔案雜湊後在本機建 amd64 映像與控制包，接著照現有 `import-release` 匯入。之後的 `prepare-daily`、`upgrade-paired` 不變。
    - 為什麼要改：研究機與 S3 搬檔是 AWS 專用。
 3. **備份**：每天 02:00 把 `/srv/aiql`（不含秘密）與 `/var/lib/aiql-host` 用 SQLite 安全備份方式複製到 `/srv/aiql-backup`，留 7 份。
-4. **一次性搬資料**：切換時把 EC2 上 `/srv/aiql`（bot 帳本、Runtime Evidence SQLite、行情資料）與 `/var/lib/aiql-host` 打包，經現有 `research-export` 的 S3 預簽網址搬一次，新機器 `research-import` 等價的固定動作取回；搬完核對檔案雜湊。不搬 `/etc/aiql/secrets`。
+4. **一次性搬資料**：切換時把 EC2 上 `/srv/aiql` 整個（bot 帳本、Runtime Evidence SQLite、行情資料，含開發環境 `/srv/aiql/development/workspace/data/market` 的 TX 分鐘線：main 81221f2 起資料工作的 `tx_history` 每天從那裡複製 2026-01-02 起的快照給 B1，沒搬 B1 會記 `lookback_history_insufficient`）與 `/var/lib/aiql-host` 打包，經現有 `research-export` 的 S3 預簽網址搬一次，新機器 `research-import` 等價的固定動作取回；搬完核對檔案雜湊。不搬 `/etc/aiql/secrets`。
 5. **作業系統更新**：開 unattended-upgrades 但關掉自動重啟服務（needrestart 設成只列出），重開機排在週末（11/26 曾被自動更新重啟行情服務）。
 6. **文件與決定書**：新決定書取代 `2026-10-27-aws-paper-host.md` 的主機位置；`paper-host.md` 改寫「AWS EC2 主機」「共用研究機」兩節為「家用主機」；切換完成、AWS 刪除後同一變更刪掉 `deploy/aws-host/`、`deploy/aws-research/`、`deploy/aws-access/`、`deploy/research-host/` 與 `host-command.yml` 的 AWS 部分（取代即刪除）。
 

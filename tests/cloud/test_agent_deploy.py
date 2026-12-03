@@ -61,7 +61,8 @@ case "${args[0]}" in
   worktree) record="$AIQL_CALLS.worktrees"; touch "$record"
     case "${args[1]}" in
       add) grep -qxF -- "${args[4]}" "$record" && exit 128
-        mkdir -p "${args[4]}"; echo "${args[4]}" >> "$record" ;;
+        mkdir -p "${args[4]}"; echo "${args[4]}" >> "$record"
+        if test -n "${AIQL_FAKE_CHECKOUT:-}"; then cp -R "$AIQL_FAKE_CHECKOUT"/. "${args[4]}"; fi ;;
       remove) path="${args[-1]}"; grep -qxF -- "$path" "$record" || exit 128
         rm -rf -- "$path"; kept=$(grep -vxF -- "$path" "$record" || true); printf '%s' "${kept:+$kept$'\n'}" > "$record" ;;
       prune) kept=$(while read -r path; do test -d "$path" && echo "$path"; done < "$record"); printf '%s' "${kept:+$kept$'\n'}" > "$record" ;;
@@ -88,6 +89,9 @@ DOCKER = r'''#!/bin/bash
 echo "docker $*" >> "$AIQL_CALLS"
 case "$1" in
   load) echo "Loaded image: $AIQL_FAKE_TAG" ;;
+  buildx) for arg; do case "$arg" in type=local,dest=*) dest=${arg#type=local,dest=} ;; esac; done
+    mkdir -p "$dest"; cp "$AIQL_FIXTURES/host-control.tar.gz" "$dest/" ;;
+  builder) exit 0 ;;
   image) case "$2" in inspect) echo "$AIQL_FAKE_ID $AIQL_FAKE_LAYERS $AIQL_FAKE_PLATFORM" ;;
     ls) if test -n "${AIQL_FAKE_POINTER_MOVES:-}" && [[ "$*" == *aiql-paper-runtime* ]]; then echo "sha256:$(printf '5%.0s' {1..64})" > "$AIQL_FAKE_POINTER_MOVES"; fi
       if test -n "${AIQL_FAKE_RUNTIME_IMAGES:-}" && [[ "$*" == *aiql-paper-runtime* ]]; then printf '%s\n' "$AIQL_FAKE_RUNTIME_IMAGES"; else echo "$AIQL_FAKE_TAG"; echo aiql-dashboard:older; fi ;;
@@ -148,7 +152,7 @@ class AgentDeployTests(unittest.TestCase):
         self.addCleanup(subprocess.run, ["rm", "-rf", str(self.tmp)])
         self.stubs = self.tmp / "stubs"
         self.stubs.mkdir()
-        for name, body in (("git", GIT), ("curl", CURL), ("docker", DOCKER), ("nice", PASS), ("ionice", IONICE), ("df", DF), ("aiql-agent-paper", PAPER),
+        for name, body in (("uname", '#!/bin/bash\necho "${AIQL_FAKE_MACHINE:-aarch64}"\n'), ("git", GIT), ("curl", CURL), ("docker", DOCKER), ("nice", PASS), ("ionice", IONICE), ("df", DF), ("aiql-agent-paper", PAPER),
                            ("mv", MV.replace("REAL_MV", shutil.which("mv") or "/bin/mv")),
                            ("basename", BASENAME.replace("REAL_BASENAME", shutil.which("basename") or "/usr/bin/basename"))):
             (self.stubs / name).write_text(body)
@@ -175,8 +179,8 @@ class AgentDeployTests(unittest.TestCase):
     def run_deploy(self, action: str, argument: str, *, ancestors: str = "", extra: list[str] | None = None,
                    tag: str = "aiql-paper-runtime:" + COMMIT[:12], layers: list[str] = LAYERS, local_id: str = LOCAL_ID,
                    platform: str = "linux/arm64", memory_limit: int | None = None,
-                   release_exit: int = 0) -> subprocess.CompletedProcess[str]:
-        env = dict({"AIQL_FAKE_SWITCH_BEGINS": ""}, **os.environ, AIQL_FAKE_ANCESTORS=ancestors, AIQL_CALLS=str(self.calls), AIQL_FAKE_RELEASE=str(release_exit),
+                   release_exit: int = 0, machine: str = "aarch64", checkout: str = "") -> subprocess.CompletedProcess[str]:
+        env = dict({"AIQL_FAKE_SWITCH_BEGINS": ""}, **os.environ, AIQL_FAKE_MACHINE=machine, AIQL_FAKE_CHECKOUT=checkout, AIQL_FAKE_ANCESTORS=ancestors, AIQL_CALLS=str(self.calls), AIQL_FAKE_RELEASE=str(release_exit),
                    AIQL_FIXTURES=str(self.tmp / "fixtures"), AIQL_FAKE_TAG=tag, AIQL_FAKE_ID=local_id,
                    AIQL_FAKE_LAYERS=json.dumps(layers, separators=(",", ":")),
                    AIQL_FAKE_PLATFORM=platform)
@@ -251,7 +255,8 @@ class AgentDeployTests(unittest.TestCase):
         cases = [
             ("status", "", "argument_invalid"),
             ("status", "x", "action_not_allowed"),
-            ("build-release", COMMIT, "action_not_allowed"),
+            ("build-release", COMMIT[:39], "commit_invalid"),
+            ("build-release", COMMIT + ":e30", "commit_invalid"),
             ("import-release", COMMIT[:39] + ":e30", "commit_invalid"),
             ("import-release", COMMIT.upper() + ":e30", "commit_invalid"),
             ("import-release", COMMIT, "argument_invalid"),
@@ -352,6 +357,64 @@ class AgentDeployTests(unittest.TestCase):
         self.assertEqual(json.loads(again.stdout.strip().splitlines()[-1]), body)
         self.assertNotIn("curl", self.calls.read_text())
         # The imported bundle installs like a built one did.
+        self.assertEqual(self.run_deploy("install-control", bundle_sha).returncode, 0)
+
+    def checkout(self, built: dict[str, object]) -> str:
+        """A checkout whose build-runtime-image.sh prints `built` as its last line."""
+        root = self.tmp / "checkout"
+        (root / "scripts").mkdir(parents=True, exist_ok=True)
+        (root / "scripts" / "build-runtime-image.sh").write_text(f"echo building >&2\necho '{json.dumps(built)}'\n")
+        return str(root)
+
+    def test_build_release_builds_main_commits_here_for_this_hosts_platform(self) -> None:
+        # The home host builds its own release (workspace/plans/2026-12-03-home-host-migration.md).
+        on_main = f"{COMMIT}..origin/main"
+        self.assertEqual(self.error(self.run_deploy("build-release", COMMIT, machine="riscv64")), "platform_unsupported")
+        self.assertEqual(self.error(self.run_deploy("build-release", COMMIT)), "commit_not_on_main")
+        (self.tmp / "state" / "agent-last-build").write_text(OLDER + "\n")
+        self.assertEqual(self.error(self.run_deploy("build-release", COMMIT, ancestors=on_main)), "commit_older_than_last_build")
+        (self.tmp / "state" / "agent-last-build").unlink()
+        good = {"image_id": LOCAL_ID, "source_sha": COMMIT, "source_dirty": False, "platform": "linux/amd64"}
+        for built, options, target, expected in (
+                ({**good, "source_sha": OLDER}, {}, "linux/amd64", "image_build_failed"),
+                ({**good, "source_dirty": True}, {}, "linux/amd64", "image_build_failed"),
+                ({**good, "platform": "linux/arm64"}, {}, "linux/amd64", "image_build_failed"),
+                (good, {"platform": "linux/arm64"}, "linux/amd64", "image_platform_mismatch"),
+                (good, {"local_id": "sha256:" + "9" * 64}, "linux/amd64", "image_platform_mismatch"),
+                (good, {"platform": "linux/amd64"}, "linux/arm64", "bundle_platform_mismatch")):
+            with self.subTest(expected=expected, built=built, options=options):
+                self.fixtures(target)
+                self.calls.write_text("")
+                result = self.run_deploy("build-release", COMMIT, ancestors=on_main, machine="x86_64",
+                                         checkout=self.checkout(built), **options)
+                self.assertEqual(self.error(result), expected)
+                self.assertFalse((self.tmp / "state" / "agent-last-build").exists())
+                self.assertEqual(list((self.tmp / "opt").glob("aiql-import.*")), [])
+                self.assertEqual(list((self.tmp / "opt").glob("aiql-host-control-*")), [])
+                self.assertIn("docker image rm", self.calls.read_text())
+        _, bundle_sha = self.fixtures("linux/amd64")
+        self.calls.write_text("")
+        result = self.run_deploy("build-release", COMMIT, ancestors=on_main, machine="x86_64",
+                                 checkout=self.checkout(good), platform="linux/amd64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        body = json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertEqual((body["status"], body["source_sha"], body["image_id"], body["platform"], body["bundle_sha256"], body["paper_changed"]),
+                         ("built", COMMIT, LOCAL_ID, "linux/amd64", bundle_sha, False))
+        calls = self.calls.read_text()
+        self.assertIn("docker buildx build --platform linux/amd64 --target host-control", calls)
+        self.assertNotIn("curl", calls)
+        self.assertNotIn("docker load", calls)
+        self.assertNotIn("docker image rm aiql-paper-runtime:" + COMMIT[:12], calls)
+        bundle = self.tmp / "opt" / f"aiql-host-control-{bundle_sha[:8]}"
+        self.assertIn(f"CONTROL_BUNDLE_SHA256='{bundle_sha}'", (bundle / "host-control.conf").read_text())
+        self.assertEqual((self.tmp / "state" / "agent-last-build").read_text(), COMMIT + "\n")
+        self.assertEqual(list((self.tmp / "opt").glob("aiql-import.*")), [])
+        # The same commit again returns the recorded result without building.
+        self.calls.write_text("")
+        again = self.run_deploy("build-release", COMMIT, ancestors=f"{on_main} {COMMIT}..{COMMIT}", machine="x86_64")
+        self.assertEqual(json.loads(again.stdout.strip().splitlines()[-1]), body)
+        self.assertNotIn("buildx", self.calls.read_text())
+        # The built bundle installs like an imported one.
         self.assertEqual(self.run_deploy("install-control", bundle_sha).returncode, 0)
 
     def old_release(self, letter: str) -> tuple[str, list[Path]]:
@@ -804,3 +867,51 @@ class DocumentCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+HOME_ENTRY = ROOT / "deploy/home-host/aiql-agent-host-command"
+
+
+class HomeEntryTests(unittest.TestCase):
+    """The home host's sudo entry keeps the SSM document's list and rules."""
+
+    def run_entry(self, *args: str) -> subprocess.CompletedProcess[str]:
+        with tempfile.TemporaryDirectory() as directory:
+            stub = Path(directory)
+            for name in ("aiql-agent-paper", "aiql-agent-deploy"):
+                (stub / name).write_text(f'#!/bin/bash\necho "{name} $*"\n')
+                (stub / name).chmod(0o755)
+            script = stub / "entry"
+            script.write_text(HOME_ENTRY.read_text(encoding="utf-8").replace("/usr/local/bin/", f"{stub}/"))
+            return subprocess.run(["bash", str(script), *args], capture_output=True, text=True, timeout=10)
+
+    def test_the_list_is_the_documents_list_with_a_local_build_instead_of_imports(self) -> None:
+        template = TEMPLATE.read_text(encoding="utf-8")
+        values = template[template.index("allowedValues:", template.index("AgentPaperOpsDocument:")):template.index("          argument:", template.index("AgentPaperOpsDocument:"))]
+        allowed = {line.strip()[2:] for line in values.splitlines() if line.strip().startswith("- ")}
+        self.assertIn("bot-status", allowed)
+        text = HOME_ENTRY.read_text(encoding="utf-8")
+        routed = set()
+        for line in text.splitlines():
+            line = line.strip()
+            if ")" in line and not line.startswith(("#", "case", "*)", "test")) and line.split(")")[0].replace("|", "").replace("-", "").isalpha():
+                routed.update(line.split(")")[0].split("|"))
+        self.assertEqual(routed, (allowed - {"research-export", "research-import", "import-release", "import-dashboard"}) | {"build-release"})
+        for owner_only in ("stage-live", "refresh-secrets", "install-host-broker", "bootstrap", "bootstrap-host", "validate-shioaji",
+                           "start", "run-host-tool", "line-notify", "portfolio-recover", "release-dashboard"):
+            refused = self.run_entry(owner_only, "x")
+            self.assertEqual((refused.returncode, refused.stdout), (2, ""), owner_only)
+
+    def test_actions_route_with_the_documents_argument_rules(self) -> None:
+        self.assertEqual(self.run_entry("status").stdout, "aiql-agent-paper status\n")
+        self.assertEqual(self.run_entry("status", "x").returncode, 2)
+        self.assertEqual(self.run_entry("build-release", COMMIT).stdout, f"aiql-agent-deploy build-release {COMMIT}\n")
+        self.assertEqual(self.run_entry("build-release").returncode, 2)
+        self.assertEqual(self.run_entry("logs", "paper:50").stdout, "aiql-agent-paper logs paper 50\n")
+        self.assertEqual(self.run_entry("bot-start", "d1-opening-weakness").stdout, "aiql-agent-paper bot-start d1-opening-weakness\n")
+        self.assertEqual(self.run_entry("bot-status").stdout, "aiql-agent-paper bot-status\n")
+        for argument in ("a;id", "a b", "$(id)", "x" * 601):
+            refused = self.run_entry("timeline", argument)
+            self.assertEqual((refused.returncode, refused.stdout), (2, ""), argument)
+        self.assertEqual(self.run_entry("status", "", "extra").returncode, 2)
+        self.assertEqual(self.run_entry("import-release", COMMIT + ":e30").returncode, 2)
