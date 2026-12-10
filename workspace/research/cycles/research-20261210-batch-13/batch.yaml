@@ -1,0 +1,79 @@
+research_batch_schema_version: 1
+cycle_id: research-20261210-batch-13
+created_at: 2026-12-10T18:10:00+08:00
+owner: Research Agent
+plan: workspace/plans/2026-12-10-research-batch-13.md
+plan_approval: Owner 在本次對話 plan mode 核准「把證據檢視的七項建議落地」方案（2026-12-10），本批是其中 C 項
+source: reports/2026-12-10-strategy-evidence-review（唯讀檢視，未入庫）第 8 節建議 1、2、4
+kind: descriptive
+verdict: none
+grants: none
+evidence_ceiling: exploratory_only
+status: frozen_before_results
+execution_host: Owner 筆電本機（main 782a058 的 backtest 載入器與 Engine）
+data: 2026-12-07 AWS 備份內的 Development 行情（srv/aiql/development/workspace/data/market），另用 market CLI 抓一份 TWSE 類股報酬指數 2021-01-04～2026-08-19
+seen_before_freeze: 只看過 C1 重現結果（既有數字）；C2～C5 的結果凍結時都還沒算
+common:
+  product: TMF
+  contracts: 1
+  point_value_twd: 10
+  parameter_search: forbidden
+  random_seed: 20261210
+  random_draws: 1000
+  bar_convention: 分鐘棒以結束時間標記；日盤 08:46～13:45 共 300 根，夜盤 15:01～隔日 05:00 共 840 根
+subjects:
+  B1: {strategy: tmf-basis-deviation-long@0.1.0, config: workspace/research/cycles/research-20261101-batch-6/configs/b1-tmf-transfer-baseline.yaml, recorded: {round_trips: 29, net: 2897}}
+  T1: {strategy: tmf-channel-breakout-long@0.1.0, config: workspace/research/cycles/research-20261101-batch-7/configs/t1-tmf-transfer-baseline.yaml, recorded: {round_trips: 20, net: 4652}}
+  E1: {strategy: tmf-turn-of-month-long@0.1.0, config: workspace/research/cycles/research-20261031-batch-4/configs/e1-tmf-transfer-baseline.yaml, recorded: {round_trips: 27, net: 4131}}
+  S3: {strategy: tmf-three-down-days-long@0.1.0, config: workspace/research/cycles/research-20261106-batch-12/s3/baseline-0.1.0.yaml, recorded: {round_trips: 29, net: 5148}}
+  D1: {strategy: tmf-day-session-opening-weakness-short@0.1.0, config: workspace/research/cycles/research-20261104-batch-8/configs/d1-tmf-transfer-baseline.yaml, recorded: {round_trips: 71, net: 4890}}
+  SECTOR: {strategy: tmf-twse-sector-relative-strength-sideway-reversal-provisional@0.1.2, config: workspace/research/cycles/research-20261027-sector-relative-0.1.2/baseline-0.1.2.yaml, recorded: {round_trips: 32, net: 1639}}
+  NIGHT: {strategy: tmf-day-price-shock-night-reversal@0.2.0, run_file: workspace/backtests/runs/bt-16d4a3a81851236b7494.json, recorded: {round_trips: 32, cost_points_per_side: 4}}
+steps:
+  C1_reproduce:
+    rule: 用各策略凍結的 hypothesis 與 baseline config 在本機跑 backtest run；筆數與淨點數都要等於 recorded
+    on_mismatch: 該策略停在這一步，後面的 C2～C4 不納入，照實記錄
+    night: 不重跑；用已入庫的 Run 檔逐筆
+  C2_portfolio:
+    rule: 用 C1 的逐筆與 NIGHT 的逐筆，損益記在出場日，日內策略記在進場日，夜盤記在進場日
+    output: 同一天有兩個以上策略在倉的天數；兩兩的每日損益相關係數；合併的累計損益、最大回落、最差單日、最差連續 5 個交易日
+    reference_check: 批次 10 的 M0（E1＋B1＋T1＋D1 Paper 版 +16,426／最大回落 6,632）用的是逐日盯市與 D1 Paper 版，本批沒有那份腳本；本批的合計與它不同處逐項列出，不宣稱重現 M0
+  C3_random_entry_control:
+    purpose: 策略的總損益，比同期間隨機挑進場日高多少
+    reproduce_first: 把本批的成交函式套在策略實際的進場日，逐筆淨點數要等於 C1；不等就停
+    pool:
+      B1: 評估期內每個交易日都當作進場日，持有 3 個交易日，用 Engine 的 _window_eligibility 與 _fill_trade（做多、380 點停損、每邊 6 點）
+      E1: 同 B1 的算法，持有 4 個交易日（進場日加 3）
+      T1: 評估期內離最後交易日超過 3 個交易日的每個交易日，用 Engine 的 _fill_channel_trade（做多、380 點停損、最多 20 個交易日、到期安全出場、不給通道出場訊號；策略實際 20 筆的通道出場是 0 筆）
+      S3: 評估期內每個有完整分鐘棒的交易日，做多，標記 08:48 那根開盤進場、標記 13:42 那根收盤出場、分鐘高低價判 380 點停損
+      D1: 評估期內每個有完整分鐘棒的交易日，放空，標記 09:02 那根開盤進場、標記 13:40 那根收盤出場（結算日 13:25）、分鐘高低價判 380 點停損
+      NIGHT: 評估期內每個夜盤，多與空各算一筆（進出價用 Run 檔逐筆能重現的那一種取價；重現不了就不做這個策略的對照）
+    draw: 從池子不重複抽和策略一樣多的筆數（NIGHT 分別抽一樣多的多單與空單），加總淨點數；固定亂數種子抽 1,000 次
+    statistic: 策略總淨點數在 1,000 次隨機總和裡的百分位（比它低的比例，加上相等的一半）
+    also_report: 池子每筆平均（等於每天都進場）；策略在「TMF 近月日盤月底收盤低於上月底」那些月份的淨點數與月數
+    reading（凍結）: 百分位 ≥ 95 記「高於隨機」；50 以上未滿 95 記「分不出」；未滿 50 記「不如隨機」
+    disclosed_limits: 隨機抽到的日子彼此可以重疊持有期（策略自己不會）；整段期間是多頭，做多的池子平均本來就是正的；這個對照不能代表空頭
+  C4_bot_faithful_rerun:
+    purpose: 同一批進場日，改用 bot 的成交方式重算
+    signals: 用 C1 逐筆的進場日（凍結訊號不變）；bot 的到期規則會擋掉的日子另列
+    fill（依 tools/bot/lib/engine.py 與 strategies/bots/*.yaml）:
+      entry: 進場時間那一分鐘開始的那根分鐘棒開盤價，做多加 2 點、放空減 2 點
+      stop: 停損價＝進場成交價減（放空為加）停損點數；多日與日內 380，夜盤 384
+      stop_check_entry_session: 進場後到第一個清晨 05:00 為止，分鐘棒最低（放空為最高）碰到停損價就出場
+      stop_check_later: 之後只看每根分鐘棒的收盤價有沒有越過停損價（bot 每分鐘只看當下成交價）
+      stop_fill: 做多取 min(停損價, 那根收盤) 再減 2 點；放空取 max 再加 2 點
+      time_exit: 多日策略在第 N 個交易日的 15:00（標記 15:01 那根夜盤棒開盤）出場，B1 N=3、E1 N=4、T1 N=min(20, 到期剩餘交易日−3+1)；S3 標記 13:44 那根開盤；D1 標記 13:41（結算日 13:26）那根開盤；夜盤標記 04:51 那根開盤；賣出減 2 點、買回加 2 點
+      fees: 每邊 40 元＝每趟 8 點
+    data_rule: 持有期間任何一盤缺分鐘棒，或分鐘棒的日盤開盤價與日線持有契約的開盤價不同，這一筆標記出來、不計入，並列出筆數
+    output: 每個策略的筆數、淨點數、停損筆數、最差一筆，與 C1 的差
+    night: 需要 TMF 夜盤分鐘棒涵蓋 32 筆；缺就標記
+  C5_trial_ledger:
+    rule: 讀備份裡的 research-trials.sqlite3，報試驗總筆數與每個策略家族的筆數；只讀
+stop_conditions:
+  - 某策略 C1 或 C3 的 reproduce_first 對不上：該策略停
+  - 不因結果改規則重跑；規則有錯要改時另記 amendment 與原因，舊結果一併保留
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+strategy_state_effect: none
