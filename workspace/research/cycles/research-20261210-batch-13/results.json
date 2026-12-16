@@ -1,0 +1,3468 @@
+{
+ "seed": 20261210,
+ "draws": 1000,
+ "C1": {
+  "B1": {
+   "run_id": "bt-8e8b99beb7afe944df41",
+   "round_trips": 29,
+   "net": 2897.0,
+   "recorded": [
+    29,
+    2897.0
+   ],
+   "reproduced": true
+  },
+  "T1": {
+   "run_id": "bt-d08d92b473938622cd1c",
+   "round_trips": 20,
+   "net": 4652.0,
+   "recorded": [
+    20,
+    4652.0
+   ],
+   "reproduced": true
+  },
+  "E1": {
+   "run_id": "bt-bb45c9d922065ee16833",
+   "round_trips": 27,
+   "net": 4131.0,
+   "recorded": [
+    27,
+    4131.0
+   ],
+   "reproduced": true
+  },
+  "S3": {
+   "run_id": "bt-fe7a0c2fce6866e0cd90",
+   "round_trips": 29,
+   "net": 5148.0,
+   "recorded": [
+    29,
+    5148.0
+   ],
+   "reproduced": true
+  },
+  "D1": {
+   "run_id": "bt-b7d5a060a29018f0866f",
+   "round_trips": 71,
+   "net": 4890.0,
+   "recorded": [
+    71,
+    4890.0
+   ],
+   "reproduced": true
+  }
+ },
+ "C3": {
+  "B1": {
+   "status": "ok",
+   "strategy_trades": 29,
+   "strategy_net": 2897.0,
+   "strategy_mean_per_trade": 99.89655172413794,
+   "pool_size": 425,
+   "pool_mean_per_trade": 59.567058823529415,
+   "pool_share_positive": 0.47294117647058825,
+   "random_median": 1696.0,
+   "random_p05": -3301.0,
+   "random_p95": 7617.0,
+   "percentile": 64.4,
+   "reading": "分不出",
+   "down_month_trades": 8,
+   "down_month_net": -4389.0,
+   "other_month_trades": 21,
+   "other_month_net": 7286.0
+  },
+  "T1": {
+   "status": "ok",
+   "strategy_trades": 20,
+   "strategy_net": 4652.0,
+   "strategy_mean_per_trade": 232.6,
+   "pool_size": 453,
+   "pool_mean_per_trade": 170.85651214128035,
+   "pool_share_positive": 0.3841059602649007,
+   "random_median": 3281.0,
+   "random_p05": -3678.0,
+   "random_p95": 11604.0,
+   "percentile": 62.1,
+   "reading": "分不出",
+   "down_month_trades": 1,
+   "down_month_net": -392.0,
+   "other_month_trades": 19,
+   "other_month_net": 5044.0
+  },
+  "E1": {
+   "status": "ok",
+   "strategy_trades": 27,
+   "strategy_net": 4131.0,
+   "strategy_mean_per_trade": 153.0,
+   "pool_size": 397,
+   "pool_mean_per_trade": 82.98992443324937,
+   "pool_share_positive": 0.4634760705289673,
+   "random_median": 2234.0,
+   "random_p05": -3729.0,
+   "random_p95": 8294.0,
+   "percentile": 72.3,
+   "reading": "分不出",
+   "down_month_trades": 7,
+   "down_month_net": 2399.0,
+   "other_month_trades": 20,
+   "other_month_net": 1732.0
+  },
+  "S3": {
+   "status": "ok",
+   "strategy_trades": 29,
+   "strategy_net": 5148.0,
+   "strategy_mean_per_trade": 177.51724137931035,
+   "pool_size": 543,
+   "pool_mean_per_trade": 5.2283609576427255,
+   "pool_share_positive": 0.4622467771639042,
+   "random_median": 188.0,
+   "random_p05": -2211.0,
+   "random_p95": 2676.0,
+   "percentile": 100.0,
+   "reading": "高於隨機",
+   "down_month_trades": 16,
+   "down_month_net": 3618.0,
+   "other_month_trades": 13,
+   "other_month_net": 1530.0
+  },
+  "D1": {
+   "status": "ok",
+   "strategy_trades": 71,
+   "strategy_net": 4890.0,
+   "strategy_mean_per_trade": 68.87323943661971,
+   "pool_size": 544,
+   "pool_mean_per_trade": -3.0036764705882355,
+   "pool_share_positive": 0.47794117647058826,
+   "random_median": -322.0,
+   "random_p05": -3893.0,
+   "random_p95": 3353.0,
+   "percentile": 99.3,
+   "reading": "高於隨機",
+   "down_month_trades": 48,
+   "down_month_net": 3073.0,
+   "other_month_trades": 23,
+   "other_month_net": 1817.0
+  }
+ },
+ "C4": {
+  "B1": {
+   "later_check_close": {
+    "trades": 27,
+    "net": 6856.0,
+    "backtest_net_same_trades": 3126.0,
+    "stops": 12,
+    "backtest_stops_same_trades": 11,
+    "worst_trade": {
+     "entry_date": "2024-09-05",
+     "net": -431.0,
+     "exit": "stop",
+     "exit_session": "2024-09-06 night",
+     "exit_label": "22:43"
+    },
+    "net_without_largest": 4231.0,
+    "flagged": {
+     "bot_expiry_rule_would_skip": 2
+    },
+    "flagged_backtest_net": -229.0,
+    "flagged_detail": [
+     {
+      "entry_date": "2024-11-13",
+      "flag": "bot_expiry_rule_would_skip",
+      "backtest_net": -13.0
+     },
+     {
+      "entry_date": "2026-05-13",
+      "flag": "bot_expiry_rule_would_skip",
+      "backtest_net": -216.0
+     }
+    ],
+    "trades_detail": [
+     {
+      "entry_date": "2024-08-05",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -397.0,
+      "bot_entry": 20546.0,
+      "bot_exit_price": 20157.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-08-05 day 08:52"
+     },
+     {
+      "entry_date": "2024-08-06",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 20528.0,
+      "bot_exit_price": 20146.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-08-06 day 09:26"
+     },
+     {
+      "entry_date": "2024-09-05",
+      "backtest_net": -632.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -431.0,
+      "bot_entry": 21297.0,
+      "bot_exit_price": 20874.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-09-06 night 22:43"
+     },
+     {
+      "entry_date": "2024-10-04",
+      "backtest_net": 266.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 295.0,
+      "bot_entry": 22294.0,
+      "bot_exit_price": 22597.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-10-08 night 15:01"
+     },
+     {
+      "entry_date": "2024-11-04",
+      "backtest_net": 518.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 637.0,
+      "bot_entry": 22726.0,
+      "bot_exit_price": 23371.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-11-06 night 15:01"
+     },
+     {
+      "entry_date": "2024-12-10",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 23248.0,
+      "bot_exit_price": 22866.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-12-10 night 02:11"
+     },
+     {
+      "entry_date": "2024-12-31",
+      "backtest_net": -46.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": -63.0,
+      "bot_entry": 23032.0,
+      "bot_exit_price": 22977.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-01-03 night 15:01"
+     },
+     {
+      "entry_date": "2025-02-04",
+      "backtest_net": 372.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 376.0,
+      "bot_entry": 22906.0,
+      "bot_exit_price": 23290.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-02-06 night 15:01"
+     },
+     {
+      "entry_date": "2025-04-02",
+      "backtest_net": -2115.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 21292.0,
+      "bot_exit_price": 20910.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-04-02 night 04:45",
+      "note": "stopped_before_day_minutes_missing"
+     },
+     {
+      "entry_date": "2025-05-07",
+      "backtest_net": 405.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 399.0,
+      "bot_entry": 20459.0,
+      "bot_exit_price": 20866.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-05-09 night 15:01"
+     },
+     {
+      "entry_date": "2025-06-27",
+      "backtest_net": 141.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 155.0,
+      "bot_entry": 22187.0,
+      "bot_exit_price": 22350.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-07-01 night 15:01"
+     },
+     {
+      "entry_date": "2025-08-05",
+      "backtest_net": 558.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 532.0,
+      "bot_entry": 23463.0,
+      "bot_exit_price": 24003.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-08-07 night 15:01"
+     },
+     {
+      "entry_date": "2025-09-02",
+      "backtest_net": 39.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": -403.0,
+      "bot_entry": 24117.0,
+      "bot_exit_price": 23722.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-09-02 night 20:56"
+     },
+     {
+      "entry_date": "2025-09-08",
+      "backtest_net": 575.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 603.0,
+      "bot_entry": 24580.0,
+      "bot_exit_price": 25191.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-09-10 night 15:01"
+     },
+     {
+      "entry_date": "2025-10-03",
+      "backtest_net": 616.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 587.0,
+      "bot_entry": 26451.0,
+      "bot_exit_price": 27046.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-10-08 night 15:01"
+     },
+     {
+      "entry_date": "2025-10-27",
+      "backtest_net": 168.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 150.0,
+      "bot_entry": 28279.0,
+      "bot_exit_price": 28437.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-10-29 night 15:01"
+     },
+     {
+      "entry_date": "2025-11-04",
+      "backtest_net": -714.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 28402.0,
+      "bot_exit_price": 28020.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-11-04 night 18:01"
+     },
+     {
+      "entry_date": "2026-01-02",
+      "backtest_net": 1552.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1539.0,
+      "bot_entry": 29078.0,
+      "bot_exit_price": 30625.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-01-06 night 15:01"
+     },
+     {
+      "entry_date": "2026-02-03",
+      "backtest_net": -401.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 32439.0,
+      "bot_exit_price": 32057.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-02-03 day 10:13"
+     },
+     {
+      "entry_date": "2026-03-05",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -400.0,
+      "bot_entry": 33899.0,
+      "bot_exit_price": 33507.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-03-05 day 10:29"
+     },
+     {
+      "entry_date": "2026-03-06",
+      "backtest_net": -1653.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 33462.0,
+      "bot_exit_price": 33080.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-03-06 night 19:57"
+     },
+     {
+      "entry_date": "2026-03-10",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -400.0,
+      "bot_entry": 33281.0,
+      "bot_exit_price": 32889.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-03-10 day 10:51"
+     },
+     {
+      "entry_date": "2026-04-07",
+      "backtest_net": 1777.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": -390.0,
+      "bot_entry": 33217.0,
+      "bot_exit_price": 32835.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-04-07 night 22:09"
+     },
+     {
+      "entry_date": "2026-04-24",
+      "backtest_net": 1453.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1246.0,
+      "bot_entry": 38394.0,
+      "bot_exit_price": 39648.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-04-28 night 15:01"
+     },
+     {
+      "entry_date": "2026-06-08",
+      "backtest_net": 1100.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1127.0,
+      "bot_entry": 42359.0,
+      "bot_exit_price": 43494.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-06-10 night 15:01"
+     },
+     {
+      "entry_date": "2026-06-29",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": 2625.0,
+      "bot_entry": 44520.0,
+      "bot_exit_price": 47153.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-07-01 night 15:01"
+     },
+     {
+      "entry_date": "2026-08-04",
+      "backtest_net": 1499.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1409.0,
+      "bot_entry": 42682.0,
+      "bot_exit_price": 44099.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-08-06 night 15:01"
+     }
+    ]
+   },
+   "later_check_open": {
+    "trades": 27,
+    "net": 6858.0,
+    "backtest_net_same_trades": 3126.0,
+    "stops": 12,
+    "backtest_stops_same_trades": 11,
+    "worst_trade": {
+     "entry_date": "2024-09-05",
+     "net": -429.0,
+     "exit": "stop",
+     "exit_session": "2024-09-06 night",
+     "exit_label": "22:44"
+    },
+    "net_without_largest": 4233.0,
+    "flagged": {
+     "bot_expiry_rule_would_skip": 2
+    },
+    "flagged_backtest_net": -229.0,
+    "flagged_detail": [
+     {
+      "entry_date": "2024-11-13",
+      "flag": "bot_expiry_rule_would_skip",
+      "backtest_net": -13.0
+     },
+     {
+      "entry_date": "2026-05-13",
+      "flag": "bot_expiry_rule_would_skip",
+      "backtest_net": -216.0
+     }
+    ],
+    "trades_detail": [
+     {
+      "entry_date": "2024-08-05",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -397.0,
+      "bot_entry": 20546.0,
+      "bot_exit_price": 20157.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-08-05 day 08:52"
+     },
+     {
+      "entry_date": "2024-08-06",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 20528.0,
+      "bot_exit_price": 20146.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-08-06 day 09:26"
+     },
+     {
+      "entry_date": "2024-09-05",
+      "backtest_net": -632.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -429.0,
+      "bot_entry": 21297.0,
+      "bot_exit_price": 20876.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-09-06 night 22:44"
+     },
+     {
+      "entry_date": "2024-10-04",
+      "backtest_net": 266.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 295.0,
+      "bot_entry": 22294.0,
+      "bot_exit_price": 22597.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-10-08 night 15:01"
+     },
+     {
+      "entry_date": "2024-11-04",
+      "backtest_net": 518.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 637.0,
+      "bot_entry": 22726.0,
+      "bot_exit_price": 23371.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-11-06 night 15:01"
+     },
+     {
+      "entry_date": "2024-12-10",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 23248.0,
+      "bot_exit_price": 22866.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-12-10 night 02:11"
+     },
+     {
+      "entry_date": "2024-12-31",
+      "backtest_net": -46.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": -63.0,
+      "bot_entry": 23032.0,
+      "bot_exit_price": 22977.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-01-03 night 15:01"
+     },
+     {
+      "entry_date": "2025-02-04",
+      "backtest_net": 372.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 376.0,
+      "bot_entry": 22906.0,
+      "bot_exit_price": 23290.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-02-06 night 15:01"
+     },
+     {
+      "entry_date": "2025-04-02",
+      "backtest_net": -2115.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 21292.0,
+      "bot_exit_price": 20910.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-04-02 night 04:45",
+      "note": "stopped_before_day_minutes_missing"
+     },
+     {
+      "entry_date": "2025-05-07",
+      "backtest_net": 405.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 399.0,
+      "bot_entry": 20459.0,
+      "bot_exit_price": 20866.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-05-09 night 15:01"
+     },
+     {
+      "entry_date": "2025-06-27",
+      "backtest_net": 141.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 155.0,
+      "bot_entry": 22187.0,
+      "bot_exit_price": 22350.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-07-01 night 15:01"
+     },
+     {
+      "entry_date": "2025-08-05",
+      "backtest_net": 558.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 532.0,
+      "bot_entry": 23463.0,
+      "bot_exit_price": 24003.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-08-07 night 15:01"
+     },
+     {
+      "entry_date": "2025-09-02",
+      "backtest_net": 39.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": -403.0,
+      "bot_entry": 24117.0,
+      "bot_exit_price": 23722.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-09-02 night 20:56"
+     },
+     {
+      "entry_date": "2025-09-08",
+      "backtest_net": 575.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 603.0,
+      "bot_entry": 24580.0,
+      "bot_exit_price": 25191.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-09-10 night 15:01"
+     },
+     {
+      "entry_date": "2025-10-03",
+      "backtest_net": 616.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 587.0,
+      "bot_entry": 26451.0,
+      "bot_exit_price": 27046.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-10-08 night 15:01"
+     },
+     {
+      "entry_date": "2025-10-27",
+      "backtest_net": 168.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 150.0,
+      "bot_entry": 28279.0,
+      "bot_exit_price": 28437.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-10-29 night 15:01"
+     },
+     {
+      "entry_date": "2025-11-04",
+      "backtest_net": -714.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 28402.0,
+      "bot_exit_price": 28020.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-11-04 night 18:01"
+     },
+     {
+      "entry_date": "2026-01-02",
+      "backtest_net": 1552.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1539.0,
+      "bot_entry": 29078.0,
+      "bot_exit_price": 30625.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-01-06 night 15:01"
+     },
+     {
+      "entry_date": "2026-02-03",
+      "backtest_net": -401.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 32439.0,
+      "bot_exit_price": 32057.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-02-03 day 10:13"
+     },
+     {
+      "entry_date": "2026-03-05",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -400.0,
+      "bot_entry": 33899.0,
+      "bot_exit_price": 33507.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-03-05 day 10:29"
+     },
+     {
+      "entry_date": "2026-03-06",
+      "backtest_net": -1653.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 33462.0,
+      "bot_exit_price": 33080.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-03-06 night 19:57"
+     },
+     {
+      "entry_date": "2026-03-10",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -400.0,
+      "bot_entry": 33281.0,
+      "bot_exit_price": 32889.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-03-10 day 10:51"
+     },
+     {
+      "entry_date": "2026-04-07",
+      "backtest_net": 1777.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": -390.0,
+      "bot_entry": 33217.0,
+      "bot_exit_price": 32835.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-04-07 night 22:09"
+     },
+     {
+      "entry_date": "2026-04-24",
+      "backtest_net": 1453.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1246.0,
+      "bot_entry": 38394.0,
+      "bot_exit_price": 39648.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-04-28 night 15:01"
+     },
+     {
+      "entry_date": "2026-06-08",
+      "backtest_net": 1100.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1127.0,
+      "bot_entry": 42359.0,
+      "bot_exit_price": 43494.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-06-10 night 15:01"
+     },
+     {
+      "entry_date": "2026-06-29",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": 2625.0,
+      "bot_entry": 44520.0,
+      "bot_exit_price": 47153.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-07-01 night 15:01"
+     },
+     {
+      "entry_date": "2026-08-04",
+      "backtest_net": 1499.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1409.0,
+      "bot_entry": 42682.0,
+      "bot_exit_price": 44099.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-08-06 night 15:01"
+     }
+    ]
+   }
+  },
+  "T1": {
+   "later_check_close": {
+    "trades": 19,
+    "net": 770.0,
+    "backtest_net_same_trades": 196.0,
+    "stops": 14,
+    "backtest_stops_same_trades": 13,
+    "worst_trade": {
+     "entry_date": "2026-06-02",
+     "net": -486.0,
+     "exit": "stop",
+     "exit_session": "2026-06-02 day",
+     "exit_label": "09:26"
+    },
+    "net_without_largest": -1948.0,
+    "flagged": {
+     "minute_open_differs_from_daily_contract": 1
+    },
+    "flagged_backtest_net": 4456.0,
+    "flagged_detail": [
+     {
+      "entry_date": "2026-04-15",
+      "flag": "minute_open_differs_from_daily_contract",
+      "backtest_net": 4456.0
+     }
+    ],
+    "trades_detail": [
+     {
+      "entry_date": "2024-10-21",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -401.0,
+      "bot_entry": 23784.0,
+      "bot_exit_price": 23391.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-10-22 day 09:12"
+     },
+     {
+      "entry_date": "2025-07-04",
+      "backtest_net": -419.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -396.0,
+      "bot_entry": 22738.0,
+      "bot_exit_price": 22350.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-07-04 night 16:10"
+     },
+     {
+      "entry_date": "2025-07-17",
+      "backtest_net": 1372.0,
+      "backtest_exit": "max_holding_exit",
+      "bot_net": 1423.0,
+      "bot_entry": 22916.0,
+      "bot_exit_price": 24347.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-08-13 night 15:01"
+     },
+     {
+      "entry_date": "2025-08-14",
+      "backtest_net": -47.0,
+      "backtest_exit": "expiry_safety_exit",
+      "bot_net": 2.0,
+      "bot_entry": 24303.0,
+      "bot_exit_price": 24313.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-08-15 night 15:01"
+     },
+     {
+      "entry_date": "2025-08-28",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -394.0,
+      "bot_entry": 24361.0,
+      "bot_exit_price": 23975.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-09-01 day 10:17"
+     },
+     {
+      "entry_date": "2025-09-09",
+      "backtest_net": 731.0,
+      "backtest_exit": "expiry_safety_exit",
+      "bot_net": 722.0,
+      "bot_entry": 24708.0,
+      "bot_exit_price": 25438.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-09-12 night 15:01"
+     },
+     {
+      "entry_date": "2025-09-19",
+      "backtest_net": 1474.0,
+      "backtest_exit": "expiry_safety_exit",
+      "bot_net": 1512.0,
+      "bot_entry": 25816.0,
+      "bot_exit_price": 27336.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-10-09 night 15:01"
+     },
+     {
+      "entry_date": "2025-10-17",
+      "backtest_net": 84.0,
+      "backtest_exit": "expiry_safety_exit",
+      "bot_net": -390.0,
+      "bot_entry": 27429.0,
+      "bot_exit_price": 27047.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-10-17 night 16:21"
+     },
+     {
+      "entry_date": "2025-12-29",
+      "backtest_net": 2724.0,
+      "backtest_exit": "expiry_safety_exit",
+      "bot_net": 2718.0,
+      "bot_entry": 28758.0,
+      "bot_exit_price": 31484.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-01-16 night 15:01"
+     },
+     {
+      "entry_date": "2026-01-23",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -399.0,
+      "bot_entry": 32072.0,
+      "bot_exit_price": 31681.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-02-02 day 09:11"
+     },
+     {
+      "entry_date": "2026-02-23",
+      "backtest_net": -757.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 34290.0,
+      "bot_exit_price": 33908.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-02-23 day 13:17"
+     },
+     {
+      "entry_date": "2026-05-26",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 44210.0,
+      "bot_exit_price": 43828.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-05-26 day 09:36"
+     },
+     {
+      "entry_date": "2026-05-28",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 45176.0,
+      "bot_exit_price": 44794.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-05-28 day 10:30"
+     },
+     {
+      "entry_date": "2026-06-02",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -486.0,
+      "bot_entry": 46139.0,
+      "bot_exit_price": 45661.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-06-02 day 09:26"
+     },
+     {
+      "entry_date": "2026-06-04",
+      "backtest_net": -799.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 46390.0,
+      "bot_exit_price": 46008.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-06-04 night 16:13"
+     },
+     {
+      "entry_date": "2026-06-23",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -395.0,
+      "bot_entry": 48505.0,
+      "bot_exit_price": 48118.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-06-23 day 09:44"
+     },
+     {
+      "entry_date": "2026-09-22",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 48929.0,
+      "bot_exit_price": 48547.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-09-22 day 09:17"
+     },
+     {
+      "entry_date": "2026-09-23",
+      "backtest_net": -639.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 48574.0,
+      "bot_exit_price": 48192.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-09-23 night 15:54"
+     },
+     {
+      "entry_date": "2026-10-06",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -406.0,
+      "bot_entry": 50097.0,
+      "bot_exit_price": 49699.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-10-07 night 17:18"
+     }
+    ]
+   },
+   "later_check_open": {
+    "trades": 19,
+    "net": 763.0,
+    "backtest_net_same_trades": 196.0,
+    "stops": 14,
+    "backtest_stops_same_trades": 13,
+    "worst_trade": {
+     "entry_date": "2026-06-02",
+     "net": -486.0,
+     "exit": "stop",
+     "exit_session": "2026-06-02 day",
+     "exit_label": "09:26"
+    },
+    "net_without_largest": -1955.0,
+    "flagged": {
+     "minute_open_differs_from_daily_contract": 1
+    },
+    "flagged_backtest_net": 4456.0,
+    "flagged_detail": [
+     {
+      "entry_date": "2026-04-15",
+      "flag": "minute_open_differs_from_daily_contract",
+      "backtest_net": 4456.0
+     }
+    ],
+    "trades_detail": [
+     {
+      "entry_date": "2024-10-21",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -403.0,
+      "bot_entry": 23784.0,
+      "bot_exit_price": 23389.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-10-22 day 09:13"
+     },
+     {
+      "entry_date": "2025-07-04",
+      "backtest_net": -419.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -396.0,
+      "bot_entry": 22738.0,
+      "bot_exit_price": 22350.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-07-04 night 16:10"
+     },
+     {
+      "entry_date": "2025-07-17",
+      "backtest_net": 1372.0,
+      "backtest_exit": "max_holding_exit",
+      "bot_net": 1423.0,
+      "bot_entry": 22916.0,
+      "bot_exit_price": 24347.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-08-13 night 15:01"
+     },
+     {
+      "entry_date": "2025-08-14",
+      "backtest_net": -47.0,
+      "backtest_exit": "expiry_safety_exit",
+      "bot_net": 2.0,
+      "bot_entry": 24303.0,
+      "bot_exit_price": 24313.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-08-15 night 15:01"
+     },
+     {
+      "entry_date": "2025-08-28",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -394.0,
+      "bot_entry": 24361.0,
+      "bot_exit_price": 23975.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-09-01 day 10:18"
+     },
+     {
+      "entry_date": "2025-09-09",
+      "backtest_net": 731.0,
+      "backtest_exit": "expiry_safety_exit",
+      "bot_net": 722.0,
+      "bot_entry": 24708.0,
+      "bot_exit_price": 25438.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-09-12 night 15:01"
+     },
+     {
+      "entry_date": "2025-09-19",
+      "backtest_net": 1474.0,
+      "backtest_exit": "expiry_safety_exit",
+      "bot_net": 1512.0,
+      "bot_entry": 25816.0,
+      "bot_exit_price": 27336.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-10-09 night 15:01"
+     },
+     {
+      "entry_date": "2025-10-17",
+      "backtest_net": 84.0,
+      "backtest_exit": "expiry_safety_exit",
+      "bot_net": -390.0,
+      "bot_entry": 27429.0,
+      "bot_exit_price": 27047.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-10-17 night 16:21"
+     },
+     {
+      "entry_date": "2025-12-29",
+      "backtest_net": 2724.0,
+      "backtest_exit": "expiry_safety_exit",
+      "bot_net": 2718.0,
+      "bot_entry": 28758.0,
+      "bot_exit_price": 31484.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-01-16 night 15:01"
+     },
+     {
+      "entry_date": "2026-01-23",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -403.0,
+      "bot_entry": 32072.0,
+      "bot_exit_price": 31677.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-02-02 day 09:12"
+     },
+     {
+      "entry_date": "2026-02-23",
+      "backtest_net": -757.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 34290.0,
+      "bot_exit_price": 33908.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-02-23 day 13:17"
+     },
+     {
+      "entry_date": "2026-05-26",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 44210.0,
+      "bot_exit_price": 43828.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-05-26 day 09:36"
+     },
+     {
+      "entry_date": "2026-05-28",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 45176.0,
+      "bot_exit_price": 44794.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-05-28 day 10:30"
+     },
+     {
+      "entry_date": "2026-06-02",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -486.0,
+      "bot_entry": 46139.0,
+      "bot_exit_price": 45661.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-06-02 day 09:26"
+     },
+     {
+      "entry_date": "2026-06-04",
+      "backtest_net": -799.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 46390.0,
+      "bot_exit_price": 46008.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-06-04 night 16:13"
+     },
+     {
+      "entry_date": "2026-06-23",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -395.0,
+      "bot_entry": 48505.0,
+      "bot_exit_price": 48118.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-06-23 day 09:44"
+     },
+     {
+      "entry_date": "2026-09-22",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 48929.0,
+      "bot_exit_price": 48547.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-09-22 day 09:17"
+     },
+     {
+      "entry_date": "2026-09-23",
+      "backtest_net": -639.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 48574.0,
+      "bot_exit_price": 48192.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-09-23 night 15:54"
+     },
+     {
+      "entry_date": "2026-10-06",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -407.0,
+      "bot_entry": 50097.0,
+      "bot_exit_price": 49698.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-10-07 night 17:19"
+     }
+    ]
+   }
+  },
+  "E1": {
+   "later_check_close": {
+    "trades": 26,
+    "net": 4496.0,
+    "backtest_net_same_trades": 5844.0,
+    "stops": 15,
+    "backtest_stops_same_trades": 14,
+    "worst_trade": {
+     "entry_date": "2025-01-22",
+     "net": -997.0,
+     "exit": "stop",
+     "exit_session": "2025-02-03 day",
+     "exit_label": "08:46"
+    },
+    "net_without_largest": 2341.0,
+    "flagged": {
+     "day_minutes_missing": 1
+    },
+    "flagged_backtest_net": -1713.0,
+    "flagged_detail": [
+     {
+      "entry_date": "2025-03-31",
+      "flag": "day_minutes_missing",
+      "backtest_net": -1713.0
+     }
+    ],
+    "trades_detail": [
+     {
+      "entry_date": "2024-07-31",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -397.0,
+      "bot_entry": 22075.0,
+      "bot_exit_price": 21686.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-08-02 day 12:46"
+     },
+     {
+      "entry_date": "2024-08-30",
+      "backtest_net": -1073.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -396.0,
+      "bot_entry": 22305.0,
+      "bot_exit_price": 21917.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-09-03 night 21:38"
+     },
+     {
+      "entry_date": "2024-09-30",
+      "backtest_net": -438.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 22695.0,
+      "bot_exit_price": 22313.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-09-30 day 13:35"
+     },
+     {
+      "entry_date": "2024-10-30",
+      "backtest_net": -684.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -394.0,
+      "bot_entry": 23072.0,
+      "bot_exit_price": 22686.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-10-30 night 21:35"
+     },
+     {
+      "entry_date": "2024-11-29",
+      "backtest_net": 1057.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1118.0,
+      "bot_entry": 22142.0,
+      "bot_exit_price": 23268.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-12-04 night 15:01"
+     },
+     {
+      "entry_date": "2024-12-31",
+      "backtest_net": 587.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 597.0,
+      "bot_entry": 23032.0,
+      "bot_exit_price": 23637.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-01-06 night 15:01"
+     },
+     {
+      "entry_date": "2025-01-22",
+      "backtest_net": -680.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -997.0,
+      "bot_entry": 23607.0,
+      "bot_exit_price": 22618.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-02-03 day 08:46"
+     },
+     {
+      "entry_date": "2025-02-27",
+      "backtest_net": -749.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -391.0,
+      "bot_entry": 23402.0,
+      "bot_exit_price": 23019.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-02-27 night 22:56"
+     },
+     {
+      "entry_date": "2025-04-30",
+      "backtest_net": 239.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 217.0,
+      "bot_entry": 20098.0,
+      "bot_exit_price": 20323.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-05-06 night 15:01"
+     },
+     {
+      "entry_date": "2025-05-29",
+      "backtest_net": -539.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 21540.0,
+      "bot_exit_price": 21158.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-05-29 night 19:27"
+     },
+     {
+      "entry_date": "2025-06-30",
+      "backtest_net": 437.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 503.0,
+      "bot_entry": 22192.0,
+      "bot_exit_price": 22703.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-07-03 night 15:01"
+     },
+     {
+      "entry_date": "2025-07-31",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -416.0,
+      "bot_entry": 23429.0,
+      "bot_exit_price": 23021.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-08-01 night 21:50"
+     },
+     {
+      "entry_date": "2025-08-29",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 24417.0,
+      "bot_exit_price": 24035.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-08-29 night 22:07"
+     },
+     {
+      "entry_date": "2025-09-30",
+      "backtest_net": 949.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 900.0,
+      "bot_entry": 25860.0,
+      "bot_exit_price": 26768.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-10-03 night 15:01"
+     },
+     {
+      "entry_date": "2025-10-31",
+      "backtest_net": -715.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -415.0,
+      "bot_entry": 28487.0,
+      "bot_exit_price": 28080.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-11-04 night 15:01"
+     },
+     {
+      "entry_date": "2025-11-28",
+      "backtest_net": 158.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 176.0,
+      "bot_entry": 27564.0,
+      "bot_exit_price": 27748.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-12-03 night 15:01"
+     },
+     {
+      "entry_date": "2025-12-31",
+      "backtest_net": 1763.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1809.0,
+      "bot_entry": 28808.0,
+      "bot_exit_price": 30625.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-01-06 night 15:01"
+     },
+     {
+      "entry_date": "2026-01-30",
+      "backtest_net": -564.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 32479.0,
+      "bot_exit_price": 32097.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-01-30 day 10:33"
+     },
+     {
+      "entry_date": "2026-02-26",
+      "backtest_net": -812.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -424.0,
+      "bot_entry": 35575.0,
+      "bot_exit_price": 35159.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-02-26 night 23:13"
+     },
+     {
+      "entry_date": "2026-03-31",
+      "backtest_net": 1154.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": -392.0,
+      "bot_entry": 32233.0,
+      "bot_exit_price": 31849.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-03-31 day 11:58"
+     },
+     {
+      "entry_date": "2026-04-30",
+      "backtest_net": 1906.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": -391.0,
+      "bot_entry": 39890.0,
+      "bot_exit_price": 39507.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-04-30 day 09:37"
+     },
+     {
+      "entry_date": "2026-05-29",
+      "backtest_net": 2171.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1976.0,
+      "bot_entry": 44809.0,
+      "bot_exit_price": 46793.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-06-03 night 15:01"
+     },
+     {
+      "entry_date": "2026-06-30",
+      "backtest_net": -450.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -412.0,
+      "bot_entry": 46022.0,
+      "bot_exit_price": 45618.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-07-02 night 00:57"
+     },
+     {
+      "entry_date": "2026-07-31",
+      "backtest_net": 2253.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 2155.0,
+      "bot_entry": 42420.0,
+      "bot_exit_price": 44583.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-08-05 night 15:01"
+     },
+     {
+      "entry_date": "2026-08-31",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": 167.0,
+      "bot_entry": 45722.0,
+      "bot_exit_price": 45897.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-09-03 night 15:01"
+     },
+     {
+      "entry_date": "2026-09-30",
+      "backtest_net": 1442.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1463.0,
+      "bot_entry": 48502.0,
+      "bot_exit_price": 49973.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-10-05 night 15:01"
+     }
+    ]
+   },
+   "later_check_open": {
+    "trades": 26,
+    "net": 4826.0,
+    "backtest_net_same_trades": 5844.0,
+    "stops": 15,
+    "backtest_stops_same_trades": 14,
+    "worst_trade": {
+     "entry_date": "2025-01-22",
+     "net": -690.0,
+     "exit": "stop",
+     "exit_session": "2025-02-03 day",
+     "exit_label": "08:46"
+    },
+    "net_without_largest": 2671.0,
+    "flagged": {
+     "day_minutes_missing": 1
+    },
+    "flagged_backtest_net": -1713.0,
+    "flagged_detail": [
+     {
+      "entry_date": "2025-03-31",
+      "flag": "day_minutes_missing",
+      "backtest_net": -1713.0
+     }
+    ],
+    "trades_detail": [
+     {
+      "entry_date": "2024-07-31",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 22075.0,
+      "bot_exit_price": 21693.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-08-02 day 12:17"
+     },
+     {
+      "entry_date": "2024-08-30",
+      "backtest_net": -1073.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -396.0,
+      "bot_entry": 22305.0,
+      "bot_exit_price": 21917.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-09-03 night 21:39"
+     },
+     {
+      "entry_date": "2024-09-30",
+      "backtest_net": -438.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 22695.0,
+      "bot_exit_price": 22313.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-09-30 day 13:35"
+     },
+     {
+      "entry_date": "2024-10-30",
+      "backtest_net": -684.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -394.0,
+      "bot_entry": 23072.0,
+      "bot_exit_price": 22686.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-10-30 night 21:35"
+     },
+     {
+      "entry_date": "2024-11-29",
+      "backtest_net": 1057.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1118.0,
+      "bot_entry": 22142.0,
+      "bot_exit_price": 23268.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-12-04 night 15:01"
+     },
+     {
+      "entry_date": "2024-12-31",
+      "backtest_net": 587.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 597.0,
+      "bot_entry": 23032.0,
+      "bot_exit_price": 23637.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-01-06 night 15:01"
+     },
+     {
+      "entry_date": "2025-01-22",
+      "backtest_net": -680.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -690.0,
+      "bot_entry": 23607.0,
+      "bot_exit_price": 22925.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-02-03 day 08:46"
+     },
+     {
+      "entry_date": "2025-02-27",
+      "backtest_net": -749.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -391.0,
+      "bot_entry": 23402.0,
+      "bot_exit_price": 23019.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-02-27 night 22:56"
+     },
+     {
+      "entry_date": "2025-04-30",
+      "backtest_net": 239.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 217.0,
+      "bot_entry": 20098.0,
+      "bot_exit_price": 20323.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-05-06 night 15:01"
+     },
+     {
+      "entry_date": "2025-05-29",
+      "backtest_net": -539.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 21540.0,
+      "bot_exit_price": 21158.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-05-29 night 19:27"
+     },
+     {
+      "entry_date": "2025-06-30",
+      "backtest_net": 437.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 503.0,
+      "bot_entry": 22192.0,
+      "bot_exit_price": 22703.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-07-03 night 15:01"
+     },
+     {
+      "entry_date": "2025-07-31",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -414.0,
+      "bot_entry": 23429.0,
+      "bot_exit_price": 23023.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-08-01 night 21:51"
+     },
+     {
+      "entry_date": "2025-08-29",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 24417.0,
+      "bot_exit_price": 24035.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-08-29 night 22:07"
+     },
+     {
+      "entry_date": "2025-09-30",
+      "backtest_net": 949.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 900.0,
+      "bot_entry": 25860.0,
+      "bot_exit_price": 26768.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-10-03 night 15:01"
+     },
+     {
+      "entry_date": "2025-10-31",
+      "backtest_net": -715.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -397.0,
+      "bot_entry": 28487.0,
+      "bot_exit_price": 28098.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2025-11-04 night 15:01"
+     },
+     {
+      "entry_date": "2025-11-28",
+      "backtest_net": 158.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 176.0,
+      "bot_entry": 27564.0,
+      "bot_exit_price": 27748.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-12-03 night 15:01"
+     },
+     {
+      "entry_date": "2025-12-31",
+      "backtest_net": 1763.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1809.0,
+      "bot_entry": 28808.0,
+      "bot_exit_price": 30625.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-01-06 night 15:01"
+     },
+     {
+      "entry_date": "2026-01-30",
+      "backtest_net": -564.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 32479.0,
+      "bot_exit_price": 32097.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-01-30 day 10:33"
+     },
+     {
+      "entry_date": "2026-02-26",
+      "backtest_net": -812.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -424.0,
+      "bot_entry": 35575.0,
+      "bot_exit_price": 35159.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-02-26 night 23:13"
+     },
+     {
+      "entry_date": "2026-03-31",
+      "backtest_net": 1154.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": -392.0,
+      "bot_entry": 32233.0,
+      "bot_exit_price": 31849.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-03-31 day 11:58"
+     },
+     {
+      "entry_date": "2026-04-30",
+      "backtest_net": 1906.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": -391.0,
+      "bot_entry": 39890.0,
+      "bot_exit_price": 39507.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-04-30 day 09:37"
+     },
+     {
+      "entry_date": "2026-05-29",
+      "backtest_net": 2171.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1976.0,
+      "bot_entry": 44809.0,
+      "bot_exit_price": 46793.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-06-03 night 15:01"
+     },
+     {
+      "entry_date": "2026-06-30",
+      "backtest_net": -450.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -416.0,
+      "bot_entry": 46022.0,
+      "bot_exit_price": 45614.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-07-02 night 00:58"
+     },
+     {
+      "entry_date": "2026-07-31",
+      "backtest_net": 2253.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 2155.0,
+      "bot_entry": 42420.0,
+      "bot_exit_price": 44583.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-08-05 night 15:01"
+     },
+     {
+      "entry_date": "2026-08-31",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": 167.0,
+      "bot_entry": 45722.0,
+      "bot_exit_price": 45897.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-09-03 night 15:01"
+     },
+     {
+      "entry_date": "2026-09-30",
+      "backtest_net": 1442.0,
+      "backtest_exit": "fixed_window_close",
+      "bot_net": 1463.0,
+      "bot_entry": 48502.0,
+      "bot_exit_price": 49973.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-10-05 night 15:01"
+     }
+    ]
+   }
+  },
+  "S3": {
+   "later_check_close": {
+    "trades": 29,
+    "net": 5118.0,
+    "backtest_net_same_trades": 5148.0,
+    "stops": 3,
+    "backtest_stops_same_trades": 3,
+    "worst_trade": {
+     "entry_date": "2026-03-05",
+     "net": -400.0,
+     "exit": "stop",
+     "exit_session": "2026-03-05 day",
+     "exit_label": "10:29"
+    },
+    "net_without_largest": 3745.0,
+    "flagged": {},
+    "flagged_backtest_net": 0,
+    "flagged_detail": [],
+    "trades_detail": [
+     {
+      "entry_date": "2024-09-05",
+      "backtest_net": -144.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": -133.0,
+      "bot_entry": 21297.0,
+      "bot_exit_price": 21172.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-09-05 day 13:44"
+     },
+     {
+      "entry_date": "2024-11-01",
+      "backtest_net": 409.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 420.0,
+      "bot_entry": 22353.0,
+      "bot_exit_price": 22781.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-11-01 day 13:44"
+     },
+     {
+      "entry_date": "2024-11-04",
+      "backtest_net": 284.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 283.0,
+      "bot_entry": 22726.0,
+      "bot_exit_price": 23017.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-11-04 day 13:44"
+     },
+     {
+      "entry_date": "2024-11-14",
+      "backtest_net": -131.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": -125.0,
+      "bot_entry": 22836.0,
+      "bot_exit_price": 22719.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-11-14 day 13:44"
+     },
+     {
+      "entry_date": "2024-11-29",
+      "backtest_net": 148.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 142.0,
+      "bot_entry": 22142.0,
+      "bot_exit_price": 22292.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-11-29 day 13:44"
+     },
+     {
+      "entry_date": "2024-12-02",
+      "backtest_net": 249.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 259.0,
+      "bot_entry": 22542.0,
+      "bot_exit_price": 22809.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-12-02 day 13:44"
+     },
+     {
+      "entry_date": "2025-01-03",
+      "backtest_net": 15.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 12.0,
+      "bot_entry": 22948.0,
+      "bot_exit_price": 22968.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-01-03 day 13:44"
+     },
+     {
+      "entry_date": "2025-03-05",
+      "backtest_net": 192.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 187.0,
+      "bot_entry": 22692.0,
+      "bot_exit_price": 22887.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-03-05 day 13:44"
+     },
+     {
+      "entry_date": "2025-03-11",
+      "backtest_net": 143.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 145.0,
+      "bot_entry": 21896.0,
+      "bot_exit_price": 22049.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-03-11 day 13:44"
+     },
+     {
+      "entry_date": "2025-03-12",
+      "backtest_net": 139.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 146.0,
+      "bot_entry": 22057.0,
+      "bot_exit_price": 22211.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-03-12 day 13:44"
+     },
+     {
+      "entry_date": "2025-04-01",
+      "backtest_net": 247.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 248.0,
+      "bot_entry": 20941.0,
+      "bot_exit_price": 21197.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-04-01 day 13:44"
+     },
+     {
+      "entry_date": "2025-04-23",
+      "backtest_net": 355.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 356.0,
+      "bot_entry": 19203.0,
+      "bot_exit_price": 19567.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-04-23 day 13:44"
+     },
+     {
+      "entry_date": "2025-05-27",
+      "backtest_net": -208.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": -200.0,
+      "bot_entry": 21417.0,
+      "bot_exit_price": 21225.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-05-27 day 13:44"
+     },
+     {
+      "entry_date": "2025-05-28",
+      "backtest_net": -210.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": -202.0,
+      "bot_entry": 21445.0,
+      "bot_exit_price": 21251.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-05-28 day 13:44"
+     },
+     {
+      "entry_date": "2025-06-24",
+      "backtest_net": 108.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 117.0,
+      "bot_entry": 21819.0,
+      "bot_exit_price": 21944.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-06-24 day 13:44"
+     },
+     {
+      "entry_date": "2025-07-09",
+      "backtest_net": 193.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 194.0,
+      "bot_entry": 22232.0,
+      "bot_exit_price": 22434.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-07-09 day 13:44"
+     },
+     {
+      "entry_date": "2025-09-30",
+      "backtest_net": 77.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 77.0,
+      "bot_entry": 25860.0,
+      "bot_exit_price": 25945.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-09-30 day 13:44"
+     },
+     {
+      "entry_date": "2025-11-06",
+      "backtest_net": 28.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 30.0,
+      "bot_entry": 27990.0,
+      "bot_exit_price": 28028.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-11-06 day 13:44"
+     },
+     {
+      "entry_date": "2026-01-12",
+      "backtest_net": -23.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": -24.0,
+      "bot_entry": 30714.0,
+      "bot_exit_price": 30698.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-01-12 day 13:44"
+     },
+     {
+      "entry_date": "2026-02-03",
+      "backtest_net": -392.0,
+      "backtest_exit": "protective_stop",
+      "bot_net": -390.0,
+      "bot_entry": 32439.0,
+      "bot_exit_price": 32057.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-02-03 day 10:13"
+     },
+     {
+      "entry_date": "2026-03-05",
+      "backtest_net": -392.0,
+      "backtest_exit": "protective_stop",
+      "bot_net": -400.0,
+      "bot_entry": 33899.0,
+      "bot_exit_price": 33507.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-03-05 day 10:29"
+     },
+     {
+      "entry_date": "2026-03-31",
+      "backtest_net": -392.0,
+      "backtest_exit": "protective_stop",
+      "bot_net": -392.0,
+      "bot_entry": 32233.0,
+      "bot_exit_price": 31849.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-03-31 day 11:58"
+     },
+     {
+      "entry_date": "2026-04-01",
+      "backtest_net": 207.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 218.0,
+      "bot_entry": 33152.0,
+      "bot_exit_price": 33378.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-04-01 day 13:44"
+     },
+     {
+      "entry_date": "2026-05-04",
+      "backtest_net": 734.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 750.0,
+      "bot_entry": 40294.0,
+      "bot_exit_price": 41052.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-05-04 day 13:44"
+     },
+     {
+      "entry_date": "2026-06-09",
+      "backtest_net": 924.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 945.0,
+      "bot_entry": 43773.0,
+      "bot_exit_price": 44726.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-06-09 day 13:44"
+     },
+     {
+      "entry_date": "2026-07-21",
+      "backtest_net": 1065.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 1051.0,
+      "bot_entry": 43289.0,
+      "bot_exit_price": 44348.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-07-21 day 13:44"
+     },
+     {
+      "entry_date": "2026-07-31",
+      "backtest_net": 1451.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 1373.0,
+      "bot_entry": 42420.0,
+      "bot_exit_price": 43801.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-07-31 day 13:44"
+     },
+     {
+      "entry_date": "2026-10-13",
+      "backtest_net": 56.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 11.0,
+      "bot_entry": 48421.0,
+      "bot_exit_price": 48440.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-10-13 day 13:44"
+     },
+     {
+      "entry_date": "2026-10-14",
+      "backtest_net": 16.0,
+      "backtest_exit": "scheduled_flatten_price_proxy",
+      "bot_net": 20.0,
+      "bot_entry": 48788.0,
+      "bot_exit_price": 48816.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-10-14 day 13:44"
+     }
+    ]
+   }
+  },
+  "D1": {
+   "later_check_close": {
+    "trades": 71,
+    "net": 6083.0,
+    "backtest_net_same_trades": 4890.0,
+    "stops": 8,
+    "backtest_stops_same_trades": 9,
+    "worst_trade": {
+     "entry_date": "2026-10-20",
+     "net": -401.0,
+     "exit": "stop",
+     "exit_session": "2026-10-20 day",
+     "exit_label": "09:43"
+    },
+    "net_without_largest": 4406.0,
+    "flagged": {},
+    "flagged_backtest_net": 0,
+    "flagged_detail": [],
+    "trades_detail": [
+     {
+      "entry_date": "2024-08-01",
+      "backtest_net": 31.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 21.0,
+      "bot_entry": 22673.0,
+      "bot_exit_price": 22644.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-08-01 day 13:41"
+     },
+     {
+      "entry_date": "2024-08-02",
+      "backtest_net": 346.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 382.0,
+      "bot_entry": 21942.0,
+      "bot_exit_price": 21552.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-08-02 day 13:41"
+     },
+     {
+      "entry_date": "2024-08-05",
+      "backtest_net": 995.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 1032.0,
+      "bot_entry": 20416.0,
+      "bot_exit_price": 19376.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-08-05 day 13:41"
+     },
+     {
+      "entry_date": "2024-08-12",
+      "backtest_net": -60.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -43.0,
+      "bot_entry": 21659.0,
+      "bot_exit_price": 21694.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-08-12 day 13:41"
+     },
+     {
+      "entry_date": "2024-08-14",
+      "backtest_net": 40.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 45.0,
+      "bot_entry": 22041.0,
+      "bot_exit_price": 21988.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-08-14 day 13:41"
+     },
+     {
+      "entry_date": "2024-09-05",
+      "backtest_net": 58.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 78.0,
+      "bot_entry": 21269.0,
+      "bot_exit_price": 21183.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-09-05 day 13:41"
+     },
+     {
+      "entry_date": "2024-09-10",
+      "backtest_net": 208.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 217.0,
+      "bot_entry": 21208.0,
+      "bot_exit_price": 20983.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-09-10 day 13:41"
+     },
+     {
+      "entry_date": "2024-09-11",
+      "backtest_net": 65.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 71.0,
+      "bot_entry": 21055.0,
+      "bot_exit_price": 20976.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-09-11 day 13:41"
+     },
+     {
+      "entry_date": "2024-09-12",
+      "backtest_net": -109.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -137.0,
+      "bot_entry": 21553.0,
+      "bot_exit_price": 21682.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-09-12 day 13:41"
+     },
+     {
+      "entry_date": "2024-09-13",
+      "backtest_net": -78.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -85.0,
+      "bot_entry": 21738.0,
+      "bot_exit_price": 21815.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-09-13 day 13:41"
+     },
+     {
+      "entry_date": "2024-09-19",
+      "backtest_net": -367.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -357.0,
+      "bot_entry": 21723.0,
+      "bot_exit_price": 22072.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-09-19 day 13:41"
+     },
+     {
+      "entry_date": "2024-11-01",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 22308.0,
+      "bot_exit_price": 22690.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2024-11-01 day 11:46"
+     },
+     {
+      "entry_date": "2024-11-06",
+      "backtest_net": -171.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -128.0,
+      "bot_entry": 23155.0,
+      "bot_exit_price": 23275.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-11-06 day 13:41"
+     },
+     {
+      "entry_date": "2024-11-21",
+      "backtest_net": 13.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 14.0,
+      "bot_entry": 22608.0,
+      "bot_exit_price": 22586.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-11-21 day 13:41"
+     },
+     {
+      "entry_date": "2024-11-29",
+      "backtest_net": -252.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -271.0,
+      "bot_entry": 22064.0,
+      "bot_exit_price": 22327.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-11-29 day 13:41"
+     },
+     {
+      "entry_date": "2024-12-03",
+      "backtest_net": 11.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -14.0,
+      "bot_entry": 23088.0,
+      "bot_exit_price": 23094.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-12-03 day 13:41"
+     },
+     {
+      "entry_date": "2024-12-20",
+      "backtest_net": 86.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 105.0,
+      "bot_entry": 22753.0,
+      "bot_exit_price": 22640.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2024-12-20 day 13:41"
+     },
+     {
+      "entry_date": "2025-01-02",
+      "backtest_net": 61.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 70.0,
+      "bot_entry": 22932.0,
+      "bot_exit_price": 22854.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-01-02 day 13:41"
+     },
+     {
+      "entry_date": "2025-01-10",
+      "backtest_net": -6.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 17.0,
+      "bot_entry": 23071.0,
+      "bot_exit_price": 23046.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-01-10 day 13:41"
+     },
+     {
+      "entry_date": "2025-01-15",
+      "backtest_net": 177.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 196.0,
+      "bot_entry": 22725.0,
+      "bot_exit_price": 22521.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-01-15 day 13:26"
+     },
+     {
+      "entry_date": "2025-01-16",
+      "backtest_net": 24.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 11.0,
+      "bot_entry": 23015.0,
+      "bot_exit_price": 22996.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-01-16 day 13:41"
+     },
+     {
+      "entry_date": "2025-01-17",
+      "backtest_net": 19.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 13.0,
+      "bot_entry": 23215.0,
+      "bot_exit_price": 23194.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-01-17 day 13:41"
+     },
+     {
+      "entry_date": "2025-02-04",
+      "backtest_net": 76.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 47.0,
+      "bot_entry": 22878.0,
+      "bot_exit_price": 22823.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-02-04 day 13:41"
+     },
+     {
+      "entry_date": "2025-02-05",
+      "backtest_net": -61.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -50.0,
+      "bot_entry": 23078.0,
+      "bot_exit_price": 23120.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-02-05 day 13:41"
+     },
+     {
+      "entry_date": "2025-02-26",
+      "backtest_net": -264.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -238.0,
+      "bot_entry": 23172.0,
+      "bot_exit_price": 23402.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-02-26 day 13:41"
+     },
+     {
+      "entry_date": "2025-03-03",
+      "backtest_net": -86.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -59.0,
+      "bot_entry": 22656.0,
+      "bot_exit_price": 22707.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-03-03 day 13:41"
+     },
+     {
+      "entry_date": "2025-03-06",
+      "backtest_net": 126.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 136.0,
+      "bot_entry": 22899.0,
+      "bot_exit_price": 22755.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-03-06 day 13:41"
+     },
+     {
+      "entry_date": "2025-03-11",
+      "backtest_net": -200.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -189.0,
+      "bot_entry": 21868.0,
+      "bot_exit_price": 22049.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-03-11 day 13:41"
+     },
+     {
+      "entry_date": "2025-03-13",
+      "backtest_net": 454.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 485.0,
+      "bot_entry": 22445.0,
+      "bot_exit_price": 21952.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-03-13 day 13:41"
+     },
+     {
+      "entry_date": "2025-03-14",
+      "backtest_net": 52.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 58.0,
+      "bot_entry": 22026.0,
+      "bot_exit_price": 21960.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-03-14 day 13:41"
+     },
+     {
+      "entry_date": "2025-03-18",
+      "backtest_net": 63.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 60.0,
+      "bot_entry": 22294.0,
+      "bot_exit_price": 22226.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-03-18 day 13:41"
+     },
+     {
+      "entry_date": "2025-03-19",
+      "backtest_net": 247.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 259.0,
+      "bot_entry": 22231.0,
+      "bot_exit_price": 21964.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-03-19 day 13:26"
+     },
+     {
+      "entry_date": "2025-03-26",
+      "backtest_net": 84.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 64.0,
+      "bot_entry": 22378.0,
+      "bot_exit_price": 22306.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-03-26 day 13:41"
+     },
+     {
+      "entry_date": "2025-03-27",
+      "backtest_net": -4.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -13.0,
+      "bot_entry": 21972.0,
+      "bot_exit_price": 21977.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-03-27 day 13:41"
+     },
+     {
+      "entry_date": "2025-03-28",
+      "backtest_net": 129.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 157.0,
+      "bot_entry": 21772.0,
+      "bot_exit_price": 21607.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-03-28 day 13:41"
+     },
+     {
+      "entry_date": "2025-04-01",
+      "backtest_net": -271.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -260.0,
+      "bot_entry": 20946.0,
+      "bot_exit_price": 21198.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-04-01 day 13:41"
+     },
+     {
+      "entry_date": "2025-04-02",
+      "backtest_net": -35.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -33.0,
+      "bot_entry": 21274.0,
+      "bot_exit_price": 21299.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-04-02 day 13:41"
+     },
+     {
+      "entry_date": "2025-04-08",
+      "backtest_net": 105.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 234.0,
+      "bot_entry": 18511.0,
+      "bot_exit_price": 18269.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-04-08 day 13:41"
+     },
+     {
+      "entry_date": "2025-04-14",
+      "backtest_net": 208.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 274.0,
+      "bot_entry": 19808.0,
+      "bot_exit_price": 19526.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-04-14 day 13:41"
+     },
+     {
+      "entry_date": "2025-04-21",
+      "backtest_net": 182.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 174.0,
+      "bot_entry": 19255.0,
+      "bot_exit_price": 19073.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-04-21 day 13:41"
+     },
+     {
+      "entry_date": "2025-04-22",
+      "backtest_net": 75.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 56.0,
+      "bot_entry": 18880.0,
+      "bot_exit_price": 18816.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-04-22 day 13:41"
+     },
+     {
+      "entry_date": "2025-04-23",
+      "backtest_net": -349.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -333.0,
+      "bot_entry": 19256.0,
+      "bot_exit_price": 19581.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-04-23 day 13:41"
+     },
+     {
+      "entry_date": "2025-09-03",
+      "backtest_net": -73.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -82.0,
+      "bot_entry": 23935.0,
+      "bot_exit_price": 24009.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-09-03 day 13:41"
+     },
+     {
+      "entry_date": "2025-11-19",
+      "backtest_net": 125.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 155.0,
+      "bot_entry": 26778.0,
+      "bot_exit_price": 26615.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-11-19 day 13:26"
+     },
+     {
+      "entry_date": "2025-11-21",
+      "backtest_net": 191.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 196.0,
+      "bot_entry": 26700.0,
+      "bot_exit_price": 26496.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-11-21 day 13:41"
+     },
+     {
+      "entry_date": "2025-11-24",
+      "backtest_net": 83.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 91.0,
+      "bot_entry": 26680.0,
+      "bot_exit_price": 26581.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-11-24 day 13:41"
+     },
+     {
+      "entry_date": "2025-12-02",
+      "backtest_net": 71.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 102.0,
+      "bot_entry": 27677.0,
+      "bot_exit_price": 27567.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2025-12-02 day 13:41"
+     },
+     {
+      "entry_date": "2026-02-09",
+      "backtest_net": 34.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 33.0,
+      "bot_entry": 32687.0,
+      "bot_exit_price": 32646.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-02-09 day 13:41"
+     },
+     {
+      "entry_date": "2026-03-10",
+      "backtest_net": 353.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 297.0,
+      "bot_entry": 32980.0,
+      "bot_exit_price": 32675.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-03-10 day 13:41"
+     },
+     {
+      "entry_date": "2026-03-20",
+      "backtest_net": 200.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 225.0,
+      "bot_entry": 33782.0,
+      "bot_exit_price": 33549.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-03-20 day 13:41"
+     },
+     {
+      "entry_date": "2026-03-23",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 32381.0,
+      "bot_exit_price": 32763.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-03-23 day 09:38"
+     },
+     {
+      "entry_date": "2026-03-25",
+      "backtest_net": 125.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 81.0,
+      "bot_entry": 33699.0,
+      "bot_exit_price": 33610.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-03-25 day 13:41"
+     },
+     {
+      "entry_date": "2026-03-26",
+      "backtest_net": 320.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 359.0,
+      "bot_entry": 33769.0,
+      "bot_exit_price": 33402.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-03-26 day 13:41"
+     },
+     {
+      "entry_date": "2026-03-27",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -393.0,
+      "bot_entry": 32765.0,
+      "bot_exit_price": 33150.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-03-27 day 13:01"
+     },
+     {
+      "entry_date": "2026-06-12",
+      "backtest_net": 676.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 643.0,
+      "bot_entry": 44795.0,
+      "bot_exit_price": 44144.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-06-12 day 13:41"
+     },
+     {
+      "entry_date": "2026-07-09",
+      "backtest_net": 239.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 289.0,
+      "bot_entry": 45865.0,
+      "bot_exit_price": 45568.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-07-09 day 13:41"
+     },
+     {
+      "entry_date": "2026-07-13",
+      "backtest_net": 442.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 450.0,
+      "bot_entry": 46085.0,
+      "bot_exit_price": 45627.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-07-13 day 13:41"
+     },
+     {
+      "entry_date": "2026-07-15",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -394.0,
+      "bot_entry": 45200.0,
+      "bot_exit_price": 45586.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-07-15 day 11:29"
+     },
+     {
+      "entry_date": "2026-07-16",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 45554.0,
+      "bot_exit_price": 45936.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-07-16 day 10:57"
+     },
+     {
+      "entry_date": "2026-07-17",
+      "backtest_net": 1506.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 1677.0,
+      "bot_entry": 44382.0,
+      "bot_exit_price": 42697.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-07-17 day 13:41"
+     },
+     {
+      "entry_date": "2026-07-20",
+      "backtest_net": 474.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 614.0,
+      "bot_entry": 43272.0,
+      "bot_exit_price": 42650.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-07-20 day 13:41"
+     },
+     {
+      "entry_date": "2026-07-21",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 43285.0,
+      "bot_exit_price": 43667.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-07-21 day 09:06"
+     },
+     {
+      "entry_date": "2026-07-23",
+      "backtest_net": 290.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 213.0,
+      "bot_entry": 45119.0,
+      "bot_exit_price": 44898.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-07-23 day 13:41"
+     },
+     {
+      "entry_date": "2026-07-27",
+      "backtest_net": -212.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -267.0,
+      "bot_entry": 43640.0,
+      "bot_exit_price": 43899.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-07-27 day 13:41"
+     },
+     {
+      "entry_date": "2026-07-28",
+      "backtest_net": 468.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 532.0,
+      "bot_entry": 42272.0,
+      "bot_exit_price": 41732.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-07-28 day 13:41"
+     },
+     {
+      "entry_date": "2026-07-29",
+      "backtest_net": 1289.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 1406.0,
+      "bot_entry": 41818.0,
+      "bot_exit_price": 40404.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-07-29 day 13:41"
+     },
+     {
+      "entry_date": "2026-09-17",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -390.0,
+      "bot_entry": 46406.0,
+      "bot_exit_price": 46788.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-09-17 day 09:10"
+     },
+     {
+      "entry_date": "2026-10-16",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": 12.0,
+      "bot_entry": 47277.0,
+      "bot_exit_price": 47257.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-10-16 day 13:41"
+     },
+     {
+      "entry_date": "2026-10-19",
+      "backtest_net": -239.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": -255.0,
+      "bot_entry": 46602.0,
+      "bot_exit_price": 46849.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-10-19 day 13:41"
+     },
+     {
+      "entry_date": "2026-10-20",
+      "backtest_net": -392.0,
+      "backtest_exit": "stop_loss",
+      "bot_net": -401.0,
+      "bot_entry": 46479.0,
+      "bot_exit_price": 46872.0,
+      "bot_exit": "stop",
+      "bot_exit_at": "2026-10-20 day 09:43"
+     },
+     {
+      "entry_date": "2026-10-21",
+      "backtest_net": 434.0,
+      "backtest_exit": "fixed_time_close",
+      "bot_net": 384.0,
+      "bot_entry": 47043.0,
+      "bot_exit_price": 46651.0,
+      "bot_exit": "time",
+      "bot_exit_at": "2026-10-21 day 13:26"
+     }
+    ]
+   }
+  }
+ },
+ "minute_data": {
+  "day_sessions": 544,
+  "night_sessions": 546,
+  "source": "finmind-tick"
+ },
+ "down_months": [
+  "2024-11",
+  "2025-02",
+  "2025-03",
+  "2025-04",
+  "2025-11",
+  "2026-03",
+  "2026-07",
+  "2026-10"
+ ],
+ "NIGHT": {
+  "stored_run": {
+   "run_file": "workspace/backtests/runs/bt-16d4a3a81851236b7494.json",
+   "created_at": "2026-08-15T10:50:35.053534+08:00",
+   "engine_version": "1.45.0",
+   "trades": 32,
+   "net_cost4": 2645.0,
+   "traded_session_opened_the_evening_before_the_signal_day": 32,
+   "traded_session_opened_after_the_signal_day_close": 0,
+   "traded_session_not_identified": 0
+  },
+  "rerun": {
+   "status": "ok",
+   "run_id": "bt-e819248e4409d43f702b",
+   "engine_version": "3.7.0",
+   "trades": 30,
+   "long_trades": 12,
+   "net_cost4": -8.0,
+   "mean_per_trade": -0.26666666666666666,
+   "winning_trades": 16,
+   "largest_winner": 862.0,
+   "net_without_largest": -870.0,
+   "worst_trade": -813.0,
+   "entry_date_after_signal_date": 30,
+   "signals_shared_with_stored_run": 30,
+   "signals_only_in_stored_run": [
+    "2026-05-15 long",
+    "2026-06-12 long"
+   ],
+   "reproduce_mismatches": []
+  },
+  "bot": {
+   "trades": 30,
+   "net": 716.0,
+   "backtest_net_same_trades": -8.0,
+   "stops": 11,
+   "backtest_stops_same_trades": 0,
+   "worst_trade": {
+    "entry_date": "2026-06-26",
+    "net": -496.0,
+    "exit": "stop",
+    "exit_session": "2026-06-26 night",
+    "exit_label": "16:52"
+   },
+   "net_without_largest": -189.0,
+   "flagged": {},
+   "flagged_backtest_net": 0,
+   "flagged_detail": [],
+   "trades_detail": [
+    {
+     "entry_date": "2025-10-16",
+     "backtest_net": 292.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 292.0,
+     "bot_entry": 27794.0,
+     "bot_exit_price": 27494.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2025-10-16 night 04:51"
+    },
+    {
+     "entry_date": "2025-10-20",
+     "backtest_net": -62.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -55.0,
+     "bot_entry": 27798.0,
+     "bot_exit_price": 27845.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2025-10-20 night 04:51"
+    },
+    {
+     "entry_date": "2025-11-04",
+     "backtest_net": -196.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -158.0,
+     "bot_entry": 28102.0,
+     "bot_exit_price": 27952.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2025-11-04 night 04:51"
+    },
+    {
+     "entry_date": "2025-11-21",
+     "backtest_net": 171.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 215.0,
+     "bot_entry": 26489.0,
+     "bot_exit_price": 26712.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2025-11-21 night 04:51"
+    },
+    {
+     "entry_date": "2025-12-11",
+     "backtest_net": 203.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 200.0,
+     "bot_entry": 28111.0,
+     "bot_exit_price": 28319.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2025-12-11 night 04:51"
+    },
+    {
+     "entry_date": "2026-02-06",
+     "backtest_net": -813.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -394.0,
+     "bot_entry": 31830.0,
+     "bot_exit_price": 32216.0,
+     "bot_exit": "stop",
+     "bot_exit_at": "2026-02-06 night 19:39"
+    },
+    {
+     "entry_date": "2026-02-24",
+     "backtest_net": -404.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -394.0,
+     "bot_entry": 34838.0,
+     "bot_exit_price": 35224.0,
+     "bot_exit": "stop",
+     "bot_exit_at": "2026-02-24 night 23:33"
+    },
+    {
+     "entry_date": "2026-03-02",
+     "backtest_net": -90.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -113.0,
+     "bot_entry": 35093.0,
+     "bot_exit_price": 35198.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2026-03-02 night 04:51"
+    },
+    {
+     "entry_date": "2026-03-03",
+     "backtest_net": -766.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -417.0,
+     "bot_entry": 34302.0,
+     "bot_exit_price": 33893.0,
+     "bot_exit": "stop",
+     "bot_exit_at": "2026-03-03 night 16:49"
+    },
+    {
+     "entry_date": "2026-03-04",
+     "backtest_net": 851.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 905.0,
+     "bot_entry": 32873.0,
+     "bot_exit_price": 33786.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2026-03-04 night 04:51"
+    },
+    {
+     "entry_date": "2026-03-10",
+     "backtest_net": 340.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 325.0,
+     "bot_entry": 32762.0,
+     "bot_exit_price": 33095.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2026-03-10 night 04:51"
+    },
+    {
+     "entry_date": "2026-03-11",
+     "backtest_net": 232.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 174.0,
+     "bot_entry": 33943.0,
+     "bot_exit_price": 33761.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2026-03-11 night 04:51"
+    },
+    {
+     "entry_date": "2026-03-24",
+     "backtest_net": 414.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 417.0,
+     "bot_entry": 33022.0,
+     "bot_exit_price": 33447.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2026-03-24 night 04:51"
+    },
+    {
+     "entry_date": "2026-03-30",
+     "backtest_net": 602.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 605.0,
+     "bot_entry": 32651.0,
+     "bot_exit_price": 32038.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2026-03-30 night 04:51"
+    },
+    {
+     "entry_date": "2026-04-01",
+     "backtest_net": 33.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 37.0,
+     "bot_entry": 33608.0,
+     "bot_exit_price": 33563.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2026-04-01 night 04:51"
+    },
+    {
+     "entry_date": "2026-04-02",
+     "backtest_net": 294.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 277.0,
+     "bot_entry": 32571.0,
+     "bot_exit_price": 32856.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2026-04-02 night 04:51"
+    },
+    {
+     "entry_date": "2026-04-08",
+     "backtest_net": -218.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -193.0,
+     "bot_entry": 34998.0,
+     "bot_exit_price": 35183.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2026-04-08 night 04:51"
+    },
+    {
+     "entry_date": "2026-04-23",
+     "backtest_net": 114.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 103.0,
+     "bot_entry": 37927.0,
+     "bot_exit_price": 38038.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2026-04-23 night 04:51"
+    },
+    {
+     "entry_date": "2026-04-24",
+     "backtest_net": -520.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -394.0,
+     "bot_entry": 39261.0,
+     "bot_exit_price": 39647.0,
+     "bot_exit": "stop",
+     "bot_exit_at": "2026-04-24 night 19:31"
+    },
+    {
+     "entry_date": "2026-05-04",
+     "backtest_net": 203.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 251.0,
+     "bot_entry": 41009.0,
+     "bot_exit_price": 40750.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2026-05-04 night 04:51"
+    },
+    {
+     "entry_date": "2026-05-21",
+     "backtest_net": -435.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -394.0,
+     "bot_entry": 41365.0,
+     "bot_exit_price": 41751.0,
+     "bot_exit": "stop",
+     "bot_exit_at": "2026-05-21 night 01:18"
+    },
+    {
+     "entry_date": "2026-05-25",
+     "backtest_net": -528.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -394.0,
+     "bot_entry": 43874.0,
+     "bot_exit_price": 44260.0,
+     "bot_exit": "stop",
+     "bot_exit_at": "2026-05-25 night 22:06"
+    },
+    {
+     "entry_date": "2026-05-28",
+     "backtest_net": 862.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 852.0,
+     "bot_entry": 43932.0,
+     "bot_exit_price": 44792.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2026-05-28 night 04:51"
+    },
+    {
+     "entry_date": "2026-05-29",
+     "backtest_net": 316.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 297.0,
+     "bot_entry": 45382.0,
+     "bot_exit_price": 45077.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2026-05-29 night 04:51"
+    },
+    {
+     "entry_date": "2026-06-08",
+     "backtest_net": -774.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -493.0,
+     "bot_entry": 43250.0,
+     "bot_exit_price": 43735.0,
+     "bot_exit": "stop",
+     "bot_exit_at": "2026-06-08 night 15:17"
+    },
+    {
+     "entry_date": "2026-06-09",
+     "backtest_net": 815.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": 848.0,
+     "bot_entry": 44698.0,
+     "bot_exit_price": 43842.0,
+     "bot_exit": "time",
+     "bot_exit_at": "2026-06-09 night 04:51"
+    },
+    {
+     "entry_date": "2026-06-22",
+     "backtest_net": -345.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -394.0,
+     "bot_entry": 48536.0,
+     "bot_exit_price": 48922.0,
+     "bot_exit": "stop",
+     "bot_exit_at": "2026-06-22 night 18:03"
+    },
+    {
+     "entry_date": "2026-06-26",
+     "backtest_net": 167.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -496.0,
+     "bot_entry": 44822.0,
+     "bot_exit_price": 44334.0,
+     "bot_exit": "stop",
+     "bot_exit_at": "2026-06-26 night 16:52"
+    },
+    {
+     "entry_date": "2026-07-03",
+     "backtest_net": -69.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -399.0,
+     "bot_entry": 47043.0,
+     "bot_exit_price": 47434.0,
+     "bot_exit": "stop",
+     "bot_exit_at": "2026-07-03 night 23:11"
+    },
+    {
+     "entry_date": "2026-07-07",
+     "backtest_net": -697.0,
+     "backtest_exit": "night_session_close_0500",
+     "bot_net": -394.0,
+     "bot_entry": 45922.0,
+     "bot_exit_price": 45536.0,
+     "bot_exit": "stop",
+     "bot_exit_at": "2026-07-07 night 16:01"
+    }
+   ]
+  },
+  "control": {
+   "strategy_trades": 30,
+   "long_trades": 12,
+   "short_trades": 18,
+   "strategy_net": -8.0,
+   "pool_nights": 374,
+   "pool_mean_long": 34.69786096256684,
+   "pool_mean_short": -50.69786096256684,
+   "random_median": -408.0,
+   "random_p05": -4025.0,
+   "random_p95": 3242.0,
+   "percentile": 57.9,
+   "reading": "分不出",
+   "down_month_trades": 11,
+   "down_month_net": 792.0,
+   "other_month_trades": 19,
+   "other_month_net": -800.0
+  }
+ },
+ "C2": {
+  "core_five": {
+   "members": [
+    "B1",
+    "D1",
+    "E1",
+    "S3",
+    "T1"
+   ],
+   "calendar_days": 545,
+   "calendar_start": "2024-07-30",
+   "calendar_end": "2026-10-28",
+   "trades_outside_calendar": {},
+   "total_by_member": {
+    "B1": 2897.0,
+    "D1": 4890.0,
+    "E1": 4131.0,
+    "S3": 5148.0,
+    "T1": 4652.0
+   },
+   "total": 21718.0,
+   "max_drawdown": 6291.0,
+   "worst_day": {
+    "date": "2025-04-07",
+    "net": -3828.0,
+    "by_member": {
+     "B1": -2115.0,
+     "E1": -1713.0
+    }
+   },
+   "worst_5_day_window": -3782.0,
+   "days_with_two_or_more_in_position": 78,
+   "days_with_three_or_more_in_position": 15,
+   "max_concurrent_positions": 3,
+   "pairs": {
+    "B1|D1": {
+     "daily_pnl_correlation": -0.045,
+     "days_both_in_position": 9
+    },
+    "B1|E1": {
+     "daily_pnl_correlation": 0.262,
+     "days_both_in_position": 16
+    },
+    "B1|S3": {
+     "daily_pnl_correlation": 0.011,
+     "days_both_in_position": 7
+    },
+    "B1|T1": {
+     "daily_pnl_correlation": -0.001,
+     "days_both_in_position": 20
+    },
+    "D1|E1": {
+     "daily_pnl_correlation": 0.009,
+     "days_both_in_position": 10
+    },
+    "D1|S3": {
+     "daily_pnl_correlation": -0.12,
+     "days_both_in_position": 7
+    },
+    "D1|T1": {
+     "daily_pnl_correlation": -0.002,
+     "days_both_in_position": 0
+    },
+    "E1|S3": {
+     "daily_pnl_correlation": -0.024,
+     "days_both_in_position": 10
+    },
+    "E1|T1": {
+     "daily_pnl_correlation": 0.01,
+     "days_both_in_position": 25
+    },
+    "S3|T1": {
+     "daily_pnl_correlation": -0.003,
+     "days_both_in_position": 4
+    }
+   }
+  },
+  "with_night": {
+   "members": [
+    "B1",
+    "D1",
+    "E1",
+    "NIGHT",
+    "S3",
+    "T1"
+   ],
+   "calendar_days": 545,
+   "calendar_start": "2024-07-30",
+   "calendar_end": "2026-10-28",
+   "trades_outside_calendar": {},
+   "total_by_member": {
+    "B1": 2897.0,
+    "D1": 4890.0,
+    "E1": 4131.0,
+    "NIGHT": -8.0,
+    "S3": 5148.0,
+    "T1": 4652.0
+   },
+   "total": 21710.0,
+   "max_drawdown": 6943.0,
+   "worst_day": {
+    "date": "2025-04-07",
+    "net": -3828.0,
+    "by_member": {
+     "B1": -2115.0,
+     "E1": -1713.0
+    }
+   },
+   "worst_5_day_window": -3782.0,
+   "days_with_two_or_more_in_position": 90,
+   "days_with_three_or_more_in_position": 20,
+   "max_concurrent_positions": 4,
+   "pairs": {
+    "B1|D1": {
+     "daily_pnl_correlation": -0.045,
+     "days_both_in_position": 9
+    },
+    "B1|E1": {
+     "daily_pnl_correlation": 0.262,
+     "days_both_in_position": 16
+    },
+    "B1|NIGHT": {
+     "daily_pnl_correlation": -0.011,
+     "days_both_in_position": 6
+    },
+    "B1|S3": {
+     "daily_pnl_correlation": 0.011,
+     "days_both_in_position": 7
+    },
+    "B1|T1": {
+     "daily_pnl_correlation": -0.001,
+     "days_both_in_position": 20
+    },
+    "D1|E1": {
+     "daily_pnl_correlation": 0.009,
+     "days_both_in_position": 10
+    },
+    "D1|NIGHT": {
+     "daily_pnl_correlation": 0.019,
+     "days_both_in_position": 2
+    },
+    "D1|S3": {
+     "daily_pnl_correlation": -0.12,
+     "days_both_in_position": 7
+    },
+    "D1|T1": {
+     "daily_pnl_correlation": -0.002,
+     "days_both_in_position": 0
+    },
+    "E1|NIGHT": {
+     "daily_pnl_correlation": 0.007,
+     "days_both_in_position": 7
+    },
+    "E1|S3": {
+     "daily_pnl_correlation": -0.024,
+     "days_both_in_position": 10
+    },
+    "E1|T1": {
+     "daily_pnl_correlation": 0.01,
+     "days_both_in_position": 25
+    },
+    "NIGHT|S3": {
+     "daily_pnl_correlation": 0.145,
+     "days_both_in_position": 3
+    },
+    "NIGHT|T1": {
+     "daily_pnl_correlation": -0.064,
+     "days_both_in_position": 10
+    },
+    "S3|T1": {
+     "daily_pnl_correlation": -0.003,
+     "days_both_in_position": 4
+    }
+   }
+  },
+  "e1_b1_t1_d1": {
+   "members": [
+    "B1",
+    "D1",
+    "E1",
+    "T1"
+   ],
+   "calendar_days": 545,
+   "calendar_start": "2024-07-30",
+   "calendar_end": "2026-10-28",
+   "trades_outside_calendar": {},
+   "total_by_member": {
+    "B1": 2897.0,
+    "D1": 4890.0,
+    "E1": 4131.0,
+    "T1": 4652.0
+   },
+   "total": 16570.0,
+   "max_drawdown": 6882.0,
+   "worst_day": {
+    "date": "2025-04-07",
+    "net": -3828.0,
+    "by_member": {
+     "B1": -2115.0,
+     "E1": -1713.0
+    }
+   },
+   "worst_5_day_window": -4029.0,
+   "days_with_two_or_more_in_position": 64,
+   "days_with_three_or_more_in_position": 8,
+   "max_concurrent_positions": 3,
+   "pairs": {
+    "B1|D1": {
+     "daily_pnl_correlation": -0.045,
+     "days_both_in_position": 9
+    },
+    "B1|E1": {
+     "daily_pnl_correlation": 0.262,
+     "days_both_in_position": 16
+    },
+    "B1|T1": {
+     "daily_pnl_correlation": -0.001,
+     "days_both_in_position": 20
+    },
+    "D1|E1": {
+     "daily_pnl_correlation": 0.009,
+     "days_both_in_position": 10
+    },
+    "D1|T1": {
+     "daily_pnl_correlation": -0.002,
+     "days_both_in_position": 0
+    },
+    "E1|T1": {
+     "daily_pnl_correlation": 0.01,
+     "days_both_in_position": 25
+    }
+   }
+  }
+ },
+ "C5": {
+  "status": "ok",
+  "tables": {
+   "research_trials": {
+    "rows": 29,
+    "columns": [
+     "run_id",
+     "family_id",
+     "created_at",
+     "recorded_at",
+     "payload",
+     "sha256"
+    ],
+    "by_family_id": {
+     "legacy:tmf-basis-deviation-long": 6,
+     "legacy:tmf-turn-of-month-long": 4,
+     "index-day-price-shock-night-reversal": 4,
+     "tmf-prior-day-volume-confirmed-return-long-only": 2,
+     "tmf-foreign-positioning-global": 2,
+     "legacy:tx-option-iv-spread": 2,
+     "legacy:tx-basis-deviation-long": 2,
+     "legacy:tmf-three-down-days-long": 2,
+     "legacy:tmf-day-session-opening-weakness-short": 2,
+     "legacy:tmf-channel-breakout-long": 2,
+     "tx-prior-day-return-continuation": 1
+    }
+   }
+  }
+ }
+}

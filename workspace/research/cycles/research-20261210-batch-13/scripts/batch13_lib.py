@@ -57,8 +57,8 @@ def bot_path(
     sessions: Sequence[tuple[str, Sequence[dict[str, Any]]]],
     side: str,
     entry_label: str,
-    exit_session: int,
-    exit_label: str,
+    exit_session: int | None,
+    exit_label: str | None,
     stop_points: float,
     *,
     entry_phase_sessions: int,
@@ -74,15 +74,17 @@ def bot_path(
     指定的那個價（close：那一分鐘結束時的成交價；open：那一分鐘開始時的成交價）。
     停損成交：做多取 min(停損價, 當下價) 再減滑價；放空取 max 再加滑價。
     時間出場：第 exit_session 盤裡標記 exit_label 的那根開盤價，賣出減滑價、買回加滑價。
-    回傳 None 表示進場棒或出場棒不存在。
+    exit_session 給 None 表示手上的分鐘棒到不了時間出場那一刻（後面的盤缺資料）：
+    只有在這些盤裡先碰到停損才有結果。
+    回傳 None 表示進場棒或出場棒不存在，或沒有時間出場又沒碰到停損。
     """
     if later_check not in ("close", "open"):
         raise ValueError("later_check must be close or open")
     sign = 1 if side == "long" else -1
     first = by_label(sessions[0][1]).get(entry_label)
-    if first is None or exit_session >= len(sessions):
+    if first is None:
         return None
-    if exit_label not in by_label(sessions[exit_session][1]):
+    if exit_session is not None and (exit_session >= len(sessions) or exit_label not in by_label(sessions[exit_session][1])):
         return None
     entry = float(first["open"]) + sign * slippage
     stop = entry - sign * stop_points
@@ -96,7 +98,7 @@ def bot_path(
 
     result: dict[str, Any] | None = None
     for position, (name, bars) in enumerate(sessions):
-        if position > exit_session:
+        if exit_session is not None and position > exit_session:
             break
         for bar in bars:
             label = label_of(bar)

@@ -242,12 +242,17 @@ def bot_multiday(name: str, subject: dict[str, Any], info: dict[str, Any], days:
                 problem = "night_minutes_missing_during_hold"
                 break
         if problem is not None:
-            flagged.append({"entry_date": trade["entry_date"], "flag": problem, "backtest_net": trade["net_pnl_points"]})
-            continue
-        fill = lib.bot_path(sessions, "long", "08:48", len(sessions) - 1, "15:01", STOP, entry_phase_sessions=2, later_check=later_check)
-        if fill is None:
-            flagged.append({"entry_date": trade["entry_date"], "flag": "entry_or_exit_bar_missing", "backtest_net": trade["net_pnl_points"]})
-            continue
+            # 缺的那一盤之前就已經停損出場的話，持有期間沒有碰到缺資料的盤，這一筆算數。
+            fill = lib.bot_path(sessions, "long", "08:48", None, None, STOP, entry_phase_sessions=2, later_check=later_check) if sessions else None
+            if fill is None:
+                flagged.append({"entry_date": trade["entry_date"], "flag": problem, "backtest_net": trade["net_pnl_points"]})
+                continue
+            fill["note"] = f"stopped_before_{problem}"
+        else:
+            fill = lib.bot_path(sessions, "long", "08:48", len(sessions) - 1, "15:01", STOP, entry_phase_sessions=2, later_check=later_check)
+            if fill is None:
+                flagged.append({"entry_date": trade["entry_date"], "flag": "entry_or_exit_bar_missing", "backtest_net": trade["net_pnl_points"]})
+                continue
         kept.append({"entry_date": trade["entry_date"], "backtest_net": trade["net_pnl_points"], "backtest_exit": trade["exit_reason"], **fill})
     return {"trades": kept, "flagged": flagged}
 
@@ -286,6 +291,11 @@ def summarize_bot(result: dict[str, Any]) -> dict[str, Any]:
         "flagged": flags,
         "flagged_backtest_net": sum(item["backtest_net"] for item in result["flagged"]),
         "flagged_detail": result["flagged"],
+        "trades_detail": [
+            {"entry_date": t["entry_date"], "backtest_net": t["backtest_net"], "backtest_exit": t["backtest_exit"], "bot_net": t["net_pnl_points"],
+             "bot_entry": t["entry_price"], "bot_exit_price": t["exit_price"], "bot_exit": t["exit_reason"], "bot_exit_at": f"{t['exit_session']} {t['exit_label']}", **({"note": t["note"]} if "note" in t else {})}
+            for t in trades
+        ],
     }
 
 

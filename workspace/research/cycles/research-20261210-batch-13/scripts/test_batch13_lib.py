@@ -103,6 +103,14 @@ class BotPath(unittest.TestCase):
         self.assertIsNone(lib.bot_path(self.sessions(), "long", "08:48", 4, "15:01", 380, entry_phase_sessions=2))
 
 
+    def test_without_time_exit_only_a_stop_gives_a_result(self):
+        sessions = self.sessions()[:2]
+        self.assertIsNone(lib.bot_path(sessions, "long", "08:48", None, None, 380, entry_phase_sessions=2))
+        sessions[1][1][1] = bar("2026-01-05", "15:02", 1000, 1000, 600, 900)
+        fill = lib.bot_path(sessions, "long", "08:48", None, None, 380, entry_phase_sessions=2)
+        self.assertEqual((fill["exit_reason"], fill["exit_price"]), ("stop", 620.0))
+
+
 class Statistics(unittest.TestCase):
     def test_percentile_and_reading(self):
         self.assertEqual(lib.percentile_of(5, [1, 2, 3, 4]), 100.0)

@@ -1,0 +1,148 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20261210-batch-13
+completed_at: '2026-12-16T10:06:00+08:00'
+owner: Research Agent
+frozen_rules: batch.yaml（main a64892b9，看對照結果前 commit；之後 5 條 amendment 都寫在 batch.yaml，其中 2 條是看到結果後才改，下面逐條列）
+execution_host: Owner 筆電本機，main 782a058 的 backtest 載入器與 Engine（engine_version 3.7.0）
+data: 2026-12-07 AWS 備份內的 Development 行情（FinMind 日線、FinMind tick 轉的日盤 544 天與夜盤 546 盤分鐘棒）
+evidence_ceiling: exploratory_only
+verdict: none
+grants: none
+scripts: scripts/batch13_lib.py、scripts/batch13_run.py、scripts/test_batch13_lib.py（14 個單元測試通過）；完整數字在 results.json
+summary:
+  - 夜盤價格衝擊的入庫證據不能用。入庫那份回測 32 筆 +2,645 點，每一筆成交的都是訊號日「前一晚」的夜盤；照正確先後用現行 Engine 重跑是 30 筆 −8 點。
+  - 三個多日做多策略（B1、T1、E1）的回測損益，和同期間隨機挑進場日分不出來（百分位 64、62、72）。
+  - 兩個日內策略（S3、D1）高於隨機（百分位 100、99.3）。這個數字沒有扣掉「它們是從很多構想裡挑出來的」。
+  - 多日策略照 bot 的做法重算，單筆結果會大幅改變：回測用的開盤價和兩分鐘後 bot 實際進場的價，同一天可以差到 288 點。
+  - T1 回測的 +4,652 點裡，+4,456 來自一筆（2026-04-15 進場）；其餘 19 筆合計 +196。
+C1_reproduce:
+  B1: {reproduced: true, round_trips: 29, net: 2897, local_run_id: bt-8e8b99beb7afe944df41, recorded_run_id: bt-58121d479be420cba63a}
+  T1: {reproduced: true, round_trips: 20, net: 4652, local_run_id: bt-d08d92b473938622cd1c, recorded_run_id: bt-0e0aa1f496bd9435a169}
+  E1: {reproduced: true, round_trips: 27, net: 4131, local_run_id: bt-bb45c9d922065ee16833, recorded_run_id: bt-99600baf19bdb21fcb00}
+  S3: {reproduced: true, round_trips: 29, net: 5148, local_run_id: bt-fe7a0c2fce6866e0cd90, recorded_run_id: bt-fe7a0c2fce6866e0cd90}
+  D1: {reproduced: true, round_trips: 71, net: 4890, local_run_id: bt-b7d5a060a29018f0866f, recorded_run_id: bt-169dfe986d56abbcb032}
+  SECTOR:
+    reproduced: false
+    reason: 凍結設定只收截止在 2026-08-19 以前的快照。TWSE 類股報酬指數已用 market CLI 重抓到（1,365 筆，和紀錄的筆數相同）；但備份裡的 TX／TMF 日線快照最早截止在 2026-10-28，Shioaji TMF 分鐘棒只有 2026-10 一個月，Engine 回 bounded_market_snapshot_missing。本機沒有 FinMind 與 Shioaji 憑證，沒有再往下做
+    consequence: 這個策略不在 C2～C4 裡
+  note: 筆數與淨點數都相同才算重現。Run ID 只有 S3 和紀錄相同；其他四個的 Run ID 不同（輸入快照的組合不同），原始 Run 檔不在備份裡，無法逐筆比對原檔
+NIGHT:
+  stored_run:
+    run_file: workspace/backtests/runs/bt-16d4a3a81851236b7494.json
+    created_at: '2026-08-15T10:50:35+08:00'
+    engine_version: 1.45.0
+    cited_by: strategies/state/tmf-day-price-shock-night-reversal/0.2.0.json（idea → backtested 的 evidence）
+    round_trips: 32
+    net_cost4: 2645
+    traded_session_opened_the_evening_before_the_signal_day: 32
+    traded_session_opened_after_the_signal_day_close: 0
+    direction_matches_reversal_of_signal_day_own_day_session: 32
+    direction_matches_reversal_of_previous_day_session: 15
+    plain: 規則是「日盤大漲大跌之後，當晚夜盤反向做」。入庫這份的 32 筆，方向都是照訊號日當天日盤決定的，成交價卻全部是訊號日清晨 05:00 就收盤的那一盤（前一晚 15:00 開的）。那一盤結束時，決定方向的日盤還沒開始
+    cause: FinMind 盤後列的日期是所屬交易日，日期 D 的盤後在 D 的日盤之前。Engine 在 2026-09-16（4eb88037，research-20260915-bull-trend-paper-stop 的 correction）改成取下一個交易日的盤後列；這個策略的證據沒有跟著重跑
+  rerun_current_engine:
+    run_id: bt-e819248e4409d43f702b
+    engine_version: 3.7.0
+    config: workspace/research/cycles/research-20260815-tmf-night-price-shock-recovery/configs/baseline.yaml（同一份凍結設定，每邊 4 點）
+    round_trips: 30
+    long_round_trips: 12
+    net_cost4: -8
+    mean_per_trade: -0.27
+    winning_trades: 16
+    largest_winner: 862
+    net_without_largest: -870
+    worst_trade: -813
+    signals_shared_with_stored_run: 30
+    signals_only_in_stored_run: ['2026-05-15 long', '2026-06-12 long']
+    minute_check: 30 筆的進出價都等於訊號日當晚那一盤分鐘棒的第一根開盤與最後一根收盤
+  control: {pool_nights: 374, pool_mean_long: 34.7, pool_mean_short: -50.7, random_median: -408, random_p05: -4025, random_p95: 3242, percentile: 57.9, reading: 分不出}
+  bot_faithful: {round_trips: 30, net: 716, stops: 11, worst_trade: -496, net_without_largest: -189, note: 384 點停損、04:50 出場、每趟 8 點手續費加 4 點滑價}
+  bot_is_not_affected_by_the_ordering_error: bot 是 15:00 才進場，時間順序是對的；它在跑的就是重跑後 −8 點的那個規則
+C3_random_entry_control:
+  reading_rule: 百分位 ≥95 高於隨機；50～95 分不出；<50 不如隨機（凍結）
+  reproduce_first: 五個策略的成交函式套在實際進場日，逐筆淨點數都等於 C1
+  B1: {trades: 29, net: 2897, mean_per_trade: 99.9, pool_days: 425, pool_mean_per_trade: 59.6, random_median: 1696, random_p05: -3301, random_p95: 7617, percentile: 64.4, reading: 分不出}
+  T1: {trades: 20, net: 4652, mean_per_trade: 232.6, pool_days: 453, pool_mean_per_trade: 170.9, random_median: 3281, random_p05: -3678, random_p95: 11604, percentile: 62.1, reading: 分不出}
+  E1: {trades: 27, net: 4131, mean_per_trade: 153.0, pool_days: 397, pool_mean_per_trade: 83.0, random_median: 2234, random_p05: -3729, random_p95: 8294, percentile: 72.3, reading: 分不出}
+  S3: {trades: 29, net: 5148, mean_per_trade: 177.5, pool_days: 543, pool_mean_per_trade: 5.2, random_median: 188, random_p05: -2211, random_p95: 2676, percentile: 100.0, reading: 高於隨機}
+  D1: {trades: 71, net: 4890, mean_per_trade: 68.9, pool_days: 544, pool_mean_per_trade: -3.0, random_median: -322, random_p05: -3893, random_p95: 3353, percentile: 99.3, reading: 高於隨機}
+  plain: 這段期間隨便哪一天做多抱 3 天、4 天、最多 20 天，平均每筆就賺 60、83、171 點。B1、E1、T1 比這個平均高，但高出來的量落在隨機抽也常出現的範圍內。日內的池子平均接近 0（S3 +5.2、D1 −3.0），S3 與 D1 的總損益超過 1,000 次隨機抽樣的第 95 百分位（2,676、3,353）
+  down_months:
+    definition: TMF 近月日盤月底收盤低於上月底
+    months: ['2024-11', '2025-02', '2025-03', '2025-04', '2025-11', '2026-03', '2026-07', '2026-10']
+    count: 27 個月裡 8 個
+    by_entry_month:
+      B1: {down: {trades: 8, net: -4389}, other: {trades: 21, net: 7286}}
+      T1: {down: {trades: 1, net: -392}, other: {trades: 19, net: 5044}}
+      E1: {down: {trades: 7, net: 2399}, other: {trades: 20, net: 1732}}
+      S3: {down: {trades: 16, net: 3618}, other: {trades: 13, net: 1530}}
+      D1: {down: {trades: 48, net: 3073}, other: {trades: 23, net: 1817}}
+      NIGHT_rerun: {down: {trades: 11, net: 792}, other: {trades: 19, net: -800}}
+  limits:
+    - 樣本裡只有 8 個下跌月、沒有空頭年；這個對照不能說明空頭時會怎樣
+    - 隨機抽到的日子持有期可以重疊，策略自己不會
+    - 百分位沒有校正多重試驗。Repository 裡約有 200 個構想、122 個研究批次；從這麼多裡面挑出來的策略，在同一段樣本上高於隨機是預期中的事，S3、D1 的 100 與 99.3 要打折看，折多少本批沒有算
+C4_bot_faithful_rerun:
+  fill: 進場時間那一分鐘的開盤價加減 2 點；停損 380（夜盤 384）；進場當盤到第一個清晨 05:00 看分鐘高低價，之後看每分鐘成交價；多日策略在第 N 個交易日 15:00 夜盤開盤出場；每趟手續費 8 點
+  primary: 之後的盤用每分鐘收盤價判停損（凍結規則）
+  results:
+    B1: {trades: 27, bot_net: 6856, backtest_net_same_trades: 3126, bot_stops: 12, backtest_stops: 11, worst_trade: -431, net_without_largest: 4231, open_price_variant_net: 6858}
+    E1: {trades: 26, bot_net: 4496, backtest_net_same_trades: 5844, bot_stops: 15, backtest_stops: 14, worst_trade: -997, net_without_largest: 2341, open_price_variant_net: 4826}
+    T1: {trades: 19, bot_net: 770, backtest_net_same_trades: 196, bot_stops: 14, backtest_stops: 13, worst_trade: -486, net_without_largest: -1948, open_price_variant_net: 763}
+    S3: {trades: 29, bot_net: 5118, backtest_net_same_trades: 5148, bot_stops: 3, backtest_stops: 3, worst_trade: -400, net_without_largest: 3745}
+    D1: {trades: 71, bot_net: 6083, backtest_net_same_trades: 4890, bot_stops: 8, backtest_stops: 9, worst_trade: -401, net_without_largest: 4406}
+  not_counted:
+    B1:
+      - {entry_date: '2024-11-13', flag: bot_expiry_rule_would_skip, backtest_net: -13, why: bot 的到期規則比回測嚴一天，這一天 bot 不進場}
+      - {entry_date: '2026-05-13', flag: bot_expiry_rule_would_skip, backtest_net: -216, why: 同上}
+    E1:
+      - {entry_date: '2025-03-31', flag: day_minutes_missing, backtest_net: -1713, why: 抱到 2025-04-07 日盤時還沒停損，那一天沒有完整分鐘棒。Inference：bot 的進場價比回測高 79 點，那一筆大約是 −1,790，加進去 E1 是 27 筆約 +2,700；這個數字沒有分鐘棒可以驗證}
+    T1:
+      - {entry_date: '2026-04-15', flag: minute_open_differs_from_daily_contract, backtest_net: 4456, why: 進場日是 4 月結算日，bot 與回測交易的是 5 月契約，分鐘棒是 4 月契約，沒有價可以算。這一筆佔 T1 回測淨損益 4,652 的 4,456}
+  largest_single_trade_changes:
+    - {strategy: B1, entry_date: '2026-06-29', backtest: -392 停損, bot: 2625 時間出場, why: 開盤 44,800，08:47 已跌到 44,518；回測的停損價 44,420 在 08:49 被 44,371 碰到，bot 的停損價 44,140 沒碰到}
+    - {strategy: B1, entry_date: '2026-04-07', backtest: 1777 持有到期, bot: -390 停損, why: 進場當晚夜盤 22:09 碰到停損；回測不看夜盤}
+    - {strategy: B1, entry_date: '2025-04-02', backtest: -2115 跳空停損, bot: -390 停損, why: 關稅消息在夜盤，bot 在 04:45 以停損價出場；回測要到 4/7 日盤開盤才出場}
+    - {strategy: B1, entry_date: '2026-03-06', backtest: -1653 跳空停損, bot: -390 停損, why: 進場當晚夜盤 19:57 先停損}
+    - {strategy: E1, entry_date: '2026-04-30', backtest: 1906 持有到期, bot: -391 停損, why: 開盤 39,600，08:47 已到 39,888；bot 的停損價 39,510 在 09:37 被碰到，回測的停損價 39,220 沒碰到（日盤最低 39,266）}
+    - {strategy: E1, entry_date: '2026-03-31', backtest: 1154 持有到期, bot: -392 停損, why: 開盤 32,000，08:47 已到 32,231；bot 的停損價 31,853 在 11:58 被碰到，回測的停損價 31,620 沒碰到}
+    - {strategy: E1, entry_date: '2025-01-22', backtest: -680 跳空停損, bot: -997 停損, why: 春節後 2025-02-03 第一分鐘才出場；改看開盤價的算法是 −690}
+    - {strategy: D1, entry_date: '2026-10-16', backtest: -392 停損, bot: 12 時間出場, why: bot 晚一分鐘、高 71 點放空，停損價跟著高，沒被碰到}
+  plain: 多日策略的總數在兩種算法之間可以差幾千點，而且方向不一定：B1 變好 3,730、E1 變差 1,348、T1 變好 574。差異集中在少數幾筆，原因有三個——開盤那一筆價和兩分鐘後的價差很多、夜盤會先碰到停損、跳空時 bot 在夜盤就出場。現在的回測數字不能當成 bot 會拿到的數字
+C2_portfolio:
+  method: 逐筆損益記在出場日（日內與夜盤記在進場日），每邊 6 點（夜盤 4 點），2024-07-30～2026-10-28 共 545 個交易日
+  five_strategies: {members: [B1, D1, E1, S3, T1], total: 21718, max_drawdown: 6291, worst_day: {date: '2025-04-07', net: -3828, from: {B1: -2115, E1: -1713}}, worst_5_day_window: -3782, days_two_or_more_in_position: 78, days_three_or_more_in_position: 15, max_concurrent_positions: 3}
+  with_night_rerun: {members: [B1, D1, E1, NIGHT, S3, T1], total: 21710, max_drawdown: 6943, days_two_or_more_in_position: 90, days_three_or_more_in_position: 20, max_concurrent_positions: 4}
+  daily_pnl_correlation: {B1_E1: 0.262, NIGHT_S3: 0.145, D1_S3: -0.12, others: 絕對值都不超過 0.064}
+  days_both_in_position: {E1_T1: 25, B1_T1: 20, B1_E1: 16, D1_E1: 10, E1_S3: 10, NIGHT_T1: 10, B1_D1: 9}
+  versus_batch_10_M0: E1＋B1＋T1＋D1 本批是 +16,570、最大回落 6,882；批次 10 的 M0 是 +16,426、6,632。M0 用逐日盯市與 D1 Paper 版，本批沒有那份腳本，不宣稱重現
+  plain: 同一天最多 3 個策略同時有部位（加夜盤 4 個）。最差的一天是 2025-04-07，B1 與 E1 兩筆做多同一天跳空，合計 −3,828 點＝38,280 元。SECTOR 不在裡面
+C5_trial_ledger:
+  file: 備份裡的 srv/aiql/development/runtime/research-trials.sqlite3
+  rows: 29
+  families: 11
+  by_family: {'legacy:tmf-basis-deviation-long': 6, 'legacy:tmf-turn-of-month-long': 4, index-day-price-shock-night-reversal: 4, tmf-prior-day-volume-confirmed-return-long-only: 2, tmf-foreign-positioning-global: 2, 'legacy:tx-option-iv-spread': 2, 'legacy:tx-basis-deviation-long': 2, 'legacy:tmf-three-down-days-long': 2, 'legacy:tmf-day-session-opening-weakness-short': 2, 'legacy:tmf-channel-breakout-long': 2, tx-prior-day-return-continuation: 1}
+  plain: 持久試驗帳只有 29 筆。Repository 的研究批次檔記的回測超過 256 次；帳上看不到的那些，沒有任何地方可以拿來算「試過幾次」
+amendments_summary:
+  before_results:
+    - C3 的 D1 池子進場棒改成 09:01（照 Engine）
+    - C4 之後的盤加報一組看開盤價的結果
+    - 腳本改在 Repository 根目錄執行
+  after_results:
+    - NIGHT 的對象從入庫 Run 改成現行 Engine 重跑（入庫那份時間順序錯誤）
+    - C4 缺資料的判斷改成照 bot 的路徑走；B1 因此從 26 筆 +7,246 變成 27 筆 +6,856（多算進 2025-04-02 那筆 −390）。E1、T1、S3、D1 的數字沒有變
+  timestamps: batch.yaml 裡 amendment 的時間是手寫的，以各自的 commit 時間為準
+not_observed:
+  - SECTOR 的任何一項
+  - E1 2025-03-31 與 T1 2026-04-15 兩筆照 bot 做法的損益
+  - 空頭市況下的任何結果
+  - 實際下單的滑價；bot 重跑仍然是分鐘棒推算
+  - 原始 6 份 Development Run 檔的逐筆內容
+open_items_for_owner:
+  - 夜盤價格衝擊 0.2.0 的 Strategy State 仍引用時間順序錯誤的 Run；要不要留在 bot 名單、狀態怎麼改，由 Owner 決定
+  - 多日策略的回測進場價（日線開盤價）與 bot 實際進場時間不一致，之後的證據要用哪一種算法，屬於研究規則
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+strategy_state_effect: none
