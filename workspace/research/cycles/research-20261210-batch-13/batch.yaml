@@ -72,6 +72,19 @@ steps:
 stop_conditions:
   - 某策略 C1 或 C3 的 reproduce_first 對不上：該策略停
   - 不因結果改規則重跑；規則有錯要改時另記 amendment 與原因，舊結果一併保留
+amendments:
+  - at: 2026-12-16T10:20:00+08:00
+    seen_results: 無（C2～C5 還沒跑過；寫腳本時對照 Engine 原始碼發現）
+    item: C3 的 D1 池子進場棒
+    from: 標記 09:02 那根開盤
+    to: 標記 09:01 那根開盤
+    reason: Engine 的進場棒是 08:45 加 15 分鐘再加 1 分鐘＝09:01（tools/backtest/lib/day_session_short_intraday.py 的 _stamp_after(_observation_stamp(15), 1)）；凍結時寫錯。bot 是 09:01:00 才進場，等於標記 09:02 那根的開盤，所以 C4 的 D1 進場棒仍是 09:02
+  - at: 2026-12-16T10:20:00+08:00
+    seen_results: 無
+    item: C4 進場那一盤之後的停損檢查
+    from: 只看每根分鐘棒的收盤價
+    to: 主結果照原規則（收盤價）；另外加報一組改看開盤價的結果
+    reason: bot 在每分鐘開始時看當下成交價，新的一盤跳空開出時它在第一分鐘就看到；兩種取價都報，差多少一併列出
 paper_effect: none
 risk_effect: none
 broker_effect: none
