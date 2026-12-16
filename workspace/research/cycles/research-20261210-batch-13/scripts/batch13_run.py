@@ -9,6 +9,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import random
 import sqlite3
 import sys
@@ -51,7 +52,12 @@ SUBJECTS: dict[str, dict[str, Any]] = {
         "bot_entry": "09:02", "bot_exit": "13:41", "bot_exit_settlement": "13:26",
     },
 }
-NIGHT_RUN = "workspace/backtests/runs/bt-16d4a3a81851236b7494.json"
+NIGHT_STORED_RUN = "workspace/backtests/runs/bt-16d4a3a81851236b7494.json"
+NIGHT_SUBJECT = {
+    "strategy": "tmf-day-price-shock-night-reversal", "version": "0.2.0",
+    "config": CYCLES + "research-20260815-tmf-night-price-shock-recovery/configs/baseline.yaml",
+    "minute_source": None,
+}
 MINIMUM_EXPIRY = 3
 STOP = 380.0
 NIGHT_STOP = 384.0
@@ -78,7 +84,10 @@ def run_frozen(bt, repo: Path, subject: dict[str, Any]) -> dict[str, Any]:
         captured["config"] = kwargs["config"]
         return original(**kwargs)
 
-    argv = ["backtest", "run", "--hypothesis-file", subject["hypothesis"], "--data", "TMF", "--config", subject["config"]]
+    if "hypothesis" in subject:
+        argv = ["backtest", "run", "--hypothesis-file", subject["hypothesis"], "--data", "TMF", "--config", subject["config"]]
+    else:
+        argv = ["backtest", "run", "--strategy", subject["strategy"], "--version", subject["version"], "--data", "TMF", "--config", subject["config"]]
     if subject["minute_source"]:
         argv += ["--minute-source", subject["minute_source"]]
     saved_argv, buffer = sys.argv, io.StringIO()
@@ -280,35 +289,79 @@ def summarize_bot(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def night_study(repo: Path, nights: dict[str, list], rng: random.Random) -> dict[str, Any]:
-    artifact = json.loads((repo / NIGHT_RUN).read_text(encoding="utf-8"))
+def night_study(bt, repo: Path, nights: dict[str, list], calendar: list[str], rng: random.Random) -> dict[str, Any]:
+    """夜盤價格衝擊。
+
+    已入庫的 Run（2026-08-15）成交在哪一個夜盤先查清楚；對照與照 bot 重跑用現行 Engine 重跑的結果。
+    分鐘夜盤以開盤那個日曆日為鍵：訊號日 D 的日盤收盤後，進場的是鍵為 D 的那一盤。
+    """
+    stored = json.loads((repo / NIGHT_STORED_RUN).read_text(encoding="utf-8"))
+    index_of = {day: position for position, day in enumerate(calendar)}
+
+    def session_prices(day: str | None) -> tuple[float, float] | None:
+        bars = nights.get(day) if day else None
+        return None if bars is None else (float(bars[0]["open"]), float(bars[-1]["close"]))
+
+    before = after = neither = 0
+    stored_log = stored["result"]["round_trip_log"]
+    for trade in stored_log:
+        position = index_of.get(trade["signal_date"])
+        previous = calendar[position - 1] if position else None
+        traded = (float(trade["entry_price"]), float(trade["exit_price"]))
+        if session_prices(previous) == traded:
+            before += 1
+        elif session_prices(trade["signal_date"]) == traded:
+            after += 1
+        else:
+            neither += 1
+    result: dict[str, Any] = {
+        "stored_run": {
+            "run_file": NIGHT_STORED_RUN, "created_at": stored.get("created_at"), "engine_version": stored.get("engine_version"),
+            "trades": len(stored_log), "net_cost4": sum(trade["net_pnl_points"] for trade in stored_log),
+            "traded_session_opened_the_evening_before_the_signal_day": before,
+            "traded_session_opened_after_the_signal_day_close": after,
+            "traded_session_not_identified": neither,
+        }
+    }
+    run = run_frozen(bt, repo, NIGHT_SUBJECT)
+    if run["status"] != "ok":
+        result["rerun"] = {"status": "error", "error": run["error"]}
+        return result
+    artifact = run["artifact"]
     config, actual = artifact["config"], artifact["result"]["round_trip_log"]
     cost = float(config["cost_points_per_side"])
     start, end = str(config["evaluation_start_date"]), str(config["end_date"])
+    nets = [trade["net_pnl_points"] for trade in actual]
     mismatches, bot_trades, bot_flagged = [], [], []
     for trade in actual:
-        bars = nights.get(trade["entry_date"])
-        if bars is None:
-            mismatches.append({"entry_date": trade["entry_date"], "reason": "night_minutes_missing"})
-            bot_flagged.append({"entry_date": trade["entry_date"], "flag": "night_minutes_missing", "backtest_net": trade["net_pnl_points"]})
+        prices = session_prices(trade["signal_date"])
+        if prices is None:
+            mismatches.append({"signal_date": trade["signal_date"], "reason": "night_minutes_missing"})
+            bot_flagged.append({"entry_date": trade["signal_date"], "flag": "night_minutes_missing", "backtest_net": trade["net_pnl_points"]})
             continue
         sign = 1 if trade["direction"] == "long" else -1
-        opening, closing = float(bars[0]["open"]), float(bars[-1]["close"])
-        net = sign * (closing - opening) - 2 * cost
-        if opening != float(trade["entry_price"]) or closing != float(trade["exit_price"]) or net != trade["net_pnl_points"]:
-            mismatches.append({"entry_date": trade["entry_date"], "run": [trade["entry_price"], trade["exit_price"], trade["net_pnl_points"]], "minute": [opening, closing, net]})
-        fill = lib.bot_path([(f"{trade['entry_date']} night", bars)], trade["direction"], "15:01", 0, "04:51", NIGHT_STOP, entry_phase_sessions=1)
+        net = sign * (prices[1] - prices[0]) - 2 * cost
+        if prices != (float(trade["entry_price"]), float(trade["exit_price"])) or net != trade["net_pnl_points"]:
+            mismatches.append({"signal_date": trade["signal_date"], "run": [trade["entry_price"], trade["exit_price"], trade["net_pnl_points"]], "minute": [prices[0], prices[1], net]})
+        fill = lib.bot_path([(f"{trade['signal_date']} night", nights[trade["signal_date"]])], trade["direction"], "15:01", 0, "04:51", NIGHT_STOP, entry_phase_sessions=1)
         if fill is None:
-            bot_flagged.append({"entry_date": trade["entry_date"], "flag": "entry_or_exit_bar_missing", "backtest_net": trade["net_pnl_points"]})
+            bot_flagged.append({"entry_date": trade["signal_date"], "flag": "entry_or_exit_bar_missing", "backtest_net": trade["net_pnl_points"]})
         else:
-            bot_trades.append({"entry_date": trade["entry_date"], "backtest_net": trade["net_pnl_points"], "backtest_exit": trade["exit_reason"], **fill})
-    result: dict[str, Any] = {
-        "run_file": NIGHT_RUN,
-        "trades": len(actual),
-        "net_cost4": sum(trade["net_pnl_points"] for trade in actual),
+            bot_trades.append({"entry_date": trade["signal_date"], "backtest_net": trade["net_pnl_points"], "backtest_exit": trade["exit_reason"], **fill})
+    stored_signals = {(trade["signal_date"], trade["direction"]) for trade in stored_log}
+    rerun_signals = {(trade["signal_date"], trade["direction"]) for trade in actual}
+    result["rerun"] = {
+        "status": "ok", "run_id": run["run_id"], "engine_version": artifact.get("engine_version"),
+        "trades": len(actual), "long_trades": sum(trade["direction"] == "long" for trade in actual),
+        "net_cost4": sum(nets), "mean_per_trade": sum(nets) / len(nets), "winning_trades": sum(value > 0 for value in nets),
+        "largest_winner": max(nets), "net_without_largest": sum(nets) - max(nets), "worst_trade": min(nets),
+        "entry_date_after_signal_date": sum(trade["entry_date"] > trade["signal_date"] for trade in actual),
+        "signals_shared_with_stored_run": len(stored_signals & rerun_signals),
+        "signals_only_in_stored_run": sorted(f"{day} {side}" for day, side in stored_signals - rerun_signals),
         "reproduce_mismatches": mismatches,
-        "bot": summarize_bot({"trades": bot_trades, "flagged": bot_flagged}),
     }
+    result["bot"] = summarize_bot({"trades": bot_trades, "flagged": bot_flagged})
+    result["actual"] = [{"entry_date": trade["signal_date"], "direction": trade["direction"], "net_pnl_points": trade["net_pnl_points"]} for trade in actual]
     if mismatches:
         result["control"] = "not_run_reproduction_failed"
         return result
@@ -316,11 +369,11 @@ def night_study(repo: Path, nights: dict[str, list], rng: random.Random) -> dict
     shorts = [trade["net_pnl_points"] for trade in actual if trade["direction"] == "short"]
     long_pool, short_pool = [], []
     for day, bars in nights.items():
-        if start <= day <= end:
+        if start <= day < end:
             move = float(bars[-1]["close"]) - float(bars[0]["open"])
             long_pool.append(move - 2 * cost)
             short_pool.append(-move - 2 * cost)
-    total = sum(longs) + sum(shorts)
+    total = sum(nets)
     sums = [sum(rng.sample(long_pool, len(longs))) + sum(rng.sample(short_pool, len(shorts))) for _ in range(DRAWS)]
     percentile = lib.percentile_of(total, sums)
     ordered = sorted(sums)
@@ -330,7 +383,6 @@ def night_study(repo: Path, nights: dict[str, list], rng: random.Random) -> dict
         "random_median": ordered[len(ordered) // 2], "random_p05": ordered[int(0.05 * len(ordered))], "random_p95": ordered[int(0.95 * len(ordered))],
         "percentile": percentile, "reading": lib.reading(percentile),
     }
-    result["actual"] = actual
     return result
 
 
@@ -401,6 +453,7 @@ def trial_ledger(path: Path) -> dict[str, Any]:
 def main() -> int:
     repo, output = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
     ledger = Path(sys.argv[3]) if len(sys.argv) > 3 else repo / "workspace/data/trials/research-trials.sqlite3"
+    os.chdir(repo)
     bt = load_backtest(repo)
     rng = random.Random(SEED)
     results: dict[str, Any] = {"seed": SEED, "draws": DRAWS, "C1": {}, "C3": {}, "C4": {}}
@@ -453,14 +506,15 @@ def main() -> int:
         if name in infos and not infos[name]["mismatches"]:
             results["C4"][name] = {"later_check_close": summarize_bot(bot_intraday(SUBJECTS[name], infos[name], days))}
 
-    night = night_study(repo, nights, rng)
+    full_calendar = [row["date"].isoformat() for row in reference_rows] if reference_rows else []
+    night = night_study(bt, repo, nights, full_calendar, rng)
     night_actual = night.pop("actual", None)
     results["NIGHT"] = night
     if night_actual is not None and isinstance(night.get("control"), dict):
         night["control"].update(split_by_month(night_actual, down))
 
     if reference_rows:
-        calendar = [row["date"].isoformat() for row in reference_rows if "2024-07-30" <= row["date"].isoformat() <= "2026-10-28"]
+        calendar = [day for day in full_calendar if "2024-07-30" <= day <= "2026-10-28"]
         books: dict[str, list[dict[str, Any]]] = {}
         for name, info in infos.items():
             overnight = SUBJECTS[name]["kind"] != "intraday"
