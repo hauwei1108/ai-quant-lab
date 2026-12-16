@@ -28,6 +28,18 @@
       "at": "2026-08-15T16:37:26.534150+08:00",
       "event": "experimental_paper_activated",
       "evidence": "cef1fd174c9a74e7274d0a5259734a6a9c039637745500cecbe7ff99b7b44d92"
+    },
+    {
+      "event": "evidence_correction_recorded",
+      "superseded_evidence": "bt-16d4a3a81851236b7494",
+      "evidence": "bt-e819248e4409d43f702b",
+      "reason": "bt-16d4a3a81851236b7494（Engine 1.45.0，32 筆、每邊 4 點淨 +2,645 點）的 32 筆成交價都是訊號日前一晚開盤的夜盤，那一盤在決定方向的日盤開始前已經收盤。同一份凍結策略與設定用 Engine 3.7.0 重跑（bt-e819248e4409d43f702b）是 30 筆、淨 −8 點。重跑的 Run 檔沒有入庫，數字與做法記在 source。",
+      "source": {
+        "path": "workspace/research/cycles/research-20261210-batch-13/conclusion.yaml",
+        "sha256": "d318675444a54ee30defb57d20d2d0922da6526af56203e2140f16829f8b151b"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-12-16T16:19:47.577411+08:00"
     }
   ],
   "portfolio_evaluation_eligible": true,
@@ -39,5 +51,16 @@
     "mandate_sha256": "2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7",
     "context_sha256": "d2f1ae5c33b6e02a893fc91849b9488bcacc011587abf241e29206f036a2f9c4"
   },
-  "live_eligible": false
+  "live_eligible": false,
+  "evidence_correction": {
+    "superseded_evidence": "bt-16d4a3a81851236b7494",
+    "evidence": "bt-e819248e4409d43f702b",
+    "reason": "bt-16d4a3a81851236b7494（Engine 1.45.0，32 筆、每邊 4 點淨 +2,645 點）的 32 筆成交價都是訊號日前一晚開盤的夜盤，那一盤在決定方向的日盤開始前已經收盤。同一份凍結策略與設定用 Engine 3.7.0 重跑（bt-e819248e4409d43f702b）是 30 筆、淨 −8 點。重跑的 Run 檔沒有入庫，數字與做法記在 source。",
+    "source": {
+      "path": "workspace/research/cycles/research-20261210-batch-13/conclusion.yaml",
+      "sha256": "d318675444a54ee30defb57d20d2d0922da6526af56203e2140f16829f8b151b"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-12-16T16:19:47.577411+08:00"
+  }
 }
